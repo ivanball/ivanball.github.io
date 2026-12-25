@@ -293,179 +293,168 @@
           through the Gateway. The server-rendered Blazor UI host is the case neither covers: it is a <strong>separate
           externally reachable origin</strong> on its own Container Apps FQDN, so the Gateway&#39;s edge limiter guards the
           Gateway&#39;s own hostname and never sees a single request to the front door a browser actually loads
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hardening/UiRateLimitingSettings.cs:11-16</code>, and the same
-          statement in ADC&#39;s head at <code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:68-69</code>).</p>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hardening/UiRateLimitingSettings.cs</code>, and the same
+          statement in ADC&#39;s head at <code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs</code>).</p>
           <p>Two properties of this origin make that gap expensive rather than cosmetic.</p>
           <p><strong>A page load here is not a cheap request.</strong> Under <a href="056-blazor-render-mode-strategy.html">ADR-056</a>&#39;s
           Interactive Auto strategy the first render is always a Server circuit, so every page load opens one and
           each open circuit holds live render state for as long as the connection lives
-          (<code>MMCA.Common.UI.Web/Hardening/BoundedCircuitHandler.cs:15-21</code>).
+          (<code>MMCA.Common.UI.Web/Hardening/BoundedCircuitHandler.cs</code>).
           An unauthenticated loop over the page and negotiate endpoints therefore accumulates server memory, not
           just request volume, and the container it accumulates in is typically 0.25 vCPU / 0.5 GiB
-          (<code>MMCA.Common.UI.Web/Hardening/BlazorCircuitLimitSettings.cs:27-28</code>; ADC&#39;s UI container doubles to 0.5 vCPU /
-          1 GiB only under its <code>conferenceMode</code> deployment parameter, <code>MMCA.ADC/infra/main.bicep:199,234</code>).</p>
+          (<code>MMCA.Common.UI.Web/Hardening/BlazorCircuitLimitSettings.cs</code>; ADC&#39;s UI container doubles to 0.5 vCPU /
+          1 GiB only under its <code>conferenceMode</code> deployment parameter, <code>MMCA.ADC/infra/main.bicep</code>).</p>
           <p><strong>The framework knob that looks like the answer is not one.</strong> <code>CircuitOptions</code> exposes
           <code>DisconnectedCircuitMaxRetained</code> and <code>DisconnectedCircuitRetentionPeriod</code>, and both bound only circuits
           that have already DROPPED their connection and are being held for reconnect; nothing in <code>CircuitOptions</code>
-          bounds circuits that are open and connected (<code>MMCA.Common.UI.Web/Hardening/BlazorCircuitLimitSettings.cs:13-15</code>,
-          <code>MMCA.Common.UI.Web/Hardening/BoundedCircuitHandler.cs:15-17</code>). A rate limiter does not close the gap either,
+          bounds circuits that are open and connected (<code>MMCA.Common.UI.Web/Hardening/BlazorCircuitLimitSettings.cs</code>, <code>MMCA.Common.UI.Web/Hardening/BoundedCircuitHandler.cs</code>). A rate limiter does not close the gap either,
           from the other direction: it bounds how fast requests ARRIVE, while a caller who opens circuits slowly
           enough to stay inside the window still accumulates them
-          (<code>MMCA.Common.UI.Web/Hardening/BlazorCircuitLimitSettings.cs:10-13</code>).</p>
+          (<code>MMCA.Common.UI.Web/Hardening/BlazorCircuitLimitSettings.cs</code>).</p>
           <h2 id="decision">Decision</h2>
           <p>The server-rendered UI host defends itself, in three layers bound from two configuration sections the
           host owns, in both ADC and Store, using one framework kit.</p>
           <ul>
           <li><p><strong>A ceiling on concurrently ACTIVE circuits, held by a singleton <code>CircuitHandler</code>.</strong>
           <code>BoundedCircuitHandler</code> counts opens and closes and refuses the ones past <code>MaxActiveCircuits</code>
-          (<code>MMCA.Common.UI.Web/Hardening/BoundedCircuitHandler.cs:43-49,64-85,88-109</code>). It is registered as a <strong>singleton</strong>
+          (<code>MMCA.Common.UI.Web/Hardening/BoundedCircuitHandler.cs</code>). It is registered as a <strong>singleton</strong>
           so one count spans the replica: circuit handlers are resolved from each circuit&#39;s own scope, so a scoped
           registration would count to one and cap nothing
-          (<code>MMCA.Common.UI.Web/Hardening/BlazorCircuitLimitExtensions.cs:46-48,60</code>). It runs last among the
+          (<code>MMCA.Common.UI.Web/Hardening/BlazorCircuitLimitExtensions.cs</code>). It runs last among the
           registered handlers (<code>Order =&gt; int.MaxValue</code>), so a refusal happens after cheaper handlers have done their
-          work rather than in the middle of it (<code>MMCA.Common.UI.Web/Hardening/BoundedCircuitHandler.cs:57-61</code>).</p>
+          work rather than in the middle of it (<code>MMCA.Common.UI.Web/Hardening/BoundedCircuitHandler.cs</code>).</p>
           </li>
           <li><p><strong>The refusal is a thrown exception, and that is the one place the <code>Result</code> pattern does not apply.</strong>
           <code>CircuitHandler.OnCircuitOpenedAsync</code> returns <code>Task</code> and has no &quot;refuse&quot; return value, so a faulted task
           is the only way to stop a circuit from starting; the code says so where it does it
-          (<code>MMCA.Common.UI.Web/Hardening/BoundedCircuitHandler.cs:24-29</code>, the <code>Task.FromException</code> at <code>:78-80</code>). The
+          (<code>MMCA.Common.UI.Web/Hardening/BoundedCircuitHandler.cs</code>, the <code>Task.FromException</code>). The
           contract being implemented belongs to the framework, so the framework&#39;s refusal vocabulary wins over the
-          codebase&#39;s. Refusal is observable: one Warning per refusal naming the ceiling (<code>:111-114</code>).</p>
+          codebase&#39;s. Refusal is observable: one Warning per refusal naming the ceiling.</p>
           </li>
           <li><p><strong>The count is race-safe by construction and cannot leak permits in either direction.</strong> The open path
           increments first and rolls back on refusal, because reading and then incrementing would let two
           simultaneous opens both observe the last free slot and both take it
-          (<code>MMCA.Common.UI.Web/Hardening/BoundedCircuitHandler.cs:70-75</code>). The close path releases a permit only for
+          (<code>MMCA.Common.UI.Web/Hardening/BoundedCircuitHandler.cs</code>). The close path releases a permit only for
           a circuit the open path admitted, tracked in a set keyed by reference, because the framework also closes a
-          refused circuit and that close would otherwise release a permit another circuit holds (<code>:32-39</code>, the set at
-          <code>:47</code>, filled at <code>:83</code>, checked at <code>:92-98</code>). It then floors at zero rather than trusting the pairing, as a
-          last line of defence against a count driven negative handing out permits forever (<code>:100-106</code>).</p>
+          refused circuit and that close would otherwise release a permit another circuit holds (the set, filled, checked). It then floors at zero rather than trusting the pairing, as a
+          last line of defence against a count driven negative handing out permits forever.</p>
           </li>
           <li><p><strong>Disconnected-circuit retention is tightened from the same section, as defence in depth.</strong>
           <code>DisconnectedCircuitMaxRetained</code> drops from the framework&#39;s 100 to <strong>25</strong> by default, because a retained
           circuit holds the same state an active one does while serving nobody
-          (<code>MMCA.Common.UI.Web/Hardening/BlazorCircuitLimitSettings.cs:40-46</code>), and both hosts keep 25
-          (<code>MMCA.ADC.UI.Web/appsettings.json:30</code>, <code>MMCA.Store.UI.Web/appsettings.json:53</code>). The retention <strong>period</strong> is
+          (<code>MMCA.Common.UI.Web/Hardening/BlazorCircuitLimitSettings.cs</code>), and both hosts keep 25
+          (<code>MMCA.ADC.UI.Web/appsettings.json</code>, <code>MMCA.Store.UI.Web/appsettings.json</code>). The retention <strong>period</strong> is
           where the two apps deliberately differ. The kit defaults it to 60 seconds, because a visitor who really did
           drop off wifi reconnects within seconds, and its own documentation names the exception
-          (<code>MMCA.Common.UI.Web/Hardening/BlazorCircuitLimitSettings.cs:48-57</code>): Store keeps 60
-          (<code>MMCA.Store.UI.Web/appsettings.json:54</code>), while ADC raises it back to the ASP.NET Core default of 180
-          (<code>MMCA.ADC.UI.Web/appsettings.json:31</code>) because a conference venue&#39;s shared wifi drops connections for far
+          (<code>MMCA.Common.UI.Web/Hardening/BlazorCircuitLimitSettings.cs</code>): Store keeps 60
+          (<code>MMCA.Store.UI.Web/appsettings.json</code>), while ADC raises it back to the ASP.NET Core default of 180
+          (<code>MMCA.ADC.UI.Web/appsettings.json</code>) because a conference venue&#39;s shared wifi drops connections for far
           longer than a home network does and an attendee walking between rooms should come back to the session state
           they left.</p>
           </li>
           <li><p><strong>A UI-host-local per-IP fixed window CHAINED with a replica-wide concurrency ceiling, both rejecting 429 (except a throttled sign-in page navigation, redirected, below).</strong>
           The two limiters answer different questions, so a request must satisfy both:
           <code>PartitionedRateLimiter.CreateChained</code> over a per-client-IP fixed window and a single-partition concurrency
-          limiter (<code>MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs:233-237</code>). The per-IP partition key is
+          limiter (<code>MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs</code>). The per-IP partition key is
           the framework&#39;s shared client-address key, so an IPv6 client is one client across its /64 and an
-          IPv4-mapped address is unmapped (<code>:134-135</code>,
-          <code>MMCA.Common/Source/Build/RateLimiting/ClientAddressKey.cs:13-18,49-52,59-64</code>; v1.331.0,
-          <code>MMCA.Common/CHANGELOG.md:363</code>). The rejection status is 429 (<code>:214</code>), and a fixed-window rejection also
-          carries a <code>Retry-After</code> header in whole seconds (v1.252.0, <code>MMCA.Common/CHANGELOG.md:1949</code>), rounded up,
+          IPv4-mapped address is unmapped (<code>MMCA.Common/Source/Build/RateLimiting/ClientAddressKey.cs</code>; v1.331.0, <code>MMCA.Common/CHANGELOG.md</code>). The rejection status is 429, and a fixed-window rejection also
+          carries a <code>Retry-After</code> header in whole seconds (v1.252.0, <code>MMCA.Common/CHANGELOG.md</code>), rounded up,
           stating the time left in the current window rather than the whole window, because each partition is a
-          <code>RemainingWindowFixedWindowRateLimiter</code> rather than the framework&#39;s fixed-window partition (<code>:143-154</code>;
-          v1.267.0, <code>MMCA.Common/CHANGELOG.md:1713</code>). A concurrency rejection has no hint and sends none. The header
+          <code>RemainingWindowFixedWindowRateLimiter</code> rather than the framework&#39;s fixed-window partition (v1.267.0, <code>MMCA.Common/CHANGELOG.md</code>). A concurrency rejection has no hint and sends none. The header
           is written by the shared <code>RetryAfterRejection</code> wrapper
-          (<code>MMCA.Common/Source/Build/RateLimiting/RetryAfterRejection.cs:39-49,51-78</code>, header write at <code>:64-67</code>), wired at <code>:215</code>. The same
+          (<code>MMCA.Common/Source/Build/RateLimiting/RetryAfterRejection.cs</code>, header write), wired. The same
           wrapper carries one exception to the 429: a refused top-level browser GET navigation to an external
           sign-in route (any path with an <code>/auth/oauth</code> segment, so the same-origin proxy prefix included, judged by
           the Fetch Metadata headers and else by an HTML <code>Accept</code>) is redirected to <code>/login?error=oauth_throttled</code>
-          (prefixed by <code>OAuth:UIBaseUrl</code> when that key is configured, else relative to the refusing host; <code>:36</code>)
+          (prefixed by <code>OAuth:UIBaseUrl</code> when that key is configured, else relative to the refusing host)
           with <code>Cache-Control: no-store</code>, so a browser never shows a bare 429 page; fetches and every other path keep
-          the 429 (<code>RetryAfterRejection.cs:69-75,89-126,128-132</code>; v1.339.0, <code>MMCA.Common/CHANGELOG.md:170</code>). The
+          the 429 (<code>RetryAfterRejection.cs</code>; v1.339.0, <code>MMCA.Common/CHANGELOG.md</code>). The
           concurrency half queues nothing (<code>QueueLimit = 0</code>), so a saturated host sheds load instead of growing
-          latency (<code>:179-184</code>, rationale at <code>MMCA.Common.UI.Web/Hardening/UiRateLimitingSettings.cs:65-75</code>).
+          latency (rationale at <code>MMCA.Common.UI.Web/Hardening/UiRateLimitingSettings.cs</code>).
           The Blazor circuit transport (<code>/_blazor</code>: negotiate, the circuit WebSocket and its long-polling fallback) is
           the one path held to the per-IP window alone: a circuit WebSocket would hold a concurrency permit for the
           circuit&#39;s whole lifetime and starve page loads, so the concurrency half gives that prefix the no-limiter
           partition and open circuits are bounded by <code>MaxActiveCircuits</code> instead
-          (<code>MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs:38-44,157-185</code>).</p>
+          (<code>MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs</code>).</p>
           </li>
           <li><p><strong>Exemptions are what keep the limiter off the first real visitor rather than off the attacker.</strong> Health and
           liveness probes are exempt, because throttling them turns a traffic spike into a failed probe and a container
           restart; so are the two framework asset roots (<code>/_framework</code>, <code>/_content</code>), matched on whole segments
-          (<code>MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs:46-58</code>, the match at <code>:80-82</code>). Beyond those
+          (<code>MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs</code>, the match). Beyond those
           prefixes, a request is exempt only when the endpoint routing selected for it is a real static asset mapped by
           <code>MapStaticAssets</code>, read from its <code>StaticAssetDescriptor</code> metadata, since a single page load pulls dozens of
-          them and each is served with an ETag for almost nothing (<code>:84-106</code>). A file extension alone exempts nothing:
+          them and each is served with an ETag for almost nothing. A file extension alone exempts nothing:
           a path such as <code>/missing.png</code> that maps to no static asset renders the not-found page and is counted like any
-          page route (<code>:68-70</code>), and proxied API traffic is counted whatever its last segment looks like. The default
+          page route, and proxied API traffic is counted whatever its last segment looks like. The default
           exempt list also carries <code>/hubs</code>, mirroring the Gateway&#39;s own bypass list, so a host that ever fronts a
-          SignalR hub on this origin is covered by declaration rather than by accident (<code>:50-53,58</code>), and the same hub
-          traffic arriving through the proxy is exempt at <code>{SameOriginApiProxy:PathPrefix}/hubs</code> (<code>:53-56,82</code>), with
-          the prefix read through the proxy&#39;s own options so the limiter and the proxy cannot disagree (<code>:223-229</code>;
-          v1.232.0, <code>MMCA.Common/CHANGELOG.md:2365</code>). Because these are the kit&#39;s defaults, both hosts exempt
+          SignalR hub on this origin is covered by declaration rather than by accident, and the same hub
+          traffic arriving through the proxy is exempt at <code>{SameOriginApiProxy:PathPrefix}/hubs</code>, with
+          the prefix read through the proxy&#39;s own options so the limiter and the proxy cannot disagree (v1.232.0, <code>MMCA.Common/CHANGELOG.md</code>). Because these are the kit&#39;s defaults, both hosts exempt
           them. <code>/_blazor</code> deliberately has no exemption from the per-IP window, because the negotiate endpoint is
           exactly what opens a circuit; it is kept out of the concurrency ceiling only, as above
-          (<code>MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs:71-74</code>). An unresolvable client IP <strong>fails open</strong>
+          (<code>MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs</code>). An unresolvable client IP <strong>fails open</strong>
           rather than collapsing every unattributable request into one shared bucket, which would throttle an
-          in-process <code>TestServer</code> to a standstill (<code>:136-141</code>).</p>
+          in-process <code>TestServer</code> to a standstill.</p>
           </li>
           <li><p><strong>Forwarded headers come first, with one framework posture shared by every host.</strong> The composed UI pipeline
           opens with <code>UseCommonUiForwardedHeaders()</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:189</code>), and both UI
-          hosts run that pipeline (<code>MMCA.ADC.UI.Web/Program.cs:120,122</code>, <code>MMCA.Store.UI.Web/Program.cs:86</code>). The method
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs</code>), and both UI
+          hosts run that pipeline (<code>MMCA.ADC.UI.Web/Program.cs</code>, <code>MMCA.Store.UI.Web/Program.cs</code>). The method
           is defined in <code>MMCA.Common.API</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/CommonForwardedHeadersExtensions.cs:24-25</code>, shipped in
-          v1.211.0, <code>MMCA.Common/CHANGELOG.md:2905-2906</code>). It applies <code>CommonForwardedHeaders.Create()</code>: <code>X-Forwarded-For</code>,
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/CommonForwardedHeadersExtensions.cs</code>, shipped in
+          v1.211.0, <code>MMCA.Common/CHANGELOG.md</code>). It applies <code>CommonForwardedHeaders.Create()</code>: <code>X-Forwarded-For</code>,
           <code>X-Forwarded-Proto</code> and <code>X-Forwarded-Host</code> by default, with the known-proxy and known-network allow-lists
           cleared because cloud ingress reaches the container from addresses in neither default list
-          (<code>.../MMCA.Common.API/Startup/CommonForwardedHeaders.cs:14-20,33-34,42-53</code>). The service pipeline&#39;s
+          (<code>.../MMCA.Common.API/Startup/CommonForwardedHeaders.cs</code>). The service pipeline&#39;s
           <code>ForwardedHeaders</code> step builds its options from the same factory
-          (<code>.../MMCA.Common.API/Startup/Pipeline/MiddlewarePipelineBuilder.cs:50-55</code>), and the Gateway package keeps its
-          own dependency-free copy of the same values (<code>CommonForwardedHeaders.cs:23-25</code>,
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Gateway/ForwardedHeadersExtensions.cs:55-66</code>), so all three hosts
+          (<code>.../MMCA.Common.API/Startup/Pipeline/MiddlewarePipelineBuilder.cs</code>), and the Gateway package keeps its
+          own dependency-free copy of the same values (<code>CommonForwardedHeaders.cs</code>, <code>MMCA.Common/Source/Hosting/MMCA.Common.Gateway/ForwardedHeadersExtensions.cs</code>), so all three hosts
           read the scheme, host and client address the same way. That ordering is what makes the partition key below
           the caller&#39;s IP rather than the ingress&#39;s.</p>
           </li>
-          <li><p><strong>Both limiters go in after forwarded headers and before request localization, antiforgery and the
-          component endpoints that open a circuit or render a page.</strong> Neither host calls the kit directly: both
-          register through the composed <code>builder.AddMmcaBlazorWebHost(...)</code> (<code>MMCA.ADC.UI.Web/Program.cs:27</code>,
-          <code>MMCA.Store.UI.Web/Program.cs:30</code>) and build their pipeline through <code>app.UseMmcaBlazorWebPipeline(...)</code>
-          (<code>MMCA.ADC.UI.Web/Program.cs:120,122</code>, <code>MMCA.Store.UI.Web/Program.cs:86</code>), shipped in v1.289.0
-          (<code>MMCA.Common/CHANGELOG.md:1339</code>). The registration half calls <code>AddUiRateLimiting</code>
-          (<code>MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:96</code>), and the pipeline runs, in a fixed order,
-          forwarded headers and security headers (<code>:189-190</code>), response compression outside Development
-          (<code>:197-200</code>), <code>UseUiRateLimiting()</code> (<code>:202</code>), then outside Development
-          <code>UseExceptionHandler</code> (<code>:208-211</code>; in Development the head&#39;s optional <code>DevelopmentPipeline</code> callback runs
-          in its place, <code>:204-207</code>, and ADC&#39;s net11.0 head passes none, <code>MMCA.ADC.UI.Web/Program.cs:117-120</code>),
-          <code>UseStatusCodePagesWithReExecute(&quot;/not-found&quot;)</code> (<code>:213</code>), <code>MapDefaultEndpoints</code> (<code>:214</code>),
-          <code>UseHttpsRedirection</code> (<code>:215</code>), request localization (<code>:216</code>), the authenticated no-store header, the
-          cookie session refresh, authentication and authorization (<code>:217-220</code>), and antiforgery after them
-          (<code>:224</code>), because an antiforgery token is bound to the signed-in user (<code>:222-223</code>). The limiter
-          therefore sits ahead of the exception handler and the status-code re-execute in both hosts, so a throttled
-          request answers 429 without re-rendering a page (rationale at <code>:170-172</code>); a throttled sign-in page
-          navigation answers the redirect described above instead. The circuit ceiling is registered
-          beside it, with the retention half applied to <code>AddInteractiveServerComponents</code> from the same section so the
-          two numbers cannot drift apart (<code>RetentionFrom</code> at <code>:92</code>, <code>AddBoundedBlazorCircuits()</code> at <code>:95</code>, both through
-          <code>MMCA.Common.UI.Web/Hardening/BlazorCircuitLimitExtensions.cs:28-41,51-61</code>).</p>
+          <li><p><strong>Both limiters go in after forwarded headers and before request localization, antiforgery and the component
+          endpoints that open a circuit or render a page.</strong> Neither host calls the kit directly: both register through
+          the composed <code>builder.AddMmcaBlazorWebHost(...)</code> (<code>MMCA.ADC.UI.Web/Program.cs</code>,
+          <code>MMCA.Store.UI.Web/Program.cs</code>) and build their pipeline through <code>app.UseMmcaBlazorWebPipeline(...)</code>
+          (<code>MMCA.ADC.UI.Web/Program.cs</code>, <code>MMCA.Store.UI.Web/Program.cs</code>), shipped in v1.289.0
+          (<code>MMCA.Common/CHANGELOG.md</code>). The registration half calls <code>AddUiRateLimiting</code>
+          (<code>MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs</code>), and the pipeline runs, in a fixed order,
+          forwarded headers and security headers, response compression outside Development, <code>UseUiRateLimiting()</code>,
+          then outside Development <code>UseExceptionHandler</code> (in Development the head&#39;s optional <code>DevelopmentPipeline</code>
+          callback runs in its place, and ADC&#39;s net11.0 head passes none, <code>MMCA.ADC.UI.Web/Program.cs</code>),
+          <code>UseStatusCodePagesWithReExecute(&quot;/not-found&quot;)</code>, <code>MapDefaultEndpoints</code>, <code>UseHttpsRedirection</code>, request
+          localization, the authenticated no-store header, the cookie session refresh, authentication and
+          authorization, and antiforgery after them, because an antiforgery token is bound to the signed-in user. The
+          limiter therefore sits ahead of the exception handler and the status-code re-execute in both hosts, so a
+          throttled request answers 429 without re-rendering a page; a throttled sign-in page navigation answers the
+          redirect described above instead. The circuit ceiling is registered beside it, with the retention half
+          applied to <code>AddInteractiveServerComponents</code> from the same section so the two numbers cannot drift apart
+          (<code>RetentionFrom</code>, <code>AddBoundedBlazorCircuits()</code>, both through
+          <code>MMCA.Common.UI.Web/Hardening/BlazorCircuitLimitExtensions.cs</code>).</p>
           </li>
           <li><p><strong>One framework kit, consumed by both hosts, with the same section names and the same shape.</strong> The kit
-          ships in <code>MMCA.Common.UI.Web</code> from v1.206.0 (<code>MMCA.Common/CHANGELOG.md:3143-3155</code>) and binds
-          <code>UiRateLimiting</code> (<code>MMCA.Common.UI.Web/Hardening/UiRateLimitingSettings.cs:37</code>) and <code>BlazorCircuitLimits</code>
-          (<code>MMCA.Common.UI.Web/Hardening/BlazorCircuitLimitSettings.cs:20</code>). It ships the limiter <strong>enabled</strong> by
+          ships in <code>MMCA.Common.UI.Web</code> from v1.206.0 (<code>MMCA.Common/CHANGELOG.md</code>) and binds
+          <code>UiRateLimiting</code> (<code>MMCA.Common.UI.Web/Hardening/UiRateLimitingSettings.cs</code>) and <code>BlazorCircuitLimits</code>
+          (<code>MMCA.Common.UI.Web/Hardening/BlazorCircuitLimitSettings.cs</code>). It ships the limiter <strong>enabled</strong> by
           default with one escape hatch for a load or capacity proof driven from a single runner IP
-          (<code>UiRateLimitingSettings.cs:39-44</code>; the early return that honours it at
-          <code>UiRateLimitingExtensions.cs:218-221</code>), and defaults <code>MaxActiveCircuits = 200</code>
-          (<code>BlazorCircuitLimitSettings.cs:38</code>) and <code>GlobalConcurrencyLimit = 200</code> (<code>UiRateLimitingSettings.cs:77</code>).
+          (<code>UiRateLimitingSettings.cs</code>; the early return that honours it at
+          <code>UiRateLimitingExtensions.cs</code>), and defaults <code>MaxActiveCircuits = 200</code>
+          (<code>BlazorCircuitLimitSettings.cs</code>) and <code>GlobalConcurrencyLimit = 200</code> (<code>UiRateLimitingSettings.cs</code>).
           The kit is deliberately separate from the Gateway&#39;s limiter even though it is shaped like it, <strong>because
           that limiter, <code>AddGatewayRateLimiting</code> in <code>MMCA.Common.Aspire</code>&#39;s <code>MMCA.Common.Aspire.Gateway</code> namespace, is
-          written for a reverse-proxy gateway and a UI host is not a reverse proxy</strong> (<code>UiRateLimitingSettings.cs:18-25</code>,
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayRateLimitingExtensions.cs:352</code>).</p>
+          written for a reverse-proxy gateway and a UI host is not a reverse proxy</strong> (<code>UiRateLimitingSettings.cs</code>, <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayRateLimitingExtensions.cs</code>).</p>
           </li>
           <li><p><strong>The two hosts tune the kit differently through configuration, and the tuning is the point.</strong> The kit&#39;s
           per-IP window defaults to <strong>300 per minute</strong>, set well above a single visitor because an office or
           mobile-carrier NAT presents many visitors as one IP, and its documentation tells a host whose audience sits
-          behind one address to raise it (<code>MMCA.Common.UI.Web/Hardening/UiRateLimitingSettings.cs:46-59</code>, window at
-          <code>:61-63</code>). Store keeps 300 (<code>MMCA.Store.UI.Web/appsettings.json:38</code>). ADC sets <strong>1200 per minute</strong>, four
+          behind one address to raise it (<code>MMCA.Common.UI.Web/Hardening/UiRateLimitingSettings.cs</code>, window). Store keeps 300 (<code>MMCA.Store.UI.Web/appsettings.json</code>). ADC sets <strong>1200 per minute</strong>, four
           times the storefront&#39;s, because on conference day the attendees are physically in one venue behind one NAT
-          and present to this limiter as a SINGLE client IP (<code>MMCA.ADC.UI.Web/appsettings.json:15-21</code>, restated at
-          <code>MMCA.ADC.UI.Web/Program.cs:69-71</code>). A conference-day deployment widens it again: the <code>conferenceMode</code>
+          and present to this limiter as a SINGLE client IP (<code>MMCA.ADC.UI.Web/appsettings.json</code>, restated at
+          <code>MMCA.ADC.UI.Web/Program.cs</code>). A conference-day deployment widens it again: the <code>conferenceMode</code>
           parameter overrides the window to <strong>12000 per minute per replica</strong> through the environment
-          (<code>MMCA.ADC/infra/main.bicep:3772</code>). Every value is also written out explicitly in each host&#39;s
+          (<code>MMCA.ADC/infra/main.bicep</code>). Every value is also written out explicitly in each host&#39;s
           <code>appsettings.json</code>, so the deployed posture is stated rather than inherited
-          (<code>MMCA.ADC.UI.Web/appsettings.json:19-24,28-32</code>, <code>MMCA.Store.UI.Web/appsettings.json:36-41,51-55</code>).</p>
+          (<code>MMCA.ADC.UI.Web/appsettings.json</code>, <code>MMCA.Store.UI.Web/appsettings.json</code>).</p>
           </li>
           </ul>
           <h2 id="rationale">Rationale</h2>
@@ -473,75 +462,69 @@
           <li><strong>A separate origin is a separate edge.</strong> The Gateway cannot defend a hostname it never receives a request
           for, so the choice was between routing the UI through the Gateway and letting the UI carry its own limiter.
           The host carries it, which leaves the browser&#39;s front door as the direct origin it already is
-          (<code>MMCA.Common.UI.Web/Hardening/UiRateLimitingSettings.cs:11-16</code>).</li>
+          (<code>MMCA.Common.UI.Web/Hardening/UiRateLimitingSettings.cs</code>).</li>
           <li><strong>A circuit is resident state, so it needs a count and not a rate.</strong> The rate limiter and the circuit ceiling
           bound different resources, and each leaves the other&#39;s failure mode open: this is why both exist rather than
-          one (<code>MMCA.Common.UI.Web/Hardening/BlazorCircuitLimitSettings.cs:9-16</code>).</li>
+          one (<code>MMCA.Common.UI.Web/Hardening/BlazorCircuitLimitSettings.cs</code>).</li>
           <li><strong><code>CircuitHandler</code> is the documented extension point that sees a circuit open and close</strong>, which is why the
           count lives there rather than in middleware or in <code>CircuitOptions</code>
-          (<code>MMCA.Common.UI.Web/Hardening/BoundedCircuitHandler.cs:20-21</code>).</li>
+          (<code>MMCA.Common.UI.Web/Hardening/BoundedCircuitHandler.cs</code>).</li>
           <li><strong>Throwing is the framework&#39;s own refusal vocabulary here.</strong> The client sees the standard Blazor reconnect UI
           rather than a crashed page, and the count is decremented before the throw so a refusal never leaks a permit
-          (<code>MMCA.Common.UI.Web/Hardening/BoundedCircuitHandler.cs:27-29,70-80</code>).</li>
+          (<code>MMCA.Common.UI.Web/Hardening/BoundedCircuitHandler.cs</code>).</li>
           <li><strong>The ceilings are abuse ceilings, not capacity plans.</strong> 200 active circuits per replica is derived from the
           container the host runs in (0.25 vCPU / 0.5 GiB, roughly 300 MiB left for circuit state against a MudBlazor
           render tree of a few hundred kilobytes up to about a megabyte), and it sits far above real demand because
-          Interactive Auto moves a returning session to the WebAssembly runtime after the first render. The instruction
-          that follows from that framing is written next to the number: raise it only together with the container&#39;s
-          memory (<code>MMCA.Common.UI.Web/Hardening/BlazorCircuitLimitSettings.cs:26-38</code>). ADC&#39;s busiest measured
-          conference day peaked near 67 concurrent users, and its UI container scales between one and two replicas
-          by default and runs a fixed four under <code>conferenceMode</code> (the floor is raised to the ceiling), which also
-          doubles the container to 0.5 vCPU / 1 GiB (<code>MMCA.ADC.UI.Web/appsettings.json:25-27</code>,
-          <code>MMCA.ADC/infra/main.bicep:3809-3810</code> defined at <code>:244-245</code>, resources at <code>:3717</code> defined at <code>:234</code>, the
-          <code>uiApp</code> container app at <code>:3681</code>).</li>
+          Interactive Auto moves a returning session to the WebAssembly runtime after the first render. The
+          instruction that follows from that framing is written next to the number: raise it only together with the
+          container&#39;s memory (<code>MMCA.Common.UI.Web/Hardening/BlazorCircuitLimitSettings.cs</code>). ADC&#39;s busiest measured
+          conference day peaked near 67 concurrent users, and its UI container scales between one and two replicas by
+          default and runs a fixed four under <code>conferenceMode</code> (the floor is raised to the ceiling), which also
+          doubles the container to 0.5 vCPU / 1 GiB (<code>MMCA.ADC.UI.Web/appsettings.json</code>, <code>MMCA.ADC/infra/main.bicep</code>,
+          the <code>uiApp</code> container app).</li>
           <li><strong>Binding is validated at startup, and the hot path does not pay for it.</strong> Both sections go through
           <code>ValidateDataAnnotations().ValidateOnStart()</code>, and the limiter then closes over the already-bound instance
           rather than resolving <code>IOptions</code> on every request, precisely because an out-of-range value has already failed
-          the start-up validation (<code>MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs:201-210</code>,
-          <code>MMCA.Common.UI.Web/Hardening/BlazorCircuitLimitExtensions.cs:55-58</code>).</li>
+          the start-up validation (<code>MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs</code>, <code>MMCA.Common.UI.Web/Hardening/BlazorCircuitLimitExtensions.cs</code>).</li>
           </ul>
           <h2 id="trade-offs">Trade-offs</h2>
           <ul>
           <li><strong>Both ceilings are per replica, in memory.</strong> The effective allowance is the configured number multiplied by
-          the replica count (two at most for ADC&#39;s UI by default, a fixed four under <code>conferenceMode</code>,
-          <code>MMCA.ADC/infra/main.bicep:245,3809-3810</code>), so two replicas carry an abuse ceiling of 400 circuits and four carry 800,
+          the replica count (two at most for ADC&#39;s UI by default, a fixed four under <code>conferenceMode</code>, <code>MMCA.ADC/infra/main.bicep</code>), so two replicas carry an abuse ceiling of 400 circuits and four carry 800,
           against a real peak of well under 100. That is the same trade the Gateway edge limiter&#39;s settings document
           and is accepted for the same reason: an edge limiter has to answer in microseconds on every request, and a
           shared counter would put a network round trip in front of the whole site
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayRateLimitingSettings.cs:16-19</code>,
-          <code>MMCA.Common.UI.Web/Hardening/UiRateLimitingSettings.cs:27-31</code>,
-          <code>MMCA.Common.UI.Web/Hardening/BlazorCircuitLimitSettings.cs:23-27</code>).</li>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayRateLimitingSettings.cs</code>, <code>MMCA.Common.UI.Web/Hardening/UiRateLimitingSettings.cs</code>, <code>MMCA.Common.UI.Web/Hardening/BlazorCircuitLimitSettings.cs</code>).</li>
           <li><strong>One kit moves both hosts at once.</strong> Because the limiter, the circuit ceiling and the forwarded-header
           posture are framework code, a behaviour change reaches both UI hosts together at the lockstep version bump
           (ADR-016). Both hosts also run the same composed pipeline, so the limiter&#39;s placement is framework code too
-          (<code>MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:185-234</code>), and the per-host differences are
+          (<code>MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs</code>), and the per-host differences are
           configuration values plus the head-specific callbacks the pipeline accepts. The cost is the other side of
           the same coin: a host that needs a different shape, not just a different number, has no local copy to bend
           and must change the framework.</li>
           <li><strong>A refusal is an exception on a framework contract</strong>, so the diagnostic is a Warning log rather than a typed
           result a caller can branch on, and the user-facing signal is the standard Blazor reconnect UI rather than a
-          message the app controls (<code>MMCA.Common.UI.Web/Hardening/BoundedCircuitHandler.cs:24-29,111-114</code>).</li>
+          message the app controls (<code>MMCA.Common.UI.Web/Hardening/BoundedCircuitHandler.cs</code>).</li>
           <li><strong>Fail-open on an unresolvable client IP is a deliberate hole.</strong> A caller the host cannot attribute takes the
           no-limiter partition, which is the right call for an in-process <code>TestServer</code> and is a gap if anything else ever
-          reaches this host without a remote address (<code>MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs:136-141</code>).</li>
+          reaches this host without a remote address (<code>MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs</code>).</li>
           <li><strong>The static-asset exemption depends on endpoint routing running first.</strong> A static asset is told apart from
           a page route by the endpoint routing selected, not by the shape of the path, which a <code>WebApplication</code>
           resolves ahead of the whole user pipeline because it inserts <code>UseRouting</code> first; only a path in the
           static-asset manifest qualifies, so a dotted page route or a missing file is counted
-          (<code>MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs:92-106</code>). A host that composed its pipeline
-          without that implicit routing step would lose the <code>StaticAssetDescriptor</code> exemption (<code>:105</code>) for every
+          (<code>MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs</code>). A host that composed its pipeline
+          without that implicit routing step would lose the <code>StaticAssetDescriptor</code> exemption for every
           manifest asset outside the exempt prefixes; assets under <code>/_framework</code> and <code>/_content</code> stay exempt by
-          prefix whatever routing does (<code>:58,80-82,104</code>).</li>
+          prefix whatever routing does.</li>
           <li><strong>A per-IP window is the wrong shape for a venue, and is widened rather than replaced.</strong> ADC&#39;s fourfold
           default widening buys a margin over one NAT&#39;d venue at the cost of letting a single scripted client burn four
           times as many requests before it is shed, and the conference-day override to 12000 per minute makes that forty
-          times the storefront&#39;s window for the day (<code>MMCA.ADC.UI.Web/appsettings.json:15-21</code>,
-          <code>MMCA.ADC/infra/main.bicep:3772</code>, <code>MMCA.Common.UI.Web/Hardening/UiRateLimitingSettings.cs:53-56</code>).</li>
+          times the storefront&#39;s window for the day (<code>MMCA.ADC.UI.Web/appsettings.json</code>, <code>MMCA.ADC/infra/main.bicep</code>, <code>MMCA.Common.UI.Web/Hardening/UiRateLimitingSettings.cs</code>).</li>
           </ul>
           <h2 id="revision-2026-09-25-one-framework-kit-one-forwarded-header-posture">Revision (2026-09-25): one framework kit, one forwarded-header posture</h2>
           <p>The hardening kit this record decides now lives once, in <code>MMCA.Common.UI.Web/Hardening/</code>, first shipped in
-          v1.206.0 (<code>MMCA.Common/CHANGELOG.md:270-282</code>). ADC and Store each import it
-          (<code>MMCA.ADC.UI.Web/Program.cs:31</code>, <code>MMCA.Store.UI.Web/Program.cs:23</code>) and carry no <code>Hardening/</code> folder of their
+          v1.206.0 (<code>MMCA.Common/CHANGELOG.md</code>). ADC and Store each import it
+          (<code>MMCA.ADC.UI.Web/Program.cs</code>, <code>MMCA.Store.UI.Web/Program.cs</code>) and carry no <code>Hardening/</code> folder of their
           own, so the settings, the handler and the limiter are one implementation and the hosts differ only in the
           configuration values recorded above. Two facts moved with it. The <code>/hubs</code> exemption became the kit&#39;s default
           and so applies to both hosts rather than to ADC alone. And both hosts now adopt forwarded headers through
@@ -550,16 +533,15 @@
           and Proto only. Every anchor in this record was repointed to the framework files and to the hosts&#39; current
           call sites.</p>
           <h2 id="revision-2026-10-01-the-circuit-transport-and-the-circuit-count">Revision (2026-10-01): the circuit transport and the circuit count</h2>
-          <p>Two behaviours of the kit changed in v1.213.0 (<code>MMCA.Common/CHANGELOG.md:82,145,148</code>), and the Decision above
+          <p>Two behaviours of the kit changed in v1.213.0 (<code>MMCA.Common/CHANGELOG.md</code>), and the Decision above
           now states both. First, the chained limiter no longer applies the replica-wide concurrency ceiling to the Blazor
           circuit transport: a circuit WebSocket held its concurrency permit for the circuit&#39;s whole lifetime, so open
           circuits could starve page loads of permits. <code>/_blazor</code> now takes the no-limiter partition of the concurrency
           half while staying inside the per-IP window, and open circuits are bounded by <code>MaxActiveCircuits</code> alone
-          (<code>MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs:33-39,132-147</code>,
-          <code>MMCA.Common.UI.Web/Hardening/UiRateLimitingSettings.cs:64-76</code>). Second, <code>BoundedCircuitHandler</code> tracks the
+          (<code>MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs</code>, <code>MMCA.Common.UI.Web/Hardening/UiRateLimitingSettings.cs</code>). Second, <code>BoundedCircuitHandler</code> tracks the
           circuits it admitted and releases a permit only when one of those closes, because the framework also runs the
           close callback for a refused circuit, which used to release a permit another circuit held
-          (<code>MMCA.Common.UI.Web/Hardening/BoundedCircuitHandler.cs:32-39,47,83,92-98</code>). The rest of the decision and its
+          (<code>MMCA.Common.UI.Web/Hardening/BoundedCircuitHandler.cs</code>). The rest of the decision and its
           rationale stand. The <code>UiRateLimitingExtensions.cs</code>, <code>BoundedCircuitHandler.cs</code>, <code>UiRateLimitingSettings.cs</code>,
           Store <code>appsettings.json</code>, CHANGELOG and <code>main.bicep</code> citations in the Context, Decision, Rationale and Trade-offs sections were refreshed to current
           lines.</p>
@@ -567,274 +549,167 @@
           <ul>
           <li>The extension-bearing-path exemption now applies only outside the same-origin API proxy prefix, and proxied
           hub traffic is exempt at <code>{SameOriginApiProxy:PathPrefix}/hubs</code> rather than at a literal path, both since
-          v1.232.0 (<code>MMCA.Common/CHANGELOG.md:37</code>, <code>MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs:82-94</code>),
-          which both consumers pin (<code>MMCA.ADC/Directory.Packages.props:137</code>, <code>MMCA.Store/Directory.Packages.props:24</code>).
+          v1.232.0 (<code>MMCA.Common/CHANGELOG.md</code>, <code>MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs</code>),
+          which both consumers pin (<code>MMCA.ADC/Directory.Packages.props</code>, <code>MMCA.Store/Directory.Packages.props</code>).
           The Decision exemptions bullet and the Trade-offs heuristic bullet now say so.</li>
           <li>ADC&#39;s two-replica, 0.25 vCPU / 0.5 GiB and 1200-per-minute figures are the default deployment only: under
           <code>conferenceMode</code> the UI container runs up to four replicas at 0.5 vCPU / 1 GiB and the per-IP window is
-          12000 per minute per replica (<code>MMCA.ADC/infra/main.bicep:182,191,2603-2606</code>). Context, Decision, Rationale and
+          12000 per minute per replica (<code>MMCA.ADC/infra/main.bicep</code>). Context, Decision, Rationale and
           Trade-offs now state both postures.</li>
-          <li>The v1.213.0 entries the 2026-10-01 Revision cites now sit at <code>MMCA.Common/CHANGELOG.md:423,486,489</code>, and the
-          v1.206.0 kit entry the 2026-09-25 Revision cites at <code>MMCA.Common/CHANGELOG.md:815-827</code>.</li>
+          <li>The v1.213.0 entries the 2026-10-01 Revision cites now sit at <code>MMCA.Common/CHANGELOG.md</code>, and the
+          v1.206.0 kit entry the 2026-09-25 Revision cites at <code>MMCA.Common/CHANGELOG.md</code>.</li>
           <li>Every <code>path:line</code> anchor in the live sections was re-verified against current source and repointed.</li>
           </ul>
           <h2 id="revision-2026-10-07">Revision (2026-10-07)</h2>
-          <p>Re-verified against current source. The three layers, their defaults, the <code>/_blazor</code> carve-out, the proxy-prefix
-          exemption rules and both hosts&#39; configuration are unchanged, and both consumers pin <code>MMCA.Common.UI.Web</code> 1.233.0
-          (<code>MMCA.ADC/Directory.Packages.props:129</code>, <code>MMCA.Store/Directory.Packages.props:20</code>). Two statements moved
-          (items 1 and 2), and anchors were re-pointed (item 3).</p>
+          <p>Re-verified against current source. The three layers, their defaults, the <code>/_blazor</code> carve-out, the
+          proxy-prefix exemption rules and both hosts&#39; configuration are unchanged, and both consumers pin
+          <code>MMCA.Common.UI.Web</code> 1.233.0 (<code>MMCA.ADC/Directory.Packages.props</code>, <code>MMCA.Store/Directory.Packages.props</code>). Two
+          statements moved (items 1 and 2).</p>
           <ol>
           <li>Under <code>conferenceMode</code> ADC&#39;s UI container does not scale up to four replicas: its floor is raised to the
-          ceiling, so it runs a fixed four (<code>MMCA.ADC/infra/main.bicep:2691-2692</code>, ceiling defined at <code>:192</code>). By
-          default it scales between one and two (<code>:191-192</code>). The Rationale and Trade-offs now say so.</li>
+          ceiling, so it runs a fixed four (<code>MMCA.ADC/infra/main.bicep</code>, ceiling defined). By
+          default it scales between one and two. The Rationale and Trade-offs now say so.</li>
           <li>The UI hosts do not join the <a href="079-shared-http-middleware-pipeline.html">ADR-079</a> pipeline: that record scopes
           itself to REST and gRPC service hosts, and the UI hosts hand-compose their own, reusing two of its pieces
-          through public methods: the forwarded-headers posture (<code>MMCA.ADC.UI.Web/Program.cs:210</code>,
-          <code>MMCA.Store.UI.Web/Program.cs:200</code>) and the request-localization half (<code>MMCA.ADC.UI.Web/Program.cs:238</code>,
-          <code>MMCA.Store.UI.Web/Program.cs:233</code>). <code>UseUiRateLimiting()</code> sits in the hand-composed pipeline
-          (<code>MMCA.ADC.UI.Web/Program.cs:221</code>). The Related entry now says so.</li>
-          <li>Anchors re-verified against current source: <code>MMCA.ADC/infra/main.bicep:2651-2654</code> (conference-day window,
-          value at <code>:2654</code>), <code>:2563</code> (<code>uiApp</code>), <code>:2599</code> (resources), <code>:2691-2692</code> (scale), <code>:191-192</code>;
-          <code>MMCA.ADC.UI.Web/Program.cs:139-141</code> (registration statement), <code>:146-147</code> (NAT restatement), <code>:148</code>
-          (<code>AddUiRateLimiting</code>), <code>:82</code> (<code>AddBoundedBlazorCircuits</code>), <code>:210</code> (<code>UseCommonUiForwardedHeaders</code>),
-          <code>:218-220</code> (use-site comment), <code>:221</code> (<code>UseUiRateLimiting</code>), <code>:75,139</code> (ADR-088 comments);
-          <code>MMCA.Common/CHANGELOG.md:62</code> (v1.232.0 proxy-prefix entry), <code>:602-605</code> (v1.211.0 forwarded headers),
-          <code>:840-852</code> (v1.206.0 kit).</li>
+          through public methods: the forwarded-headers posture (<code>MMCA.ADC.UI.Web/Program.cs</code>, <code>MMCA.Store.UI.Web/Program.cs</code>) and the request-localization half (<code>MMCA.ADC.UI.Web/Program.cs</code>, <code>MMCA.Store.UI.Web/Program.cs</code>). <code>UseUiRateLimiting()</code> sits in the hand-composed pipeline
+          (<code>MMCA.ADC.UI.Web/Program.cs</code>). The Related entry now says so.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-21">Revision (2026-10-21)</h2>
           <p>Re-verified against current source. The three layers, their defaults, both hosts&#39; configuration and ADC&#39;s
           <code>conferenceMode</code> posture (a fixed four UI replicas at 0.5 vCPU / 1 GiB, one to two at 0.25 vCPU / 0.5 GiB by
           default, and the 12000-per-minute window) are unchanged; both consumers now pin <code>MMCA.Common.UI.Web</code> 1.250.0
-          (<code>MMCA.ADC/Directory.Packages.props:128</code>, <code>MMCA.Store/Directory.Packages.props:20</code>). Only anchors moved.</p>
+          (<code>MMCA.ADC/Directory.Packages.props</code>, <code>MMCA.Store/Directory.Packages.props</code>).</p>
           <ol>
-          <li>Anchors re-verified against current source: <code>MMCA.ADC/infra/main.bicep:2810</code> (conference-day
-          <code>UiRateLimiting__PermitLimit</code> override, previously cited at <code>:2651-2654</code>, which now holds the Gateway&#39;s own
-          window), <code>:2719</code> (<code>uiApp</code>), <code>:2755</code> (resources, defined at <code>:182</code>), <code>:2847-2848</code> (UI scale, defined at
-          <code>:191-192</code>); <code>MMCA.Common/CHANGELOG.md:381</code> (v1.232.0 proxy-prefix and hub-exemption entry), <code>:921-924</code>
-          (v1.211.0 forwarded headers), <code>:1159-1168</code> (v1.206.0 kit).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-26">Revision (2026-10-26)</h2>
           <p>Re-verified against current source. The three layers, their defaults, the <code>/_blazor</code> carve-out, the
-          proxy-prefix exemption rules, both hosts&#39; configuration and ADC&#39;s <code>conferenceMode</code> posture are unchanged;
-          both consumers now pin <code>MMCA.Common.UI.Web</code> 1.260.0 (<code>MMCA.ADC/Directory.Packages.props:142</code>,
-          <code>MMCA.Store/Directory.Packages.props:25</code>); the cited UI host and framework source is unchanged between
-          v1.260.0 and v1.261.0, and the <code>MMCA.Common/CHANGELOG.md</code> lines below are those of the v1.261.0 CHANGELOG.
-          Two statements moved (items 1 and 2), and anchors were re-pointed (item 3). The Trade-offs bullet on one kit
-          moving both hosts now names the limiter placement as a per-host difference alongside configuration.</p>
+          proxy-prefix exemption rules, both hosts&#39; configuration and ADC&#39;s <code>conferenceMode</code> posture are unchanged; both
+          consumers now pin <code>MMCA.Common.UI.Web</code> 1.260.0 (<code>MMCA.ADC/Directory.Packages.props</code>,
+          <code>MMCA.Store/Directory.Packages.props</code>); the cited UI host and framework source is unchanged between v1.260.0
+          and v1.261.0. Two statements moved (items 1 and 2). The Trade-offs bullet on one kit moving both hosts now
+          names the limiter placement as a per-host difference alongside configuration.</p>
           <ol>
           <li>A rejection from the per-IP fixed window now carries a <code>Retry-After</code> header in whole seconds; a
           concurrency rejection has no retry hint and sends none
-          (<code>MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs:45-64</code>, wired at <code>:216</code>; v1.252.0,
-          <code>MMCA.Common/CHANGELOG.md:180</code>). The Decision&#39;s chained-limiter bullet now says so.</li>
+          (<code>MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs</code>, wired; v1.252.0, <code>MMCA.Common/CHANGELOG.md</code>). The Decision&#39;s chained-limiter bullet now says so.</li>
           <li>The two hosts do not place the limiter at the same point. ADC&#39;s <code>UseUiRateLimiting()</code> runs before
           <code>UseExceptionHandler</code>, <code>UseStatusCodePagesWithReExecute(&quot;/not-found&quot;)</code>, <code>MapDefaultEndpoints</code> and
-          <code>UseHttpsRedirection</code> (<code>MMCA.ADC.UI.Web/Program.cs:227</code>, those at <code>:236-240</code>); Store&#39;s runs after all four
-          (<code>MMCA.Store.UI.Web/Program.cs:219,227-229</code>, limiter at <code>:235</code>), so Store&#39;s status-code re-execute
+          <code>UseHttpsRedirection</code> (<code>MMCA.ADC.UI.Web/Program.cs</code>, those); Store&#39;s runs after all four
+          (<code>MMCA.Store.UI.Web/Program.cs</code>, limiter), so Store&#39;s status-code re-execute
           middleware wraps the limiter&#39;s 429. Both still sit after forwarded headers and before request localization
           and the component endpoints. The Decision&#39;s placement bullet now states both orders instead of one shared
           placement.</li>
-          <li>Anchors re-verified against current source:
-          <code>MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs:232-238</code> (chain), <code>:215</code> (429), <code>:180-185</code>
-          (<code>QueueLimit = 0</code>), <code>:37-43,158-186</code> (<code>/_blazor</code> transport), <code>:66-78,80-116</code> (exemptions), <code>:107</code>
-          (proxied hubs), <code>:113-115</code> (<code>/api/report.csv</code>), <code>:224-230</code> (proxy options), <code>:94-98</code> (<code>/_blazor</code> remark),
-          <code>:140-146</code> (fail open), <code>:202-211</code> (validation), <code>:219-222</code> (<code>Enabled</code> early return), <code>:86-98,104-116</code>
-          (extension heuristic); <code>MMCA.Common.UI.Web/Hardening/BlazorCircuitLimitSettings.cs:23-27</code> (per-replica
-          ceiling, previously cited at <code>:34-35</code>); <code>.../MMCA.Common.API/Startup/Pipeline/MiddlewarePipelineBuilder.cs:68</code>;
-          <code>MMCA.ADC.UI.Web/Program.cs:78</code> (<code>RetentionFrom</code>), <code>:81,145</code> (ADR-088 comments), <code>:88</code>
-          (<code>AddBoundedBlazorCircuits</code>), <code>:145-147</code> (registration statement), <code>:152-153</code> (NAT restatement), <code>:154</code>
-          (<code>AddUiRateLimiting</code>), <code>:216</code> (<code>UseCommonUiForwardedHeaders</code>), <code>:224-226</code> (use-site comment), <code>:227</code>
-          (<code>UseUiRateLimiting</code>), <code>:244</code> (request localization); <code>MMCA.Store.UI.Web/Program.cs:84</code> (<code>RetentionFrom</code>),
-          <code>:92</code> (<code>AddBoundedBlazorCircuits</code>), <code>:94-96</code> (registration statement, ADR-088 at <code>:94</code>), <code>:101</code>
-          (<code>AddUiRateLimiting</code>), <code>:206</code> (<code>UseCommonUiForwardedHeaders</code>), <code>:231-234</code> (use-site comment), <code>:235</code>
-          (<code>UseUiRateLimiting</code>), <code>:239</code> (request localization); <code>MMCA.ADC/infra/main.bicep:2846</code> (conference-day
-          window), <code>:2755</code> (<code>uiApp</code>), <code>:2791</code> (resources), <code>:2883-2884</code> (UI scale); <code>MMCA.Common/CHANGELOG.md:596</code>
-          (v1.232.0 proxy-prefix and hub-exemption entry), <code>:1136-1139</code> (v1.211.0 forwarded headers), <code>:1374-1386</code>
-          (v1.206.0 kit).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-28">Revision (2026-10-28)</h2>
           <p>Re-verified against current source. The three layers, their defaults, the <code>/_blazor</code> carve-out, the
           proxy-prefix exemption rules, both hosts&#39; configuration values, both hosts&#39; limiter placement (before the
           error-handling middleware in ADC, after it in Store) and ADC&#39;s <code>conferenceMode</code> posture are unchanged; both
-          consumers now pin <code>MMCA.Common.UI.Web</code> 1.265.1 (<code>MMCA.ADC/Directory.Packages.props:142</code>,
-          <code>MMCA.Store/Directory.Packages.props:25</code>), and no commit since v1.260.0 touches the cited <code>Hardening/</code> kit
-          or forwarded-headers files, so the framework anchors stand. Only host, infrastructure and CHANGELOG anchors
-          moved.</p>
+          consumers now pin <code>MMCA.Common.UI.Web</code> 1.265.1 (<code>MMCA.ADC/Directory.Packages.props</code>,
+          <code>MMCA.Store/Directory.Packages.props</code>), and no commit since v1.260.0 touches the cited <code>Hardening/</code> kit or
+          forwarded-headers files.</p>
           <ol>
-          <li>Anchors re-verified against current source: <code>MMCA.Store.UI.Web/appsettings.json:35-40</code> (<code>UiRateLimiting</code>,
-          <code>PermitLimit</code> at <code>:37</code>), <code>:50-54</code> (<code>BlazorCircuitLimits</code>, retained at <code>:52</code>, retention at <code>:53</code>);
-          <code>MMCA.ADC.UI.Web/Program.cs:79</code> (<code>RetentionFrom</code>), <code>:82,146</code> (ADR-088 comments), <code>:89</code>
-          (<code>AddBoundedBlazorCircuits</code>), <code>:146-148</code> (registration statement), <code>:153-154</code> (NAT restatement), <code>:155</code>
-          (<code>AddUiRateLimiting</code>), <code>:217</code> (<code>UseCommonUiForwardedHeaders</code>), <code>:225-227</code> (use-site comment), <code>:228</code>
-          (<code>UseUiRateLimiting</code>), <code>:237-241</code> (exception handler, status-code re-execute at <code>:239</code>,
-          <code>MapDefaultEndpoints</code>, HTTPS redirection), <code>:245</code> (request localization);
-          <code>MMCA.Store.UI.Web/Program.cs:85</code> (<code>RetentionFrom</code>), <code>:93</code> (<code>AddBoundedBlazorCircuits</code>), <code>:95-97</code>
-          (registration statement, ADR-088 at <code>:95</code>), <code>:102</code> (<code>AddUiRateLimiting</code>), <code>:207</code>
-          (<code>UseCommonUiForwardedHeaders</code>), <code>:220,228-230</code> (exception handler, status-code re-execute,
-          <code>MapDefaultEndpoints</code>, HTTPS redirection), <code>:232-235</code> (use-site comment), <code>:236</code> (<code>UseUiRateLimiting</code>),
-          <code>:240</code> (request localization); <code>MMCA.ADC/infra/main.bicep:2843</code> (conference-day window), <code>:2752</code>
-          (<code>uiApp</code>), <code>:2788</code> (resources, defined at <code>:182</code>), <code>:2880-2881</code> (UI scale, defined at <code>:191-192</code>);
-          <code>MMCA.Common/CHANGELOG.md:639</code> (v1.232.0 proxy-prefix and hub-exemption entry), <code>:1179-1182</code> (v1.211.0
-          forwarded headers), <code>:1417-1429</code> (v1.206.0 kit).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-11-23">Revision (2026-11-23)</h2>
           <p>Re-verified against current source. The three layers, their defaults, the <code>/_blazor</code> carve-out, the proxied
           hub exemption, both hosts&#39; configuration values and ADC&#39;s <code>conferenceMode</code> posture are unchanged; both
-          consumers now pin <code>MMCA.Common.UI.Web</code> 1.315.0 (<code>MMCA.ADC/Directory.Packages.props:199</code>,
-          <code>MMCA.Store/Directory.Packages.props:51</code>). Three statements moved (items 1 to 3), and anchors were re-pointed
-          (item 4).</p>
+          consumers now pin <code>MMCA.Common.UI.Web</code> 1.315.0 (<code>MMCA.ADC/Directory.Packages.props</code>,
+          <code>MMCA.Store/Directory.Packages.props</code>). Three statements moved (items 1 to 3).</p>
           <ol>
           <li>Neither UI host composes its own registration or pipeline any longer. Both call the composed
-          <code>builder.AddMmcaBlazorWebHost(...)</code> (<code>MMCA.ADC.UI.Web/Program.cs:26</code>, <code>MMCA.Store.UI.Web/Program.cs:30</code>) and
-          <code>app.UseMmcaBlazorWebPipeline(...)</code> (<code>MMCA.ADC.UI.Web/Program.cs:128,130</code>, <code>MMCA.Store.UI.Web/Program.cs:92</code>),
-          shipped in v1.289.0 (<code>MMCA.Common/CHANGELOG.md:550</code>), which register <code>RetentionFrom</code>,
+          <code>builder.AddMmcaBlazorWebHost(...)</code> (<code>MMCA.ADC.UI.Web/Program.cs</code>, <code>MMCA.Store.UI.Web/Program.cs</code>) and
+          <code>app.UseMmcaBlazorWebPipeline(...)</code> (<code>MMCA.ADC.UI.Web/Program.cs</code>, <code>MMCA.Store.UI.Web/Program.cs</code>),
+          shipped in v1.289.0 (<code>MMCA.Common/CHANGELOG.md</code>), which register <code>RetentionFrom</code>,
           <code>AddBoundedBlazorCircuits</code> and <code>AddUiRateLimiting</code>
-          (<code>MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:92,95,96</code>) and run forwarded headers, the limiter and
-          request localization (<code>:185,187,201</code>). The Decision&#39;s forwarded-headers and placement bullets, the
+          (<code>MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs</code>) and run forwarded headers, the limiter and
+          request localization. The Decision&#39;s forwarded-headers and placement bullets, the
           Trade-offs bullet on one kit, and the Related entry for ADR-079 now say so; the UI host still does not join
           the ADR-079 service pipeline.</li>
           <li>The two hosts no longer place the limiter at different points: the composed pipeline runs
           <code>UseUiRateLimiting()</code> before <code>UseExceptionHandler</code>, the <code>/not-found</code> status-code re-execute,
-          <code>MapDefaultEndpoints</code> and <code>UseHttpsRedirection</code> (<code>BlazorWebHostExtensions.cs:187,195,198-200</code>) in both, so a
-          throttled request answers 429 without a re-rendered page in Store as well as ADC (<code>:166-170</code>). This replaces
+          <code>MapDefaultEndpoints</code> and <code>UseHttpsRedirection</code> (<code>BlazorWebHostExtensions.cs</code>) in both, so a
+          throttled request answers 429 without a re-rendered page in Store as well as ADC. This replaces
           the 2026-10-26 Revision&#39;s item 2.</li>
-          <li>The extension-bearing-path exemption is gone. A request is exempt by prefix (<code>/health</code>, <code>/alive</code>,
-          <code>/_framework</code>, <code>/_content</code>, <code>/hubs</code>, plus <code>{SameOriginApiProxy:PathPrefix}/hubs</code>;
-          <code>MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs:80,102-104</code>) or when its matched endpoint carries
-          <code>StaticAssetDescriptor</code> metadata (<code>:122-128</code>), and a file extension alone exempts nothing (<code>:88-93</code>). The
+          <li>The extension-bearing-path exemption is gone. A request is exempt by prefix (<code>/health</code>, <code>/alive</code>, <code>/_framework</code>, <code>/_content</code>, <code>/hubs</code>, plus <code>{SameOriginApiProxy:PathPrefix}/hubs</code>; <code>MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs</code>) or when its matched endpoint carries
+          <code>StaticAssetDescriptor</code> metadata, and a file extension alone exempts nothing. The
           Decision&#39;s exemptions bullet now says so, and the Trade-offs bullet on the extension heuristic is replaced by
-          one on the static-asset rule&#39;s dependence on endpoint routing (<code>:114-121</code>).</li>
-          <li>Anchors re-verified against current source:
-          <code>MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs:252-258</code> (chain), <code>:235</code> (429), <code>:47-66,236</code>
-          (<code>Retry-After</code>), <code>:200-205</code> (<code>QueueLimit = 0</code>), <code>:39-45,178-206</code> (<code>/_blazor</code> transport), <code>:68-80</code>
-          (exempt prefixes), <code>:244-250</code> (proxy options), <code>:93-96</code> (<code>/_blazor</code> remark), <code>:156-162</code> (fail open),
-          <code>:222-231</code> (validation), <code>:239-242</code> (<code>Enabled</code> early return);
-          <code>MMCA.ADC.UI.Web/Program.cs:73-74</code> (registration statement), <code>:74-76</code> (NAT restatement), <code>:51,74</code> (ADR-088
-          comments; Store&#39;s <code>Program.cs</code> carries none); <code>MMCA.Store.UI.Web/appsettings.json:36-41</code> (<code>UiRateLimiting</code>,
-          <code>PermitLimit</code> at <code>:38</code>), <code>:51-55</code> (<code>BlazorCircuitLimits</code>, retained at <code>:53</code>, retention at <code>:54</code>);
-          <code>MMCA.ADC/infra/main.bicep:3153</code> (conference-day window), <code>:3062</code> (<code>uiApp</code>), <code>:3098</code> (resources, defined
-          at <code>:204</code>), <code>:3190-3191</code> (UI scale, defined at <code>:213-214</code>), <code>:179</code> (<code>conferenceMode</code>);
-          <code>MMCA.Common/CHANGELOG.md:2337</code> (v1.206.0 kit), <code>:2117</code> (v1.211.0 forwarded headers), <code>:1546</code> (v1.232.0
-          proxy-prefix and hub-exemption release).</li>
+          one on the static-asset rule&#39;s dependence on endpoint routing.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
           <p>Re-verified against current source. The three layers, their defaults (<code>PermitLimit</code> 300, <code>WindowSeconds</code> 60,
           <code>GlobalConcurrencyLimit</code> 200, <code>MaxActiveCircuits</code> 200), the <code>/_blazor</code> carve-out, the prefix and static-asset
           exemptions, fail-open, both hosts&#39; registration through the composed head and ADC&#39;s <code>conferenceMode</code> posture
-          are unchanged; both consumers now pin <code>MMCA.Common.UI.Web</code> 1.338.0 (<code>MMCA.ADC/Directory.Packages.props:197</code>,
-          <code>MMCA.Store/Directory.Packages.props:51</code>). Four statements moved (items 1 to 4), and anchors were re-pointed
-          (item 5).</p>
+          are unchanged; both consumers now pin <code>MMCA.Common.UI.Web</code> 1.338.0 (<code>MMCA.ADC/Directory.Packages.props</code>,
+          <code>MMCA.Store/Directory.Packages.props</code>). Four statements moved (items 1 to 4).</p>
           <ol>
           <li>The per-IP partition key is the framework&#39;s shared client-address key: an IPv6 client is one client
           across its /64 and an IPv4-mapped address is unmapped
-          (<code>MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs:134-135</code>,
-          <code>MMCA.Common/Source/Build/RateLimiting/ClientAddressKey.cs:13-18,49-52,59-64</code>; v1.331.0,
-          <code>MMCA.Common/CHANGELOG.md:186</code>).
+          (<code>MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs</code>, <code>MMCA.Common/Source/Build/RateLimiting/ClientAddressKey.cs</code>; v1.331.0, <code>MMCA.Common/CHANGELOG.md</code>).
           The Decision&#39;s chained-limiter bullet now says so.</li>
           <li>Each per-IP partition is a <code>RemainingWindowFixedWindowRateLimiter</code>, so a fixed-window 429&#39;s <code>Retry-After</code>
           states the seconds left in the current window, rounded up, rather than the whole window
-          (<code>UiRateLimitingExtensions.cs:143-154</code>; v1.267.0, <code>MMCA.Common/CHANGELOG.md:1536</code>). The header is written
+          (<code>UiRateLimitingExtensions.cs</code>; v1.267.0, <code>MMCA.Common/CHANGELOG.md</code>). The header is written
           by the shared <code>RetryAfterRejection</code> wrapper, linked into every package that registers a limiter
-          (<code>MMCA.Common/Source/Build/RateLimiting/RetryAfterRejection.cs:27-31,42-52</code>), wired at
-          <code>UiRateLimitingExtensions.cs:215</code>; a concurrency rejection still sends none. The Decision&#39;s chained-limiter
+          (<code>MMCA.Common/Source/Build/RateLimiting/RetryAfterRejection.cs</code>), wired at
+          <code>UiRateLimitingExtensions.cs</code>; a concurrency rejection still sends none. The Decision&#39;s chained-limiter
           bullet now says so.</li>
           <li>In the composed pipeline antiforgery runs after the authenticated no-store header, the cookie session
           refresh, authentication and authorization, because an antiforgery token is bound to the signed-in user
-          (<code>MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:202-205,207-209</code>). The limiter still precedes it
-          and every other step after the security headers (<code>:185-187</code>). The Decision&#39;s placement bullet now says so.</li>
+          (<code>MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs</code>). The limiter still precedes it
+          and every other step after the security headers. The Decision&#39;s placement bullet now says so.</li>
           <li>The Gateway limiter the kit is kept separate from is <code>AddGatewayRateLimiting</code> in <code>MMCA.Common.Aspire</code>
-          (namespace <code>MMCA.Common.Aspire.Gateway</code>;
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayRateLimitingExtensions.cs:352</code>); the
+          (namespace <code>MMCA.Common.Aspire.Gateway</code>; <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayRateLimitingExtensions.cs</code>); the
           settings documentation states the reason as that limiter being written for a reverse-proxy gateway
-          (<code>MMCA.Common.UI.Web/Hardening/UiRateLimitingSettings.cs:18-25</code>). The Decision&#39;s one-kit bullet now names
+          (<code>MMCA.Common.UI.Web/Hardening/UiRateLimitingSettings.cs</code>). The Decision&#39;s one-kit bullet now names
           it, and the per-replica trade-off now names that limiter&#39;s settings as the place the trade is documented
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayRateLimitingSettings.cs:16-19</code>).</li>
-          <li>Anchors re-verified against current source:
-          <code>MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs:233-237</code> (chain), <code>:214</code> (429), <code>:215</code>
-          (<code>Retry-After</code> wiring), <code>:179-184</code> (<code>QueueLimit = 0</code>), <code>:38-44,157-185</code> (<code>/_blazor</code> transport), <code>:46-58</code>
-          (exempt prefixes, <code>/hubs</code> at <code>:50-53,58</code>), <code>:80-82</code> (segment match, proxied hubs at <code>:53-56,82</code>), <code>:84-106</code>
-          (static-asset rule, <code>StaticAssetDescriptor</code> at <code>:105</code>, routing remark at <code>:92-98</code>), <code>:68-70</code> (extension
-          exempts nothing), <code>:71-74</code> (<code>/_blazor</code> remark), <code>:223-229</code> (proxy options), <code>:136-141</code> (fail open),
-          <code>:201-210</code> (validation), <code>:218-221</code> (<code>Enabled</code> early return);
-          <code>MMCA.Common.UI.Web/Hardening/UiRateLimitingSettings.cs:37</code> (<code>SectionName</code>), <code>:39-44</code> (<code>Enabled</code>),
-          <code>:46-59</code> (<code>PermitLimit</code>, NAT text at <code>:53-56</code>), <code>:61-63</code> (<code>WindowSeconds</code>), <code>:65-77</code> (concurrency,
-          <code>GlobalConcurrencyLimit</code> at <code>:77</code>); <code>MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:181-219</code>
-          (pipeline), <code>:166-168</code> (rationale); <code>.../MMCA.Common.API/Startup/Pipeline/MiddlewarePipelineBuilder.cs:49-54</code>
-          (<code>ForwardedHeaders</code> step); <code>CommonForwardedHeaders.cs:23-25</code> (gateway-copy note);
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Gateway/ForwardedHeadersExtensions.cs:55-66</code>;
-          <code>MMCA.ADC.UI.Web/Program.cs:27</code> (<code>AddMmcaBlazorWebHost</code>), <code>:117-120</code> (net11.0 pipeline, no
-          <code>DevelopmentPipeline</code>), <code>:122</code> (net10.0 pipeline), <code>:68-69</code> (registration statement), <code>:69-71</code> (NAT
-          restatement), <code>:52,69</code> (ADR-088 comments); <code>MMCA.Store.UI.Web/Program.cs:30,86</code>;
-          <code>MMCA.ADC/infra/main.bicep:193</code> (<code>conferenceMode</code>), <code>:224</code> (resources variable), <code>:233-234</code> (replica
-          variables), <code>:3578</code> (<code>uiApp</code>), <code>:3614</code> (resources), <code>:3669</code> (conference-day window), <code>:3706-3707</code> (UI
-          scale); <code>MMCA.Common/CHANGELOG.md:2967-2974</code> (v1.206.0 kit), <code>:2729</code> (v1.211.0 forwarded headers),
-          <code>:2188</code> (v1.232.0 proxy-prefix and hub exemption), <code>:1772</code> (v1.252.0 <code>Retry-After</code>), <code>:1536</code> (v1.267.0
-          remaining-window limiter), <code>:1162</code> (v1.289.0 composed head); the exempt-prefix list itself at
-          <code>UiRateLimitingExtensions.cs:58</code>.</li>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayRateLimitingSettings.cs</code>).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
-          <p>Re-verified against current source. The three layers, their defaults, the <code>/_blazor</code> carve-out, the prefix
-          and static-asset exemptions, fail-open, both hosts&#39; registration through the composed head and ADC&#39;s
+          <p>Re-verified against current source. The three layers, their defaults, the <code>/_blazor</code> carve-out, the prefix and
+          static-asset exemptions, fail-open, both hosts&#39; registration through the composed head and ADC&#39;s
           <code>conferenceMode</code> posture are unchanged; the rejection status is still 429
-          (<code>MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs:214</code>, wrapper wired at <code>:215</code>), and both
-          consumers now pin <code>MMCA.Common.UI.Web</code> 1.341.0 (<code>MMCA.ADC/Directory.Packages.props:197</code>,
-          <code>MMCA.Store/Directory.Packages.props:51</code>). One statement moved (item 1), and anchors were re-pointed
-          (item 2).</p>
+          (<code>MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs</code>, wrapper wired), and both consumers now pin
+          <code>MMCA.Common.UI.Web</code> 1.341.0 (<code>MMCA.ADC/Directory.Packages.props</code>, <code>MMCA.Store/Directory.Packages.props</code>). One
+          statement moved (item 1).</p>
           <ol>
           <li>The shared <code>RetryAfterRejection</code> wrapper does more than write <code>Retry-After</code>. Because the UI limiter
           counts proxied API traffic, a refused top-level browser GET navigation to any path with an <code>/auth/oauth</code>
           segment, the same-origin proxy prefix included, is redirected to <code>/login?error=oauth_throttled</code>
-          (prefixed by <code>OAuth:UIBaseUrl</code> when configured, <code>:36</code>) with <code>Cache-Control: no-store</code> instead of answering 429; fetches and every other path keep the 429
-          (<code>MMCA.Common/Source/Build/RateLimiting/RetryAfterRejection.cs:69-75</code>, navigation test at <code>:89-126</code>,
-          redirect target at <code>:128-132</code>; v1.339.0, <code>MMCA.Common/CHANGELOG.md:62</code>). The Decision&#39;s chained-limiter
+          (prefixed by <code>OAuth:UIBaseUrl</code> when configured) with <code>Cache-Control: no-store</code> instead of answering 429; fetches and every other path keep the 429
+          (<code>MMCA.Common/Source/Build/RateLimiting/RetryAfterRejection.cs</code>, navigation test, redirect target; v1.339.0, <code>MMCA.Common/CHANGELOG.md</code>). The Decision&#39;s chained-limiter
           bullet now says so.</li>
-          <li>Anchors re-verified against current source:
-          <code>MMCA.Common/Source/Build/RateLimiting/RetryAfterRejection.cs:39-49</code> (<code>Format</code>, whole seconds rounded
-          up), <code>:51-78</code> (<code>WithRetryAfterHeader</code>, header write at <code>:64-67</code>, redirect branch at <code>:69-75</code>);
-          <code>.../MMCA.Common.API/Startup/Pipeline/MiddlewarePipelineBuilder.cs:50-55</code> (<code>ForwardedHeaders</code> step,
-          factory call at <code>:55</code>); <code>MMCA.ADC/infra/main.bicep:199</code> (<code>conferenceMode</code>), <code>:230</code> (resources
-          variable), <code>:240-241</code> (replica variables), <code>:3597</code> (<code>uiApp</code>), <code>:3633</code> (resources), <code>:3688</code>
-          (conference-day window), <code>:3725-3726</code> (UI scale); <code>MMCA.Common/CHANGELOG.md:255</code> (v1.331.0 IPv6 /64),
-          <code>:1841</code> (v1.252.0 <code>Retry-After</code>), <code>:1605</code> (v1.267.0 remaining-window limiter), <code>:1231</code> (v1.289.0
-          composed head), <code>:2257</code> (v1.232.0 proxy-prefix and hub exemption), <code>:2797-2798</code> (v1.211.0 forwarded
-          headers), <code>:3035-3047</code> (v1.206.0 kit).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
-          <p>Re-verified against current source. The three layers, their defaults, the <code>/_blazor</code> carve-out, the prefix
-          and static-asset exemptions, fail-open, the sign-in redirect, both hosts&#39; configuration values and ADC&#39;s
+          <p>Re-verified against current source. The three layers, their defaults, the <code>/_blazor</code> carve-out, the prefix and
+          static-asset exemptions, fail-open, the sign-in redirect, both hosts&#39; configuration values and ADC&#39;s
           <code>conferenceMode</code> posture are unchanged, and both consumers now pin <code>MMCA.Common.UI.Web</code> 1.346.0
-          (<code>MMCA.ADC/Directory.Packages.props:197</code>, <code>MMCA.Store/Directory.Packages.props:51</code>). One statement moved
-          (item 1), and anchors were re-pointed (item 2).</p>
+          (<code>MMCA.ADC/Directory.Packages.props</code>, <code>MMCA.Store/Directory.Packages.props</code>). One statement moved (item 1).</p>
           <ol>
           <li>Outside Development the composed pipeline runs <code>UseResponseCompression</code> between the security headers and
-          <code>UseUiRateLimiting()</code> (<code>MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:197-200</code>, registered at
-          <code>:156</code>; v1.346.0, <code>MMCA.Common/CHANGELOG.md:17</code>), so rendered pages, the <code>/Error</code> page and the
-          <code>/not-found</code> re-execute are compressed (<code>:192-196</code>). The limiter (<code>:202</code>) still runs ahead of the
+          <code>UseUiRateLimiting()</code> (<code>MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs</code>, registered; v1.346.0, <code>MMCA.Common/CHANGELOG.md</code>), so rendered pages, the <code>/Error</code> page and the
+          <code>/not-found</code> re-execute are compressed. The limiter still runs ahead of the
           exception handler and the status-code re-execute. The Decision&#39;s placement bullet now says so, and
           Related names the compression registration shared with the service hosts.</li>
-          <li>Anchors re-verified against current source:
-          <code>MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:185-234</code> (pipeline), <code>:170-172</code> (rationale),
-          <code>:189-190</code> (forwarded headers, security headers), <code>:204-207</code> (Development callback), <code>:208-211</code>
-          (exception handler), <code>:213-216</code> (status-code re-execute, <code>MapDefaultEndpoints</code>, HTTPS redirection,
-          request localization), <code>:217-220</code> (no-store, session refresh, authentication, authorization), <code>:222-224</code>
-          (antiforgery); <code>MMCA.ADC/infra/main.bicep:234</code> (resources variable), <code>:244-245</code> (replica variables),
-          <code>:3681</code> (<code>uiApp</code>), <code>:3717</code> (resources), <code>:3772</code> (conference-day window), <code>:3809-3810</code> (UI scale);
-          <code>MMCA.Common/CHANGELOG.md:170</code> (v1.339.0 sign-in redirect), <code>:363</code> (v1.331.0 IPv6 /64), <code>:1339</code>
-          (v1.289.0 composed head), <code>:1713</code> (v1.267.0 remaining-window limiter), <code>:1949</code> (v1.252.0
-          <code>Retry-After</code>), <code>:2365</code> (v1.232.0 proxy-prefix and hub exemption), <code>:2905-2906</code> (v1.211.0 forwarded
-          headers), <code>:3143-3155</code> (v1.206.0 kit).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="related">Related</h2>
           <p><a href="019-rate-limiting.html">ADR-019</a> (the layered rate-limiting posture this adds a layer to),
           <a href="088-gateway-edge-responsibilities.html">ADR-088</a> (the Gateway edge whose limiter this host is outside of, and
-          which ADC&#39;s head comments name directly at <code>MMCA.ADC.UI.Web/Program.cs:52,69</code>),
+          which ADC&#39;s head comments name directly at <code>MMCA.ADC.UI.Web/Program.cs</code>),
           <a href="056-blazor-render-mode-strategy.html">ADR-056</a> (the Interactive Auto
           strategy that makes a first render a Server circuit and a returning session a WebAssembly one, which is what
           makes the ceiling both necessary and generous), <a href="079-shared-http-middleware-pipeline.html">ADR-079</a> (the shared
           service pipeline the UI hosts deliberately do not call: the composed UI pipeline reuses two pieces of it
           through public methods, its forwarded-headers posture and its request-localization half
-          (<code>MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:189,216</code>), and shares the service hosts&#39; response
-          compression registration, <code>AddCommonResponseCompression()</code> (<code>:156</code>), while placing the stock
-          <code>UseResponseCompression</code> itself (<code>:197-200</code>); this middleware sits in that composed
+          (<code>MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs</code>), and shares the service hosts&#39; response
+          compression registration, <code>AddCommonResponseCompression()</code>, while placing the stock
+          <code>UseResponseCompression</code> itself; this middleware sits in that composed
           pipeline after forwarded headers and before the component endpoints),
           <a href="016-lockstep-versioning-masstransit-pin.html">ADR-016</a> (the lockstep bump that moves both hosts onto a kit change together).</p>
           

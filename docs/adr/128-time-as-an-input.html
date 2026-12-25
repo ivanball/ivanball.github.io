@@ -264,15 +264,15 @@
           <p>Expiry windows, payment deadlines, discount windows, overdue checks and cutoffs are business rules,
           and every one of them branches on &quot;now&quot;. When the rule reads <code>DateTime.UtcNow</code> itself, a test cannot
           choose which side of the branch it lands on: the branch is either untested or tested by sleeping
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Domain/ArchitectureRules.ClockReads.cs:29-37</code>).
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Domain/ArchitectureRules.ClockReads.cs</code>).
           .NET already ships the input that removes the problem, <code>TimeProvider</code>, which a handler can take by
           injection and a test can replace with a fake clock.</p>
           <p>The convention existed before it was enforced, and a convention that lives only in prose is followed
           until someone is in a hurry. It also has one place where reading the clock is the correct model:
           a domain event&#39;s occurrence instant is, by definition, the moment the aggregate raises it, so
           <code>BaseDomainEvent.DateOccurred</code> defaults to <code>DateTime.UtcNow</code> at construction
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/DomainEvents/BaseDomainEvent.cs:28</code>, with the reasoning in
-          the type&#39;s remarks at <code>:18-25</code>). Any enforcement has to accept that one stamp without turning into a
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/DomainEvents/BaseDomainEvent.cs</code>, with the reasoning in
+          the type&#39;s remarks). Any enforcement has to accept that one stamp without turning into a
           list every consumer has to repeat.</p>
           <p>The rule shipped as a fitness base in MMCA.Common v1.210.0, v1.213.0 extended it to <code>DateTime.Today</code>,
           and v1.232.0 attributed a read inside an async lambda or async local function to the member that
@@ -286,69 +286,67 @@
           <ul>
           <li><strong>Five getters are banned.</strong> <code>DateTime.UtcNow</code>, <code>DateTime.Now</code>, <code>DateTime.Today</code>,
           <code>DateTimeOffset.UtcNow</code> and <code>DateTimeOffset.Now</code>, matched as (declaring type, getter) pairs
-          (<code>ArchitectureRules.ClockReads.cs:20-27</code>) by ordinal comparison of the callee name and declaring
-          type full name (<code>:123-130</code>).</li>
+          (<code>ArchitectureRules.ClockReads.cs</code>) by ordinal comparison of the callee name and declaring
+          type full name.</li>
           <li><strong>Scope is the map&#39;s Domain and Application layers.</strong> <code>DomainAndApplicationDoNotReadTheClock</code>
-          (<code>ArchitectureRules.ClockReads.cs:59</code>) collects the assemblies the repo&#39;s <code>IArchitectureMap</code>
-          registers under <code>Layer.Domain</code> and <code>Layer.Application</code> (<code>:68-73</code>). Infrastructure, API and UI code
+          (<code>ArchitectureRules.ClockReads.cs</code>) collects the assemblies the repo&#39;s <code>IArchitectureMap</code>
+          registers under <code>Layer.Domain</code> and <code>Layer.Application</code>. Infrastructure, API and UI code
           is outside the rule.</li>
           <li><strong>The scan reads IL, not source.</strong> Each assembly is opened with the package&#39;s own <code>MetadataModule</code>
-          over <code>System.Reflection.Metadata</code> (<code>:81</code>;
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Metadata/MetadataModule.cs:25</code>) and
-          every method body of every type is searched (<code>ArchitectureRules.ClockReads.cs:83</code>, <code>:107</code>) through the package&#39;s IL reader (<code>:124</code>;
-          <code>.../Metadata/IlReader.cs:58</code>), which includes lambdas and async or iterator state
+          over <code>System.Reflection.Metadata</code> (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Metadata/MetadataModule.cs</code>) and
+          every method body of every type is searched (<code>ArchitectureRules.ClockReads.cs</code>) through the package&#39;s IL reader (<code>.../Metadata/IlReader.cs</code>), which includes lambdas and async or iterator state
           machines whether the compiler emits them as nested types or as methods on the declaring type. A read
           in a lambda or in an async or iterator method is attributed back to the member the developer wrote,
           recovered from the generated name past every leading angle bracket, walking up generated nested
-          types before falling back to the method name (<code>ArchitectureRules.ClockReads.cs:132-174</code>), so the report reads
-          <code>Type.Member reads DateTime.UtcNow</code> (<code>:117</code>). The name is cut at the first <code>&gt;</code> after the leading
-          brackets (<code>:159-173</code>), so the doubly bracketed state machine of an async lambda or async local
+          types before falling back to the method name (<code>ArchitectureRules.ClockReads.cs</code>), so the report reads
+          <code>Type.Member reads DateTime.UtcNow</code>. The name is cut at the first <code>&gt;</code> after the leading
+          brackets, so the doubly bracketed state machine of an async lambda or async local
           function is attributed to the member that wrote it.</li>
           <li><strong>A vacuous scan is a failure.</strong> A map that yields no Domain or Application assembly fails with that
-          explanation rather than passing (<code>:75-76</code>).</li>
+          explanation rather than passing.</li>
           <li><strong>The failure message is the instruction.</strong> It names the fix (inject <code>TimeProvider</code>, pass the instant
-          into the domain method) and the escape hatch (allowlist the type or <code>Type.Member</code>) (<code>:86-91</code>).</li>
+          into the domain method) and the escape hatch (allowlist the type or <code>Type.Member</code>).</li>
           <li><strong>The framework exemption is exactly one type, built into the rule.</strong> The constant
           <code>DomainEventOccurrenceStamp</code> is the type full name <code>MMCA.Common.Domain.DomainEvents.BaseDomainEvent</code>
-          (<code>ArchitectureRules.ClockReads.cs:14</code>), prepended to every caller&#39;s allowlist (<code>:66</code>), so no map has
-          to repeat it. Because the exemption is keyed on the owning type (<code>:101-105</code>), it covers the
+          (<code>ArchitectureRules.ClockReads.cs</code>), prepended to every caller&#39;s allowlist, so no map has
+          to repeat it. Because the exemption is keyed on the owning type, it covers the
           <code>DateOccurred</code> initializer compiled into <code>BaseDomainEvent</code> and nothing declared on a derived event.</li>
           <li><strong>The allowlist is an adoption ratchet.</strong> Entries are a type full name, a namespace prefix, or one
-          member written <code>Namespace.Type.Member</code> (<code>:48-51</code>); a member entry is matched by ordinal equality on
-          <code>{owner}.{member}</code> (<code>:110</code>) and exempts that member&#39;s lambda, async-method and async-lambda bodies
+          member written <code>Namespace.Type.Member</code>; a member entry is matched by ordinal equality on
+          <code>{owner}.{member}</code> and exempts that member&#39;s lambda, async-method and async-lambda bodies
           with it. The base
           exposes it as <code>AllowedClockReaders</code>, empty by default
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Domain/ClockReadTestsBase.cs:24</code>),
-          and its documentation asks for a comment saying why each entry is right (<code>:10-12</code>).</li>
-          <li><strong>The base is one fact over one map.</strong> <code>ClockReadTestsBase</code> (<code>ClockReadTestsBase.cs:15</code>) declares an
-          abstract <code>Map</code> (<code>:17</code>) and one <code>[Fact]</code>, <code>DomainAndApplication_ShouldNotReadTheAmbientClock</code>, that
-          calls the rule (<code>:26-28</code>).</li>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Domain/ClockReadTestsBase.cs</code>),
+          and its documentation asks for a comment saying why each entry is right.</li>
+          <li><strong>The base is one fact over one map.</strong> <code>ClockReadTestsBase</code> (<code>ClockReadTestsBase.cs</code>) declares an
+          abstract <code>Map</code> and one <code>[Fact]</code>, <code>DomainAndApplication_ShouldNotReadTheAmbientClock</code>, that
+          calls the rule.</li>
           <li><strong>MMCA.Common adopts it over its own code and self-tests the rule.</strong> Its subclass
-          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Domain/ClockReadTests.cs:14</code>) maps the
-          framework through <code>CommonArchitectureMap</code> (<code>:20</code>) with no allowlist, and runs the rule against
-          compiled fixtures through a map whose Domain layer is the test assembly (<code>:97-106</code>): direct reads of
-          both clock types are flagged (<code>:22-29</code>), <code>DateTime.Today</code> is flagged (<code>:31-35</code>), lambda and async
-          reads are attributed to their source member (<code>:37-48</code>), a read inside an async lambda is attributed
-          to its source member and exempted by that member&#39;s entry (<code>:53-62</code>), an injected <code>TimeProvider</code> is
-          not flagged (<code>:64-68</code>), a member entry exempts only that member (<code>:70-77</code>), and a namespace entry
-          exempts every type under it (<code>:79-81</code>).</li>
+          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Domain/ClockReadTests.cs</code>) maps the
+          framework through <code>CommonArchitectureMap</code> with no allowlist, and runs the rule against
+          compiled fixtures through a map whose Domain layer is the test assembly: direct reads of
+          both clock types are flagged, <code>DateTime.Today</code> is flagged, lambda and async
+          reads are attributed to their source member, a read inside an async lambda is attributed
+          to its source member and exempted by that member&#39;s entry, an injected <code>TimeProvider</code> is
+          not flagged, a member entry exempts only that member, and a namespace entry
+          exempts every type under it.</li>
           <li><strong>MMCA.ADC adopts it with no exemptions.</strong> Its subclass
-          (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Domain/ClockReadTests.cs:8</code>) supplies
-          <code>AdcArchitectureMap</code> (<code>:10</code>) and does not override <code>AllowedClockReaders</code>.</li>
+          (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Domain/ClockReadTests.cs</code>) supplies
+          <code>AdcArchitectureMap</code> and does not override <code>AllowedClockReaders</code>.</li>
           <li><strong>MMCA.Store adopts it with no exemptions.</strong> Its subclass
-          (<code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Domain/ClockReadTests.cs:9</code>) supplies
-          <code>StoreArchitectureMap</code> (<code>:11</code>) and does not override <code>AllowedClockReaders</code>.</li>
+          (<code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Domain/ClockReadTests.cs</code>) supplies
+          <code>StoreArchitectureMap</code> and does not override <code>AllowedClockReaders</code>.</li>
           <li><strong>MMCA.Helpdesk adopts it with no exemptions.</strong> Its subclass
-          (<code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Domain/ClockReadTests.cs:14</code>)
-          supplies <code>HelpdeskArchitectureMap</code> (<code>:16</code>) and deliberately does not override <code>AllowedClockReaders</code>:
+          (<code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Domain/ClockReadTests.cs</code>)
+          supplies <code>HelpdeskArchitectureMap</code> and deliberately does not override <code>AllowedClockReaders</code>:
           an entry names a full type or member, so one written in the template source would name the seed&#39;s
-          own types and cover nothing in a module an adopter scaffolds (<code>:9-12</code>).</li>
+          own types and cover nothing in a module an adopter scaffolds.</li>
           </ul>
           <h2 id="rationale">Rationale</h2>
           <ul>
           <li><strong>A test can only drive what it can supply.</strong> Passing the instant in makes every time-dependent
           branch a plain input, so an expiry, a cutoff or an overdue state is one argument away in a unit test
-          instead of a <code>Task.Delay</code> or an untested path (<code>ArchitectureRules.ClockReads.cs:33-35</code>).</li>
+          instead of a <code>Task.Delay</code> or an untested path (<code>ArchitectureRules.ClockReads.cs</code>).</li>
           <li><strong>Executable beats documented.</strong> This is the enforcement style
           <a href="015-architecture-fitness-functions.html">ADR-015</a> sets and
           <a href="125-parameterized-sql-only.html">ADR-125</a> applies to raw SQL: a failing test whose message names the
@@ -356,67 +354,55 @@
           <li><strong>IL is the only layer that sees the whole shape.</strong> A reflection-only rule cannot see calls inside
           method bodies, and a text scan would miss a read hidden behind a <code>using static</code> or flag one inside a
           comment. The package&#39;s own IL reader sees what the compiler actually emitted, including lambda and
-          state-machine bodies (<code>:40-45</code>), and costs no package dependency
+          state-machine bodies, and costs no package dependency
           (<a href="015-architecture-fitness-functions.html">ADR-015</a>, Amendment (2026-11-24)).</li>
           <li><strong>The one framework exemption belongs to the framework.</strong> <code>DateOccurred</code> is a deliberate modelling
-          choice (<code>BaseDomainEvent.cs:18-25</code>), and every repo whose map registers the framework Domain assembly
-          would otherwise need the same entry (<code>ArchitectureRules.ClockReads.cs:7-13</code>). Building it into the
+          choice (<code>BaseDomainEvent.cs</code>), and every repo whose map registers the framework Domain assembly
+          would otherwise need the same entry (<code>ArchitectureRules.ClockReads.cs</code>). Building it into the
           rule keeps every consumer allowlist to its own decisions.</li>
           <li><strong>An allowlist lets a repo adopt the day the rule ships.</strong> A repo with existing reads subclasses, runs
           once, and either threads the instant through or parks the reported member with a reason
-          (<code>ClockReadTestsBase.cs:10-12</code>). No adopting repo carries an entry today: MMCA.Common, MMCA.ADC and
+          (<code>ClockReadTestsBase.cs</code>). No adopting repo carries an entry today: MMCA.Common, MMCA.ADC and
           MMCA.Helpdesk never needed one, and MMCA.Store&#39;s only entry went when the member it named was
-          deleted (<code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Domain/ClockReadTests.cs:9-12</code>).</li>
+          deleted (<code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Domain/ClockReadTests.cs</code>).</li>
           </ul>
           <h2 id="trade-offs">Trade-offs</h2>
           <ul>
           <li><strong>The rule bans five getters, not the idea of a clock.</strong> A read through any other path (a static
           <code>TimeProvider.System.GetUtcNow()</code>, <code>Environment.TickCount</code>, <code>Stopwatch</code>) is not matched
-          (<code>ArchitectureRules.ClockReads.cs:20-27</code>), so the rule stops the common accident rather than proving
+          (<code>ArchitectureRules.ClockReads.cs</code>), so the rule stops the common accident rather than proving
           the code is clock-free.</li>
-          <li><strong>Infrastructure, API and UI are not scanned</strong> (<code>:68-69</code>). Audit stamping and other infrastructure
-          timestamps are expected to use an injected <code>TimeProvider</code> (<code>BaseDomainEvent.cs:22-23</code>), but this rule
+          <li><strong>Infrastructure, API and UI are not scanned</strong>. Audit stamping and other infrastructure
+          timestamps are expected to use an injected <code>TimeProvider</code> (<code>BaseDomainEvent.cs</code>), but this rule
           does not check that.</li>
           <li><strong><code>DateOccurred</code> stays non-deterministic in tests.</strong> Because the stamp is taken at construction, a test
           asserting an exact occurrence instant has to set it through the <code>init</code> accessor
-          (<code>BaseDomainEvent.cs:28</code>) rather than through a fake clock.</li>
+          (<code>BaseDomainEvent.cs</code>) rather than through a fake clock.</li>
           <li><strong>The scan only covers assemblies present on disk.</strong> Assemblies whose location is empty or missing
-          are dropped before the scan (<code>ArchitectureRules.ClockReads.cs:71</code>); the vacuous-scan check fires only
-          when none remain (<code>:75-76</code>).</li>
+          are dropped before the scan (<code>ArchitectureRules.ClockReads.cs</code>); the vacuous-scan check fires only
+          when none remain.</li>
           <li><strong>A type or namespace entry exempts more than one read.</strong> A type entry exempts every member of that
-          type and a namespace entry every type under it (<code>:48-51</code>, <code>:101-105</code>), which is wider than a member
+          type and a namespace entry every type under it, which is wider than a member
           entry; prefer the member form when an entry is genuinely needed.</li>
           </ul>
           <h2 id="revision-2026-10-06">Revision (2026-10-06)</h2>
           <ul>
           <li>Since MMCA.Common v1.232.0 (L142) a read inside an async lambda or async local function is
           attributed to the member that wrote it: the name is read past every leading angle bracket and
-          generated nested types are walked up (<code>ArchitectureRules.ClockReads.cs:134-171</code>), so a member
+          generated nested types are walked up (<code>ArchitectureRules.ClockReads.cs</code>), so a member
           allowlist entry now exempts it. The two statements that such a name keeps a leading <code>&lt;</code> are
           retracted.</li>
           <li>MMCA.Common&#39;s self-tests gained the async-lambda attribution-and-exemption case
-          (<code>ClockReadTests.cs:53-62</code>); the Decision bullet lists it.</li>
+          (<code>ClockReadTests.cs</code>); the Decision bullet lists it.</li>
           <li>CHANGELOG citations now name versions only, since the file grows at the top every release.</li>
           <li>Every remaining <code>path:line</code> anchor was re-verified against current source.</li>
           </ul>
           <h2 id="revision-2026-10-07">Revision (2026-10-07)</h2>
-          <p>Re-verified against current source. The decision, the five banned getters, the scope, the
-          attribution, the single framework exemption and the adoption picture (Common and ADC with no
-          exemptions, Store with one member entry, Helpdesk not adopting) are unchanged. Only line anchors into
-          <code>ArchitectureRules.ClockReads.cs</code> moved, by about three lines below the getter table, so the 2026-10-06
-          statement that every anchor was re-verified no longer held for that file.</p>
+          <p>Re-verified against current source. The decision, the five banned getters, the scope, the attribution, the
+          single framework exemption and the adoption picture (Common and ADC with no exemptions, Store with one member
+          entry, Helpdesk not adopting) are unchanged.</p>
           <ol>
-          <li>Anchors re-verified against current source:
-          <code>ArchitectureRules.ClockReads.cs:29-37</code> (Context summary), <code>:59</code> (rule method), <code>:68-73</code>
-          (Domain and Application assembly collection), <code>:68-69</code> (Infrastructure, API and UI out of scope),
-          <code>:71</code> (file-exists filter), <code>:75-76</code> (vacuous-scan check), <code>:81</code> (<code>ReadModule</code>), <code>:83</code> (type scan),
-          <code>:107</code> (method-body loop), <code>:86-91</code> (failure message), <code>:66</code> (allowlist prepend), <code>:101-105</code> (owner
-          exemption), <code>:48-51</code> (allowlist entry forms), <code>:110</code> (member match), <code>:117</code> (report format),
-          <code>:123-130</code> (getter match), <code>:132-174</code> (source-member attribution), <code>:159-173</code> (name cut). Unchanged
-          and confirmed: <code>ArchitectureRules.ClockReads.cs:7-13</code>, <code>:14</code>, <code>:20-27</code>, <code>:33-35</code>, <code>:40-43</code>;
-          <code>BaseDomainEvent.cs:18-25</code>, <code>:28</code>; <code>ClockReadTestsBase.cs:10-12</code>, <code>:15</code>, <code>:17</code>, <code>:24</code>, <code>:26-28</code>;
-          the Common, ADC and Store <code>ClockReadTests.cs</code> anchors. The anchors inside the 2026-10-06 revision
-          stay as written.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-11-23">Revision (2026-11-23)</h2>
           <p>Re-verified against current source. The decision, the five banned getters, the scope, the IL scan,
@@ -424,30 +410,24 @@
           moved: all four repos now subclass the base, and none overrides <code>AllowedClockReaders</code>.</p>
           <ol>
           <li>MMCA.Store carries no exemption. Its subclass is the map alone
-          (<code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Domain/ClockReadTests.cs:9-12</code>), and
+          (<code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Domain/ClockReadTests.cs</code>), and
           neither <code>Order.RepublishFulfillment</code> nor <code>OrderFulfilledBackfillService</code> exists in the Store source
           any more, so the member entry and its backfill-only note are gone. The Decision bullet, the
           Rationale&#39;s &quot;Store&#39;s single entry&quot; sentence and the Trade-offs&#39; &quot;Store uses the narrow form&quot; clause
           are rewritten to match.</li>
           <li>MMCA.Helpdesk adopts the rule
-          (<code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Domain/ClockReadTests.cs:14</code>,
-          map at <code>:16</code>) with <code>AllowedClockReaders</code> deliberately not overridden (<code>:9-12</code>). The Decision bullet
+          (<code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Domain/ClockReadTests.cs</code>, map) with <code>AllowedClockReaders</code> deliberately not overridden. The Decision bullet
           saying Helpdesk does not adopt it is replaced, and the &quot;MMCA.Helpdesk is unguarded&quot; trade-off is
           removed.</li>
-          <li>Anchors re-verified against current source:
-          <code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Domain/ClockReadTests.cs:14</code>, <code>:20</code>;
-          <code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Domain/ClockReadTests.cs:8</code>, <code>:10</code>;
-          <code>ClockReadTestsBase.cs:24</code>, <code>:26-28</code>; the Store and Helpdesk anchors above. The anchors inside the
-          2026-10-06 and 2026-10-07 revisions stay as written.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="amendment-2026-11-24-the-il-reader-is-the-packages-own">Amendment (2026-11-24): the IL reader is the package&#39;s own</h2>
           <p><strong>Decision.</strong> The rule still reads IL, not source, and its scope, exemptions and attribution are
           unchanged. The reader changes: <code>MMCA.Common.Testing.Architecture</code> no longer carries NetArchTest or its
           Mono.Cecil, so each Domain and Application assembly is opened with the package&#39;s own
           <code>MetadataModule</code> over <code>System.Reflection.Metadata</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Domain/ArchitectureRules.ClockReads.cs:81</code>;
-          <code>.../Metadata/MetadataModule.cs:25</code>) and every method body is walked through its IL reader
-          (<code>ArchitectureRules.ClockReads.cs:124</code>; <code>.../Metadata/IlReader.cs:52</code>). &quot;Opened with Mono.Cecil&quot; in the
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Domain/ArchitectureRules.ClockReads.cs</code>; <code>.../Metadata/MetadataModule.cs</code>) and every method body is walked through its IL reader
+          (<code>ArchitectureRules.ClockReads.cs</code>; <code>.../Metadata/IlReader.cs</code>). &quot;Opened with Mono.Cecil&quot; in the
           Decision and &quot;at the cost of a dependency NetArchTest already carries&quot; in the Rationale are superseded:
           the IL view now costs no package at all (<a href="015-architecture-fitness-functions.html">ADR-015</a>,
           Amendment (2026-11-24)).</p>
@@ -459,17 +439,13 @@
           <ol>
           <li>The Decision&#39;s IL-scan bullet says each assembly is opened with the package&#39;s own <code>MetadataModule</code>
           over <code>System.Reflection.Metadata</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Domain/ArchitectureRules.ClockReads.cs:81</code>;
-          <code>.../Metadata/MetadataModule.cs:25</code>) and walked through the package&#39;s IL reader
-          (<code>ArchitectureRules.ClockReads.cs:124</code>; <code>.../Metadata/IlReader.cs:58</code>). No Mono.Cecil or
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Domain/ArchitectureRules.ClockReads.cs</code>; <code>.../Metadata/MetadataModule.cs</code>) and walked through the package&#39;s IL reader
+          (<code>ArchitectureRules.ClockReads.cs</code>; <code>.../Metadata/IlReader.cs</code>). No Mono.Cecil or
           NetArchTest reference remains under <code>MMCA.Common.Testing.Architecture</code>.</li>
           <li>The Rationale&#39;s IL bullet drops &quot;at the cost of a dependency NetArchTest already carries&quot;: the IL
           view costs no package dependency (<a href="015-architecture-fitness-functions.html">ADR-015</a>, Amendment
           (2026-11-24)), and its anchor widens to the remark that names state machines.</li>
-          <li>Anchors re-verified against current source: <code>ArchitectureRules.ClockReads.cs:40-45</code> (the &quot;How it
-          looks&quot; remark), <code>:81</code>, <code>:83</code>, <code>:107</code>, <code>:124</code>; <code>MetadataModule.cs:25</code>; <code>IlReader.cs:58</code>. The
-          anchors inside the 2026-10-06, 2026-10-07 and 2026-11-23 revisions and the 2026-11-24 Amendment
-          (including <code>IlReader.cs:52</code>, now <code>:58</code>) stay as written.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="related">Related</h2>
           <p><a href="015-architecture-fitness-functions.html">ADR-015</a> (the fitness-function style and the shared

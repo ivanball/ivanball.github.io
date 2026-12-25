@@ -265,41 +265,37 @@
           on <code>IServiceCollection</code>, one per layer, and all of the framework&#39;s wiring sits behind those names.
           MMCA.Helpdesk&#39;s web host is the smallest of them, calling
           <code>services.AddInfrastructure(builder.Configuration)</code>
-          (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:89</code>),
-          <code>services.AddAPI(moduleHost.ModulesSettings)</code> (<code>:120</code>) and <code>services.AddMmcaApplicationPipeline(...)</code>
-          (<code>:141</code>), which runs <code>AddApplication()</code> first and <code>AddApplicationDecorators()</code> last around the
+          (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs</code>),
+          <code>services.AddAPI(moduleHost.ModulesSettings)</code> and <code>services.AddMmcaApplicationPipeline(...)</code>, which runs <code>AddApplication()</code> first and <code>AddApplicationDecorators()</code> last around the
           host&#39;s registration steps. Even that host is not three calls: its capability opt-ins arrive through
-          the same surface, as <code>services.AddAuditTrail(builder.Configuration)</code> (<code>:115</code>),
-          <code>services.AddScheduledJobs(builder.Configuration)</code> (<code>:116</code>),
-          <code>services.AddMultiTenancy(builder.Configuration)</code> (<code>:117</code>),
-          <code>services.AddWebhooks(builder.Configuration)</code> (<code>:118</code>),
-          <code>services.AddErrorResources&lt;TicketsErrorResources&gt;()</code> (<code>:125</code>) and
-          <code>s.AddBrokerMessaging(builder.Configuration)</code> inside a pipeline <code>Register</code> step (<code>:149</code>). Every one
+          the same surface, as <code>services.AddAuditTrail(builder.Configuration)</code>,
+          <code>services.AddScheduledJobs(builder.Configuration)</code>,
+          <code>services.AddMultiTenancy(builder.Configuration)</code>,
+          <code>services.AddWebhooks(builder.Configuration)</code>,
+          <code>services.AddErrorResources&lt;TicketsErrorResources&gt;()</code> and
+          <code>s.AddBrokerMessaging(builder.Configuration)</code> inside a pipeline <code>Register</code> step. Every one
           of them is an <code>Add*</code> name on <code>IServiceCollection</code>.</p>
           <p>What is unusual is how those methods are declared. None of them is a classic static extension method
           with a <code>this</code> parameter. Each is a member of a C# <code>extension(T)</code> block: <code>AddApplication</code> is written
           as <code>public IServiceCollection AddApplication()</code> inside <code>extension(IServiceCollection services)</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:33</code>, method at <code>:41</code>), and
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs</code>, method), and
           <code>AddInfrastructure</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:52</code>, method at <code>:60</code>),
-          <code>AddAPI</code> (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:29</code>, method at
-          <code>:48</code>) and <code>AddUIShared</code> (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:40</code>,
-          method at <code>:46</code>) take the identical shape. The framework says so on the types themselves:
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs</code>, method),
+          <code>AddAPI</code> (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs</code>, method) and <code>AddUIShared</code> (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs</code>, method) take the identical shape. The framework says so on the types themselves:
           Infrastructure&#39;s DI class documents itself as using &quot;C# extension blocks (<code>extension(T)</code>) to add
-          methods directly to <code>IServiceCollection</code>&quot; (<code>Infrastructure/DependencyInjection.cs:43-44</code>) and UI&#39;s
-          says it &quot;Uses C# extension members to add <code>AddUIShared</code>&quot; (<code>UI/DependencyInjection.cs:36</code>).</p>
+          methods directly to <code>IServiceCollection</code>&quot; (<code>Infrastructure/DependencyInjection.cs</code>) and UI&#39;s
+          says it &quot;Uses C# extension members to add <code>AddUIShared</code>&quot; (<code>UI/DependencyInjection.cs</code>).</p>
           <p>Compiling that needs a language version that includes extension members, and every repo in the
-          workspace sets one solution-wide: <code>LangVersion 15.0</code> in <code>MMCA.Common/Directory.Build.props:18</code>,
-          <code>MMCA.Store/Directory.Build.props:47</code> and <code>MMCA.ADC/Directory.Build.props:50</code>, and <code>LangVersion preview</code> in <code>MMCA.Helpdesk/Directory.Build.props:12</code>, each beside the same <code>TreatWarningsAsErrors</code>
-          (<code>:19</code>, <code>:48</code>, <code>:51</code>, <code>:13</code>). Common multi-targets <code>$(MmcaNetVersions)</code>
-          (<code>MMCA.Common/Directory.Build.props:7</code>), which is <code>net10.0;net11.0</code>
-          (<code>MMCA.Common/build/Frameworks.props:23</code>); Store and ADC target <code>$(MmcaNet)</code> (<code>:39</code>, <code>:42</code>, the ADC
-          <code>net10.0</code> line selected with <code>-p:MmcaNet=net10.0</code> per the comment at <code>MMCA.ADC/Directory.Build.props:8</code>)
-          and Helpdesk targets <code>net10.0</code> (<code>:9</code>). It is a solution-wide property in a <code>Directory.Build.props</code>
+          workspace sets one solution-wide: <code>LangVersion 15.0</code> in <code>MMCA.Common/Directory.Build.props</code>,
+          <code>MMCA.Store/Directory.Build.props</code> and <code>MMCA.ADC/Directory.Build.props</code>, and <code>LangVersion preview</code> in <code>MMCA.Helpdesk/Directory.Build.props</code>, each beside the same <code>TreatWarningsAsErrors</code>. Common multi-targets <code>$(MmcaNetVersions)</code>
+          (<code>MMCA.Common/Directory.Build.props</code>), which is <code>net10.0;net11.0</code>
+          (<code>MMCA.Common/build/Frameworks.props</code>); Store and ADC target <code>$(MmcaNet)</code> (the ADC
+          <code>net10.0</code> line selected with <code>-p:MmcaNet=net10.0</code> per the comment at <code>MMCA.ADC/Directory.Build.props</code>)
+          and Helpdesk targets <code>net10.0</code>. It is a solution-wide property in a <code>Directory.Build.props</code>
           that every project in each repo&#39;s solution inherits, not a per-project opt-in. The only projects
-          that set their own are two MMCA.Common build tools, <code>build/facts/facts.csproj:13</code> and
-          <code>build/perfgate/perfgate.csproj:13</code> (both <code>preview</code>), which sit outside <code>MMCA.Common.slnx</code>, ship no
-          package, and are deliberately cut off from the root props by <code>MMCA.Common/build/Directory.Build.props:3-7</code>.</p>
+          that set their own are two MMCA.Common build tools, <code>build/facts/facts.csproj</code> and
+          <code>build/perfgate/perfgate.csproj</code> (both <code>preview</code>), which sit outside <code>MMCA.Common.slnx</code>, ship no
+          package, and are deliberately cut off from the root props by <code>MMCA.Common/build/Directory.Build.props</code>.</p>
           <p>This is therefore not a stylistic preference confined to one file. It is the shape of the entire
           public registration surface of packages published to nuget.org and GitHub Packages under ADR-053,
           frozen member by member by the ADR-015 public-API gate, and repeated by every consumer that writes
@@ -314,92 +310,52 @@
           <ol>
           <li><p><strong>The language version is a workspace-wide property, not a local opt-in.</strong> All four repos set
           <code>LangVersion</code> in their root <code>Directory.Build.props</code>: <code>15.0</code> in Common, Store and ADC
-          (<code>MMCA.Common/Directory.Build.props:18</code>, <code>MMCA.Store/Directory.Build.props:47</code>,
-          <code>MMCA.ADC/Directory.Build.props:50</code>) and <code>preview</code> in Helpdesk
-          (<code>MMCA.Helpdesk/Directory.Build.props:12</code>), so every project in every solution compiles at it (the two build-tool projects outside
+          (<code>MMCA.Common/Directory.Build.props</code>, <code>MMCA.Store/Directory.Build.props</code>, <code>MMCA.ADC/Directory.Build.props</code>) and <code>preview</code> in Helpdesk
+          (<code>MMCA.Helpdesk/Directory.Build.props</code>), so every project in every solution compiles at it (the two build-tool projects outside
           <code>MMCA.Common.slnx</code> named in the Context are the only ones that set their own). The
           framework&#39;s blocks compile under the released <code>15.0</code>, so they do not depend on <code>preview</code>. All four
-          <code>global.json</code> files are identical: each pins the SDK to <code>11.0.101</code> with <code>rollForward: latestFeature</code> (<code>MMCA.Common/global.json:2-5</code>) and selects the Microsoft Testing Platform runner
-          (<code>:6-8</code>), so the compiler that interprets these blocks is an 11.0 SDK at feature band 100 or later.</p>
+          <code>global.json</code> files are identical: each pins the SDK to <code>11.0.101</code> with <code>rollForward: latestFeature</code> (<code>MMCA.Common/global.json</code>) and selects the Microsoft Testing Platform runner, so the compiler that interprets these blocks is an 11.0 SDK at feature band 100 or later.</p>
           </li>
           <li><p><strong>Fifty-five <code>extension(IServiceCollection services)</code> blocks are the DI surface.</strong> Measured on
           2026-12-18 across <code>MMCA.Common/Source</code>, there are 55 such blocks in 55 files, spread over
-          seventeen packages: Application (<code>Application/DependencyInjection.cs:33</code>,
-          <code>Application/DependencyInjection.ModuleScanning.cs:16</code>, <code>Application/DependencyInjection.Crud.cs:16</code>,
-          <code>Application/DependencyInjection.Extensibility.cs:11</code>,
-          <code>Application/DependencyInjection.ProcessManagers.cs:9</code>,
-          <code>Application/DependencyInjection.Webhooks.cs:15</code>,
-          <code>Application/Notifications/DependencyInjection.cs:31</code>), Infrastructure
-          (<code>Infrastructure/DependencyInjection.cs:52</code>, <code>Infrastructure/DependencyInjection.Caching.cs:19</code>,
-          <code>Infrastructure/DependencyInjection.Auth.cs:23</code>, <code>Infrastructure/DependencyInjection.Messaging.cs:22</code>,
-          <code>Infrastructure/DependencyInjection.Jobs.cs:15</code>,
-          <code>Infrastructure/DependencyInjection.Notifications.cs:19</code>,
-          <code>Infrastructure/DependencyInjection.Persistence.cs:10</code>,
-          <code>Infrastructure/DependencyInjection.FeatureFlags.cs:17</code>,
-          <code>Infrastructure/DependencyInjection.MachineClients.cs:14</code>,
-          <code>Infrastructure/Webhooks/WebhookServiceCollectionExtensions.cs:23</code>,
-          <code>Infrastructure/DataProtection/KeyRingPersistenceNotice.cs:17</code>), Passkeys
-          (<code>Passkeys/PasskeysServiceCollectionExtensions.cs:12</code>), AI (<code>AI/DependencyInjection.cs:80</code>,
-          <code>AI/Guardrails/GuardrailServiceCollectionExtensions.cs:19</code>), AI.OpenAI
-          (<code>AI.OpenAI/DependencyInjection.cs:19</code>), AI.Anthropic (<code>AI.Anthropic/DependencyInjection.cs:19</code>), API
-          (<code>API/DependencyInjection.cs:29</code>,
-          <code>API/Authentication/ExternalAuthExtensions.cs:53</code>,
-          <code>API/Authorization/AuthorizationExtensions.cs:21</code>,
-          <code>API/Caching/OutputCacheEvictionExtensions.cs:95</code>, <code>API/Startup/MiniProfilerExtensions.cs:13</code>,
-          <code>API/Startup/WebApplicationBuilderExtensions.cs:32</code>,
-          <code>API/Startup/WebApplicationBuilderExtensions.Authentication.cs:27</code>,
-          <code>API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:365</code>), UI (<code>UI/DependencyInjection.cs:40</code>,
-          <code>UI/Notifications/DependencyInjection.cs:14</code>,
-          <code>UI/Services/Capabilities/DependencyInjection.cs:27</code>,
-          <code>UI/Services/Diagnostics/DependencyInjection.cs:15</code>, <code>UI/TwoFactor/DependencyInjection.cs:15</code>), UI.Web
-          (<code>UI.Web/DependencyInjection.cs:22</code>, <code>UI.Web/Hardening/BlazorCircuitLimitExtensions.cs:43</code>,
-          <code>UI.Web/Hardening/UiRateLimitingExtensions.cs:187</code>,
-          <code>UI.Web/SameOriginProxy/SameOriginApiProxyServiceExtensions.cs:39</code>), UI.Maui
-          (<code>UI.Maui/DependencyInjection.cs:40</code>), Grpc
-          (<code>Grpc/DependencyInjection.cs:29</code>,
-          <code>Grpc/Authentication/ServiceTokenServiceCollectionExtensions.cs:28</code>), Aspire (<code>Aspire/Extensions.cs:167</code>,
-          <code>Aspire/GatewayCorsExtensions.cs:18</code>, <code>Aspire/Security/SecurityHeaders.cs:260</code>,
-          <code>Aspire/Gateway/GatewayRateLimitingExtensions.cs:343</code>,
-          <code>Aspire/Gateway/GatewayHealthCheckExtensions.cs:98</code>), Gateway
-          (<code>Gateway/RateLimiting/GatewayRoutePolicyExtensions.cs:51</code>), Testing
-          (<code>Testing/Support/RateLimiterTestExtensions.cs:13</code>,
-          <code>Testing/Support/ServiceCollectionFakeExtensions.cs:11</code>,
-          <code>Testing/Fixtures/CrossServiceHostIsolation.cs:32</code>) and the three cloud vendor adapters, Azure
-          (<code>Azure/AzureServiceCollectionExtensions.cs:33</code>), Aws (<code>Aws/AwsServiceCollectionExtensions.cs:32</code>)
-          and Gcp (<code>Gcp/GcpServiceCollectionExtensions.cs:29</code>).
+          seventeen packages: Application (<code>Application/DependencyInjection.cs</code>, <code>Application/DependencyInjection.ModuleScanning.cs</code>, <code>Application/DependencyInjection.Crud.cs</code>, <code>Application/DependencyInjection.Extensibility.cs</code>, <code>Application/DependencyInjection.ProcessManagers.cs</code>, <code>Application/DependencyInjection.Webhooks.cs</code>, <code>Application/Notifications/DependencyInjection.cs</code>), Infrastructure
+          (<code>Infrastructure/DependencyInjection.cs</code>, <code>Infrastructure/DependencyInjection.Caching.cs</code>, <code>Infrastructure/DependencyInjection.Auth.cs</code>, <code>Infrastructure/DependencyInjection.Messaging.cs</code>, <code>Infrastructure/DependencyInjection.Jobs.cs</code>, <code>Infrastructure/DependencyInjection.Notifications.cs</code>, <code>Infrastructure/DependencyInjection.Persistence.cs</code>, <code>Infrastructure/DependencyInjection.FeatureFlags.cs</code>, <code>Infrastructure/DependencyInjection.MachineClients.cs</code>, <code>Infrastructure/Webhooks/WebhookServiceCollectionExtensions.cs</code>, <code>Infrastructure/DataProtection/KeyRingPersistenceNotice.cs</code>), Passkeys
+          (<code>Passkeys/PasskeysServiceCollectionExtensions.cs</code>), AI (<code>AI/DependencyInjection.cs</code>, <code>AI/Guardrails/GuardrailServiceCollectionExtensions.cs</code>), AI.OpenAI
+          (<code>AI.OpenAI/DependencyInjection.cs</code>), AI.Anthropic (<code>AI.Anthropic/DependencyInjection.cs</code>), API
+          (<code>API/DependencyInjection.cs</code>, <code>API/Authentication/ExternalAuthExtensions.cs</code>, <code>API/Authorization/AuthorizationExtensions.cs</code>, <code>API/Caching/OutputCacheEvictionExtensions.cs</code>, <code>API/Startup/MiniProfilerExtensions.cs</code>, <code>API/Startup/WebApplicationBuilderExtensions.cs</code>, <code>API/Startup/WebApplicationBuilderExtensions.Authentication.cs</code>, <code>API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs</code>), UI (<code>UI/DependencyInjection.cs</code>, <code>UI/Notifications/DependencyInjection.cs</code>, <code>UI/Services/Capabilities/DependencyInjection.cs</code>, <code>UI/Services/Diagnostics/DependencyInjection.cs</code>, <code>UI/TwoFactor/DependencyInjection.cs</code>), UI.Web
+          (<code>UI.Web/DependencyInjection.cs</code>, <code>UI.Web/Hardening/BlazorCircuitLimitExtensions.cs</code>, <code>UI.Web/Hardening/UiRateLimitingExtensions.cs</code>, <code>UI.Web/SameOriginProxy/SameOriginApiProxyServiceExtensions.cs</code>), UI.Maui
+          (<code>UI.Maui/DependencyInjection.cs</code>), Grpc
+          (<code>Grpc/DependencyInjection.cs</code>, <code>Grpc/Authentication/ServiceTokenServiceCollectionExtensions.cs</code>), Aspire (<code>Aspire/Extensions.cs</code>, <code>Aspire/GatewayCorsExtensions.cs</code>, <code>Aspire/Security/SecurityHeaders.cs</code>, <code>Aspire/Gateway/GatewayRateLimitingExtensions.cs</code>, <code>Aspire/Gateway/GatewayHealthCheckExtensions.cs</code>), Gateway
+          (<code>Gateway/RateLimiting/GatewayRoutePolicyExtensions.cs</code>), Testing
+          (<code>Testing/Support/RateLimiterTestExtensions.cs</code>, <code>Testing/Support/ServiceCollectionFakeExtensions.cs</code>, <code>Testing/Fixtures/CrossServiceHostIsolation.cs</code>) and the three cloud vendor adapters, Azure
+          (<code>Azure/AzureServiceCollectionExtensions.cs</code>), Aws (<code>Aws/AwsServiceCollectionExtensions.cs</code>)
+          and Gcp (<code>Gcp/GcpServiceCollectionExtensions.cs</code>).
           A plain text search for that exact receiver finds the same 55 occurrences: every hit is a
           declaration.</p>
           </li>
           <li><p><strong>The idiom reaches well past DI.</strong> Re-measured on 2026-12-18, the anchored search
           <code>^\s*extension(&lt;[^&gt;]*&gt;)?\(</code> over <code>*.cs</code> finds 152 <code>extension</code> blocks across 126 files under
           <code>MMCA.Common/Source</code>, generic receivers included. Receivers include <code>WebApplicationBuilder</code>
-          (<code>API/Startup/ModuleHostExtensions.cs:24</code>, <code>Aspire/Logging/SerilogHostExtensions.cs:40</code>),
-          <code>WebApplication</code> (<code>API/Startup/WebApplicationExtensions.cs:17</code>), <code>IEndpointRouteBuilder</code>
-          (<code>API/Startup/Endpoints/JwksEndpointExtensions.cs:30</code>,
-          <code>API/SessionCookies/SessionCookieEndpoints.cs:35</code>),
-          <code>IApplicationBuilder</code> (<code>Gateway/ForwardedHeadersExtensions.cs:25</code>),
-          <code>IDistributedApplicationBuilder</code> (<code>Aspire.Hosting/Extensions.cs:180</code>), a generic
-          <code>IResourceBuilder&lt;TResource&gt;</code> (<code>:301</code>) and <code>IResourceBuilder&lt;DotnetProjectResource&gt;</code> (<code>:401</code>, <code>:474</code>,
-          <code>:524</code>), <code>IPage</code> and <code>ILocator</code>
-          (<code>Testing.E2E/Infrastructure/PageExtensions.cs:77</code>, <code>:425</code>), <code>Assembly</code>, <code>Type</code> and
-          <code>PropertyInfo</code> (<code>Testing.Architecture/RuleHelpers.cs:17</code>, <code>:49</code>, <code>:123</code>), and generic receivers
+          (<code>API/Startup/ModuleHostExtensions.cs</code>, <code>Aspire/Logging/SerilogHostExtensions.cs</code>),
+          <code>WebApplication</code> (<code>API/Startup/WebApplicationExtensions.cs</code>), <code>IEndpointRouteBuilder</code>
+          (<code>API/Startup/Endpoints/JwksEndpointExtensions.cs</code>, <code>API/SessionCookies/SessionCookieEndpoints.cs</code>),
+          <code>IApplicationBuilder</code> (<code>Gateway/ForwardedHeadersExtensions.cs</code>),
+          <code>IDistributedApplicationBuilder</code> (<code>Aspire.Hosting/Extensions.cs</code>), a generic
+          <code>IResourceBuilder&lt;TResource&gt;</code> and <code>IResourceBuilder&lt;DotnetProjectResource&gt;</code>, <code>IPage</code> and <code>ILocator</code>
+          (<code>Testing.E2E/Infrastructure/PageExtensions.cs</code>), <code>Assembly</code>, <code>Type</code> and
+          <code>PropertyInfo</code> (<code>Testing.Architecture/RuleHelpers.cs</code>), and generic receivers
           such as <code>ISpecification&lt;TEntity, TIdentifierType&gt;</code>
-          (<code>Domain/Specifications/SpecificationExtensions.cs:39</code>) and <code>EntityTypeBuilder&lt;TOwner&gt;</code>
-          (<code>Infrastructure/Persistence/Configuration/EntityTypeBuilderExtensions.cs:29</code>).</p>
+          (<code>Domain/Specifications/SpecificationExtensions.cs</code>) and <code>EntityTypeBuilder&lt;TOwner&gt;</code>
+          (<code>Infrastructure/Persistence/Configuration/EntityTypeBuilderExtensions.cs</code>).</p>
           </li>
           <li><p><strong>Module composition is registered through one of these blocks.</strong> <code>AddModuleHost</code> binds the two
           settings sections, builds the <code>ModuleLoader</code> and registers it as a singleton, and it is an
-          extension member on <code>WebApplicationBuilder</code> (<code>API/Startup/ModuleHostExtensions.cs:24</code>, method at
-          <code>:51</code>). The <code>IModule</code> contract of ADR-059 therefore reaches a host through the same surface this
+          extension member on <code>WebApplicationBuilder</code> (<code>API/Startup/ModuleHostExtensions.cs</code>, method). The <code>IModule</code> contract of ADR-059 therefore reaches a host through the same surface this
           record describes.</p>
           </li>
           <li><p><strong>Consumers write them too.</strong> The idiom is not confined to the framework: MMCA.ADC declares 21
-          blocks across 21 files under <code>Source</code> (14 module DI classes, the four service-contract packages,
-          <code>Modules/Conference/MMCA.ADC.Conference.API/Authorization/CurrentUserServiceExtensions.cs</code>,
-          <code>Modules/Engagement/MMCA.ADC.Engagement.API/RateLimiting/TicketClaimRateLimiting.cs</code> and
-          <code>Services/MMCA.ADC.Identity.Service/Authorization/TokenPermissionGrants.cs</code>; the web-host hardening
-          registrations live in the framework at <code>UI.Web/Hardening/BlazorCircuitLimitExtensions.cs:43</code> and
-          <code>UI.Web/Hardening/UiRateLimitingExtensions.cs:187</code>, and broker selection in
+          blocks across 21 files under <code>Source</code> (14 module DI classes, the four service-contract packages, <code>Modules/Conference/MMCA.ADC.Conference.API/Authorization/CurrentUserServiceExtensions.cs</code>, <code>Modules/Engagement/MMCA.ADC.Engagement.API/RateLimiting/TicketClaimRateLimiting.cs</code> and <code>Services/MMCA.ADC.Identity.Service/Authorization/TokenPermissionGrants.cs</code>; the web-host hardening
+          registrations live in the framework at <code>UI.Web/Hardening/BlazorCircuitLimitExtensions.cs</code> and <code>UI.Web/Hardening/UiRateLimitingExtensions.cs</code>, and broker selection in
           <code>Aspire.Hosting/BrokerSelection.cs</code>),
           MMCA.Store 19 across 19, and MMCA.Helpdesk 3 across 3
           (<code>Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Application/DependencyInjection.cs</code> and
@@ -407,60 +363,54 @@
           </li>
           <li><p><strong>The call site is indistinguishable from a classic extension method.</strong> A host writes
           <code>services.AddInfrastructure(builder.Configuration);</code>
-          (<code>Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:89</code>), and the
+          (<code>Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs</code>), and the
           same holds for every other entry point. Nothing about the declaration style is visible to the
           caller.</p>
           </li>
           <li><p><strong>The public-API gate records every extension member twice.</strong> RS0016 and RS0017 stay at error
-          severity (<code>MMCA.Common/Directory.Build.props:38</code>) and every packable Source project declares its
-          surface in <code>PublicAPI.Shipped.txt</code> (gate comment at <code>MMCA.Common/Directory.Build.props:124-133</code>,
-          rules described at <code>:126-127</code>, gate item group at <code>:134</code>). For an extension member the baseline
+          severity (<code>MMCA.Common/Directory.Build.props</code>) and every packable Source project declares its
+          surface in <code>PublicAPI.Shipped.txt</code> (gate comment at <code>MMCA.Common/Directory.Build.props</code>, rules described, gate item group). For an extension member the baseline
           holds a container line plus a member line, and a separate classic static line carrying a <code>this</code>
           parameter. <code>AddApplication</code> appears as
           <code>MMCA.Common.Application.DependencyInjection.extension(...IServiceCollection!).AddApplication()</code>
-          (<code>Application/PublicAPI.Shipped.txt:539</code>, container at <code>:538</code>) and as
-          <code>static MMCA.Common.Application.DependencyInjection.AddApplication(this ...IServiceCollection! services)</code>
-          (<code>:2034</code>). Across the repo there are 388 <code>.extension</code> lines in 23 <code>PublicAPI.Shipped.txt</code> files
+          (<code>Application/PublicAPI.Shipped.txt</code>, container) and as
+          <code>static MMCA.Common.Application.DependencyInjection.AddApplication(this ...IServiceCollection! services)</code>. Across the repo there are 388 <code>.extension</code> lines in 23 <code>PublicAPI.Shipped.txt</code> files
           and none in any <code>PublicAPI.Unshipped.txt</code> file, so 23 packages carry a baselined extension
           surface, all of it shipped. Gateway&#39;s surface is shipped like the rest: both shapes of
-          <code>UseCommonForwardedHeaders</code> sit in <code>Gateway/PublicAPI.Shipped.txt:12</code> and <code>:110</code>, and its
+          <code>UseCommonForwardedHeaders</code> sit in <code>Gateway/PublicAPI.Shipped.txt</code>, and its
           <code>PublicAPI.Unshipped.txt</code> is a single line.</p>
           </li>
           <li><p><strong>One extension property exists in the whole surface, and it emits a different classic shape.</strong>
           <code>IsIdValueGenerated</code> is declared as an extension property on <code>Type</code>
-          (<code>Domain/Extensions/EntityTypeExtensions.cs:39</code>, property at <code>:48</code>) and is recorded as
+          (<code>Domain/Extensions/EntityTypeExtensions.cs</code>, property) and is recorded as
           <code>...EntityTypeExtensions.extension(System.Type!).IsIdValueGenerated.get -&gt; bool</code>
-          (<code>Domain/PublicAPI.Shipped.txt:183</code>) with the classic counterpart
-          <code>static ...EntityTypeExtensions.get_IsIdValueGenerated(System.Type! entityType) -&gt; bool</code> (<code>:466</code>).
+          (<code>Domain/PublicAPI.Shipped.txt</code>) with the classic counterpart
+          <code>static ...EntityTypeExtensions.get_IsIdValueGenerated(System.Type! entityType) -&gt; bool</code>.
           A method emits <code>Name(this T x)</code>; a property emits <code>get_Name(T x)</code>. Those are different members.</p>
           </li>
           <li><p><strong>The MAUI package uses the idiom but sits outside the gate.</strong> <code>MMCA.Common.UI.Maui</code> declares three
-          blocks (<code>UI.Maui/DependencyInjection.cs:40</code> on <code>IServiceCollection</code>,
-          <code>UI.Maui/HostingDependencyInjection.cs:17</code> on <code>MauiAppBuilder</code>,
-          <code>UI.Maui/WindowLifecycleExtensions.cs:26</code> on <code>Window</code>) and is the one project excluded
+          blocks (<code>UI.Maui/DependencyInjection.cs</code> on <code>IServiceCollection</code>, <code>UI.Maui/HostingDependencyInjection.cs</code> on <code>MauiAppBuilder</code>, <code>UI.Maui/WindowLifecycleExtensions.cs</code> on <code>Window</code>) and is the one project excluded
           from the public-API analyzer, because it lives outside <code>MMCA.Common.slnx</code> and builds only on the
-          windows MAUI job (<code>MMCA.Common/Directory.Build.props:134</code>, reason at <code>:130-132</code>, naming ADR-042). Its
+          windows MAUI job (<code>MMCA.Common/Directory.Build.props</code>, reason, naming ADR-042). Its
           extension surface is therefore unbaselined.</p>
           </li>
           <li><p><strong>Analyzer fallout is carried as documented suppressions, not by changing the code shape.</strong>
           CA1708 (&quot;identifiers should differ by more than case&quot;) fires on the compiler-generated grouping
           members of an <code>extension(T)</code> block and is suppressed at the type with an explicit
           false-positive justification in 41 files, 40 of them under <code>MMCA.Common/Source</code> (for example
-          <code>Gateway/ForwardedHeadersExtensions.cs:19-22</code>, <code>UI/Extensions/MoneyExtensions.cs:10-13</code>) and one
+          <code>Gateway/ForwardedHeadersExtensions.cs</code>, <code>UI/Extensions/MoneyExtensions.cs</code>) and one
           in an ADC E2E page object
-          (<code>MMCA.ADC/Tests/E2E/MMCA.ADC.E2E.Tests/PageObjects/Conference/Events/EventFilterPageExtensions.cs:12</code>).
+          (<code>MMCA.ADC/Tests/E2E/MMCA.ADC.E2E.Tests/PageObjects/Conference/Events/EventFilterPageExtensions.cs</code>).
           CA1708 is the only analyzer suppressed for the shape: no IDE0051 (&quot;unused private member&quot;)
           suppression remains anywhere under <code>MMCA.Common</code>, although private helpers called from inside a
-          block still exist (<code>Testing.E2E/Infrastructure/PageExtensions.cs:542-615</code>, called from the
-          <code>IPage</code> block at <code>:77</code>, at <code>:366</code>, <code>:372</code> and <code>:416</code>; <code>CloseSnackbarAsync</code> and
-          <code>DescribeRemainingSnackbars</code> are reached only through the other helpers, at <code>:577</code> and <code>:597</code>).</p>
+          block still exist (<code>Testing.E2E/Infrastructure/PageExtensions.cs</code>, called from the
+          <code>IPage</code> block; <code>CloseSnackbarAsync</code> and <code>DescribeRemainingSnackbars</code> are reached only through the other helpers).</p>
           </li>
           <li><p><strong>A fitness function has to know the emitted shape.</strong> The <code>DomainThrowsOnlyArgumentGuards</code> rule
-          (<code>Testing.Architecture/Rules/Domain/ArchitectureRules.DomainThrows.cs:71</code>) walks IL and would
+          (<code>Testing.Architecture/Rules/Domain/ArchitectureRules.DomainThrows.cs</code>) walks IL and would
           otherwise flag the skeleton members an <code>extension(T)</code> block leaves in a Domain assembly, whose
           <code>NotSupportedException</code> nobody typed. It skips any method carrying
-          <code>System.Runtime.CompilerServices.ExtensionMarkerAttribute</code> (constant at <code>:8</code>, filter at <code>:92</code>,
-          predicate at <code>:184-187</code> with the marker clause at <code>:185</code>, documented at <code>:166-183</code>). The same
+          <code>System.Runtime.CompilerServices.ExtensionMarkerAttribute</code>. The same
           predicate also skips explicit interface implementations on compiler-generated types, the other
           body shape no developer wrote.</p>
           </li>
@@ -469,7 +419,7 @@
           <code>public R M(...)</code> inside <code>extension(T x)</code> becomes <code>public static R M(this T x, ...)</code>, with the
           method names, parameters and return types unchanged. That is exactly the form the baselines
           already record on their <code>static ...(this ...)</code> lines
-          (<code>Application/PublicAPI.Shipped.txt:2034-2050</code>), so the public API a
+          (<code>Application/PublicAPI.Shipped.txt</code>), so the public API a
           consumer binds to would not move and no <code>Program.cs</code> line would change. The single exception is
           the extension property in Decision point 8, whose classic form is <code>get_IsIdValueGenerated(Type)</code>
           rather than a <code>this</code>-marked method.</p>
@@ -478,7 +428,7 @@
           <h2 id="rationale">Rationale</h2>
           <ul>
           <li><strong>One <code>Add*</code> name per layer is the point of the surface.</strong> A host reads as a list of layers
-          (<code>Program.cs:89</code>, <code>:120</code>, <code>:141</code>), and grouping the registrations by receiver in a single
+          (<code>Program.cs</code>), and grouping the registrations by receiver in a single
           block is what keeps the declaration site organized by what it extends rather than by a repeated
           <code>this IServiceCollection services</code> parameter on every method.</li>
           <li><strong>The compiler already emits the classic shape, so the exposure is small.</strong> Both forms are in the
@@ -486,7 +436,7 @@
           contains an ordinary static extension method. The choice is about a declaration syntax, not about
           a new binding mechanism reaching consumers.</li>
           <li><strong>The public-API gate turns that into a reviewable diff.</strong> RS0016 and RS0017 at error severity
-          (<code>Directory.Build.props:38</code>) mean any change to an extension member, including one caused by a
+          (<code>Directory.Build.props</code>) mean any change to an extension member, including one caused by a
           compiler change to the emitted shape, shows up as a text diff in <code>PublicAPI.Shipped.txt</code> before a
           package is published, which is the same protection ADR-015 gives every other member.</li>
           <li><strong>Consistency across four repos beats a mixed idiom.</strong> With 152 blocks in the framework and 43 more
@@ -495,42 +445,38 @@
           <code>Directory.Build.props</code>, and across the public <code>Add*</code> surface on <code>IServiceCollection</code> the shape is
           uniform: no public type in any of the four repos&#39; <code>Source</code> trees declares a classic
           <code>this IServiceCollection</code> method. That uniformity stops at the DI surface. Common still publishes
-          classic <code>this</code> extension methods on other receivers (<code>Shared/Auth/ClaimsPrincipalExtensions.cs:27</code>,
-          <code>UI/Common/ResultUiExtensions.cs:133</code>,
-          <code>Infrastructure/Persistence/Auth/RefreshSessionModelBuilderExtensions.cs:50</code>).</li>
+          classic <code>this</code> extension methods on other receivers (<code>Shared/Auth/ClaimsPrincipalExtensions.cs</code>, <code>UI/Common/ResultUiExtensions.cs</code>, <code>Infrastructure/Persistence/Auth/RefreshSessionModelBuilderExtensions.cs</code>).</li>
           <li><strong>The suppressions are cheaper than the alternative.</strong> Forty-one type-level CA1708 suppressions are
           a bounded, documented cost. The alternative under <code>TreatWarningsAsErrors</code>
-          plus <code>CodeAnalysisTreatWarningsAsErrors</code> (<code>Directory.Build.props:19</code>, <code>:25</code>) would be lowering an
+          plus <code>CodeAnalysisTreatWarningsAsErrors</code> (<code>Directory.Build.props</code>) would be lowering an
           analyzer&#39;s severity repo-wide, which hides real hits along with the false ones.</li>
           </ul>
           <h2 id="trade-offs">Trade-offs</h2>
           <ul>
           <li><strong>A recent language feature under a rolling SDK is a moving target.</strong> Every <code>global.json</code> pins SDK
-          <code>11.0.101</code> with <code>rollForward: latestFeature</code> (<code>MMCA.Common/global.json:2-5</code>), and Common&#39;s CI installs both
-          <code>10.0.x</code> and <code>11.0.x</code> (<code>MMCA.Common/.github/workflows/ci.yml:124-126</code> and fifteen more,
-          <code>release.yml:99-101</code>, <code>:380-382</code>, and <code>load-tests.yml:54-56</code>), so in every MMCA.Common job that
+          <code>11.0.101</code> with <code>rollForward: latestFeature</code> (<code>MMCA.Common/global.json</code>), and Common&#39;s CI installs both
+          <code>10.0.x</code> and <code>11.0.x</code> (<code>MMCA.Common/.github/workflows/ci.yml</code> and fifteen more, <code>release.yml</code>, <code>load-tests.yml</code>), so in every MMCA.Common job that
           builds, the compiler and the analyzers that interpret these blocks can move to any later 11.0
           feature band or patch with no repo edit. Common&#39;s two release publish jobs are exact: they install
           <code>11.0.101</code>
-          (<code>release.yml:230</code>, <code>:492</code>), which
-          <code>Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/SampleDeploymentObservabilityTests.cs:156-172</code>
+          (<code>release.yml</code>), which
+          <code>Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/SampleDeploymentObservabilityTests.cs</code>
           holds equal to the <code>global.json</code> pin, but they push packages already built and compile nothing.
           The ADC and Store container image builds are exact too, and they do compile: each Dockerfile
-          publishes on an SDK image pinned by digest (<code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/Dockerfile:28</code>,
-          <code>:89</code>; <code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/Dockerfile:16</code>, <code>:77</code>), so their compiler moves
+          publishes on an SDK image pinned by digest (<code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/Dockerfile</code>; <code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/Dockerfile</code>), so their compiler moves
           only with a Dockerfile edit.
           Helpdesk compiles under <code>preview</code>, whose meaning moves with the SDK as well.</li>
           <li><strong>Method to property inside a block is a binary break, and it does not look like one.</strong> Both are
           members of the same block and the source edit is two words, but the emitted classic member changes
-          from <code>Name(this T)</code> to <code>get_Name(T)</code> (<code>Domain/PublicAPI.Shipped.txt:183</code> beside <code>:466</code>, against
-          <code>Application/PublicAPI.Shipped.txt:539</code> beside <code>:2034</code>). RS0017 catches the removal at build time in
+          from <code>Name(this T)</code> to <code>get_Name(T)</code> (<code>Domain/PublicAPI.Shipped.txt</code> beside, against
+          <code>Application/PublicAPI.Shipped.txt</code> beside). RS0017 catches the removal at build time in
           MMCA.Common; a consumer that had already compiled against the old member does not get that warning.</li>
           <li><strong>Analyzers do not fully understand the shape.</strong> CA1708 is wrong on every block it flags (41
           type-level suppressions). Each suppression is a place where a genuine future hit on that type is
           silenced too.</li>
           <li><strong>Anything reflecting over the assemblies has to special-case the marker attribute.</strong> The
           architecture fitness rule already does
-          (<code>Testing.Architecture/Rules/Domain/ArchitectureRules.DomainThrows.cs:8</code>, <code>:184-187</code>). Any future
+          (<code>Testing.Architecture/Rules/Domain/ArchitectureRules.DomainThrows.cs</code>). Any future
           rule, source generator or documentation tool that walks methods in a framework assembly inherits
           the same requirement, and the failure mode is a false positive on a body no developer wrote.</li>
           <li><strong>The public-API baselines are roughly doubled for this surface.</strong> 388 shipped
@@ -538,64 +484,54 @@
           registration method costs two or three baseline lines instead of one, and a reviewer reading a
           baseline diff sees the same member twice.</li>
           <li><strong>The one package with no gate is the one with the least coverage.</strong> <code>MMCA.Common.UI.Maui</code>&#39;s three
-          blocks (<code>UI.Maui/DependencyInjection.cs:40</code>, <code>UI.Maui/HostingDependencyInjection.cs:17</code>,
-          <code>UI.Maui/WindowLifecycleExtensions.cs:26</code>) are
-          excluded from RS0016/RS0017 (<code>Directory.Build.props:134</code>), so a reshape there would reach a
+          blocks (<code>UI.Maui/DependencyInjection.cs</code>, <code>UI.Maui/HostingDependencyInjection.cs</code>, <code>UI.Maui/WindowLifecycleExtensions.cs</code>) are
+          excluded from RS0016/RS0017 (<code>Directory.Build.props</code>), so a reshape there would reach a
           published package without the text diff that protects the 23 packages whose extension surface is
           baselined.</li>
           <li><strong>The declaration reads as an instance method that is not one.</strong>
-          <code>public IServiceCollection AddApplication()</code> (<code>Application/DependencyInjection.cs:41</code>) has no
-          visible receiver parameter; the receiver comes from the enclosing block header eight lines up
-          (<code>:33</code>). That is the ergonomic benefit and the readability cost in the same line: a reader of a
-          private helper called from inside a block (<code>Testing.E2E/Infrastructure/PageExtensions.cs:542-615</code>)
+          <code>public IServiceCollection AddApplication()</code> (<code>Application/DependencyInjection.cs</code>) has no
+          visible receiver parameter; the receiver comes from the enclosing block header eight lines up. That is the ergonomic benefit and the readability cost in the same line: a reader of a
+          private helper called from inside a block (<code>Testing.E2E/Infrastructure/PageExtensions.cs</code>)
           has to find the block member that calls it.</li>
           </ul>
           <h2 id="revision-2026-10-01">Revision (2026-10-01)</h2>
-          <p>No decision or rationale changed: the framework&#39;s DI surface is still written as <code>extension(T)</code>
-          blocks compiled under <code>LangVersion preview</code>, and both emitted shapes are still baselined. The
-          counts and citations were re-measured against MMCA.Common v1.216.0. The Application and
-          Infrastructure DI classes are now split into partial files, so the <code>extension(IServiceCollection services)</code> blocks number 39 over thirteen packages (adding <code>AI.OpenAI/DependencyInjection.cs:19</code>
-          and <code>AI.Anthropic/DependencyInjection.cs:19</code>), and the four IDE0051 justification strings moved to
-          <code>Infrastructure/DependencyInjection.Messaging.cs:195</code>, <code>:218</code>, <code>:257</code> and
-          <code>Infrastructure/DependencyInjection.Jobs.cs:145</code>. The ADC web-host hardening registrations moved
-          into the framework (<code>UI.Web/Hardening/BlazorCircuitLimitExtensions.cs:43</code>,
-          <code>UI.Web/Hardening/UiRateLimitingExtensions.cs:150</code>), so ADC now declares 21 blocks in 21 files and
-          the framework 107 in 88. Every <code>.extension</code> baseline line is shipped (279 in 17
-          <code>PublicAPI.Shipped.txt</code> files, none unshipped), including Gateway&#39;s
-          (<code>Gateway/PublicAPI.Shipped.txt:12</code>, <code>:98</code>). UI.Maui gained a third block
-          (<code>UI.Maui/WindowLifecycleExtensions.cs:24</code>), CA1708 is suppressed in 26 files and IDE0051 in eight
-          places across four files, and the line anchors for <code>Directory.Build.props</code> in Store and Helpdesk,
-          the public-API baselines, the <code>DomainThrowsOnlyArgumentGuards</code> rule and the CI workflows were
-          refreshed.</p>
+          <p>No decision or rationale changed: the framework&#39;s DI surface is still written as <code>extension(T)</code> blocks
+          compiled under <code>LangVersion preview</code>, and both emitted shapes are still baselined. The counts were re-measured
+          against MMCA.Common v1.216.0. The Application and Infrastructure DI classes are now split into partial files,
+          so the <code>extension(IServiceCollection services)</code> blocks number 39 over thirteen packages (adding
+          <code>AI.OpenAI/DependencyInjection.cs</code> and <code>AI.Anthropic/DependencyInjection.cs</code>), and the four IDE0051
+          justification strings moved to <code>Infrastructure/DependencyInjection.Messaging.cs</code> and
+          <code>Infrastructure/DependencyInjection.Jobs.cs</code>. The ADC web-host hardening registrations moved into the
+          framework (<code>UI.Web/Hardening/BlazorCircuitLimitExtensions.cs</code>,
+          <code>UI.Web/Hardening/UiRateLimitingExtensions.cs</code>), so ADC now declares 21 blocks in 21 files and the framework
+          107 in 88. Every <code>.extension</code> baseline line is shipped (279 in 17 <code>PublicAPI.Shipped.txt</code> files, none
+          unshipped), including Gateway&#39;s (<code>Gateway/PublicAPI.Shipped.txt</code>). UI.Maui gained a third block
+          (<code>UI.Maui/WindowLifecycleExtensions.cs</code>), CA1708 is suppressed in 26 files and IDE0051 in eight places across
+          four files.</p>
           <h2 id="revision-2026-10-06">Revision (2026-10-06)</h2>
           <p>No decision or rationale changed; the counts and one attribution were corrected against current source.</p>
           <ul>
-          <li>The <code>extension(IServiceCollection services)</code> blocks number 41 in 41 files (still thirteen packages),
-          adding <code>UI.Web/SameOriginProxy/SameOriginApiProxyServiceExtensions.cs:39</code> and
-          <code>Testing/Fixtures/CrossServiceHostIsolation.cs:32</code>; a text search finds 45 hits, the four extra being
-          the justification strings now at <code>Infrastructure/DependencyInjection.Messaging.cs:201</code>, <code>:224</code>, <code>:263</code>
-          and <code>Infrastructure/DependencyInjection.Jobs.cs:145</code>.</li>
+          <li>The <code>extension(IServiceCollection services)</code> blocks number 41 in 41 files (still thirteen packages), adding
+          <code>UI.Web/SameOriginProxy/SameOriginApiProxyServiceExtensions.cs</code> and
+          <code>Testing/Fixtures/CrossServiceHostIsolation.cs</code>; a text search finds 45 hits, the four extra being the
+          justification strings now in <code>Infrastructure/DependencyInjection.Messaging.cs</code> and
+          <code>Infrastructure/DependencyInjection.Jobs.cs</code>.</li>
           <li>The framework declares 112 <code>extension</code> blocks in 92 files (the count includes generic-receiver blocks).</li>
           <li>ADC declares 20 blocks in 20 files: <code>AppHost/BrokerSelection.cs</code> is gone from ADC and broker selection
           lives in the framework at <code>Aspire.Hosting/BrokerSelection.cs</code>. Store declares 18 in 18; Helpdesk is
           unchanged at 3, so consumers add 41.</li>
           <li>The shipped baselines hold 290 <code>.extension</code> lines in 17 files, still none unshipped.</li>
           <li>CA1708 is suppressed in 27 files (26 in MMCA.Common, one in ADC). IDE0051 is suppressed in nine places
-          across four files: seven attributes (a third in <code>Testing.E2E/Infrastructure/PageExtensions.cs</code> at
-          <code>:496</code>) and the two <code>#pragma</code> pairs.</li>
-          <li>Every remaining line anchor in Context, Decision, Rationale and Trade-offs was re-verified against
-          current source and moved where the code moved.</li>
+          across four files: seven attributes (a third in <code>Testing.E2E/Infrastructure/PageExtensions.cs</code>) and the two <code>#pragma</code> pairs.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ul>
           <h2 id="revision-2026-10-07">Revision (2026-10-07)</h2>
-          <p>Re-verified against current source. No decision, rationale, count or trade-off changed: the DI surface
-          is still written as <code>extension(T)</code> blocks under <code>LangVersion preview</code> and both emitted shapes are still
-          baselined. Only line anchors moved after the v1.233.0 release.</p>
+          <p>Re-verified against current source. No decision, rationale, count or trade-off changed: the DI surface is
+          still written as <code>extension(T)</code> blocks under <code>LangVersion preview</code> and both emitted shapes are still
+          baselined.</p>
           <ol>
-          <li>Anchors re-verified against current source: the <code>AddApplication</code> extension member is at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Application/PublicAPI.Shipped.txt:260</code> (container at <code>:259</code>) and
-          its classic static form at <code>:1241</code>, so the classic <code>DependencyInjection</code> block runs <code>:1241-1253</code>
-          (ending at <code>VerifyDecoratorPipeline</code>); <code>dotnet-version: &#39;10.0.x&#39;</code> in
-          <code>MMCA.Common/.github/workflows/release.yml</code> is at <code>:50</code> and <code>:186</code>.</li>
+          <li>The code references in this ADR were re-checked against the source. The classic <code>DependencyInjection</code> block
+          ends at <code>VerifyDecoratorPipeline</code>, and <code>MMCA.Common/.github/workflows/release.yml</code> sets <code>dotnet-version: &#39;10.0.x&#39;</code>.</li>
           </ol>
           <h2 id="revision-2026-10-19">Revision (2026-10-19)</h2>
           <p>Re-verified against current source. No decision, rationale, count or trade-off changed; the Helpdesk
@@ -603,59 +539,47 @@
           <ol>
           <li><code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs</code> no longer calls <code>services.AddApplication()</code>
           or <code>services.AddApplicationDecorators()</code> directly: both run inside
-          <code>services.AddMmcaApplicationPipeline(...)</code> (<code>:121</code>). The Context lists <code>AddInfrastructure</code> (<code>:77</code>),
-          <code>AddAPI</code> (<code>:99</code>) and the pipeline call (<code>:121</code>) instead, with the opt-ins at <code>:88</code>, <code>:89</code>, <code>:90</code>,
-          <code>:104</code> and the broker registration as a <code>Register</code> step at <code>:139</code>; Decision point 6 uses the
-          <code>AddInfrastructure</code> call site (<code>:77</code>) as its plain-extension example.</li>
+          <code>services.AddMmcaApplicationPipeline(...)</code>. The Context lists <code>AddInfrastructure</code>,
+          <code>AddAPI</code> and the pipeline call instead, with the opt-ins and the broker registration as a <code>Register</code> step; Decision point 6 uses the
+          <code>AddInfrastructure</code> call site as its plain-extension example.</li>
           </ol>
           <h2 id="revision-2026-10-21">Revision (2026-10-21)</h2>
-          <p>Re-verified against current source. No decision, rationale or trade-off changed: the DI surface is
-          still written as <code>extension(T)</code> blocks under <code>LangVersion preview</code> and both emitted shapes are still
-          baselined. Three counts grew, one count in Trade-offs was made precise, and several anchors moved.</p>
+          <p>Re-verified against current source. No decision, rationale or trade-off changed: the DI surface is still
+          written as <code>extension(T)</code> blocks under <code>LangVersion preview</code> and both emitted shapes are still baselined.
+          Three counts grew and one count in Trade-offs was made precise.</p>
           <ol>
           <li>The <code>extension(IServiceCollection services)</code> blocks number 42 in 42 files (still thirteen
-          packages), adding <code>Grpc/Authentication/ServiceTokenServiceCollectionExtensions.cs:25</code>; a plain text
+          packages), adding <code>Grpc/Authentication/ServiceTokenServiceCollectionExtensions.cs</code>; a plain text
           search finds 46 hits, the four extra still being the justification strings at
-          <code>Infrastructure/DependencyInjection.Messaging.cs:201</code>, <code>:224</code>, <code>:263</code> and
-          <code>Infrastructure/DependencyInjection.Jobs.cs:145</code>.</li>
+          <code>Infrastructure/DependencyInjection.Messaging.cs</code> and
+          <code>Infrastructure/DependencyInjection.Jobs.cs</code>.</li>
           <li>The framework declares 117 <code>extension</code> blocks in 96 files under <code>MMCA.Common/Source</code> (anchored
-          search, generic receivers included). <code>Aspire.Hosting/Extensions.cs</code> holds five of them
-          (<code>:138</code>, <code>:253</code>, <code>:352</code>, <code>:422</code>, <code>:457</code>).</li>
+          search, generic receivers included). <code>Aspire.Hosting/Extensions.cs</code> holds five of them.</li>
           <li>The shipped baselines hold 300 <code>.extension</code> lines (generic <code>.extension&lt;T&gt;(</code> lines included) in 17
           <code>PublicAPI.Shipped.txt</code> files, still none unshipped.</li>
           <li>Trade-offs named &quot;the other eighteen&quot; projects behind the public-API gate. 21 Source projects
-          carry a <code>PublicAPI.Shipped.txt</code> and are gated (every packable project except <code>MMCA.Common.UI.Maui</code>,
-          <code>Directory.Build.props:111</code>), and 18 of them declare extension blocks, but the blocks in
-          <code>Testing.Architecture</code> are internal (<code>Testing.Architecture/RuleHelpers.cs:14</code>), so the text diff
+          carry a <code>PublicAPI.Shipped.txt</code> and are gated (every packable project except <code>MMCA.Common.UI.Maui</code>, <code>Directory.Build.props</code>), and 18 of them declare extension blocks, but the blocks in
+          <code>Testing.Architecture</code> are internal (<code>Testing.Architecture/RuleHelpers.cs</code>), so the text diff
           protects 17 packages: the same 17 <code>PublicAPI.Shipped.txt</code> files that hold the 300 <code>.extension</code>
           lines in item 3. The text now names those 17 packages.</li>
           <li><code>IsCompilerSynthesized</code> in
-          <code>Testing.Architecture/Rules/Domain/ArchitectureRules.DomainThrows.cs:184-187</code> now also skips
+          <code>Testing.Architecture/Rules/Domain/ArchitectureRules.DomainThrows.cs</code> now also skips
           explicit interface implementations on compiler-generated types; the <code>ExtensionMarkerAttribute</code>
-          clause (<code>:185</code>) is unchanged.</li>
-          <li>Anchors re-verified against current source: <code>UI/DependencyInjection.cs:34</code> (block), <code>:40</code>
-          (<code>AddUIShared</code>), <code>:30</code> (doc line); <code>Aspire/Extensions.cs:115</code>; the Helpdesk layer calls the Rationale
-          cites at <code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:77</code>, <code>:99</code>, <code>:121</code>;
-          <code>MMCA.Common/Directory.Build.props:101-118</code> (gate block, rules at <code>:103-104</code>, item group and UI.Maui
-          exclusion at <code>:111</code>, reason at <code>:107-109</code>); <code>Application/PublicAPI.Shipped.txt:1239</code> (classic
-          <code>AddApplication</code>, block <code>:1239-1251</code> ending at <code>VerifyDecoratorPipeline</code>);
-          <code>Domain/PublicAPI.Shipped.txt:113</code> and <code>:296</code>; the <code>DomainThrows</code> doc comment at <code>:166-183</code>;
-          <code>dotnet-version: &#39;10.0.x&#39;</code> in <code>MMCA.Common/.github/workflows/release.yml</code> at <code>:50</code> and <code>:188</code> (the
-          2026-10-07 entry&#39;s <code>:186</code> is superseded), plus <code>load-tests.yml:44</code>.</li>
+          clause is unchanged.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-26">Revision (2026-10-26)</h2>
-          <p>Re-verified against current source. No decision or rationale changed: the DI surface is still written
-          as <code>extension(T)</code> blocks under <code>LangVersion preview</code> and both emitted shapes are still baselined. The
-          cloud vendor adapter packages (Azure, Aws, Gcp) and a persistence partial grew the framework counts
-          (the consumer block total and the IDE0051 count are unchanged), the
-          public-API baselines now hold unshipped extension lines, and several anchors moved.</p>
+          <p>Re-verified against current source. No decision or rationale changed: the DI surface is still written as
+          <code>extension(T)</code> blocks under <code>LangVersion preview</code> and both emitted shapes are still baselined. The cloud
+          vendor adapter packages (Azure, Aws, Gcp) and a persistence partial grew the framework counts (the consumer
+          block total and the IDE0051 count are unchanged) and the public-API baselines now hold unshipped extension
+          lines.</p>
           <ol>
-          <li>The <code>extension(IServiceCollection services)</code> blocks number 46 in 46 files over sixteen packages,
-          adding <code>Infrastructure/DependencyInjection.Persistence.cs:10</code>,
-          <code>Azure/AzureServiceCollectionExtensions.cs:30</code>, <code>Aws/AwsServiceCollectionExtensions.cs:31</code> and
-          <code>Gcp/GcpServiceCollectionExtensions.cs:28</code>; a plain text search finds 50 hits, the four extra still
-          being the justification strings, now at <code>Infrastructure/DependencyInjection.Messaging.cs:187</code>,
-          <code>:240</code>, <code>:263</code> and <code>Infrastructure/DependencyInjection.Jobs.cs:145</code>.</li>
+          <li>The <code>extension(IServiceCollection services)</code> blocks number 46 in 46 files over sixteen packages, adding
+          <code>Infrastructure/DependencyInjection.Persistence.cs</code>, <code>Azure/AzureServiceCollectionExtensions.cs</code>,
+          <code>Aws/AwsServiceCollectionExtensions.cs</code> and <code>Gcp/GcpServiceCollectionExtensions.cs</code>; a plain text search
+          finds 50 hits, the four extra still being the justification strings, now in
+          <code>Infrastructure/DependencyInjection.Messaging.cs</code> and <code>Infrastructure/DependencyInjection.Jobs.cs</code>.</li>
           <li>The framework declares 127 <code>extension</code> blocks in 106 files under <code>MMCA.Common/Source</code> (anchored
           search, generic receivers included); the consumer total of 41 is unchanged, so the Rationale reads
           127 plus 41.</li>
@@ -666,20 +590,9 @@
           unshipped); Trade-offs names 20.</li>
           <li>CA1708 is suppressed in 30 files: 29 under <code>MMCA.Common/Source</code> (the new ones include the Azure,
           Aws and Gcp service-collection extensions) and one in ADC
-          (<code>MMCA.ADC/Tests/E2E/MMCA.ADC.E2E.Tests/PageObjects/Conference/Events/EventFilterPageExtensions.cs:12</code>);
+          (<code>MMCA.ADC/Tests/E2E/MMCA.ADC.E2E.Tests/PageObjects/Conference/Events/EventFilterPageExtensions.cs</code>);
           Store and Helpdesk have none. IDE0051 is still suppressed nine times across four files.</li>
-          <li>Anchors re-verified against current source: <code>Infrastructure/DependencyInjection.Messaging.cs:17</code>
-          (block), <code>:186</code>, <code>:239</code>, <code>:262</code> (IDE0051 attributes); <code>Infrastructure/DependencyInjection.Notifications.cs:16</code>;
-          <code>API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:342</code>;
-          <code>UI.Web/Hardening/UiRateLimitingExtensions.cs:188</code>; <code>Grpc/DependencyInjection.cs:28</code>;
-          <code>Aspire/Extensions.cs:136</code> (the 2026-10-21 entry&#39;s <code>:115</code> is superseded);
-          <code>Aspire/Gateway/GatewayRateLimitingExtensions.cs:281</code>; <code>API/Startup/WebApplicationExtensions.cs:38</code>;
-          <code>Aspire.Hosting/Extensions.cs:138</code>, <code>:353</code>, <code>:423</code>, <code>:458</code>; <code>MMCA.Common/Directory.Build.props:84-101</code>
-          (gate comment and item group, rules described at <code>:86-87</code>, UI.Maui exclusion at <code>:94</code>, reason at
-          <code>:90-92</code>); <code>Application/PublicAPI.Shipped.txt:1240</code> (classic <code>AddApplication</code>, block <code>:1240-1252</code>
-          ending at <code>VerifyDecoratorPipeline</code>); <code>Domain/PublicAPI.Shipped.txt:115</code> and <code>:298</code>; the 10.0.104
-          citation in Trade-offs at <code>Infrastructure/DependencyInjection.Messaging.cs:187</code>; and
-          <code>dotnet-version: &#39;10.0.x&#39;</code> at <code>MMCA.Common/.github/workflows/ci.yml:101</code> plus twelve more.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-28">Revision (2026-10-28)</h2>
           <p>Re-verified against current source. No decision, rationale or trade-off changed: the DI surface is
@@ -690,17 +603,16 @@
           <ol>
           <li>The framework declares 128 <code>extension</code> blocks in 107 files under <code>MMCA.Common/Source</code> (anchored
           search, generic receivers included). The new one is
-          <code>UI.Web/Pwa/ServiceWorkerEndpointExtensions.cs:32</code>, on <code>IEndpointRouteBuilder</code>, so the DI count
+          <code>UI.Web/Pwa/ServiceWorkerEndpointExtensions.cs</code>, on <code>IEndpointRouteBuilder</code>, so the DI count
           does not move; the Rationale reads 128 plus 41.</li>
           <li>The release promoted every unshipped baseline line: the baselines hold 326 <code>.extension</code> lines in 20
           <code>PublicAPI.Shipped.txt</code> files (<code>API</code> 70 the largest; <code>Gcp</code> 10, <code>Aws</code> 9, <code>Azure</code> 10,
           <code>Infrastructure</code> 30), and every <code>PublicAPI.Unshipped.txt</code> holds only <code>#nullable enable</code>
-          (<code>Gcp/PublicAPI.Unshipped.txt:1</code>). The 2026-10-26 entry&#39;s &quot;17 unshipped&quot; and &quot;Gcp&#39;s is unshipped
+          (<code>Gcp/PublicAPI.Unshipped.txt</code>). The 2026-10-26 entry&#39;s &quot;17 unshipped&quot; and &quot;Gcp&#39;s is unshipped
           only&quot; no longer hold; the 20 packages with a baselined extension surface are now all shipped.
-          Gateway&#39;s shapes stay at <code>Gateway/PublicAPI.Shipped.txt:12</code> and <code>:98</code>.</li>
-          <li>Anchors re-verified against current source: <code>Application/PublicAPI.Shipped.txt:260</code> (container at
-          <code>:259</code>) and the classic static <code>AddApplication</code> at <code>:1246</code>, so the classic block runs <code>:1246-1258</code>
-          ending at <code>VerifyDecoratorPipeline</code> (the 2026-10-26 entry&#39;s <code>:1240-1252</code> is superseded).</li>
+          Gateway&#39;s shapes stay at <code>Gateway/PublicAPI.Shipped.txt</code>.</li>
+          <li>The code references in this ADR were re-checked against the source. The classic block ends at
+          <code>VerifyDecoratorPipeline</code>.</li>
           </ol>
           <h2 id="revision-2026-11-23">Revision (2026-11-23)</h2>
           <p>Re-verified against current source. The decision stands: the framework&#39;s DI surface is still
@@ -709,38 +621,37 @@
           Rationale and the first Trade-off described as <code>preview</code> on a floating 10.0.x SDK, and every count.</p>
           <ol>
           <li>Common, Store and ADC now compile under <code>LangVersion 15.0</code>
-          (<code>MMCA.Common/Directory.Build.props:18</code>, <code>MMCA.Store/Directory.Build.props:47</code>,
-          <code>MMCA.ADC/Directory.Build.props:50</code>); only Helpdesk keeps <code>preview</code> in its root props
-          (<code>MMCA.Helpdesk/Directory.Build.props:12</code>), and the two MMCA.Common build tools outside the
-          solution (<code>build/facts/facts.csproj:13</code>, <code>build/perfgate/perfgate.csproj:13</code>) set <code>preview</code> on
-          their own behind <code>MMCA.Common/build/Directory.Build.props:3-7</code>. The framework&#39;s blocks therefore compile under a
+          (<code>MMCA.Common/Directory.Build.props</code>, <code>MMCA.Store/Directory.Build.props</code>, <code>MMCA.ADC/Directory.Build.props</code>); only Helpdesk keeps <code>preview</code> in its root props
+          (<code>MMCA.Helpdesk/Directory.Build.props</code>), and the two MMCA.Common build tools outside the
+          solution (<code>build/facts/facts.csproj</code>, <code>build/perfgate/perfgate.csproj</code>) set <code>preview</code> on
+          their own behind <code>MMCA.Common/build/Directory.Build.props</code>. The framework&#39;s blocks therefore compile under a
           released language version, and &quot;compiling that requires a preview language version&quot; no longer
           holds. The live text now names the version per repo.</li>
           <li>All four <code>global.json</code> files now pin SDK <code>11.0.100</code> with <code>rollForward: latestFeature</code>
-          (<code>MMCA.Common/global.json:2-5</code>) beside the Microsoft Testing Platform runner (<code>:6-8</code>), and CI
-          installs <code>10.0.x</code> and <code>11.0.x</code> together (<code>MMCA.Common/.github/workflows/ci.yml:121-123</code>, fourteen
-          sites in all; <code>release.yml:57</code>, <code>:272</code>, plus <code>11.0.x</code> alone at <code>:165</code>, <code>:373</code>; <code>load-tests.yml:46</code>).
+          (<code>MMCA.Common/global.json</code>) beside the Microsoft Testing Platform runner, and CI
+          installs <code>10.0.x</code> and <code>11.0.x</code> together (<code>MMCA.Common/.github/workflows/ci.yml</code>, fourteen
+          sites in all; <code>release.yml</code>, plus <code>11.0.x</code> alone; <code>load-tests.yml</code>).
           The first Trade-off now describes a pinned feature band that rolls forward within 11.0, not an
           unpinned 10.0.x SDK.</li>
-          <li>Common multi-targets <code>$(MmcaNetVersions)</code> (<code>MMCA.Common/Directory.Build.props:7</code>, <code>net10.0;net11.0</code>
-          at <code>MMCA.Common/build/Frameworks.props:23</code>), and Store and ADC target <code>$(MmcaNet)</code>
-          (<code>MMCA.Store/Directory.Build.props:39</code>, <code>MMCA.ADC/Directory.Build.props:42</code>); the Context no
+          <li>Common multi-targets <code>$(MmcaNetVersions)</code> (<code>MMCA.Common/Directory.Build.props</code>, <code>net10.0;net11.0</code>
+          at <code>MMCA.Common/build/Frameworks.props</code>), and Store and ADC target <code>$(MmcaNet)</code>
+          (<code>MMCA.Store/Directory.Build.props</code>, <code>MMCA.ADC/Directory.Build.props</code>); the Context no
           longer says every repo shares one <code>net10.0</code> target.</li>
           <li>The <code>extension(IServiceCollection services)</code> blocks number 55 in 55 files over seventeen packages
-          (Passkeys added), the new ones being <code>Application/DependencyInjection.ProcessManagers.cs:9</code>,
-          <code>Application/DependencyInjection.Webhooks.cs:15</code>, <code>Infrastructure/DependencyInjection.FeatureFlags.cs:15</code>,
-          <code>Infrastructure/DependencyInjection.MachineClients.cs:13</code>,
-          <code>Infrastructure/Webhooks/WebhookServiceCollectionExtensions.cs:21</code>,
-          <code>Passkeys/PasskeysServiceCollectionExtensions.cs:12</code>, <code>Testing/Support/ServiceCollectionFakeExtensions.cs:11</code>,
-          <code>UI/Services/Diagnostics/DependencyInjection.cs:14</code> and <code>UI/TwoFactor/DependencyInjection.cs:15</code>; a
+          (Passkeys added), the new ones being <code>Application/DependencyInjection.ProcessManagers.cs</code>,
+          <code>Application/DependencyInjection.Webhooks.cs</code>, <code>Infrastructure/DependencyInjection.FeatureFlags.cs</code>,
+          <code>Infrastructure/DependencyInjection.MachineClients.cs</code>,
+          <code>Infrastructure/Webhooks/WebhookServiceCollectionExtensions.cs</code>,
+          <code>Passkeys/PasskeysServiceCollectionExtensions.cs</code>, <code>Testing/Support/ServiceCollectionFakeExtensions.cs</code>,
+          <code>UI/Services/Diagnostics/DependencyInjection.cs</code> and <code>UI/TwoFactor/DependencyInjection.cs</code>; a
           plain text search finds 59 hits, the four extra still being the justification strings.</li>
           <li>The framework declares 154 <code>extension</code> blocks in 128 files under <code>MMCA.Common/Source</code> (anchored
           search, generic receivers included). <code>Aspire.Hosting/Extensions.cs</code> holds five, now on
-          <code>IDistributedApplicationBuilder</code> (<code>:179</code>), a generic <code>IResourceBuilder&lt;TResource&gt;</code> (<code>:300</code>) and
-          <code>IResourceBuilder&lt;DotnetProjectResource&gt;</code> (<code>:400</code>, <code>:473</code>, <code>:523</code>) rather than
+          <code>IDistributedApplicationBuilder</code>, a generic <code>IResourceBuilder&lt;TResource&gt;</code> and
+          <code>IResourceBuilder&lt;DotnetProjectResource&gt;</code> rather than
           <code>IResourceBuilder&lt;ProjectResource&gt;</code>.</li>
           <li>Consumers declare 42 blocks under <code>Source</code> (ADC&#39;s <code>Tests</code> tree adds one more, in
-          <code>EventFilterPageExtensions.cs:34</code>): ADC 20 and Helpdesk 3 unchanged, Store 19 in 19 (up from 18). The
+          <code>EventFilterPageExtensions.cs</code>): ADC 20 and Helpdesk 3 unchanged, Store 19 in 19 (up from 18). The
           Rationale reads 154 plus 42.</li>
           <li>The baselines hold 396 <code>.extension</code> lines in 24 <code>PublicAPI.Shipped.txt</code> files (<code>API</code> 72 the
           largest; Passkeys, ServiceHost, Azure.Startup and Mcp newly baselined), still none unshipped, so
@@ -748,32 +659,15 @@
           <li>CA1708 is suppressed in 40 files: 39 under <code>MMCA.Common/Source</code> and the same one in ADC; Store and
           Helpdesk have none. IDE0051 is suppressed by eleven <code>SuppressMessage</code> attributes across three
           files (seven in <code>Testing.E2E/Infrastructure/PageExtensions.cs</code>); <code>Shared/Extensions/DomainHelper.cs</code>
-          no longer carries <code>#pragma</code> suppressions, only plain comments at <code>:77</code> and <code>:106</code>.</li>
+          no longer carries <code>#pragma</code> suppressions, only plain comments.</li>
           <li>UI&#39;s DI class no longer repeats the &quot;preview&quot; wording: it says &quot;Uses C# extension members&quot;
-          (<code>UI/DependencyInjection.cs:33</code>). Infrastructure&#39;s still says &quot;C# preview extension types&quot;
-          (<code>Infrastructure/DependencyInjection.cs:41-42</code>).</li>
-          <li>Anchors re-verified against current source: the Helpdesk host at
-          <code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:78</code>, <code>:104</code>, <code>:105</code>, <code>:106</code>, <code>:116</code>,
-          <code>:121</code>, <code>:138</code>, <code>:156</code>; <code>Application/DependencyInjection.cs:30</code> (method <code>:36</code>);
-          <code>Infrastructure/DependencyInjection.cs:50</code> (method <code>:58</code>); <code>UI/DependencyInjection.cs:37</code> (method
-          <code>:43</code>); <code>Infrastructure/DependencyInjection.Auth.cs:21</code>, <code>.Caching.cs:20</code>, <code>.Notifications.cs:18</code>;
-          <code>API/Authentication/ExternalAuthExtensions.cs:38</code>; <code>API/Authorization/AuthorizationExtensions.cs:21</code>;
-          <code>API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:357</code>;
-          <code>UI/Services/Capabilities/DependencyInjection.cs:26</code>; <code>UI.Web/Hardening/UiRateLimitingExtensions.cs:208</code>;
-          <code>UI.Maui/DependencyInjection.cs:37</code>; <code>Aspire/Extensions.cs:144</code>;
-          <code>Aspire/Gateway/GatewayRateLimitingExtensions.cs:360</code>; <code>Gateway/RateLimiting/GatewayRoutePolicyExtensions.cs:51</code>;
-          <code>Azure/AzureServiceCollectionExtensions.cs:33</code>, <code>Aws/AwsServiceCollectionExtensions.cs:32</code>,
-          <code>Gcp/GcpServiceCollectionExtensions.cs:29</code>; <code>Testing.E2E/Infrastructure/PageExtensions.cs:81</code>
-          and <code>:429</code>; <code>MMCA.Common/Directory.Build.props:138-147</code> (gate comment, rules at <code>:140-141</code>, UI.Maui
-          reason at <code>:144-146</code>), <code>:148</code> (item group and UI.Maui exclusion), <code>:38</code> (RS0016/RS0017 stay at
-          error), <code>:19</code> and <code>:25</code> (the two warnings-as-errors switches);
-          <code>Application/PublicAPI.Shipped.txt:517</code> (container <code>:516</code>) and the classic <code>AddApplication</code> at
-          <code>:1927</code>, so the classic block runs <code>:1927-1942</code> ending at <code>VerifyDecoratorPipeline</code>;
-          <code>Gateway/PublicAPI.Shipped.txt:12</code> and <code>:108</code>; <code>Domain/PublicAPI.Shipped.txt:180</code> and <code>:465</code>.</li>
+          (<code>UI/DependencyInjection.cs</code>). Infrastructure&#39;s still says &quot;C# preview extension types&quot;
+          (<code>Infrastructure/DependencyInjection.cs</code>).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
           <p>Re-verified against current source. The decision stands: the framework&#39;s DI surface is still
-          written as <code>extension(T)</code> blocks under <code>LangVersion 15.0</code> (<code>MMCA.Common/Directory.Build.props:18</code>)
+          written as <code>extension(T)</code> blocks under <code>LangVersion 15.0</code> (<code>MMCA.Common/Directory.Build.props</code>)
           and both emitted shapes are still baselined. What moved is the IDE0051 fallout, which no longer
           exists, and every count.</p>
           <ol>
@@ -784,12 +678,11 @@
           Rationale and the &quot;Analyzers do not fully understand the shape&quot; Trade-off count only the CA1708
           suppressions, and the rolling-SDK and instance-method Trade-offs no longer cite IDE0051; the
           private helpers called from inside a block remain
-          (<code>Testing.E2E/Infrastructure/PageExtensions.cs:542-615</code>, called from the <code>IPage</code> block at
-          <code>:366</code>, <code>:372</code> and <code>:416</code>).</li>
+          (<code>Testing.E2E/Infrastructure/PageExtensions.cs</code>, called from the <code>IPage</code> block).</li>
           <li>The <code>extension(IServiceCollection services)</code> blocks number 54 in 54 files, still over seventeen
           packages: <code>Testing/Support/FeatureManagementTestExtensions.cs</code> is gone, leaving
-          <code>Testing/Support/RateLimiterTestExtensions.cs:13</code> and
-          <code>Testing/Support/ServiceCollectionFakeExtensions.cs:11</code>. A plain text search for the receiver
+          <code>Testing/Support/RateLimiterTestExtensions.cs</code> and
+          <code>Testing/Support/ServiceCollectionFakeExtensions.cs</code>. A plain text search for the receiver
           now finds exactly the 54 declarations.</li>
           <li>The framework declares 150 <code>extension</code> blocks in 125 files under <code>MMCA.Common/Source</code>, measured
           with the stated anchored search <code>^\s*extension(&lt;[^&gt;]*&gt;)?\(</code> over <code>*.cs</code>.</li>
@@ -799,103 +692,54 @@
           <li>The baselines hold 383 <code>.extension</code> lines in 23 <code>PublicAPI.Shipped.txt</code> files (<code>API</code> 72 the
           largest), still none unshipped, so 23 packages carry a baselined extension surface.</li>
           <li>Infrastructure&#39;s DI class no longer says &quot;C# preview extension types&quot;: it says &quot;Uses C#
-          extension blocks (<code>extension(T)</code>)&quot; (<code>Infrastructure/DependencyInjection.cs:42-43</code>).</li>
-          <li>Anchors re-verified against current source: the Helpdesk host at
-          <code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:86</code>, <code>:112</code>, <code>:113</code>, <code>:114</code>, <code>:117</code>
-          (now <code>AddAPI(moduleHost.ModulesSettings)</code>), <code>:122</code>, <code>:138</code>, <code>:146</code>;
-          <code>Application/DependencyInjection.cs:33</code> (method <code>:41</code>); <code>Infrastructure/DependencyInjection.cs:51</code>
-          (method <code>:59</code>); <code>API/DependencyInjection.cs:47</code> (method); <code>UI/DependencyInjection.cs:39</code> (method
-          <code>:45</code>, doc line <code>:35</code>); <code>Application/DependencyInjection.ModuleScanning.cs:16</code>,
-          <code>Application/Notifications/DependencyInjection.cs:31</code>; <code>Infrastructure/DependencyInjection.Auth.cs:22</code>,
-          <code>.Caching.cs:19</code>, <code>.FeatureFlags.cs:17</code>, <code>.MachineClients.cs:14</code>, <code>.Messaging.cs:19</code>,
-          <code>.Notifications.cs:19</code>, <code>Infrastructure/Webhooks/WebhookServiceCollectionExtensions.cs:22</code>;
-          <code>AI/DependencyInjection.cs:80</code>; <code>API/Authentication/ExternalAuthExtensions.cs:53</code>;
-          <code>API/Startup/MiniProfilerExtensions.cs:13</code>;
-          <code>API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:406</code>;
-          <code>UI/Services/Capabilities/DependencyInjection.cs:27</code>, <code>UI/Services/Diagnostics/DependencyInjection.cs:15</code>;
-          <code>UI.Web/Hardening/UiRateLimitingExtensions.cs:187</code>; <code>UI.Maui/DependencyInjection.cs:40</code>;
-          <code>Grpc/DependencyInjection.cs:29</code>, <code>Grpc/Authentication/ServiceTokenServiceCollectionExtensions.cs:28</code>;
-          <code>Aspire/Extensions.cs:153</code>; <code>Aspire/Gateway/GatewayRateLimitingExtensions.cs:343</code>,
-          <code>Aspire/Gateway/GatewayHealthCheckExtensions.cs:98</code>;
-          <code>Testing.E2E/Infrastructure/PageExtensions.cs:77</code> and <code>:425</code>;
-          <code>MMCA.Common/Directory.Build.props:124-133</code> (gate comment, rules at <code>:126-127</code>, UI.Maui reason at
-          <code>:130-132</code>), <code>:134</code> (item group and UI.Maui exclusion), <code>:38</code> (RS0016/RS0017 stay at error);
-          <code>Application/PublicAPI.Shipped.txt:535</code> (container <code>:534</code>) and the classic <code>AddApplication</code> at
-          <code>:2019</code>, so the classic block runs <code>:2019-2035</code> ending at <code>VerifyDecoratorPipeline</code>;
-          <code>Domain/PublicAPI.Shipped.txt:183</code> and <code>:464</code>; the Decision point 3 receivers
-          <code>Aspire/Logging/SerilogHostExtensions.cs:40</code>, <code>API/Startup/WebApplicationExtensions.cs:17</code>,
-          <code>API/Startup/Endpoints/JwksEndpointExtensions.cs:30</code>, <code>API/SessionCookies/SessionCookieEndpoints.cs:34</code>,
-          <code>Aspire.Hosting/Extensions.cs:180</code>, <code>:301</code>, <code>:401</code>, <code>:474</code>, <code>:524</code> and
-          <code>Testing.Architecture/RuleHelpers.cs:17</code>, <code>:49</code>, <code>:123</code>, with the generic-receiver example now
-          <code>Domain/Specifications/SpecificationExtensions.cs:39</code> and
-          <code>Infrastructure/Persistence/Configuration/EntityTypeBuilderExtensions.cs:29</code> (no
-          <code>ReadRepositoryExtensions.cs</code> exists); <code>Domain/Extensions/EntityTypeExtensions.cs:39</code> (property
-          <code>:48</code>); <code>UI.Maui/WindowLifecycleExtensions.cs:26</code>.</li>
+          extension blocks (<code>extension(T)</code>)&quot; (<code>Infrastructure/DependencyInjection.cs</code>).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
-          <p>Re-verified against current source. The decision, rationale and trade-offs stand: the framework&#39;s DI
-          surface is still written as <code>extension(T)</code> blocks and both emitted shapes are still baselined, with
-          the Infrastructure and UI DI classes still documenting themselves as extension blocks and extension
-          members. Two counts moved (the shipped baseline lines and the CI dual-SDK install sites) and several
-          anchors moved.</p>
+          <p>Re-verified against current source. The decision, rationale and trade-offs stand: the framework&#39;s DI surface
+          is still written as <code>extension(T)</code> blocks and both emitted shapes are still baselined, with the Infrastructure
+          and UI DI classes still documenting themselves as extension blocks and extension members. Two counts moved
+          (the shipped baseline lines and the CI dual-SDK install sites).</p>
           <ol>
           <li>The baselines hold 384 <code>.extension</code> lines in 23 <code>PublicAPI.Shipped.txt</code> files (<code>API</code> 72 still the
           largest) and none in any <code>PublicAPI.Unshipped.txt</code> file, so the package count with a baselined
           extension surface stays at 23. Decision point 7 and the baseline-doubling Trade-off now read 384.</li>
           <li>CI installs <code>10.0.x</code> and <code>11.0.x</code> together at 16 sites in <code>MMCA.Common/.github/workflows/ci.yml</code>,
-          the first at <code>:124-126</code>; <code>release.yml</code> installs both at <code>:99-101</code> and <code>:378-380</code> and <code>11.0.x</code> alone
-          at <code>:228</code> and <code>:488</code>; <code>load-tests.yml</code> installs both at <code>:54-56</code>.</li>
-          <li>Anchors re-verified against current source: <code>Infrastructure/DependencyInjection.cs:52</code> (method
-          <code>:60</code>, doc comment <code>:43-44</code>); <code>UI/DependencyInjection.cs:40</code> (method <code>:46</code>, doc line <code>:36</code>);
-          <code>Aspire/Extensions.cs:167</code>; <code>API/SessionCookies/SessionCookieEndpoints.cs:35</code>;
-          <code>Domain/PublicAPI.Shipped.txt:466</code> (classic <code>get_IsIdValueGenerated</code>; the extension property
-          entry stays at <code>:183</code>).</li>
+          the first; <code>release.yml</code> installs both and <code>11.0.x</code> alone; <code>load-tests.yml</code> installs both.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
-          <p>Re-verified against current source. The decision and trade-offs stand: the framework&#39;s DI surface is
-          still written as <code>extension(T)</code> blocks and both emitted shapes are still baselined. What moved is the
-          SDK pin and how the release publish jobs install it, the scope of one Rationale sentence, four
-          counts and several anchors.</p>
+          <p>Re-verified against current source. The decision and trade-offs stand: the framework&#39;s DI surface is still
+          written as <code>extension(T)</code> blocks and both emitted shapes are still baselined. What moved is the SDK pin and
+          how the release publish jobs install it, the scope of one Rationale sentence and four counts.</p>
           <ol>
           <li>The <code>extension(IServiceCollection services)</code> blocks number 55 in 55 files, still over seventeen
-          packages, adding <code>Infrastructure/DataProtection/KeyRingPersistenceNotice.cs:17</code> (public
+          packages, adding <code>Infrastructure/DataProtection/KeyRingPersistenceNotice.cs</code> (public
           <code>AddKeyRingPersistenceNotice</code>). A plain text search for the receiver finds exactly the 55
           declarations.</li>
           <li>The framework declares 152 <code>extension</code> blocks in 126 files under <code>MMCA.Common/Source</code> (the same
           anchored search). Consumers are unchanged at 43 (ADC 21, Store 19, Helpdesk 3), so the Rationale
           reads 152 plus 43.</li>
           <li>All four <code>global.json</code> files are still identical and now pin SDK <code>11.0.101</code>
-          (<code>MMCA.Common/global.json:2-5</code>). The two <code>release.yml</code> publish jobs install exactly that version
-          (<code>MMCA.Common/.github/workflows/release.yml:230</code>, <code>:492</code>) rather than a floating <code>11.0.x</code>, and
-          <code>Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/SampleDeploymentObservabilityTests.cs:156-172</code>
+          (<code>MMCA.Common/global.json</code>). The two <code>release.yml</code> publish jobs install exactly that version
+          (<code>MMCA.Common/.github/workflows/release.yml</code>) rather than a floating <code>11.0.x</code>, and
+          <code>Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/SampleDeploymentObservabilityTests.cs</code>
           fails if the two differ. The first Trade-off now limits the no-repo-edit roll-forward to the
           MMCA.Common jobs that build, and names the ADC and Store image builds as exact: they compile on a
-          digest-pinned SDK image (<code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/Dockerfile:28</code>,
-          <code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/Dockerfile:16</code>, built by the <code>build-images</code> job at
-          <code>MMCA.ADC/.github/workflows/deploy.yml:1522</code> and <code>MMCA.Store/.github/workflows/deploy.yml:1275</code>).</li>
+          digest-pinned SDK image (<code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/Dockerfile</code>, <code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/Dockerfile</code>, built by the <code>build-images</code> job at
+          <code>MMCA.ADC/.github/workflows/deploy.yml</code> and <code>MMCA.Store/.github/workflows/deploy.yml</code>).</li>
           <li>The Rationale said the shape is uniform without a scope. It is uniform for the public <code>Add*</code>
           surface on <code>IServiceCollection</code>: the remaining classic <code>this IServiceCollection</code> methods in Common
           are all in internal classes
-          (<code>Source/Build/DependencyInjection/ServiceCollectionDecoration.cs:47</code>,
-          <code>Infrastructure/Messaging/OriginSigning/OriginSigningRegistration.cs:20</code> and <code>:42</code>,
-          <code>UI.Maui/Capabilities/Interop/MauiCapabilitiesJsModuleRegistration.cs:28</code>), and ADC, Store and
+          (<code>Source/Build/DependencyInjection/ServiceCollectionDecoration.cs</code>, <code>Infrastructure/Messaging/OriginSigning/OriginSigningRegistration.cs</code> and <code>UI.Maui/Capabilities/Interop/MauiCapabilitiesJsModuleRegistration.cs</code>), and ADC, Store and
           Helpdesk declare none under <code>Source</code>. Classic public extension methods on other receivers remain,
           and the Rationale now says so.</li>
           <li>The baselines hold 388 <code>.extension</code> lines in 23 <code>PublicAPI.Shipped.txt</code> files, still none
           unshipped. CA1708 is suppressed in 41 files: 40 under <code>MMCA.Common/Source</code> (adding
-          <code>Infrastructure/DataProtection/KeyRingPersistenceNotice.cs:13</code>) and the same one in ADC.</li>
+          <code>Infrastructure/DataProtection/KeyRingPersistenceNotice.cs</code>) and the same one in ADC.</li>
           <li>The Context&#39;s list of Helpdesk capability opt-ins gains <code>AddWebhooks</code>
-          (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:118</code>).</li>
-          <li>Anchors re-verified against current source: the Helpdesk host at
-          <code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:89</code>, <code>:115</code>, <code>:116</code>, <code>:117</code>, <code>:120</code>,
-          <code>:125</code>, <code>:141</code>, <code>:149</code>; <code>API/DependencyInjection.cs:29</code> (method <code>:48</code>);
-          <code>Infrastructure/DependencyInjection.Auth.cs:23</code>, <code>.Messaging.cs:22</code>;
-          <code>Infrastructure/Webhooks/WebhookServiceCollectionExtensions.cs:23</code>;
-          <code>API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:365</code>;
-          <code>Application/PublicAPI.Shipped.txt:539</code> (container <code>:538</code>) and the classic <code>AddApplication</code> at
-          <code>:2034</code>, so the classic block runs <code>:2034-2050</code> ending at <code>VerifyDecoratorPipeline</code>;
-          <code>Gateway/PublicAPI.Shipped.txt:110</code> (classic <code>UseCommonForwardedHeaders</code>; the extension entry
-          stays at <code>:12</code>); <code>MMCA.Common/.github/workflows/release.yml:380-382</code>.</li>
+          (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs</code>).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="related">Related</h2>
           <p><a href="015-architecture-fitness-functions.html">ADR-015</a> (the RS0016/RS0017 baseline that freezes both

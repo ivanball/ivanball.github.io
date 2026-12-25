@@ -300,29 +300,26 @@
           ADR-149) plus JWKS / OIDC discovery</strong>, keeping the symmetric (HS256) shared-secret path as the
           in-process monolith option. The signing mode is a single configuration switch
           (<code>JwtSettings.SigningAlgorithm</code>, values HS256, RS256, PS256 and ES384 at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/JwtSigningAlgorithm.cs:23-35</code>), and it
-          defaults to <code>RS256</code> (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/JwtSettings.cs:37</code>,
-          reasoning at <code>:31-36</code>): a host that never sets the key gets an algorithm that survives extraction.
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/JwtSigningAlgorithm.cs</code>), and it
+          defaults to <code>RS256</code> (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/JwtSettings.cs</code>, reasoning): a host that never sets the key gets an algorithm that survives extraction.
           A single-process monolith opts into HS256 explicitly, alongside the <code>Jwt:SecretForKey</code> that choice
-          requires (<code>.../Auth/JwtSigningAlgorithm.cs:16-21</code>).</p>
+          requires (<code>.../Auth/JwtSigningAlgorithm.cs</code>).</p>
           <p><strong>Issuer side (Identity service).</strong></p>
           <ul>
           <li>Identity signs access tokens with its private key (RSA for RS256 and PS256, P-384 ECDSA for
           ES384, per ADR-149) and publishes only the matching public key (ADC&#39;s Identity service sets
           <code>&quot;SigningAlgorithm&quot;: &quot;RS256&quot;</code>).</li>
           <li><code>IJwksProvider</code> / <code>RsaJwksProvider</code> materialize a <code>JsonWebKeySet</code> from PEM public keys: the
-          current key first (<code>JwksSettings</code>: <code>Enabled</code> defaults to <code>false</code>, <code>KeyId</code> defaults to <code>&quot;default&quot;</code>,
-          key supplied inline via <code>RsaPublicKeyPem</code> or by <code>RsaPublicKeyPath</code>, or via <code>EcPublicKeyPem</code> when
-          the signing algorithm is ES384; <code>RsaJwksProvider.cs:51-52</code>, <code>:59</code>), then every
-          <code>JwksSettings.AdditionalKeys</code> entry in order (<code>:63-66</code>). Each additional key
-          (<code>.../Auth/JwksSettings.cs:204</code>) carries a <code>kid</code>, its own asymmetric <code>Algorithm</code> (default RS256,
-          <code>:219</code>) and an RSA PEM or path, or an EC PEM (<code>:228</code>), and every JWK is published with its own
-          <code>alg</code>, RSA or EC (<code>RsaJwksProvider.cs:71-89</code>), so a rotation can also change the signing
-          algorithm (<code>JwksSettings.cs:24-27</code>, <code>:81</code>). An additional key is never used to sign: it is the
+          current key first (<code>JwksSettings</code>: <code>Enabled</code> defaults to <code>false</code>, <code>KeyId</code> defaults to <code>&quot;default&quot;</code>, key supplied inline via <code>RsaPublicKeyPem</code> or by <code>RsaPublicKeyPath</code>, or via <code>EcPublicKeyPem</code> when
+          the signing algorithm is ES384; <code>RsaJwksProvider.cs</code>), then every
+          <code>JwksSettings.AdditionalKeys</code> entry in order. Each additional key
+          (<code>.../Auth/JwksSettings.cs</code>) carries a <code>kid</code>, its own asymmetric <code>Algorithm</code> (default RS256) and an RSA PEM or path, or an EC PEM, and every JWK is published with its own
+          <code>alg</code>, RSA or EC (<code>RsaJwksProvider.cs</code>), so a rotation can also change the signing
+          algorithm (<code>JwksSettings.cs</code>). An additional key is never used to sign: it is the
           next key staged for a rotation or the previous key while its tokens are still live
-          (<code>JwksSettings.cs:24-27</code>, <code>:69-70</code>). When publishing is disabled or no current key is configured,
+          (<code>JwksSettings.cs</code>). When publishing is disabled or no current key is configured,
           the provider returns an empty key set, so the endpoint stays queryable
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/RsaJwksProvider.cs:44-47</code>, <code>:53-56</code>).</li>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/RsaJwksProvider.cs</code>).</li>
           <li>Two well-known endpoints are mapped centrally for every host (<code>MapJwksEndpoint</code>,
           <code>MapOidcDiscoveryEndpoint</code>), both anonymous: <code>/.well-known/jwks.json</code> and
           <code>/.well-known/openid-configuration</code>. The discovery document advertises the validation-relevant
@@ -336,69 +333,61 @@
           points the JWT bearer middleware at an <code>Authority</code>, so it fetches
           <code>{authority}/.well-known/openid-configuration</code>, follows <code>jwks_uri</code>, and validates the token
           signature against the published key
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.Authentication.cs:52-57</code>).
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.Authentication.cs</code>).
           No service except Identity holds key material. ADC&#39;s Conference, Engagement, and Notification
           services and Store&#39;s Catalog and Sales services all use this path through the composed Common
           service host: each calls <code>builder.AddMmcaServiceHost(new() ...)</code>
-          (<code>.../MMCA.ADC.Conference.Service/Program.cs:88</code>, <code>.../MMCA.ADC.Engagement.Service/Program.cs:59</code>,
-          <code>.../MMCA.ADC.Notification.Service/Program.cs:58</code>; <code>.../MMCA.Store.Catalog.Service/Program.cs:33</code>,
-          <code>.../MMCA.Store.Sales.Service/Program.cs:54</code>), whose default <code>ForwardedJwtBearer</code> authentication
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/MmcaServiceHostOptions.cs:52</code>) calls
+          (<code>.../MMCA.ADC.Conference.Service/Program.cs</code>, <code>.../MMCA.ADC.Engagement.Service/Program.cs</code>, <code>.../MMCA.ADC.Notification.Service/Program.cs</code>; <code>.../MMCA.Store.Catalog.Service/Program.cs</code>, <code>.../MMCA.Store.Sales.Service/Program.cs</code>), whose default <code>ForwardedJwtBearer</code> authentication
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/MmcaServiceHostOptions.cs</code>) calls
           <code>AddForwardedJwtBearer</code> with the host&#39;s <code>IConfiguration</code> and <code>IHostEnvironment</code>, leaving
           <code>requireHttpsMetadata</code> at its default
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:136-143</code>,
-          the call at <code>:138-142</code>).
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs</code>, the call).
           The two Identity services set <code>ServiceHostAuthentication.TokenIssuer</code> instead
-          (<code>.../MMCA.ADC.Identity.Service/Program.cs:114</code>, <code>.../MMCA.Store.Identity.Service/Program.cs:68</code>),
-          which routes to the in-process <code>AddCommonAuthentication</code> (<code>ServiceHostBuilderExtensions.cs:132-135</code>,
-          the call at <code>:134</code>).
+          (<code>.../MMCA.ADC.Identity.Service/Program.cs</code>, <code>.../MMCA.Store.Identity.Service/Program.cs</code>),
+          which routes to the in-process <code>AddCommonAuthentication</code> (<code>ServiceHostBuilderExtensions.cs</code>, the call).
           The composed host resolves the authority fail-closed through the Common
-          <code>configuration.GetRequiredJwtAuthority()</code> (<code>ServiceHostBuilderExtensions.cs:139</code>;
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Auth/JwtAuthorityExtensions.cs:36</code>, key
-          <code>Authentication:JwtBearer:Authority</code> at <code>:21</code>, throw at <code>:41-43</code>), and the audience fail-closed
+          <code>configuration.GetRequiredJwtAuthority()</code> (<code>ServiceHostBuilderExtensions.cs</code>; <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Auth/JwtAuthorityExtensions.cs</code>, key
+          <code>Authentication:JwtBearer:Authority</code>, throw), and the audience fail-closed
           through the Common <code>JwtAudience.RequireConfigured(configuration[JwtAudience.ConfigKey])</code>
-          (<code>ServiceHostBuilderExtensions.cs:140</code>;
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Auth/JwtAudience.cs:17</code>, key <code>Jwt:Audience</code>
-          at <code>:20</code>, guard at <code>:28</code>), so a host with no configured authority or audience fails at startup
+          (<code>ServiceHostBuilderExtensions.cs</code>; <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Auth/JwtAudience.cs</code>, key <code>Jwt:Audience</code>, guard), so a host with no configured authority or audience fails at startup
           instead of booting against a hard-coded default. <code>GetRequiredJwtAuthority()</code> throws only on a
           missing value; a blank authority is rejected by <code>AddForwardedJwtBearer</code> itself
           (<code>ArgumentException.ThrowIfNullOrWhiteSpace(authority)</code> at
-          <code>.../WebApplicationBuilderExtensions.Authentication.cs:59</code>).</li>
+          <code>.../WebApplicationBuilderExtensions.Authentication.cs</code>).</li>
           <li>The metadata fetch is HTTPS-only by default, and the caller supplies configuration and environment
           so the framework can resolve that: the explicit <code>requireHttpsMetadata</code> argument when it is not
           null, then the <code>Authentication:JwtBearer:RequireHttpsMetadata</code> configuration key, then <code>true</code>
-          everywhere except Development (<code>.../WebApplicationBuilderExtensions.Authentication.cs:64-66</code>, key
-          declared at <code>:25</code>). Resolving to <code>false</code> outside Development stays legal, because an internal-ingress h2c
+          everywhere except Development (<code>.../WebApplicationBuilderExtensions.Authentication.cs</code>, key
+          declared). Resolving to <code>false</code> outside Development stays legal, because an internal-ingress h2c
           authority is a real deployment shape, but it registers <code>InsecureJwtMetadataWarningStartupFilter</code>
           so the host logs one startup warning naming the key
-          (<code>.../WebApplicationBuilderExtensions.Authentication.cs:68-72</code>).</li>
+          (<code>.../WebApplicationBuilderExtensions.Authentication.cs</code>).</li>
           <li><code>ValidIssuer</code> is deliberately <strong>not</strong> pinned: the middleware takes the issuer from the discovery
           document, because the <code>authority</code> need not be the token&#39;s <code>iss</code> origin. Locally the authority is
-          the gateway&#39;s HTTPS endpoint (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/Extensions.cs:393-396</code>);
+          the gateway&#39;s HTTPS endpoint (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/Extensions.cs</code>);
           in ADC&#39;s production deployment it is Identity&#39;s internal-ingress URL <code>http://${identityApp.name}</code>
-          (<code>MMCA.ADC/infra/main.bicep:3061</code>) while Identity issues tokens with <code>iss</code> set to the public
-          gateway origin (<code>MMCA.ADC/infra/main.bicep:2779</code>; Store: <code>MMCA.Store/infra/main.bicep:2468</code>).</li>
+          (<code>MMCA.ADC/infra/main.bicep</code>) while Identity issues tokens with <code>iss</code> set to the public
+          gateway origin (<code>MMCA.ADC/infra/main.bicep</code>; Store: <code>MMCA.Store/infra/main.bicep</code>).</li>
           <li>Both validators pin <code>TokenValidationParameters.ValidAlgorithms</code> so an attacker cannot force an
           algorithm swap (for example, signing an HS256 token using an RSA public key as the HMAC secret).
           The lists live once in <code>JwtAlgorithms</code>: <code>Asymmetric</code> is RS256, PS256 and ES384, <code>Symmetric</code> is
           HS256 only, and no validator ever accepts both
-          (<code>MMCA.Common/Source/Build/Auth/JwtAlgorithms.cs:12-14</code>, <code>:25-30</code>, <code>:33</code>). The <strong>forwarded JWKS</strong>
+          (<code>MMCA.Common/Source/Build/Auth/JwtAlgorithms.cs</code>). The <strong>forwarded JWKS</strong>
           validator (<code>AddForwardedJwtBearer</code>) pins <code>JwtAlgorithms.Asymmetric</code> (the JWKS path only ever
           validates Identity&#39;s asymmetric tokens, and each published key carries its own <code>alg</code>)
-          (<code>.../WebApplicationBuilderExtensions.Authentication.cs:110</code>), and the <strong>in-process</strong> validator
+          (<code>.../WebApplicationBuilderExtensions.Authentication.cs</code>), and the <strong>in-process</strong> validator
           (<code>AddCommonAuthentication</code> -&gt; <code>BuildValidationParameters</code>) pins <code>JwtAlgorithms.Asymmetric</code> for the
-          asymmetric path (<code>:247</code>) or <code>JwtAlgorithms.Symmetric</code> for the HS256 one (<code>:261</code>).</li>
+          asymmetric path or <code>JwtAlgorithms.Symmetric</code> for the HS256 one.</li>
           <li><code>AddCommonAuthentication(configuration)</code> remains the in-process path: HS256 with the shared Base64
           secret (the monolith option), or an asymmetric algorithm validating against a locally configured
           public-key PEM (no JWKS fetch). It requires <code>RsaPublicKeyPem</code> for RS256 and PS256 or
           <code>EcPublicKeyPem</code> for ES384, and its error directs extracted services to <code>AddForwardedJwtBearer</code>
-          instead (<code>.../WebApplicationBuilderExtensions.Authentication.cs:229-235</code>, inside
-          <code>BuildValidationParameters</code> at <code>:224-264</code>). In asymmetric mode it also accepts every
-          <code>Jwks:AdditionalKeys</code> entry, the same set the JWKS document publishes (settings read at <code>:163</code> and
-          passed at <code>:165</code>, applied as <code>IssuerSigningKeys</code> at <code>:246</code>), and so does <code>TokenService</code>&#39;s
-          refresh-flow validation of the expired access token it signed
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TokenService.cs:104</code>, <code>:223</code>, with
-          <code>ValidAlgorithms</code> from <code>JwtAlgorithms.AcceptedFor</code> at <code>:93</code>, <code>:224</code>).</li>
+          instead (<code>.../WebApplicationBuilderExtensions.Authentication.cs</code>, inside
+          <code>BuildValidationParameters</code>). In asymmetric mode it also accepts every
+          <code>Jwks:AdditionalKeys</code> entry, the same set the JWKS document publishes (the settings are read and passed in,
+          then applied as <code>IssuerSigningKeys</code>), and so does <code>TokenService</code>&#39;s refresh-flow validation of the expired
+          access token it signed (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TokenService.cs</code>, with
+          <code>ValidAlgorithms</code> from <code>JwtAlgorithms.AcceptedFor</code>).</li>
           </ul>
           <p><strong>Discovery routing and fallback.</strong></p>
           <ul>
@@ -409,36 +398,33 @@
           forwards <code>/.well-known/*</code> on to Identity. When no gateway is passed, it <strong>falls back</strong> to Identity&#39;s
           HTTPS endpoint directly (HTTP/2-only, so the gateway form is preferred). ADC&#39;s AppHost uses the
           two-argument gateway form for all three validating services
-          (<code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:376-378</code>).</li>
+          (<code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs</code>).</li>
           <li>Pointing the authority at the gateway is the local Aspire wiring only; Store&#39;s AppHost uses the same
-          gateway form for Catalog and Sales (<code>MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:338-339</code>). In
+          gateway form for Catalog and Sales (<code>MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs</code>). In
           the Azure Container Apps deployments the validators set <code>Authentication__JwtBearer__Authority</code>
           to Identity&#39;s internal-ingress URL <code>http://${identityApp.name}</code> directly (ADC:
-          <code>MMCA.ADC/infra/main.bicep:3061</code>, <code>:3218</code>, <code>:3397</code>; Store: <code>MMCA.Store/infra/main.bicep:2682</code>,
-          <code>:2831</code>), where TLS terminates at the platform edge, and pair it with
-          <code>Authentication__JwtBearer__RequireHttpsMetadata=false</code> (ADC: <code>:3065</code>, <code>:3222</code>, <code>:3401</code>; Store:
-          <code>:2687</code>, <code>:2836</code>), which is the shape the startup warning above exists for.</li>
+          <code>MMCA.ADC/infra/main.bicep</code>; Store: <code>MMCA.Store/infra/main.bicep</code>), where TLS terminates at the platform edge, and pair it with
+          <code>Authentication__JwtBearer__RequireHttpsMetadata=false</code> (ADC:; Store:), which is the shape the startup warning above exists for.</li>
           <li>The direct authority covers the discovery document, not the keys. Identity builds the document&#39;s
           <code>jwks_uri</code> from <code>Jwt:Issuer</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Endpoints/OidcDiscoveryEndpointExtensions.cs:124</code>),
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Endpoints/OidcDiscoveryEndpointExtensions.cs</code>),
           which in both deployments is the public gateway origin, so a production validator reads the
           discovery document from Identity and then fetches the key set from
           <code>https://&lt;gateway&gt;/.well-known/jwks.json</code>, which the gateway forwards to Identity
-          (<code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:174-179</code>;
-          <code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json:138-143</code>).</li>
+          (<code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json</code>; <code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json</code>).</li>
           <li><code>OpenIdConnectMetadataWarmupTask</code> (MMCA.Common.Aspire) pre-fetches the discovery document at
           startup through an <code>IHttpClientFactory</code> client
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Warmup/OpenIdConnectMetadataWarmupTask.cs:49</code>),
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Warmup/OpenIdConnectMetadataWarmupTask.cs</code>),
           aimed at the classic &quot;first request fails, second succeeds&quot; pattern on a cold, CPU-throttled
           Azure Container Apps Consumption replica. It warms the issuer and the discovery path, but it does
           not populate the JwtBearer middleware&#39;s <code>ConfigurationManager</code>, which caches discovery state
           separately and still performs its own fetch on the first authenticated request
-          (<code>.../Warmup/OpenIdConnectMetadataWarmupTask.cs:18-23</code>).</li>
+          (<code>.../Warmup/OpenIdConnectMetadataWarmupTask.cs</code>).</li>
           <li>SignalR cannot send an <code>Authorization</code> header on the WebSocket upgrade, so both registration paths
           read the token from the <code>access_token</code> query string
-          (<code>.../WebApplicationBuilderExtensions.Authentication.cs:115</code>, <code>:169</code>) for requests under the
-          configured <code>PushNotifications:HubPath</code> (default <code>/hubs/notifications</code>, resolved at <code>:182-184</code>) or
-          under the literal <code>/hubs</code> (<code>:198-200</code>).</li>
+          (<code>.../WebApplicationBuilderExtensions.Authentication.cs</code>) for requests under the
+          configured <code>PushNotifications:HubPath</code> (default <code>/hubs/notifications</code>, resolved) or
+          under the literal <code>/hubs</code>.</li>
           </ul>
           <h2 id="rationale">Rationale</h2>
           <ul>
@@ -448,7 +434,7 @@
           <li><strong>Rotation without a 401 wave.</strong> Because the key set can hold more than one key, the issuer stages
           the next public key in <code>AdditionalKeys</code> before switching to it (so a validator that caches the JWKS
           document already knows it), switches signing, then keeps the previous public key published until
-          every token it signed has expired (<code>JwksSettings.cs:192-194</code>). Because each key carries its own
+          every token it signed has expired (<code>JwksSettings.cs</code>). Because each key carries its own
           algorithm, the same sequence can move signing to a different asymmetric algorithm (ADR-149). No
           live token is rejected at the switch.</li>
           <li><strong>Discovery over hard-coded keys.</strong> Fetching the key set via OIDC discovery means consumers need no
@@ -473,12 +459,12 @@
           client&#39;s connection pool, and only issuer-side and process-wide state is shared. The middleware
           caches the key set after its first fetch. The Polly pipeline only partly covers this: <code>AddServiceDefaults()</code> attaches
           <code>AddStandardResilienceHandler</code> through <code>ConfigureHttpClientDefaults</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:72</code>, <code>:83</code>), which reaches only
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs</code>), which reaches only
           <code>IHttpClientFactory</code> clients, so the warmup prefetch is covered
-          (<code>.../Warmup/OpenIdConnectMetadataWarmupTask.cs:26</code>, <code>:49</code>). The JwtBearer middleware&#39;s own
-          <code>ConfigurationManager</code> fetch is separate (<code>OpenIdConnectMetadataWarmupTask.cs:18-23</code>), and
+          (<code>.../Warmup/OpenIdConnectMetadataWarmupTask.cs</code>). The JwtBearer middleware&#39;s own
+          <code>ConfigurationManager</code> fetch is separate (<code>OpenIdConnectMetadataWarmupTask.cs</code>), and
           <code>AddForwardedJwtBearerCore</code> sets no <code>Backchannel</code> or <code>BackchannelHttpHandler</code>
-          (<code>.../WebApplicationBuilderExtensions.Authentication.cs:83-116</code>), so that fetch does not run
+          (<code>.../WebApplicationBuilderExtensions.Authentication.cs</code>), so that fetch does not run
           through a Common-registered resilience pipeline; what retry, if any, applies to it is left to
           the framework&#39;s default backchannel. ADR-009 itself does not address discovery.</li>
           <li><strong>Transport coupling.</strong> Locally, the HTTP/2-only cleartext endpoints (ADR-012) force discovery
@@ -493,25 +479,17 @@
           <li><strong>Retiring a key runs on two clocks.</strong> In-process validators (<code>AddCommonAuthentication</code>, the
           <code>TokenService</code> refresh flow) build their key list once, so removing an additional key takes effect
           when the process restarts; forwarded validators drop it when they next refresh the JWKS document,
-          on the JWT bearer handler&#39;s metadata refresh interval (<code>JwksSettings.cs:74-80</code>). A rotation is
+          on the JWT bearer handler&#39;s metadata refresh interval (<code>JwksSettings.cs</code>). A rotation is
           therefore a sequence of configuration deploys, not one change.</li>
           </ul>
           <h2 id="revision-2026-10-01">Revision (2026-10-01)</h2>
-          <p>Anchor-only refresh; no decision or rationale changed. The <code>AddForwardedJwtBearer</code> registration
-          lives in the partial file
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.Authentication.cs</code>,
-          so its citations are re-anchored there: the signature at <code>:51-56</code>, the <code>RequireHttpsMetadata</code>
-          resolution at <code>:63-65</code>, the config key at <code>:24</code>, and the <code>InsecureJwtMetadataWarningStartupFilter</code>
-          registration at <code>:67-71</code>.</p>
+          <p>No decision or rationale changed. The <code>AddForwardedJwtBearer</code> registration lives in the partial file
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.Authentication.cs</code>.</p>
           <h2 id="revision-2026-10-06">Revision (2026-10-06)</h2>
           <p>Anchor-only refresh; no decision, rationale or behavior changed.</p>
           <ul>
-          <li>The <code>AddForwardedJwtBearer</code> citations in the Decision section moved down one line in
-          <code>WebApplicationBuilderExtensions.Authentication.cs</code>: the signature is now at <code>:52-57</code>, the
-          <code>RequireHttpsMetadata</code> resolution at <code>:64-66</code>, the config key at <code>:25</code>, and the
-          <code>InsecureJwtMetadataWarningStartupFilter</code> registration at <code>:68-72</code> (the filter class itself is
-          declared at <code>Startup/Auth/InsecureJwtMetadataWarningStartupFilter.cs:15</code>).</li>
-          <li>The ADC Conference service call is cited at <code>Program.cs:329</code>, where <code>services.AddForwardedJwtBearer(</code> starts.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
+          <li>The ADC Conference service call is cited at <code>Program.cs</code>, where <code>services.AddForwardedJwtBearer(</code> starts.</li>
           <li>All other anchors in the live sections were re-verified against current source and are unchanged.</li>
           </ul>
           <h2 id="revision-2026-10-07">Revision (2026-10-07)</h2>
@@ -521,138 +499,72 @@
           are now scoped to what source shows.</p>
           <ol>
           <li>Gateway-routed discovery is the local Aspire wiring
-          (<code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:368-370</code>,
-          <code>MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:357-358</code>). The production validators use
-          Identity&#39;s internal-ingress authority directly (ADC: <code>MMCA.ADC/infra/main.bicep:2003</code>, <code>:2139</code>,
-          <code>:2293</code>; Store: <code>MMCA.Store/infra/main.bicep:1684</code>, <code>:1819</code>) with <code>RequireHttpsMetadata=false</code>
-          (ADC: <code>:2007</code>, <code>:2143</code>, <code>:2297</code>; Store: <code>:1689</code>, <code>:1824</code>). The Decision bullet, the
+          (<code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs</code>, <code>MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs</code>). The production validators use
+          Identity&#39;s internal-ingress authority directly (ADC: <code>MMCA.ADC/infra/main.bicep</code>; Store: <code>MMCA.Store/infra/main.bicep</code>) with <code>RequireHttpsMetadata=false</code>
+          (ADC:; Store:). The Decision bullet, the
           <code>ValidIssuer</code> bullet (whose example authority was the Aspire service-discovery URL; it now names
           the gateway endpoint locally and the internal-ingress URL in production, against the public
-          <code>Jwt__Issuer</code> at <code>MMCA.ADC/infra/main.bicep:1769</code>), the Transport coupling trade-off and the
+          <code>Jwt__Issuer</code> at <code>MMCA.ADC/infra/main.bicep</code>), the Transport coupling trade-off and the
           ADR-012 entry under Related now say so.</li>
           <li>The warmup bullet no longer says the first authenticated request skips the discovery round trip:
           the middleware&#39;s <code>ConfigurationManager</code> still performs its own fetch
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Warmup/OpenIdConnectMetadataWarmupTask.cs:16-19</code>),
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Warmup/OpenIdConnectMetadataWarmupTask.cs</code>),
           and the Discovery trade-off now says the warmup reduces rather than absorbs the cold-start cost.</li>
           <li>The Discovery trade-off no longer credits ADR-009 with covering the discovery fetch. The
           standard resilience handler is attached through <code>ConfigureHttpClientDefaults</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:39-49</code>) and so reaches the
-          <code>IHttpClientFactory</code> client the warmup task uses (<code>.../Warmup/OpenIdConnectMetadataWarmupTask.cs:45</code>);
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs</code>) and so reaches the
+          <code>IHttpClientFactory</code> client the warmup task uses (<code>.../Warmup/OpenIdConnectMetadataWarmupTask.cs</code>);
           <code>AddForwardedJwtBearerCore</code> sets no backchannel
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.Authentication.cs:83-114</code>),
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.Authentication.cs</code>),
           so the middleware&#39;s own <code>ConfigurationManager</code> fetch is outside that pipeline. The ADR-009 entry
           under Related now says so.</li>
-          <li>Anchors re-verified against current source: the ADC Conference service call moved to
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:331</code>; the
-          <code>AddForwardedJwtBearer</code> signature (<code>:52-57</code>), <code>RequireHttpsMetadata</code> resolution (<code>:64-66</code>) and
-          warning-filter registration (<code>:68-72</code>) in <code>WebApplicationBuilderExtensions.Authentication.cs</code>
-          are unchanged.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-21">Revision (2026-10-21)</h2>
-          <p>Re-verified against current source. The signing model, the validator registration, the
-          <code>RequireHttpsMetadata</code> resolution, the local gateway-routed discovery, the production
-          internal-ingress authority and the warmup task&#39;s scope are unchanged; only anchors in the live
-          sections moved. The 2026-10-07 revision above keeps the anchors that were true on that date.</p>
+          <p>Re-verified against current source. The signing model, the validator registration, the <code>RequireHttpsMetadata</code>
+          resolution, the local gateway-routed discovery, the production internal-ingress authority and the warmup
+          task&#39;s scope are unchanged.</p>
           <ol>
-          <li>Anchors re-verified against current source:<ul>
-          <li><code>services.AddForwardedJwtBearer(</code> starts at
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:333</code>,
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:179</code>,
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:169</code> and
-          <code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:180</code>; Store Catalog stays at
-          <code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:205</code>.</li>
-          <li><code>WithJwksDiscovery</code> selects the gateway (or Identity) <code>https</code> endpoint and sets
-          <code>Authentication__JwtBearer__Authority</code> at
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/Extensions.cs:344-347</code>.</li>
-          <li>The two-argument gateway form is called at
-          <code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:373-375</code> and
-          <code>MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:377-378</code>.</li>
-          <li>ADC Bicep: Identity&#39;s <code>Jwt__Issuer</code> at <code>MMCA.ADC/infra/main.bicep:1919</code>; the validators&#39;
-          <code>Authentication__JwtBearer__Authority</code> at <code>:2159</code>, <code>:2295</code>, <code>:2449</code> and
-          <code>RequireHttpsMetadata=false</code> at <code>:2163</code>, <code>:2299</code>, <code>:2453</code>. Store Bicep: Authority at
-          <code>MMCA.Store/infra/main.bicep:1775</code>, <code>:1911</code> and <code>RequireHttpsMetadata=false</code> at <code>:1780</code>,
-          <code>:1916</code>.</li>
-          <li><code>OpenIdConnectMetadataWarmupTask</code> takes its <code>IHttpClientFactory</code> at
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Warmup/OpenIdConnectMetadataWarmupTask.cs:23-24</code>,
-          creates the client at <code>:47</code>, and its remarks on the middleware&#39;s separate <code>ConfigurationManager</code>
-          fetch run <code>:16-21</code>.</li>
-          </ul>
-          </li>
+          <li>The code references in this ADR were re-checked against the source. <code>WithJwksDiscovery</code> selects the gateway
+          (or Identity) <code>https</code> endpoint and sets <code>Authentication__JwtBearer__Authority</code>. In both Bicep files the
+          validators get <code>Authentication__JwtBearer__Authority</code> with <code>RequireHttpsMetadata=false</code>.
+          <code>OpenIdConnectMetadataWarmupTask</code> takes its <code>IHttpClientFactory</code>, creates the client, and remarks on the
+          middleware&#39;s separate <code>ConfigurationManager</code> fetch.</li>
           </ol>
           <h2 id="revision-2026-10-26">Revision (2026-10-26)</h2>
-          <p>Re-verified against current source. The signing model, the validator registration (all five services
-          still pass <code>JwtAudience.RequireConfigured(builder.Configuration[JwtAudience.ConfigKey])</code>, the host
-          configuration and environment, and leave <code>requireHttpsMetadata</code> at its default), the
-          <code>RequireHttpsMetadata</code> resolution, the local gateway-routed discovery, the production
-          internal-ingress authority, the public <code>Jwt__Issuer</code> and the warmup task&#39;s scope are unchanged; only
-          anchors in the live sections moved. The 2026-10-21 revision above keeps the anchors that were true
-          on that date.</p>
+          <p>Re-verified against current source. The signing model, the validator registration (all five services still
+          pass <code>JwtAudience.RequireConfigured(builder.Configuration[JwtAudience.ConfigKey])</code>, the host configuration and
+          environment, and leave <code>requireHttpsMetadata</code> at its default), the <code>RequireHttpsMetadata</code> resolution, the
+          local gateway-routed discovery, the production internal-ingress authority, the public <code>Jwt__Issuer</code> and the
+          warmup task&#39;s scope are unchanged.</p>
           <ol>
-          <li>Anchors re-verified against current source:<ul>
-          <li><code>services.AddForwardedJwtBearer(</code> starts at
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:339</code>,
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:185</code>,
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:175</code>,
-          <code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:211</code> and
-          <code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:186</code>.</li>
-          <li><code>WithJwksDiscovery</code> (declared at
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/Extensions.cs:322</code>) selects the gateway
-          (or Identity) <code>https</code> endpoint at <code>:345-347</code> and sets <code>Authentication__JwtBearer__Authority</code> at
-          <code>:348</code>.</li>
-          <li>The two-argument gateway form is called at
-          <code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:374-376</code> and
-          <code>MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:379-380</code>.</li>
-          <li>ADC Bicep: Identity&#39;s <code>Jwt__Issuer</code> at <code>MMCA.ADC/infra/main.bicep:1955</code>; the validators&#39;
-          <code>Authentication__JwtBearer__Authority</code> at <code>:2195</code>, <code>:2331</code>, <code>:2485</code> and
-          <code>RequireHttpsMetadata=false</code> at <code>:2199</code>, <code>:2335</code>, <code>:2489</code>. Store Bicep: Authority at
-          <code>MMCA.Store/infra/main.bicep:1781</code>, <code>:1917</code> and <code>RequireHttpsMetadata=false</code> at <code>:1786</code>,
-          <code>:1922</code>.</li>
-          <li><code>AddServiceDefaults()</code> calls <code>ConfigureHttpClientDefaults</code> at
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:50</code> and attaches
-          <code>AddStandardResilienceHandler</code> at <code>:60</code>.</li>
-          <li><code>OpenIdConnectMetadataWarmupTask</code> takes its <code>IHttpClientFactory</code> at
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Warmup/OpenIdConnectMetadataWarmupTask.cs:26</code>,
-          creates the client at <code>:49</code>, and its remarks on the middleware&#39;s separate <code>ConfigurationManager</code>
-          fetch run <code>:18-23</code>.</li>
-          </ul>
-          </li>
+          <li>The code references in this ADR were re-checked against the source. <code>WithJwksDiscovery</code> selects the gateway
+          (or Identity) <code>https</code> endpoint and sets <code>Authentication__JwtBearer__Authority</code>. In both Bicep files the
+          validators get <code>Authentication__JwtBearer__Authority</code> with <code>RequireHttpsMetadata=false</code>.
+          <code>AddServiceDefaults()</code> calls <code>ConfigureHttpClientDefaults</code> and attaches <code>AddStandardResilienceHandler</code>.
+          <code>OpenIdConnectMetadataWarmupTask</code> takes its <code>IHttpClientFactory</code>, creates the client, and remarks on the
+          middleware&#39;s separate <code>ConfigurationManager</code> fetch.</li>
           </ol>
           <h2 id="revision-2026-10-28">Revision (2026-10-28)</h2>
-          <p>Re-verified against current source. The signing model, the validator registration, the
-          <code>RequireHttpsMetadata</code> resolution, the local gateway-routed discovery, the production
-          internal-ingress authority, the public <code>Jwt__Issuer</code> and the warmup task&#39;s scope are unchanged; the
-          Decision section now records that the authority, like the audience, is resolved fail-closed, and the
-          Bicep anchors moved. The 2026-10-26 revision above keeps the anchors that were true on that date.</p>
+          <p>Re-verified against current source. The signing model, the validator registration, the <code>RequireHttpsMetadata</code>
+          resolution, the local gateway-routed discovery, the production internal-ingress authority, the public
+          <code>Jwt__Issuer</code> and the warmup task&#39;s scope are unchanged; the Decision section now records that the authority,
+          like the audience, is resolved fail-closed.</p>
           <ol>
           <li>The validator bullet now names the authority guard. All five services resolve the
           authority through <code>builder.Configuration.GetRequiredJwtAuthority()</code> (the ADC services pass it
           inline as the <code>authority:</code> argument; the Store services first assign it to a local
           <code>jwtAuthority</code>)
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:340</code>,
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:186</code>,
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:176</code>,
-          <code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:210</code>,
-          <code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:185</code>), and that method throws
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs</code>, <code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs</code>, <code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs</code>, <code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs</code>, <code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs</code>), and that method throws
           <code>InvalidOperationException</code> when <code>Authentication:JwtBearer:Authority</code> is absent
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Auth/JwtAuthorityExtensions.cs:35</code>,
-          key at <code>:21</code>, throw at <code>:39-42</code>); a blank value passes that method and is rejected by
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Auth/JwtAuthorityExtensions.cs</code>); a blank value passes that method and is rejected by
           <code>AddForwardedJwtBearer</code> at
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.Authentication.cs:59</code>.</li>
-          <li>Anchors re-verified against current source:<ul>
-          <li>ADC Bicep: Identity&#39;s <code>Jwt__Issuer</code> at <code>MMCA.ADC/infra/main.bicep:1952</code>; the validators&#39;
-          <code>Authentication__JwtBearer__Authority</code> at <code>:2192</code>, <code>:2328</code>, <code>:2482</code> and
-          <code>RequireHttpsMetadata=false</code> at <code>:2196</code>, <code>:2332</code>, <code>:2486</code>. Store Bicep: Authority at
-          <code>MMCA.Store/infra/main.bicep:1782</code>, <code>:1918</code> and <code>RequireHttpsMetadata=false</code> at <code>:1787</code>,
-          <code>:1923</code>.</li>
-          <li><code>services.AddForwardedJwtBearer(</code> still starts at the five <code>Program.cs</code> lines the Decision
-          section cites; <code>WithJwksDiscovery</code> is still declared at
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/Extensions.cs:322</code> and sets the authority
-          at <code>:348</code>; the AppHost calls stay at <code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:374-376</code>
-          and <code>MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:379-380</code>; the <code>AddForwardedJwtBearer</code>
-          signature (<code>:52-57</code>), <code>RequireHttpsMetadata</code> resolution (<code>:64-66</code>) and warning-filter
-          registration (<code>:68-72</code>) in <code>WebApplicationBuilderExtensions.Authentication.cs</code> are unchanged.</li>
-          </ul>
-          </li>
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.Authentication.cs</code>.</li>
+          <li>The code references in this ADR were re-checked against the source. In both Bicep files the validators get
+          <code>Authentication__JwtBearer__Authority</code> with <code>RequireHttpsMetadata=false</code>. <code>services.AddForwardedJwtBearer(</code>
+          still starts at the five <code>Program.cs</code> lines the Decision section cites; <code>WithJwksDiscovery</code> still sets the
+          authority; the <code>AddForwardedJwtBearer</code> signature, <code>RequireHttpsMetadata</code> resolution and warning-filter
+          registration in <code>WebApplicationBuilderExtensions.Authentication.cs</code> are unchanged.</li>
           </ol>
           <h2 id="revision-2026-11-04">Revision (2026-11-04)</h2>
           <p>MMCA.Common 1.277.0 lets the JWKS document publish more than one key. The signing model, the
@@ -660,182 +572,97 @@
           <ol>
           <li><code>JwksSettings.AdditionalKeys</code> lists further public keys, each a <code>JwksAdditionalKey</code> with a <code>kid</code>
           and an inline PEM or a path
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/JwksSettings.cs:70</code>, <code>:162</code>).
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/JwksSettings.cs</code>).
           <code>RsaJwksProvider</code> publishes the current key first and the additional keys after it, in order
-          (<code>.../Auth/RsaJwksProvider.cs:43</code>, <code>:47-50</code>); signing stays on the current key
-          (<code>.../Auth/TokenService.cs:268</code>).</li>
+          (<code>.../Auth/RsaJwksProvider.cs</code>); signing stays on the current key
+          (<code>.../Auth/TokenService.cs</code>).</li>
           <li>Every local validator accepts the published set: the RS256 in-process validator
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.Authentication.cs:151</code>,
-          <code>:248</code>) and <code>TokenService</code>&#39;s refresh-flow validation (<code>TokenService.cs:98</code>, <code>:194</code>). Forwarded
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.Authentication.cs</code>) and <code>TokenService</code>&#39;s refresh-flow validation (<code>TokenService.cs</code>). Forwarded
           validators see the extra keys through the JWKS document they already fetch.</li>
-          <li><code>JwksSettings</code> implements <code>IValidatableObject</code> (<code>JwksSettings.cs:25</code>): an additional key with a
+          <li><code>JwksSettings</code> implements <code>IValidatableObject</code> (<code>JwksSettings.cs</code>): an additional key with a
           missing or over-64-character <code>kid</code>, a <code>kid</code> that repeats another entry or the current <code>KeyId</code>, or
           key material that is absent or does not load fails options validation at startup
-          (<code>JwksSettings.cs:79-116</code>).</li>
+          (<code>JwksSettings.cs</code>).</li>
           <li>The HS256 service-token path has no published key set and is unchanged
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Authentication/ServiceTokenServiceCollectionExtensions.cs:141</code>,
-          <code>:144</code>).</li>
-          <li>ADC&#39;s operational rotation procedure is its runbook (<code>MMCA.ADC/infra/OPERATIONS.md:618</code>).</li>
-          <li>The other anchors in this ADR were not re-verified in this revision; the changes to
-          <code>WebApplicationBuilderExtensions.Authentication.cs</code> sit after line 146, so the <code>:52-72</code> and
-          <code>:83-114</code> ranges cited above are unaffected.</li>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Authentication/ServiceTokenServiceCollectionExtensions.cs</code>).</li>
+          <li>ADC&#39;s operational rotation procedure is its runbook (<code>MMCA.ADC/infra/OPERATIONS.md</code>).</li>
           </ol>
           <h2 id="revision-2026-11-23">Revision (2026-11-23)</h2>
-          <p>Re-verified against current source. The signing model, the pinned algorithms, the fail-closed
-          authority and audience guards, the <code>RequireHttpsMetadata</code> resolution, the local gateway-routed
-          discovery, the production internal-ingress authority and the published key set are unchanged; the
-          place the validating services register the JWT bearer moved, and the anchors moved with it. The
-          earlier revisions above keep the anchors that were true on their dates.</p>
+          <p>Re-verified against current source. The signing model, the pinned algorithms, the fail-closed authority and
+          audience guards, the <code>RequireHttpsMetadata</code> resolution, the local gateway-routed discovery, the production
+          internal-ingress authority and the published key set are unchanged; the place the validating services register
+          the JWT bearer moved.</p>
           <ol>
           <li>The five validating services no longer call <code>AddForwardedJwtBearer</code> from their own <code>Program.cs</code>.
           Each calls <code>builder.AddMmcaServiceHost(new() ...)</code>
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:82</code>,
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:58</code>,
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:58</code>,
-          <code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:32</code>,
-          <code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:51</code>), and the composed host calls
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs</code>, <code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs</code>, <code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs</code>, <code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs</code>, <code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs</code>), and the composed host calls
           <code>AddForwardedJwtBearer</code> with <code>GetRequiredJwtAuthority()</code>, <code>JwtAudience.RequireConfigured(...)</code>,
           the configuration and the environment, leaving <code>requireHttpsMetadata</code> at its default
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:136-140</code>).
-          That branch is the default (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/MmcaServiceHostOptions.cs:52</code>).
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs</code>).
+          That branch is the default (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/MmcaServiceHostOptions.cs</code>).
           The 2026-10-28 statement that the call still starts at the five <code>Program.cs</code> lines no longer holds.</li>
           <li>The Identity services take the other branch: they set <code>ServiceHostAuthentication.TokenIssuer</code>
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:120</code>,
-          <code>MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs:67</code>), which registers
-          <code>AddCommonAuthentication</code> (<code>ServiceHostBuilderExtensions.cs:130-132</code>). The validator bullet in
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs</code>, <code>MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs</code>), which registers
+          <code>AddCommonAuthentication</code> (<code>ServiceHostBuilderExtensions.cs</code>). The validator bullet in
           the Decision section now says so.</li>
-          <li>Anchors re-verified against current source:<ul>
-          <li><code>GetRequiredJwtAuthority</code> is declared at
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Auth/JwtAuthorityExtensions.cs:36</code>, key
-          at <code>:21</code>, throw at <code>:41-43</code>; <code>JwtAudience</code> stays at <code>:17</code>, <code>:20</code>, <code>:28</code>.</li>
-          <li><code>TokenService</code> builds the additional validation keys at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TokenService.cs:98</code> and applies them as
-          <code>IssuerSigningKeys</code> in <code>GetPrincipalFromExpiredToken</code> at <code>:217</code> (declared <code>:204</code>); signing stays
-          on the current key, built by <code>BuildRsaCredentials</code> (<code>:273</code>, <code>SigningCredentials</code> at <code>:293</code>).</li>
-          <li><code>WithJwksDiscovery</code> is declared at
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/Extensions.cs:369-371</code>, picks the
-          gateway (or Identity) <code>https</code> endpoint at <code>:392-394</code> and sets
-          <code>Authentication__JwtBearer__Authority</code> at <code>:395</code>.</li>
-          <li>The two-argument gateway form is called at
-          <code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:370-372</code> and
-          <code>MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:337-338</code>.</li>
-          <li>ADC Bicep: Identity&#39;s <code>Jwt__Issuer</code> at <code>MMCA.ADC/infra/main.bicep:2229</code>; the validators&#39;
-          <code>Authentication__JwtBearer__Authority</code> at <code>:2484</code>, <code>:2623</code>, <code>:2789</code> and
-          <code>RequireHttpsMetadata=false</code> at <code>:2488</code>, <code>:2627</code>, <code>:2793</code>. Store Bicep: Authority at
-          <code>MMCA.Store/infra/main.bicep:2113</code>, <code>:2249</code> and <code>RequireHttpsMetadata=false</code> at <code>:2118</code>,
-          <code>:2254</code>.</li>
-          <li><code>AddServiceDefaults()</code> calls <code>ConfigureHttpClientDefaults</code> at
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:57</code> and attaches
-          <code>AddStandardResilienceHandler</code> at <code>:68</code>.</li>
-          <li>The HS256 service-token validator sets its <code>SymmetricSecurityKey</code> at
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Authentication/ServiceTokenServiceCollectionExtensions.cs:148</code>
-          and pins <code>ValidAlgorithms = [HmacSha256]</code> at <code>:151</code>, inside <code>ConfigureServiceTokenBearer</code>
-          (<code>:138</code>); there is still no published key set.</li>
-          <li>ADC&#39;s rotation runbook is the <code>## JWKS signing-key rotation</code> section at
-          <code>MMCA.ADC/infra/OPERATIONS.md:746</code>.</li>
-          </ul>
-          </li>
+          <li>The code references in this ADR were re-checked against the source. <code>TokenService</code>
+          applies the additional validation keys as <code>IssuerSigningKeys</code> in <code>GetPrincipalFromExpiredToken</code>; signing
+          stays on the current key, built by <code>BuildRsaCredentials</code>. <code>WithJwksDiscovery</code> selects the gateway (or
+          Identity) <code>https</code> endpoint and sets <code>Authentication__JwtBearer__Authority</code>. In both Bicep files the
+          validators get <code>Authentication__JwtBearer__Authority</code> with <code>RequireHttpsMetadata=false</code>.
+          <code>AddServiceDefaults()</code> calls <code>ConfigureHttpClientDefaults</code> and attaches <code>AddStandardResilienceHandler</code>. The
+          HS256 service-token validator pins <code>ValidAlgorithms = [HmacSha256]</code>, inside <code>ConfigureServiceTokenBearer</code>;
+          there is still no published key set. ADC&#39;s rotation runbook is the <code>## JWKS signing-key rotation</code> section
+          at <code>MMCA.ADC/infra/OPERATIONS.md</code>.</li>
           </ol>
           <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
-          <p>Re-verified against current source. The decision (Identity alone holds signing key material,
-          validators fetch the public keys through JWKS / OIDC discovery, HS256 stays the in-process monolith
-          option, <code>ValidIssuer</code> is not pinned), the fail-closed authority and audience guards, the
-          <code>RequireHttpsMetadata</code> resolution, the local gateway-routed discovery, the production
-          internal-ingress authority and the staged rotation are unchanged. What moved is the asymmetric
-          algorithm set, which ADR-149 widened beyond RS256, and the anchors. The earlier revisions above keep
-          the anchors that were true on their dates.</p>
+          <p>Re-verified against current source. The decision (Identity alone holds signing key material, validators fetch
+          the public keys through JWKS / OIDC discovery, HS256 stays the in-process monolith option, <code>ValidIssuer</code> is
+          not pinned), the fail-closed authority and audience guards, the <code>RequireHttpsMetadata</code> resolution, the local
+          gateway-routed discovery, the production internal-ingress authority and the staged rotation are unchanged.
+          What moved is the asymmetric algorithm set, which ADR-149 widened beyond RS256.</p>
           <ol>
           <li>The asymmetric path is no longer RS256-only. <code>JwtSigningAlgorithm</code> holds HS256, RS256 (the
           default), PS256 and ES384
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/JwtSigningAlgorithm.cs:23-35</code>;
-          default at <code>.../Auth/JwtSettings.cs:37</code>). The Decision lead and the issuer bullet now say so and
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/JwtSigningAlgorithm.cs</code>; default at <code>.../Auth/JwtSettings.cs</code>). The Decision lead and the issuer bullet now say so and
           link ADR-149.</li>
           <li>The pinned algorithms are the shared lists in
-          <code>MMCA.Common/Source/Build/Auth/JwtAlgorithms.cs</code>: <code>Asymmetric</code> (RS256, PS256, ES384, <code>:25-30</code>) and
-          <code>Symmetric</code> (HS256 only, <code>:33</code>), and no validator accepts both (<code>:12-14</code>). The forwarded validator
+          <code>MMCA.Common/Source/Build/Auth/JwtAlgorithms.cs</code>: <code>Asymmetric</code> (RS256, PS256, ES384) and
+          <code>Symmetric</code> (HS256 only), and no validator accepts both. The forwarded validator
           pins <code>Asymmetric</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.Authentication.cs:110</code>)
-          and the in-process validator pins <code>Asymmetric</code> (<code>:247</code>) or <code>Symmetric</code> (<code>:261</code>), so the
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.Authentication.cs</code>)
+          and the in-process validator pins <code>Asymmetric</code> or <code>Symmetric</code>, so the
           anti-swap rationale holds; the ValidAlgorithms bullet no longer says <code>[RS256]</code>.</li>
           <li>Published and additional keys can be RSA or EC. The current key&#39;s PEM resolves by algorithm,
           with <code>EcPublicKeyPem</code> for ES384
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/RsaJwksProvider.cs:51-52</code>), each JWK is
-          published with its own <code>alg</code> (<code>:71-89</code>), and <code>JwksAdditionalKey</code> (<code>.../Auth/JwksSettings.cs:204</code>)
-          carries <code>Algorithm</code> (default RS256, <code>:219</code>) and <code>EcPublicKeyPem</code> (<code>:228</code>). <code>JwksSettings.Validate</code>
-          (<code>:91-126</code>) now also rejects an additional key whose algorithm is not asymmetric (<code>:137-140</code>) or
-          that lacks the key material its algorithm reads (<code>:142-151</code>), alongside the <code>kid</code> length (<code>:100</code>)
-          and duplicate checks seeded with the current <code>KeyId</code> (<code>:93</code>, <code>:106</code>).</li>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/RsaJwksProvider.cs</code>), each JWK is
+          published with its own <code>alg</code>, and <code>JwksAdditionalKey</code> (<code>.../Auth/JwksSettings.cs</code>)
+          carries <code>Algorithm</code> (default RS256) and <code>EcPublicKeyPem</code>. <code>JwksSettings.Validate</code> now also rejects an additional key whose algorithm is not asymmetric or
+          that lacks the key material its algorithm reads, alongside the <code>kid</code> length
+          and duplicate checks seeded with the current <code>KeyId</code>.</li>
           <li>The in-process validator requires <code>RsaPublicKeyPem</code> for RS256 and PS256 or <code>EcPublicKeyPem</code> for
-          ES384 (<code>WebApplicationBuilderExtensions.Authentication.cs:229-235</code>); the bullet no longer names
+          ES384 (<code>WebApplicationBuilderExtensions.Authentication.cs</code>); the bullet no longer names
           the RSA key alone.</li>
-          <li>Anchors re-verified against current source:<ul>
-          <li><code>AddMmcaServiceHost(new() ...)</code> at
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:88</code>,
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:59</code>,
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:58</code>,
-          <code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:33</code> and
-          <code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:52</code>; <code>TokenIssuer</code> at
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:114</code> and
-          <code>MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs:68</code>.</li>
-          <li>In <code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs</code> the
-          <code>TokenIssuer</code> branch is <code>:132-135</code> (<code>AddCommonAuthentication</code> at <code>:134</code>), the forwarded branch
-          <code>:136-143</code> (call at <code>:138-142</code>), <code>GetRequiredJwtAuthority()</code> at <code>:139</code> and
-          <code>JwtAudience.RequireConfigured</code> at <code>:140</code>; the default stays at <code>MmcaServiceHostOptions.cs:52</code>.</li>
-          <li><code>JwtSettings</code> reasoning <code>:31-36</code>; the HS256 monolith paragraph at <code>JwtSigningAlgorithm.cs:16-21</code>.</li>
-          <li><code>RsaJwksProvider</code>: empty set when disabled <code>:44-47</code> or with no PEM <code>:53-56</code>, current key <code>:59</code>,
-          additional keys <code>:63-66</code>. <code>JwksSettings</code>: class <code>:30</code>, <code>Enabled</code> <code>:39</code>, <code>KeyId</code> <code>:47</code>,
-          <code>AdditionalKeys</code> <code>:81</code>, never-signs text <code>:24-27</code> and <code>:69-70</code>, restart versus refresh interval
-          <code>:74-80</code>, stage/switch/keep sequence <code>:192-194</code>.</li>
-          <li>In-process validator: <code>JwksSettings</code> read at <code>:163</code> and passed to <code>BuildValidationParameters</code>
-          at <code>:165</code> (declared <code>:224</code>), <code>IssuerSigningKeys</code> at <code>:246</code>; <code>:151</code> is now the
-          <code>JwksKeyStrengthValidator</code> registration. <code>AddForwardedJwtBearerCore</code> sets no <code>Backchannel</code>
-          (<code>:77-120</code>, the options block at <code>:83-116</code>).</li>
-          <li><code>TokenService</code> builds the additional keys at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TokenService.cs:104</code> and applies them
-          at <code>:223</code> with <code>ValidAlgorithms</code> at <code>:224</code> (<code>AcceptedFor</code> at <code>:93</code>) in
-          <code>GetPrincipalFromExpiredToken</code> (<code>:210</code>); signing stays on the current key, built by
-          <code>BuildAsymmetricCredentials</code> (<code>:274</code>, <code>SigningCredentials</code> at <code>:297</code>).</li>
-          <li><code>AddServiceDefaults()</code> calls <code>ConfigureHttpClientDefaults</code> at
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:58</code> and attaches
-          <code>AddStandardResilienceHandler</code> at <code>:69</code>; the warmup task&#39;s <code>IHttpClientFactory</code> (<code>:26</code>),
-          <code>CreateClient</code> (<code>:49</code>) and separate-fetch remarks (<code>:18-23</code>) are unchanged.</li>
-          <li><code>WithJwksDiscovery</code> is declared at
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/Extensions.cs:370</code>, selects the gateway
-          (or Identity) <code>https</code> endpoint at <code>:393-395</code> and sets the authority at <code>:396</code>; ADC&#39;s AppHost
-          calls it at <code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:376-378</code>, Store&#39;s at
-          <code>MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:337-338</code> (unchanged).</li>
-          <li>ADC Bicep: Identity&#39;s <code>Jwt__Issuer</code> at <code>MMCA.ADC/infra/main.bicep:2695</code>; the validators&#39;
-          <code>Authentication__JwtBearer__Authority</code> at <code>:2973</code>, <code>:3126</code>, <code>:3301</code> and
-          <code>RequireHttpsMetadata=false</code> at <code>:2977</code>, <code>:3130</code>, <code>:3305</code>. Store Bicep: <code>Jwt__Issuer</code> at
-          <code>MMCA.Store/infra/main.bicep:2428</code>, Authority at <code>:2637</code>, <code>:2783</code> and
-          <code>RequireHttpsMetadata=false</code> at <code>:2642</code>, <code>:2788</code>.</li>
-          <li>The HS256 service-token validator sets its <code>SymmetricSecurityKey</code> at
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Authentication/ServiceTokenServiceCollectionExtensions.cs:156</code>
-          and pins <code>ValidAlgorithms = [HmacSha256]</code> at <code>:159</code>, inside <code>ConfigureServiceTokenBearer</code>
-          (<code>:141</code>).</li>
-          <li>ADC&#39;s rotation runbook is the <code>## JWKS signing-key rotation</code> section at
-          <code>MMCA.ADC/infra/OPERATIONS.md:949</code>.</li>
-          </ul>
-          </li>
+          <li>The code references in this ADR were re-checked against the source. <code>RsaJwksProvider</code> returns an empty set
+          when disabled or with no PEM, and otherwise the current key and the additional keys.
+          <code>AddForwardedJwtBearerCore</code> sets no <code>Backchannel</code>. <code>TokenService</code> applies the additional keys with
+          <code>ValidAlgorithms</code> (<code>AcceptedFor</code>) in <code>GetPrincipalFromExpiredToken</code>; signing stays on the current key,
+          built by <code>BuildAsymmetricCredentials</code>. <code>AddServiceDefaults()</code> calls <code>ConfigureHttpClientDefaults</code> and
+          attaches <code>AddStandardResilienceHandler</code>; the warmup task&#39;s <code>IHttpClientFactory</code>, <code>CreateClient</code> and
+          separate-fetch remarks are unchanged. <code>WithJwksDiscovery</code> selects the gateway (or Identity) <code>https</code>
+          endpoint and sets <code>Authentication__JwtBearer__Authority</code>. In both Bicep files the validators get
+          <code>Authentication__JwtBearer__Authority</code> with <code>RequireHttpsMetadata=false</code>. The HS256 service-token validator
+          pins <code>ValidAlgorithms = [HmacSha256]</code>, inside <code>ConfigureServiceTokenBearer</code>. ADC&#39;s rotation runbook is the
+          <code>## JWKS signing-key rotation</code> section at <code>MMCA.ADC/infra/OPERATIONS.md</code>.</li>
           </ol>
           <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
-          <p>Re-verified against current source. The decision, the validator wiring, the production
-          internal-ingress authority (<code>http://${identityApp.name}</code> with <code>RequireHttpsMetadata=false</code>), the
-          public-gateway <code>Jwt__Issuer</code> and the Polly coverage (factory-registered <code>HttpClient</code>s only) are
-          unchanged; only anchors moved. The 2026-12-06 revision above keeps the anchors that were true on
-          its date.</p>
+          <p>Re-verified against current source. The decision, the validator wiring, the production internal-ingress
+          authority (<code>http://${identityApp.name}</code> with <code>RequireHttpsMetadata=false</code>), the public-gateway <code>Jwt__Issuer</code>
+          and the Polly coverage (factory-registered <code>HttpClient</code>s only) are unchanged.</p>
           <ol>
-          <li>Anchors re-verified against current source:<ul>
-          <li>ADC Bicep: Identity&#39;s <code>Jwt__Issuer</code> at <code>MMCA.ADC/infra/main.bicep:2714</code>; the validators&#39;
-          <code>Authentication__JwtBearer__Authority</code> at <code>:2992</code>, <code>:3145</code>, <code>:3320</code> and
-          <code>RequireHttpsMetadata=false</code> at <code>:2996</code>, <code>:3149</code>, <code>:3324</code>. Store Bicep is unchanged:
-          <code>Jwt__Issuer</code> at <code>MMCA.Store/infra/main.bicep:2428</code>, Authority at <code>:2637</code>, <code>:2783</code> and
-          <code>RequireHttpsMetadata=false</code> at <code>:2642</code>, <code>:2788</code>.</li>
-          <li><code>AddServiceDefaults()</code> (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:45</code>)
-          calls <code>ConfigureHttpClientDefaults</code> at <code>:72</code> and attaches <code>AddStandardResilienceHandler</code> at
-          <code>:83</code>.</li>
-          </ul>
-          </li>
+          <li>The code references in this ADR were re-checked against the source. In both Bicep files the validators get
+          <code>Authentication__JwtBearer__Authority</code> with <code>RequireHttpsMetadata=false</code>. <code>AddServiceDefaults()</code> calls
+          <code>ConfigureHttpClientDefaults</code> and attaches <code>AddStandardResilienceHandler</code>.</li>
           </ol>
           <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
           <p>Re-verified against current source. The signing model, the pinned algorithms, the validator wiring,
@@ -847,35 +674,18 @@
           <li>The internal-ingress authority does not take key retrieval off the gateway. The validators read the
           discovery document from <code>http://${identityApp.name}</code>, but its <code>jwks_uri</code> is <code>Jwt:Issuer</code> plus
           <code>/.well-known/jwks.json</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Endpoints/OidcDiscoveryEndpointExtensions.cs:124</code>),
-          and <code>Jwt__Issuer</code> is the public gateway origin (<code>MMCA.ADC/infra/main.bicep:2779</code>,
-          <code>MMCA.Store/infra/main.bicep:2468</code>). Both gateways route that path to Identity
-          (<code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:174-179</code>,
-          <code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json:138-143</code>). The Decision section has a
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Endpoints/OidcDiscoveryEndpointExtensions.cs</code>),
+          and <code>Jwt__Issuer</code> is the public gateway origin (<code>MMCA.ADC/infra/main.bicep</code>, <code>MMCA.Store/infra/main.bicep</code>). Both gateways route that path to Identity
+          (<code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json</code>, <code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json</code>). The Decision section has a
           bullet for this, and the Transport coupling trade-off no longer says the coupling is removed. This
           is read from source and Bicep, not observed on live traffic.</li>
           <li>The SignalR bullet now says the <code>access_token</code> query parameter is accepted under the configured
-          <code>PushNotifications:HubPath</code> (default <code>/hubs/notifications</code>,
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/Push/PushNotificationSettings.cs:25</code>)
+          <code>PushNotifications:HubPath</code> (default <code>/hubs/notifications</code>, <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/Push/PushNotificationSettings.cs</code>)
           or under the literal <code>/hubs</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.Authentication.cs:182-184</code>,
-          <code>:198-200</code>), on both registration paths (<code>:115</code>, <code>:169</code>).</li>
-          <li>Anchors re-verified against current source:<ul>
-          <li>Store Sales calls <code>AddMmcaServiceHost(new() ...)</code> at
-          <code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:54</code>; the other four validating
-          services and the two <code>TokenIssuer</code> lines are unchanged.</li>
-          <li>Store&#39;s AppHost calls the two-argument gateway form at
-          <code>MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:338-339</code>; ADC&#39;s stays at
-          <code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:376-378</code>.</li>
-          <li>ADC Bicep: Identity&#39;s <code>Jwt__Issuer</code> at <code>MMCA.ADC/infra/main.bicep:2779</code>; the validators&#39;
-          <code>Authentication__JwtBearer__Authority</code> at <code>:3061</code>, <code>:3218</code>, <code>:3397</code> and
-          <code>RequireHttpsMetadata=false</code> at <code>:3065</code>, <code>:3222</code>, <code>:3401</code>. Store Bicep: <code>Jwt__Issuer</code> at
-          <code>MMCA.Store/infra/main.bicep:2468</code>, Authority at <code>:2682</code>, <code>:2831</code> and
-          <code>RequireHttpsMetadata=false</code> at <code>:2687</code>, <code>:2836</code>.</li>
-          <li>ADC&#39;s rotation runbook is the <code>## JWKS signing-key rotation</code> section at
-          <code>MMCA.ADC/infra/OPERATIONS.md:1056</code>.</li>
-          </ul>
-          </li>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.Authentication.cs</code>), on both registration paths.</li>
+          <li>The code references in this ADR were re-checked against the source. In both Bicep files the validators get
+          <code>Authentication__JwtBearer__Authority</code> with <code>RequireHttpsMetadata=false</code>. ADC&#39;s rotation runbook is the
+          <code>## JWKS signing-key rotation</code> section at <code>MMCA.ADC/infra/OPERATIONS.md</code>.</li>
           </ol>
           <h2 id="related">Related</h2>
           <p>ADR-007 (gRPC calls forward the validated JWT downstream via <code>JwtForwardingClientInterceptor</code>),

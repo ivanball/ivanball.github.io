@@ -330,15 +330,10 @@
           <code>MassTransitStateMachine</code>, <code>SagaStateMachineInstance</code>, <code>ISaga</code> and <code>InMemorySagaRepository</code> returns
           <strong>no match in any repo</strong>, which is the verifiable form of &quot;no orchestrated workflow exists&quot;.
           <code>PaymentReconciliationService</code> in MMCA.Store&#39;s Sales module is still the only reconciliation sweep
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Payments/Reconciliation/PaymentReconciliationService.cs:91</code>).
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Payments/Reconciliation/PaymentReconciliationService.cs</code>).
           <code>PeriodicBackgroundService</code> has seven production subclasses: that sweep
-          (<code>PaymentReconciliationService.cs:98</code>) plus six MMCA.Common maintenance jobs
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/RefreshSessionCleanupService.cs:53</code>,
-          <code>.../Persistence/Auth/PermissionGrantRefreshService.cs:33</code>,
-          <code>.../Persistence/InternalCommands/Administration/InternalCommandCleanupService.cs:45</code>,
-          <code>.../Persistence/Outbox/Administration/OutboxCleanupService.cs:50</code>,
-          <code>.../Notifications/NotificationCleanupService.cs:46</code>,
-          <code>.../Messaging/Transports/PostgreSql/PostgreSqlDeadLetterCleanupService.cs:20</code>), none of which
+          (<code>PaymentReconciliationService.cs</code>) plus six MMCA.Common maintenance jobs
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/RefreshSessionCleanupService.cs</code>, <code>.../Persistence/Auth/PermissionGrantRefreshService.cs</code>, <code>.../Persistence/InternalCommands/Administration/InternalCommandCleanupService.cs</code>, <code>.../Persistence/Outbox/Administration/OutboxCleanupService.cs</code>, <code>.../Notifications/NotificationCleanupService.cs</code>, <code>.../Messaging/Transports/PostgreSql/PostgreSqlDeadLetterCleanupService.cs</code>), none of which
           coordinates a workflow.</p>
           <p>Writing an orchestrator now would therefore be building the coordinator before the workflow. This
           record exists because the alternative failure mode is worse: the first genuine multi-step
@@ -349,7 +344,7 @@
           aggregate), and record its shape so the deferral is a design decision rather than an omission. A flow
           whose whole state fits on one aggregate is not deferred: that aggregate is the process, under the
           behaviour-only primitive of <a href="143-process-manager-primitive.html">ADR-143</a>, which adds no state row
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/ProcessManagers/ProcessManagerAggregateRoot.cs:10-11,17</code>).
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/ProcessManagers/ProcessManagerAggregateRoot.cs</code>).
           Everything below describes the coordinator that stays deferred.</p>
           <h3 id="the-shape-it-would-take">The shape it would take</h3>
           <p>A durable multi-step workflow coordinator in this workspace is <strong>framework code on the messaging and
@@ -358,17 +353,16 @@
           <ul>
           <li><strong>Framework code over <code>IMessageBus</code>, not a MassTransit state machine.</strong> MassTransit is banned
           outright: <code>MassTransit_MustNotBeReferenced</code> fails the build on any <code>MassTransit*</code> PackageVersion
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/DependencyVersionTestsBase.cs:12-18</code>,
-          <a href="118-message-transport-library-policy.html">ADR-118</a>), so the saga state machine this record first
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/DependencyVersionTestsBase.cs</code>, <a href="118-message-transport-library-policy.html">ADR-118</a>), so the saga state machine this record first
           described is not an available choice. The broker transports are framework code behind
           <code>IBrokerTransport</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/IBrokerTransport.cs:23</code>):
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/IBrokerTransport.cs</code>):
           RabbitMQ and PostgreSQL are built in
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:235-243</code>) and
-          any other provider is an adapter registered through <code>AddBrokerTransport</code> (<code>:208-220</code>). The
-          <code>InProcess</code> provider returns early (<code>:75-78</code>) and leaves <code>InProcessMessageBus</code> dispatching through
-          <code>IDomainEventDispatcher</code> (<code>.../Messaging/InProcessMessageBus.cs:18</code>). Every provider sits behind the
-          same <code>IMessageBus</code> (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Messaging/IMessageBus.cs:30</code>),
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs</code>) and
+          any other provider is an adapter registered through <code>AddBrokerTransport</code>. The
+          <code>InProcess</code> provider returns early and leaves <code>InProcessMessageBus</code> dispatching through
+          <code>IDomainEventDispatcher</code> (<code>.../Messaging/InProcessMessageBus.cs</code>). Every provider sits behind the
+          same <code>IMessageBus</code> (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Messaging/IMessageBus.cs</code>),
           so a coordinator driven by its steps&#39; integration events needs no second bus under any provider,
           the in-process one included. Introducing a workflow engine beside the framework&#39;s own messaging
           would mean two retry models, two dead-letter destinations and two sets of transport configuration.</li>
@@ -382,9 +376,9 @@
           per instance rather than as a periodic scan for stale rows. ADR-054&#39;s sweep cannot express that,
           but a coordinator is not the only thing that can: Store schedules one deadline per unpaid order on
           ADR-114&#39;s internal-command queue
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/InternalCommands/IInternalCommandScheduler.cs:16</code>)
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/InternalCommands/IInternalCommandScheduler.cs</code>)
           through <code>ProcessTimeoutScheduler</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/ProcessManagers/ProcessTimeoutScheduler.cs:13</code>),
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/ProcessManagers/ProcessTimeoutScheduler.cs</code>),
           so a single wait against a single aggregate needs no coordinator. What a coordinator adds is
           several deadlines per workflow instance, each interpreted against instance state that lives
           nowhere else.</li>
@@ -397,11 +391,11 @@
           </ul>
           <h3 id="the-constraint-that-shapes-the-technology-choice">The constraint that shapes the technology choice</h3>
           <p>MassTransit is <strong>banned</strong>, not pinned. MMCA.Common removed it in v1.316.0
-          (<code>MMCA.Common/CHANGELOG.md:754-756</code>, <a href="118-message-transport-library-policy.html">ADR-118</a>), and the
+          (<code>MMCA.Common/CHANGELOG.md</code>, <a href="118-message-transport-library-policy.html">ADR-118</a>), and the
           build gate refuses any PackageVersion whose id starts with <code>MassTransit</code>, a prefix rule rather than a
-          fixed list (<code>DependencyVersionTestsBase.cs:13-18</code>). No MassTransit version is declared in
-          MMCA.Common (<code>MMCA.Common/Directory.Packages.props:172-175</code> is a comment stating the ban) or in
-          MMCA.Store (<code>MMCA.Store/Directory.Packages.props:113-115</code>). The record&#39;s original technology choice,
+          fixed list (<code>DependencyVersionTestsBase.cs</code>). No MassTransit version is declared in
+          MMCA.Common (<code>MMCA.Common/Directory.Packages.props</code> is a comment stating the ban) or in
+          MMCA.Store (<code>MMCA.Store/Directory.Packages.props</code>). The record&#39;s original technology choice,
           a v8 saga state machine with an EF Core saga repository, is therefore closed by a build gate and
           not only by the v9 commercial license. The coordinator is framework code instead and adds no
           package. What that costs is that no library supplies the correlation, state-transition and
@@ -466,14 +460,14 @@
           MMCA.Store now gives every unpaid order its own scheduled deadline: <code>CheckOutHandler</code> arms an
           <code>ExpireUnpaidOrderInternalCommand</code> for <code>now</code> plus <code>UnpaidOrderExpiry:Minutes</code> inside the checkout
           transaction
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/ShoppingCarts/UseCases/CheckOut/CheckOutHandler.cs:178-184,226-229</code>),
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/ShoppingCarts/UseCases/CheckOut/CheckOutHandler.cs</code>),
           <code>OrderPaymentFailedSagaHandler</code> re-arms it after a failed payment attempt
-          (<code>.../Orders/Saga/OrderPaymentFailedSagaHandler.cs:81-84</code>), and its handler cancels the order only
+          (<code>.../Orders/Saga/OrderPaymentFailedSagaHandler.cs</code>), and its handler cancels the order only
           when it is still unpaid and its window has genuinely elapsed
-          (<code>.../Orders/InternalCommands/ExpireUnpaidOrderInternalCommandHandler.cs:61-74</code>). That is a timeout
+          (<code>.../Orders/InternalCommands/ExpireUnpaidOrderInternalCommandHandler.cs</code>). That is a timeout
           which is not a poll: per instance, durable, and exact.</p>
           <p>It was built on ADR-114&#39;s internal-command queue, not on a state machine
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/InternalCommands/IInternalCommandScheduler.cs:16</code>).
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/InternalCommands/IInternalCommandScheduler.cs</code>).
           A scheduled row carrying a due time and one aggregate id is sufficient when the state the deadline
           acts on already lives on that aggregate: the handler re-reads the order and decides against what is
           stored, so there is nothing to correlate and no second copy of the workflow&#39;s state to keep in step.
@@ -491,22 +485,20 @@
           <code>Source</code> trees for <code>MassTransitStateMachine</code>, <code>SagaStateMachineInstance</code>, <code>ISaga</code> and
           <code>InMemorySagaRepository</code> still returns no match in any repo,
           <code>PaymentReconciliationService</code>
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Payments/Reconciliation/PaymentReconciliationService.cs:68</code>)
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Payments/Reconciliation/PaymentReconciliationService.cs</code>)
           is still the only reconciliation sweep, and <code>PeriodicBackgroundService</code> still has exactly one
-          production subclass (<code>PaymentReconciliationService.cs:74</code>).</p>
+          production subclass (<code>PaymentReconciliationService.cs</code>).</p>
           <h2 id="revision-2026-10-01">Revision (2026-10-01)</h2>
-          <p>No decision or rationale changed. Two current-state statements are refreshed. The MassTransit pin is
-          8.5.11 for all three packages, still v8 (<code>MMCA.Common/Directory.Packages.props:124-126</code>), so the
-          licensing constraint stands unchanged. <code>PeriodicBackgroundService</code> no longer has exactly one production
-          subclass: beside <code>PaymentReconciliationService</code> (<code>PaymentReconciliationService.cs:75</code>) it now has four
-          MMCA.Common maintenance jobs (<code>RefreshSessionCleanupService.cs:53</code>, <code>PermissionGrantRefreshService.cs:36</code>,
-          <code>InternalCommandCleanupService.cs:46</code>, <code>OutboxCleanupService.cs:49</code>). None of them is a reconciliation
-          sweep or a workflow coordinator, so the absence evidence for this record&#39;s trigger holds. The
-          2026-09-11 Revision above is kept as written; its <code>PaymentReconciliationService.cs:68</code>/<code>:74</code> anchors
-          now sit at <code>:69</code>/<code>:75</code>, and the arm call it attributes to <code>CheckOutHandler</code> is a
-          <code>deadlineScheduler.ArmAsync</code> call there (<code>CheckOutHandler.cs:180</code>) that delegates to
-          <code>CheckOutDeadlineScheduler</code>, which schedules the <code>ExpireUnpaidOrderInternalCommand</code>
-          (<code>.../ShoppingCarts/UseCases/CheckOut/CheckOutDeadlineScheduler.cs:55-56</code>).</p>
+          <p>No decision or rationale changed. Two current-state statements are refreshed. The MassTransit pin is 8.5.11
+          for all three packages, still v8 (<code>MMCA.Common/Directory.Packages.props</code>), so the licensing constraint stands
+          unchanged. <code>PeriodicBackgroundService</code> no longer has exactly one production subclass: beside
+          <code>PaymentReconciliationService</code> (<code>PaymentReconciliationService.cs</code>) it now has four MMCA.Common maintenance
+          jobs (<code>RefreshSessionCleanupService.cs</code>, <code>PermissionGrantRefreshService.cs</code>,
+          <code>InternalCommandCleanupService.cs</code>, <code>OutboxCleanupService.cs</code>). None of them is a reconciliation sweep or a
+          workflow coordinator, so the absence evidence for this record&#39;s trigger holds. The 2026-09-11 Revision above
+          is kept as written; the arm call it attributes to <code>CheckOutHandler</code> is a <code>deadlineScheduler.ArmAsync</code> call
+          there (<code>CheckOutHandler.cs</code>) that delegates to <code>CheckOutDeadlineScheduler</code>, which schedules the
+          <code>ExpireUnpaidOrderInternalCommand</code> (<code>.../ShoppingCarts/UseCases/CheckOut/CheckOutDeadlineScheduler.cs</code>).</p>
           <h2 id="revision-2026-10-07">Revision (2026-10-07)</h2>
           <p>Re-verified against current source. The deferral, its trigger, the coordinator&#39;s shape and the v8
           licensing constraint are unchanged, and the absence evidence still holds. One statement in the
@@ -516,44 +508,33 @@
           <ol>
           <li><strong>The in-process provider is not MassTransit.</strong> <code>AddBrokerMessaging</code> returns early when the
           provider is <code>InProcess</code>, before <code>AddMassTransit</code> is reached
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:52-55</code>,
-          <code>AddMassTransit</code> at <code>:64</code>, and the switch&#39;s <code>InProcess</code> arm notes the short-circuit at <code>:342-344</code>).
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs</code>, <code>AddMassTransit</code>, and the switch&#39;s <code>InProcess</code> arm notes the short-circuit).
           In that mode the bus is <code>InProcessMessageBus</code>, which dispatches through <code>IDomainEventDispatcher</code>
-          (<code>.../Messaging/InProcessMessageBus.cs:19-26</code>). A saga state machine therefore has a bus to ride
+          (<code>.../Messaging/InProcessMessageBus.cs</code>). A saga state machine therefore has a bus to ride
           only under RabbitMQ or Azure Service Bus; the modular-monolith deployment would need a broker
           provider or a new in-process MassTransit registration first. The Decision bullet now says so.</li>
           <li><strong>The EF saga repository is not yet a dependency.</strong> The pin covers exactly three packages,
           <code>MassTransit</code>, <code>MassTransit.RabbitMQ</code> and <code>MassTransit.Azure.ServiceBus.Core</code>, all at 8.5.11
-          (<code>MMCA.Common/Directory.Packages.props:124-126</code>), and no <code>MassTransit.EntityFrameworkCore</code>
+          (<code>MMCA.Common/Directory.Packages.props</code>), and no <code>MassTransit.EntityFrameworkCore</code>
           version is declared there. Building the coordinator adds a fourth MassTransit package, and the
           build gate that holds the pin checks a fixed list of exactly those three ids
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/DependencyVersionTestsBase.cs:17-22</code>,
-          loop at <code>:27-35</code>), so the new package is guarded only once its id is added to
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/DependencyVersionTestsBase.cs</code>, loop), so the new package is guarded only once its id is added to
           <code>MassTransitPackageIds</code>. Whether the v8 saga repository is sufficient is a library claim no
           source here exercises, so the Decision now states it as an assumption, and the Rationale bullets
           on cost and on one coordination technology are qualified for the <code>InProcess</code> provider.</li>
-          <li>Anchors re-verified against current source: the 2026-09-11 Revision&#39;s
-          <code>CheckOutHandler.cs:178-184,226-229</code> is kept as written; the file now has 214 lines, the arm call
-          is the single line <code>CheckOutHandler.cs:180</code> (comment at <code>:176-179</code>, return at <code>:182</code>), and the
-          scheduling it delegates to is <code>CheckOutDeadlineScheduler.cs:55-58</code>. The Context anchors hold:
-          <code>PaymentReconciliationService.cs:69</code> (class) and <code>:75</code> (<code>PeriodicBackgroundService</code> base),
-          <code>RefreshSessionCleanupService.cs:53</code>, <code>PermissionGrantRefreshService.cs:36</code>,
-          <code>InternalCommandCleanupService.cs:46</code>, <code>OutboxCleanupService.cs:49</code>.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-21">Revision (2026-10-21)</h2>
-          <p>Re-verified against current source. No decision, rationale or trade-off changed: the deferral, its
-          trigger, the coordinator&#39;s shape, the v8 licensing constraint and the absence evidence all hold. Only
-          the build-gate anchors cited by the 2026-10-07 Revision moved; that Revision is kept as written.</p>
+          <p>Re-verified against current source. No decision, rationale or trade-off changed: the deferral, its trigger,
+          the coordinator&#39;s shape, the v8 licensing constraint and the absence evidence all hold.</p>
           <ol>
-          <li>Anchors re-verified against current source: the pin gate&#39;s fixed list of exactly three ids,
-          <code>MassTransitPackageIds</code>, now sits at
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/DependencyVersionTestsBase.cs:18-23</code>
-          (the ids at <code>:20-22</code>), the test method at <code>:26</code> and its loop at <code>:28-37</code>, replacing the
-          2026-10-07 Revision&#39;s <code>:17-22</code> and <code>:27-35</code>. The gate runs in MMCA.Common through
-          <code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/DependencyVersionTests.cs:9</code>.
-          The pin itself holds at 8.5.11 for all three packages (<code>MMCA.Common/Directory.Packages.props:124-126</code>),
-          and the arm call holds at <code>CheckOutHandler.cs:180</code>, delegating to
-          <code>CheckOutDeadlineScheduler.cs:55</code> for the scheduling.</li>
+          <li>The code references in this ADR were re-checked against the source. The pin gate&#39;s fixed list holds exactly
+          three ids (<code>MassTransitPackageIds</code>,
+          <code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/DependencyVersionTestsBase.cs</code>),
+          and the gate runs in MMCA.Common through
+          <code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/DependencyVersionTests.cs</code>. The pin
+          itself holds at 8.5.11 for all three packages (<code>MMCA.Common/Directory.Packages.props</code>), and the arm call is in
+          <code>CheckOutHandler.cs</code>, delegating to <code>CheckOutDeadlineScheduler.cs</code> for the scheduling.</li>
           </ol>
           <h2 id="revision-2026-10-26">Revision (2026-10-26)</h2>
           <p>Re-verified against current source. The deferral, its trigger, the coordinator&#39;s shape, the v8
@@ -562,38 +543,21 @@
           corrected in place; the 2026-10-07 and 2026-10-21 Revisions are kept as written.</p>
           <ol>
           <li><strong>Every broker provider is MassTransit, and there are four.</strong> RabbitMQ and PostgreSQL are built in
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:190-198</code>,
-          documented at <code>:26-29</code>); Azure Service Bus and Amazon SQS are adapter <code>IBrokerTransport</code>s
-          (<code>:32-36</code>), registering <code>UsingAzureServiceBus</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/Messaging/AzureServiceBusTransport.cs:33</code>) and
-          <code>UsingAmazonSqs</code> (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Messaging/AmazonSqsTransport.cs:90</code>).
-          <code>InProcess</code> is still the one provider that is not MassTransit: <code>AddBrokerMessaging</code> returns at
-          <code>:57-60</code> before <code>AddMassTransit</code> at <code>:83</code>, the no-op is documented at <code>:30-31</code>, and the bus is
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs</code>, documented); Azure Service Bus and Amazon SQS are adapter <code>IBrokerTransport</code>s, registering <code>UsingAzureServiceBus</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/Messaging/AzureServiceBusTransport.cs</code>) and
+          <code>UsingAmazonSqs</code> (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Messaging/AmazonSqsTransport.cs</code>).
+          <code>InProcess</code> is still the one provider that is not MassTransit: <code>AddBrokerMessaging</code> returns before <code>AddMassTransit</code>, the no-op is documented, and the bus is
           <code>InProcessMessageBus</code> over <code>IDomainEventDispatcher</code>
-          (<code>.../Messaging/InProcessMessageBus.cs:19</code>). The 2026-10-07 Revision&#39;s &quot;not for all three&quot;
+          (<code>.../Messaging/InProcessMessageBus.cs</code>). The 2026-10-07 Revision&#39;s &quot;not for all three&quot;
           now reads as &quot;not for all five providers&quot;; the Decision bullet names the four broker providers.</li>
           <li><strong>The pin covers five packages at 8.5.12.</strong> <code>MassTransit</code>, <code>MassTransit.RabbitMQ</code> and
-          <code>MassTransit.Azure.ServiceBus.Core</code> sit at <code>MMCA.Common/Directory.Packages.props:125-127</code>,
-          <code>MassTransit.AmazonSQS</code> at <code>:130</code> and <code>MassTransit.SqlTransport.PostgreSQL</code> at <code>:136</code>, all still
+          <code>MassTransit.Azure.ServiceBus.Core</code> sit at <code>MMCA.Common/Directory.Packages.props</code>,
+          <code>MassTransit.AmazonSQS</code> and <code>MassTransit.SqlTransport.PostgreSQL</code>, all still
           v8. The gate&#39;s <code>MassTransitPackageIds</code> lists those five ids
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/DependencyVersionTestsBase.cs:18-25</code>,
-          ids at <code>:20-24</code>). <code>MassTransit.EntityFrameworkCore</code> is still declared nowhere, so the EF saga
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/DependencyVersionTestsBase.cs</code>, ids). <code>MassTransit.EntityFrameworkCore</code> is still declared nowhere, so the EF saga
           repository would be a sixth MassTransit package, guarded only once its id is added. The
           constraint paragraph in the Decision now says so.</li>
-          <li>Anchors re-verified against current source: the gate&#39;s <code>[Fact]</code> at
-          <code>DependencyVersionTestsBase.cs:27</code>, the method <code>MassTransit_MustNotExceed_MajorVersion8</code> at <code>:28</code>
-          and its loop at <code>:30-39</code>, still run through
-          <code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/DependencyVersionTests.cs:9</code>;
-          the 2026-10-07 Revision&#39;s <code>DependencyInjection.Messaging.cs:342-344</code> switch anchor no longer
-          exists (the file has 274 lines and no switch). In MMCA.Store the arm call is
-          <code>deadlineScheduler.ArmAsync</code> at <code>CheckOutHandler.cs:178</code> (scheduler injected at <code>:45</code>; the file
-          has 212 lines, so the 2026-09-11 Revision&#39;s <code>:226-229</code> is past its end), delegating to
-          <code>CheckOutDeadlineScheduler.cs:55</code>. The Context anchors hold: <code>PaymentReconciliationService.cs:69</code>
-          (class) and <code>:75</code> (base), <code>RefreshSessionCleanupService.cs:53</code>,
-          <code>PermissionGrantRefreshService.cs:36</code>, <code>InternalCommandCleanupService.cs:46</code>,
-          <code>OutboxCleanupService.cs:49</code>. A per-repo content sweep of the four <code>Source</code> trees for
-          <code>MassTransitStateMachine</code>, <code>SagaStateMachineInstance</code>, <code>ISaga</code>, <code>InMemorySagaRepository</code> and
-          <code>MassTransit.EntityFrameworkCore</code> still returns no match.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-28">Revision (2026-10-28)</h2>
           <p>Re-verified against current source. The deferral, its trigger, the coordinator&#39;s shape, the v8
@@ -604,39 +568,34 @@
           <ol>
           <li><strong>The deadline is armed by a shared finalizer, for both checkout flows.</strong> <code>CheckOutHandler</code> no
           longer injects the scheduler: it injects <code>PlacedOrderFinalizer</code>
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/ShoppingCarts/UseCases/CheckOut/CheckOutHandler.cs:47</code>)
-          and calls <code>FinalizeAsync</code> at <code>:210</code>, inside the <code>WriteAsync</code> delegate (<code>:148</code>) that
-          <code>ExecuteInTransactionAsync</code> runs (<code>:104</code>). <code>PlacedOrderFinalizer</code> injects
-          <code>CheckOutDeadlineScheduler</code> (<code>.../CheckOut/PlacedOrderFinalizer.cs:22</code>), saves an optional shipping
-          label (<code>:33-45</code>), then calls <code>deadlineScheduler.ArmAsync</code> (<code>:49</code>). Guest checkout injects the
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/ShoppingCarts/UseCases/CheckOut/CheckOutHandler.cs</code>)
+          and calls <code>FinalizeAsync</code>, inside the <code>WriteAsync</code> delegate that
+          <code>ExecuteInTransactionAsync</code> runs. <code>PlacedOrderFinalizer</code> injects
+          <code>CheckOutDeadlineScheduler</code> (<code>.../CheckOut/PlacedOrderFinalizer.cs</code>), saves an optional shipping
+          label, then calls <code>deadlineScheduler.ArmAsync</code>. Guest checkout injects the
           same finalizer
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UseCases/GuestCheckout/GuestCheckOutHandler.cs:31</code>)
-          and calls it at <code>:122</code> inside its own <code>ExecuteInTransactionAsync</code> (<code>:65</code>), so both flows share one
-          arm path. The scheduling itself is still <code>CheckOutDeadlineScheduler.cs:55-58</code>. Guest checkout is
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UseCases/GuestCheckout/GuestCheckOutHandler.cs</code>)
+          and calls it inside its own <code>ExecuteInTransactionAsync</code>, so both flows share one
+          arm path. The scheduling itself is still <code>CheckOutDeadlineScheduler.cs</code>. Guest checkout is
           one synchronous handler whose state lives on <code>Order</code>, so it adds no workflow state outside an
           aggregate and does not meet the trigger.</li>
           <li><strong>Two independent <code>OrderCancelled</code> handlers exist, not one.</strong> Beside <code>OrderCancelledSagaHandler</code>,
-          which restores stock (<code>.../Orders/Saga/OrderCancelledSagaHandler.cs:13-17</code>, <code>RestoreAsync</code> at
-          <code>:64-160</code>, <code>IncrementAsync</code> at <code>:150</code>), <code>OrderCancelledHandler</code> schedules the cancellation notice
-          as an internal command (<code>.../Orders/DomainEventHandlers/OrderCancelledHandler.cs:36-41</code>, with
-          <code>runAt: null</code> at <code>:39</code>), and its own documentation states
-          that neither depends on the other (<code>:13-15</code>). The 2026-09-11 Revision&#39;s &quot;the one independent
+          which restores stock (<code>.../Orders/Saga/OrderCancelledSagaHandler.cs</code>, <code>RestoreAsync</code>, <code>IncrementAsync</code>), <code>OrderCancelledHandler</code> schedules the cancellation notice
+          as an internal command (<code>.../Orders/DomainEventHandlers/OrderCancelledHandler.cs</code>, with
+          <code>runAt: null</code>), and its own documentation states
+          that neither depends on the other. The 2026-09-11 Revision&#39;s &quot;the one independent
           <code>OrderCancelled</code> handler&quot; now reads as two; the conclusion it supports (no compensation that must
           unwind in order) holds.</li>
           <li><strong>Still exactly one per-instance wait.</strong> The only future-dated <code>IInternalCommandScheduler.ScheduleAsync</code>
           calls in the four <code>Source</code> trees are the unpaid-order deadline and its re-arm
-          (<code>CheckOutDeadlineScheduler.cs:57</code> and <code>.../Orders/Saga/OrderPaymentFailedSagaHandler.cs:83</code>);
+          (<code>CheckOutDeadlineScheduler.cs</code> and <code>.../Orders/Saga/OrderPaymentFailedSagaHandler.cs</code>);
           every other Store call passes <code>runAt: null</code>, MMCA.ADC&#39;s internal-command calls leave <code>runAt</code> at its
           default, and MMCA.Helpdesk makes none. (MMCA.ADC&#39;s device-side session reminders call the
           unrelated <code>ILocalNotificationService.ScheduleAsync</code> with a future time, at
-          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Services/HappeningNow/SessionReminderCoordinator.cs:315</code>;
-          that is a client notification, not a server-side workflow wait.) A per-repo content sweep of the
+          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Services/HappeningNow/SessionReminderCoordinator.cs</code>; that is a client notification, not a server-side workflow wait.) A per-repo content sweep of the
           four <code>Source</code> trees for <code>MassTransitStateMachine</code>, <code>SagaStateMachineInstance</code>, <code>ISaga</code>,
           <code>InMemorySagaRepository</code> and <code>MassTransit.EntityFrameworkCore</code> still returns no match.</li>
-          <li>Anchors re-verified against current source: the arm call is <code>PlacedOrderFinalizer.cs:49</code>,
-          replacing <code>CheckOutHandler.cs:178-184,226-229</code> (2026-09-11), <code>:180</code> (2026-10-01, 2026-10-07,
-          2026-10-21) and <code>:178</code> with the scheduler at <code>:45</code> (2026-10-26); <code>CheckOutHandler.cs</code> now has 244
-          lines and <code>:226-229</code> falls inside an unrelated inventory fetch.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-11-12-the-deferral-is-revisited-and-resolved-for-single-aggregate-state">Revision (2026-11-12): the deferral is revisited, and resolved for single-aggregate state</h2>
           <p>The deferral was revisited on 2026-11-12. For a flow whose state fits one aggregate it is resolved,
@@ -645,33 +604,29 @@
           <ol>
           <li><strong>What the primitive adds is behaviour, not state.</strong> <code>ProcessManagerAggregateRoot&lt;TIdentifierType&gt;</code> derives
           <code>AuditableAggregateRootEntity&lt;TIdentifierType&gt;</code> and declares no property and no field
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/ProcessManagers/ProcessManagerAggregateRoot.cs:10-11,17</code>);
-          its <code>DecideTimeout</code> answers not-applicable by default (<code>:43-44</code>). Timeouts are consumer-owned
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/ProcessManagers/ProcessManagerAggregateRoot.cs</code>);
+          its <code>DecideTimeout</code> answers not-applicable by default. Timeouts are consumer-owned
           internal commands on ADR-114&#39;s queue, run by <code>ProcessTimeoutHandlerBase</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/ProcessManagers/ProcessTimeoutHandlerBase.cs:36-43</code>),
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/ProcessManagers/ProcessTimeoutHandlerBase.cs</code>),
           and each event step runs through <code>ProcessDomainEventHandlerBase</code>
-          (<code>.../ProcessManagers/ProcessDomainEventHandlerBase.cs:31-35</code>). <code>AddProcessManagers()</code> registers
+          (<code>.../ProcessManagers/ProcessDomainEventHandlerBase.cs</code>). <code>AddProcessManagers()</code> registers
           only the scoped <code>IProcessTimeoutScheduler</code> and a fallback clock
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.ProcessManagers.cs:26-27</code>),
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.ProcessManagers.cs</code>),
           and the primitive brings no table, no migration and no configuration key
-          (<code>MMCA.Common/UPGRADING.md:241</code>). There is no correlation store and no new package.</li>
-          <li><strong>It is the case this record&#39;s Rationale already called correct for choreography.</strong> The state
-          stays on the aggregate: <code>Order</code> derives the base
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/Order.cs:47</code>), still names
-          <code>Status</code> plus <code>InventoryRestored</code> as the saga state (<code>Order.cs:40-43</code>), and decides its own payment
-          deadline in <code>DecideTimeout</code> (<code>Order.cs:984-1004</code>).
-          <code>ExpireUnpaidOrderInternalCommandHandler</code> derives the timeout base
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/InternalCommands/ExpireUnpaidOrderInternalCommandHandler.cs:39-48</code>),
-          <code>OrderCancelledSagaHandler</code> derives the step base (<code>.../Orders/Saga/OrderCancelledSagaHandler.cs:49-52</code>),
-          and <code>OrderPaymentFailedSagaHandler</code> remains a plain <code>IDomainEventHandler&lt;OrderPaymentFailed&gt;</code>
-          (<code>.../Orders/Saga/OrderPaymentFailedSagaHandler.cs:23-25</code>). Both arming sites construct
-          <code>new ProcessTimeoutScheduler(...)</code> rather than resolving <code>IProcessTimeoutScheduler</code>:
-          <code>CheckOutDeadlineScheduler</code> over its injected internal-command scheduler and clock, and
-          <code>OrderPaymentFailedSagaHandler</code> over its scope&#39;s services
-          (<code>.../ShoppingCarts/UseCases/CheckOut/CheckOutDeadlineScheduler.cs:31-37</code>,
-          <code>OrderPaymentFailedSagaHandler.cs:82-84</code>). The 2026-09-11 Revision&#39;s handler anchor
-          <code>ExpireUnpaidOrderInternalCommandHandler.cs:61-74</code> no longer holds: the re-derivation is
-          <code>Order.cs:988-998</code>.</li>
+          (<code>MMCA.Common/UPGRADING.md</code>). There is no correlation store and no new package.</li>
+          <li><strong>It is the case this record&#39;s Rationale already called correct for choreography.</strong> The state stays on the
+          aggregate: <code>Order</code> derives the base
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/Order.cs</code>), still names <code>Status</code> plus
+          <code>InventoryRestored</code> as the saga state (<code>Order.cs</code>), and decides its own payment deadline in <code>DecideTimeout</code>
+          (<code>Order.cs</code>). <code>ExpireUnpaidOrderInternalCommandHandler</code> derives the timeout base
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/InternalCommands/ExpireUnpaidOrderInternalCommandHandler.cs</code>),
+          <code>OrderCancelledSagaHandler</code> derives the step base (<code>.../Orders/Saga/OrderCancelledSagaHandler.cs</code>), and
+          <code>OrderPaymentFailedSagaHandler</code> remains a plain <code>IDomainEventHandler&lt;OrderPaymentFailed&gt;</code>
+          (<code>.../Orders/Saga/OrderPaymentFailedSagaHandler.cs</code>). Both arming sites construct <code>new ProcessTimeoutScheduler(...)</code> rather than resolving <code>IProcessTimeoutScheduler</code>: <code>CheckOutDeadlineScheduler</code>
+          over its injected internal-command scheduler and clock, and <code>OrderPaymentFailedSagaHandler</code> over its
+          scope&#39;s services (<code>.../ShoppingCarts/UseCases/CheckOut/CheckOutDeadlineScheduler.cs</code>,
+          <code>OrderPaymentFailedSagaHandler.cs</code>). The re-derivation that the 2026-09-11 Revision placed in
+          <code>ExpireUnpaidOrderInternalCommandHandler.cs</code> is in <code>Order.cs</code>.</li>
           <li><strong>What stays deferred.</strong> The MassTransit v8 saga state machine, its correlation row and the
           trigger in the Decision are unchanged: they answer state that fits no aggregate, which the
           primitive does not cover. A per-repo content sweep of the four <code>Source</code> trees for
@@ -679,64 +634,47 @@
           <code>MassTransit.EntityFrameworkCore</code> still returns no match.</li>
           </ol>
           <h2 id="revision-2026-11-23">Revision (2026-11-23)</h2>
-          <p>Re-verified against current source. The deferral, its trigger, the coordinator&#39;s shape, the v8
-          licensing constraint, the single-aggregate resolution of 2026-11-12 and the absence evidence are
-          unchanged. What moved is how MMCA.Store arms and measures the unpaid-order deadline, plus anchors.
-          The Context and Decision anchors are re-pointed in place; the earlier Revisions are kept as written.</p>
+          <p>Re-verified against current source. The deferral, its trigger, the coordinator&#39;s shape, the v8 licensing
+          constraint, the single-aggregate resolution of 2026-11-12 and the absence evidence are unchanged. What moved
+          is how MMCA.Store arms and measures the unpaid-order deadline. The Context and Decision citations are updated
+          in place; the earlier Revisions are kept as written.</p>
           <ol>
           <li><strong>Both arming sites go through <code>ProcessTimeoutScheduler</code>, not a direct <code>ScheduleAsync</code>.</strong> The
           2026-10-28 Revision&#39;s &quot;future-dated <code>IInternalCommandScheduler.ScheduleAsync</code> calls&quot; now read as
           <code>ProcessTimeoutScheduler.ArmAsync</code> calls: <code>CheckOutDeadlineScheduler</code> builds one over its injected
           internal-command scheduler and clock
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/ShoppingCarts/UseCases/CheckOut/CheckOutDeadlineScheduler.cs:31,37</code>)
-          and arms through it (<code>ArmAsync</code> declared at <code>:55</code>, the call at <code>:63-66</code>), and
-          <code>OrderPaymentFailedSagaHandler</code> constructs one (<code>.../Orders/Saga/OrderPaymentFailedSagaHandler.cs:83</code>)
-          and re-arms at <code>:87</code>. Every remaining direct <code>ScheduleAsync</code> in MMCA.Store passes <code>runAt: null</code>
-          (for example <code>.../Orders/DomainEventHandlers/OrderCancelledHandler.cs:37,39</code>), so the unpaid-order
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/ShoppingCarts/UseCases/CheckOut/CheckOutDeadlineScheduler.cs</code>)
+          and arms through it (<code>ArmAsync</code> declared, the call), and
+          <code>OrderPaymentFailedSagaHandler</code> constructs one (<code>.../Orders/Saga/OrderPaymentFailedSagaHandler.cs</code>)
+          and re-arms. Every remaining direct <code>ScheduleAsync</code> in MMCA.Store passes <code>runAt: null</code>
+          (for example <code>.../Orders/DomainEventHandlers/OrderCancelledHandler.cs</code>), so the unpaid-order
           deadline is the one per-instance wait in MMCA.Store. It is not the only one in the four <code>Source</code>
           trees: MMCA.ADC&#39;s roster import arms a backstop directly,
           <code>StartTicketRosterImportHandler</code> scheduling <code>ExpireTicketRosterImportInternalCommand(runId)</code> through
           the <code>TimeSpan delay</code> overload
-          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/Tickets/UseCases/StartRosterImport/StartTicketRosterImportHandler.cs:121-122</code>,
-          <code>MMCA.Common/Source/Core/MMCA.Common.Application/InternalCommands/IInternalCommandScheduler.cs:59-62</code>)
+          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/Tickets/UseCases/StartRosterImport/StartTicketRosterImportHandler.cs</code>, <code>MMCA.Common/Source/Core/MMCA.Common.Application/InternalCommands/IInternalCommandScheduler.cs</code>)
           at <code>TicketImportRun.AbandonAfter</code>, 30 minutes
-          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Domain/Tickets/TicketImportRun.cs:37</code>).
+          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Domain/Tickets/TicketImportRun.cs</code>).
           That wait carries only the run id and its handler loads and fails the one <code>TicketImportRun</code>
-          (<code>.../Tickets/UseCases/ExpireRosterImport/ExpireTicketRosterImportHandler.cs:26,36</code>), so it is a
+          (<code>.../Tickets/UseCases/ExpireRosterImport/ExpireTicketRosterImportHandler.cs</code>), so it is a
           single-aggregate deadline like the order&#39;s and does not meet the trigger. MMCA.Helpdesk <code>Source</code>
           has no <code>ScheduleAsync</code> call.</li>
           <li><strong>The payment window has its own stored start.</strong> <code>PlacedOrderFinalizer</code> gains
-          <code>StartPaymentWindow</code> (<code>.../ShoppingCarts/UseCases/CheckOut/PlacedOrderFinalizer.cs:36</code>), which
-          both checkout flows call before finalizing (<code>CheckOutHandler.cs:206</code>,
-          <code>.../Orders/UseCases/GuestCheckout/GuestCheckOutHandler.cs:120</code>), and <code>Order.DecideTimeout</code>
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/Order.cs:1115</code>) re-derives the
-          due instant from <code>PaymentWindowStartedOn</code> (<code>Order.cs:69</code>), falling back to the last transition
-          when no window start is stored (<code>Order.cs:1125</code>): an older row, or an order whose
-          <code>StartPaymentWindow</code> was refused because it was no longer <code>PendingPayment</code> (<code>Order.cs:570</code>), which
-          the finalizer logs and continues past (<code>PlacedOrderFinalizer.cs:40-44,77</code>). The window start is a column on <code>Order</code>, so the state the
+          <code>StartPaymentWindow</code> (<code>.../ShoppingCarts/UseCases/CheckOut/PlacedOrderFinalizer.cs</code>), which
+          both checkout flows call before finalizing (<code>CheckOutHandler.cs</code>, <code>.../Orders/UseCases/GuestCheckout/GuestCheckOutHandler.cs</code>), and <code>Order.DecideTimeout</code>
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/Order.cs</code>) re-derives the
+          due instant from <code>PaymentWindowStartedOn</code> (<code>Order.cs</code>), falling back to the last transition
+          when no window start is stored (<code>Order.cs</code>): an older row, or an order whose
+          <code>StartPaymentWindow</code> was refused because it was no longer <code>PendingPayment</code> (<code>Order.cs</code>), which
+          the finalizer logs and continues past (<code>PlacedOrderFinalizer.cs</code>). The window start is a column on <code>Order</code>, so the state the
           deadline acts on still fits one aggregate and the trigger is still not met.</li>
-          <li>Anchors re-verified against current source: the MassTransit pin, still five v8 packages at
-          8.5.12, is <code>MMCA.Common/Directory.Packages.props:188-190,193,199</code>, replacing <code>:125-127,130,136</code>;
-          <code>PaymentReconciliationService.cs:81</code> (class) and <code>:87</code> (base), replacing <code>:69</code>/<code>:75</code>, and it is
-          still the only MMCA.Store <code>PeriodicBackgroundService</code> subclass; <code>OutboxCleanupService.cs:50</code>,
-          replacing <code>:49</code>, while <code>RefreshSessionCleanupService.cs:53</code>, <code>PermissionGrantRefreshService.cs:36</code>
-          and <code>InternalCommandCleanupService.cs:46</code> hold, so the count of five holds and ADC and Helpdesk
-          have none. <code>UsingAzureServiceBus</code> is at
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/Messaging/AzureServiceBusTransport.cs:79</code>
-          (2026-10-26 cited <code>:33</code>). <code>InProcessMessageBus</code> takes <code>IDomainEventDispatcher</code> at
-          <code>.../Messaging/InProcessMessageBus.cs:18</code> and dispatches at <code>:24</code>. In the 2026-11-12 Revision,
-          <code>Order</code> derives the base at <code>Order.cs:48</code> (was <code>:47</code>), the saga-state sentence is at <code>:41-43</code>,
-          <code>DecideTimeout</code> spans <code>:1115-1135</code> (was <code>:984-1004</code>) and the re-derivation is <code>:1125-1129</code> (was
-          <code>:988-998</code>); the process-manager upgrade note is <code>MMCA.Common/UPGRADING.md:465-466</code> (was <code>:241</code>).
-          In the 2026-10-28 Revision, <code>PlacedOrderFinalizer</code> injects the scheduler at <code>:27</code> (was <code>:22</code>),
-          <code>FinalizeAsync</code> is at <code>:51</code>, the label block at <code>:55-67</code> (was <code>:33-45</code>) and the arm call at
-          <code>:71</code> (was <code>:49</code>); <code>CheckOutHandler.cs</code> injects the finalizer at <code>:48</code> (was <code>:47</code>), runs
-          <code>ExecuteInTransactionAsync</code> at <code>:106</code>, <code>WriteAsync</code> at <code>:150</code> and <code>FinalizeAsync</code> at <code>:213</code> (was
-          <code>:104</code>, <code>:148</code>, <code>:210</code>); guest checkout&#39;s <code>:31</code> and <code>:65</code> hold and its <code>FinalizeAsync</code> is at
-          <code>:123</code> (was <code>:122</code>); <code>OrderCancelledSagaHandler.cs</code> no longer has a <code>RestoreAsync</code> member, and
-          its <code>IncrementAsync</code> call is at <code>:179</code>. A per-repo content sweep of the four <code>Source</code> trees for
-          <code>MassTransitStateMachine</code>, <code>SagaStateMachineInstance</code>, <code>ISaga</code>, <code>InMemorySagaRepository</code> and
-          <code>MassTransit.EntityFrameworkCore</code> still returns no match.</li>
+          <li>The MassTransit pin, still five v8 packages at 8.5.12, is in <code>MMCA.Common/Directory.Packages.props</code>.
+          <code>PaymentReconciliationService</code> is still the only MMCA.Store <code>PeriodicBackgroundService</code> subclass, the count
+          of five holds and ADC and Helpdesk have none. <code>InProcessMessageBus</code> takes <code>IDomainEventDispatcher</code>
+          (<code>.../Messaging/InProcessMessageBus.cs</code>) and dispatches. <code>OrderCancelledSagaHandler.cs</code> no longer has a
+          <code>RestoreAsync</code> member. A per-repo content sweep of the four <code>Source</code> trees for <code>MassTransitStateMachine</code>,
+          <code>SagaStateMachineInstance</code>, <code>ISaga</code>, <code>InMemorySagaRepository</code> and <code>MassTransit.EntityFrameworkCore</code> still
+          returns no match.</li>
           </ol>
           <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
           <p>Re-verified against current source. The deferral, its three-part trigger, the single-aggregate
@@ -751,73 +689,44 @@
           <ol>
           <li><strong>MassTransit is banned, so the coordinator is framework code.</strong> The build gate is now
           <code>MassTransit_MustNotBeReferenced</code>, a prefix ban on any <code>MassTransit*</code> PackageVersion
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/DependencyVersionTestsBase.cs:12-18</code>),
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/DependencyVersionTestsBase.cs</code>),
           not a fixed list of pinned ids; MMCA.Common removed the library in v1.316.0
-          (<code>MMCA.Common/CHANGELOG.md:577</code>) under ADR-118&#39;s Amendment (2026-11-23). No MassTransit version is
-          declared in <code>MMCA.Common/Directory.Packages.props</code> (<code>:164-167</code> is the comment stating the ban) or
-          in <code>MMCA.Store/Directory.Packages.props</code> (<code>:113-115</code>), and no MMCA.Common or MMCA.ADC <code>Source</code>
+          (<code>MMCA.Common/CHANGELOG.md</code>) under ADR-118&#39;s Amendment (2026-11-23). No MassTransit version is
+          declared in <code>MMCA.Common/Directory.Packages.props</code> (is the comment stating the ban) or
+          in <code>MMCA.Store/Directory.Packages.props</code>, and no MMCA.Common or MMCA.ADC <code>Source</code>
           file has a <code>using MassTransit</code> or a MassTransit package reference; MMCA.Common names it only as
-          the banned id in architecture rules (<code>DependencyVersionTestsBase.cs:13-18</code>,
-          <code>.../Rules/Layering/ArchitectureRules.Transport.cs:16</code>,
-          <code>.../Rules/Layering/ArchitectureRules.CloudVendors.cs:38-39,59-60</code>). The Decision&#39;s shape is now a framework-native coordinator over
-          <code>IMessageBus</code> (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Messaging/IMessageBus.cs:30</code>) and
+          the banned id in architecture rules (<code>DependencyVersionTestsBase.cs</code>, <code>.../Rules/Layering/ArchitectureRules.Transport.cs</code>, <code>.../Rules/Layering/ArchitectureRules.CloudVendors.cs</code>). The Decision&#39;s shape is now a framework-native coordinator over
+          <code>IMessageBus</code> (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Messaging/IMessageBus.cs</code>) and
           ADR-114&#39;s internal-command queue, the constraint section describes the ban rather than the v8
           pin, and the Trade-off &quot;the v8 pin is inherited&quot; becomes &quot;the coordination code is owned&quot;.</li>
           <li><strong>No provider is MassTransit any more.</strong> RabbitMQ and PostgreSQL are built-in <code>IBrokerTransport</code>s
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:216-223</code>),
-          any other provider is an adapter registered through <code>AddBrokerTransport</code> (<code>:189-198</code>), and the
-          <code>InProcess</code> early return holds (<code>:72-75</code>) with <code>InProcessMessageBus</code> over <code>IDomainEventDispatcher</code>
-          (<code>.../Messaging/InProcessMessageBus.cs:18</code>). The earlier &quot;a coordinator needs a broker provider,
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs</code>),
+          any other provider is an adapter registered through <code>AddBrokerTransport</code>, and the
+          <code>InProcess</code> early return holds with <code>InProcessMessageBus</code> over <code>IDomainEventDispatcher</code>
+          (<code>.../Messaging/InProcessMessageBus.cs</code>). The earlier &quot;a coordinator needs a broker provider,
           or a MassTransit registration for the in-process mode&quot; no longer applies: every provider sits
           behind the same <code>IMessageBus</code>.</li>
           <li><strong><code>PeriodicBackgroundService</code> has seven production subclasses, not five.</strong> Beside the four
           MMCA.Common jobs already listed, <code>NotificationCleanupService</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/NotificationCleanupService.cs:46</code>,
-          base at <code>:52</code>) and <code>PostgreSqlDeadLetterCleanupService</code>
-          (<code>.../Messaging/Transports/PostgreSql/PostgreSqlDeadLetterCleanupService.cs:20</code>) derive the base;
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/NotificationCleanupService.cs</code>, base) and <code>PostgreSqlDeadLetterCleanupService</code>
+          (<code>.../Messaging/Transports/PostgreSql/PostgreSqlDeadLetterCleanupService.cs</code>) derive the base;
           MMCA.Store&#39;s <code>PaymentReconciliationService</code> is still the only reconciliation sweep, and MMCA.ADC
           and MMCA.Helpdesk have none. None coordinates a workflow, so the absence conclusion holds. The
           2026-11-23 Revision&#39;s &quot;the count of five holds&quot; is superseded by this item.</li>
-          <li>Anchors re-verified against current source: <code>PaymentReconciliationService.cs:90</code> (class) and
-          <code>:97</code> (base), replacing <code>:81</code>/<code>:87</code>, with its defaults of a 10-minute interval and a 30-minute
-          stuck age unchanged; <code>PermissionGrantRefreshService.cs:33</code> (was <code>:36</code>),
-          <code>InternalCommandCleanupService.cs:45</code> (was <code>:46</code>), while <code>RefreshSessionCleanupService.cs:53</code> and
-          <code>OutboxCleanupService.cs:50</code> hold. In MMCA.Store, <code>Order</code> derives <code>ProcessManagerAggregateRoot</code> at
-          <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/Order.cs:49</code> (was <code>:48</code>), the
-          saga-state sentence is at <code>:42-44</code> (was <code>:41-43</code>), <code>PaymentWindowStartedOn</code> at <code>:71</code> (was <code>:69</code>),
-          <code>StartPaymentWindow</code> at <code>:580</code> (was <code>:570</code>), <code>DecideTimeout</code> at <code>:1128</code> (was <code>:1115</code>) and its
-          fallback re-derivation at <code>:1138</code> (was <code>:1125</code>). <code>PlacedOrderFinalizer</code>
-          (<code>.../ShoppingCarts/UseCases/CheckOut/PlacedOrderFinalizer.cs:35</code>) injects the scheduler at <code>:38</code>
-          (was <code>:27</code>), declares <code>StartPaymentWindow</code> at <code>:81</code> (was <code>:36</code>) and <code>FinalizeAsync</code> at <code>:96</code> (was
-          <code>:51</code>), and arms at <code>:116</code> (was <code>:71</code>). The process-manager upgrade steps are
-          <code>MMCA.Common/UPGRADING.md:837-855</code> under the heading at <code>:833</code> (was <code>:465-466</code>). A per-repo content sweep of the MMCA.Common
-          and MMCA.ADC <code>Source</code> trees for <code>MassTransitStateMachine</code>, <code>SagaStateMachineInstance</code>, <code>ISaga</code>,
-          <code>InMemorySagaRepository</code> and <code>using MassTransit</code> returns no match.</li>
+          <li><code>PaymentReconciliationService</code>&#39;s defaults of a 10-minute interval and a 30-minute stuck age are unchanged.
+          A per-repo content sweep of the MMCA.Common and MMCA.ADC <code>Source</code> trees for <code>MassTransitStateMachine</code>,
+          <code>SagaStateMachineInstance</code>, <code>ISaga</code>, <code>InMemorySagaRepository</code> and <code>using MassTransit</code> returns no match.</li>
           </ol>
           <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
-          <p>Re-verified against current source. The deferral, its three-part trigger, the single-aggregate
-          resolution of 2026-11-12 and the MassTransit ban are unchanged; only anchors moved, and the two in the
-          Decision&#39;s constraint section are re-pointed in place.</p>
+          <p>Re-verified against current source. The deferral, its three-part trigger, the single-aggregate resolution of
+          2026-11-12 and the MassTransit ban are unchanged.</p>
           <ol>
-          <li>Anchors re-verified against current source: MMCA.Common&#39;s v1.316.0 heading is at
-          <code>MMCA.Common/CHANGELOG.md:646</code> with the MassTransit exit at <code>:648</code> (was <code>:577</code>); the comment
-          stating the ban is at <code>MMCA.Common/Directory.Packages.props:166-169</code> (was <code>:164-167</code>), while
-          <code>MMCA.Store/Directory.Packages.props:113-115</code> holds. <code>Order</code> now spans partial files: it derives
-          <code>ProcessManagerAggregateRoot</code> at
-          <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/Order.cs:42</code> (was <code>:49</code>), the
-          saga-state sentence is at <code>:35-37</code> (was <code>:42-44</code>), <code>PaymentWindowStartedOn</code> at <code>:64</code> (was <code>:71</code>)
-          and <code>InventoryRestored</code> at <code>:233</code>; <code>StartPaymentWindow</code> is at <code>.../Orders/Order.Checkout.cs:100</code>
-          (was <code>Order.cs:580</code>), and <code>DecideTimeout</code> at <code>.../Orders/Order.Cancellation.cs:94</code> (was
-          <code>Order.cs:1128</code>) with its fallback re-derivation at <code>:104</code> (was <code>Order.cs:1138</code>).
-          <code>PlacedOrderFinalizer.cs:35</code>, <code>:96</code> (<code>FinalizeAsync</code>) and <code>:116</code> (<code>ArmAsync</code>) hold. The
-          process-manager upgrade steps are <code>MMCA.Common/UPGRADING.md:916-934</code> under the heading at <code>:912</code>
-          (was <code>:837-855</code> under <code>:833</code>).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
-          <p>Re-verified against current source. The deferral, its three-part trigger, the single-aggregate
-          resolution of 2026-11-12, the MassTransit ban and the absence evidence are unchanged. One Related
-          entry pointed at a superseded record and is corrected in place, and the Decision&#39;s moved anchors are
-          re-pointed; the earlier Revisions are kept as written.</p>
+          <p>Re-verified against current source. The deferral, its three-part trigger, the single-aggregate resolution of
+          2026-11-12, the MassTransit ban and the absence evidence are unchanged. One Related entry pointed at a
+          superseded record and is corrected in place, and the earlier Revisions are kept as written.</p>
           <ol>
           <li><strong>The in-process alternative is ADR-121, not ADR-052.</strong>
           <a href="121-ephemeral-in-process-work-queue.html">ADR-121</a> supersedes
@@ -826,22 +735,8 @@
           the unpaid-order deadline already sits. The Related entry also no longer places the reconciliation
           sweep in that record&#39;s family: neither ADR-052 nor ADR-121 covers it, and the sweep is a
           <code>PeriodicBackgroundService</code> recorded by ADR-054.</li>
-          <li>Anchors re-verified against current source: in
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs</code> the built-in
-          RabbitMQ and PostgreSQL transports are resolved at <code>:235-243</code> (was <code>:216-223</code>),
-          <code>AddBrokerTransport</code> is at <code>:208-220</code> (was <code>:189-198</code>) and the <code>InProcess</code> early return at
-          <code>:75-78</code> (was <code>:72-75</code>). MMCA.Common&#39;s v1.316.0 heading is at <code>MMCA.Common/CHANGELOG.md:754</code> with
-          the MassTransit exit at <code>:756</code> (was <code>:646</code> and <code>:648</code>), and the comment stating the ban is at
-          <code>MMCA.Common/Directory.Packages.props:172-175</code> (was <code>:166-169</code>), while
-          <code>MMCA.Store/Directory.Packages.props:113-115</code> and <code>DependencyVersionTestsBase.cs:12-18</code> hold. The
-          seven <code>PeriodicBackgroundService</code> subclasses cited in the Context hold at their anchors. The
-          process-manager upgrade steps are <code>MMCA.Common/UPGRADING.md:1096-1114</code> under the heading at
-          <code>:1092</code> (was <code>:916-934</code> under <code>:912</code>). <code>CheckOutHandler.cs</code> injects the finalizer at <code>:49</code>, runs
-          <code>ExecuteInTransactionAsync</code> at <code>:105</code>, declares <code>WriteAsync</code> at <code>:149</code> (called at <code>:106</code>), and
-          calls <code>StartPaymentWindow</code> at <code>:202</code> and <code>FinalizeAsync</code> at <code>:209</code> (2026-11-23 cited <code>:48</code>,
-          <code>:106</code>, <code>:150</code>, <code>:206</code> and <code>:213</code>). A sweep of the C# files in the four
-          <code>Source</code> trees for <code>MassTransitStateMachine</code>, <code>SagaStateMachineInstance</code>, <code>ISaga</code> and
-          <code>InMemorySagaRepository</code> still returns no match.</li>
+          <li>A sweep of the C# files in the four <code>Source</code> trees for <code>MassTransitStateMachine</code>,
+          <code>SagaStateMachineInstance</code>, <code>ISaga</code> and <code>InMemorySagaRepository</code> still returns no match.</li>
           </ol>
           <h2 id="related">Related</h2>
           <p><a href="054-saga-compensation-and-reconciliation.html">ADR-054</a> (the accepted mechanism this record defers an

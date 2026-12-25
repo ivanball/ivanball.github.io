@@ -278,63 +278,57 @@
           unknown, absent, or unparseable environment yields the production posture.</strong> Six gates implement
           the rule against a nullable environment. The AI telemetry and webhook gates cite the EF gate or
           this record in their own documentation; the SMTP resolver cites the <code>AddForwardedJwtBearer</code>
-          resolution it mirrors (<code>.../Infrastructure/Mail/SmtpTransportSecurity.cs:7-11</code>), and the AI
+          resolution it mirrors (<code>.../Infrastructure/Mail/SmtpTransportSecurity.cs</code>), and the AI
           endpoint rule and the JWT key-strength floor state only that they fail closed
-          (<code>MMCA.Common/Source/Core/MMCA.Common.AI/AiSettings.cs:256-260</code>,
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Auth/JwtKeyStrengthValidator.cs:18-21</code>):</p>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.AI/AiSettings.cs</code>, <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Auth/JwtKeyStrengthValidator.cs</code>):</p>
           <ul>
           <li><strong>EF sensitive-data logging.</strong> <code>SensitiveDataLoggingGate.IsEnabled</code> is an AND of the setting and
           the environment, written so that a null environment is not Development
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/SensitiveDataLoggingGate.cs:35-36</code>,
-          rule stated at <code>:11-22</code>). The setting&#39;s own documentation calls itself &quot;a request, not a switch&quot;
-          and repeats the null rule (<code>.../Persistence/PersistenceSettings.cs:26-31</code>).</li>
-          <li><strong>SMTP transport security.</strong> <code>SmtpTransportSecurity.Resolve</code> reads the <code>Smtp:EnableSsl</code> key first
-          and otherwise returns <code>environment?.IsDevelopment() != true</code>, so no environment means TLS
-          (<code>.../Infrastructure/Mail/SmtpTransportSecurity.cs:37-48</code>). A deployed host that turns TLS off for
-          a configured relay is not silent: it logs one startup warning naming the key and the host
-          (<code>:60-79</code>, condition and log at <code>:70-76</code>, message text at <code>:84</code>).</li>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/SensitiveDataLoggingGate.cs</code>, rule stated). The setting&#39;s own documentation calls itself &quot;a request, not a switch&quot;
+          and repeats the null rule (<code>.../Persistence/PersistenceSettings.cs</code>).</li>
+          <li><strong>SMTP transport security.</strong> <code>SmtpTransportSecurity.Resolve</code> reads the <code>Smtp:EnableSsl</code> key first and
+          otherwise returns <code>environment?.IsDevelopment() != true</code>, so no environment means TLS
+          (<code>.../Infrastructure/Mail/SmtpTransportSecurity.cs</code>). A deployed host that turns TLS off for a configured
+          relay is not silent: it logs one startup warning naming the key and the host.</li>
           <li><strong>AI prompt and completion telemetry and logging.</strong> <code>IsDevelopmentHost</code> scans the service collection for a
           registered <code>IHostEnvironment</code> instance and returns false when it finds none
-          (<code>MMCA.Common/Source/Core/MMCA.Common.AI/DependencyInjection.cs:322-326</code>, called at <code>:192</code>), documented as &quot;Fails
-          CLOSED ... Mirrors the gate on <code>Persistence:EnableSensitiveDataLogging</code>&quot; at <code>:317-320</code>. The one
-          answer controls two relaxations: message content in the OpenTelemetry traces (<code>:195-197</code>), and
+          (<code>MMCA.Common/Source/Core/MMCA.Common.AI/DependencyInjection.cs</code>, called), documented as &quot;Fails
+          CLOSED ... Mirrors the gate on <code>Persistence:EnableSensitiveDataLogging</code>&quot;. The one
+          answer controls two relaxations: message content in the OpenTelemetry traces, and
           whether the Microsoft.Extensions.AI logging client, which writes whole prompts and responses at
-          Trace, is in the pipeline at all (<code>:200-205</code>), so lowering the log level on a deployed host does
+          Trace, is in the pipeline at all, so lowering the log level on a deployed host does
           not record user content through it.</li>
-          <li><strong>AI endpoint scheme.</strong> When <code>Ai:Enabled</code> is true (validation returns early otherwise,
-          <code>MMCA.Common/Source/Core/MMCA.Common.AI/AiSettings.cs:173-176</code>), a non-https <code>Ai:Endpoint</code> fails
-          validation outside Development, because every call carries the API key in its headers
-          (<code>:243-251</code>). The Development check reads the
+          <li><strong>AI endpoint scheme.</strong> When <code>Ai:Enabled</code> is true (validation returns early otherwise, <code>MMCA.Common/Source/Core/MMCA.Common.AI/AiSettings.cs</code>), a non-https <code>Ai:Endpoint</code> fails
+          validation outside Development, because every call carries the API key in its headers. The Development check reads the
           validation context&#39;s <code>IHostEnvironment</code> and otherwise falls back to the stamped
-          <code>IsDevelopmentHost</code> (<code>:261-264</code>, property <code>:158</code>, stamped at <code>DependencyInjection.cs:126-127</code> as
+          <code>IsDevelopmentHost</code> (property, stamped at <code>DependencyInjection.cs</code> as
           <code>GetService&lt;IHostEnvironment&gt;()?.IsDevelopment() == true</code>), so no environment means https only.</li>
           <li><strong>Webhook insecure targets.</strong> <code>WebhookInsecureTargets.AreAllowed</code> is
           <code>settings.AllowInsecureTargetsInDevelopment &amp;&amp; environment is not null &amp;&amp; environment.IsDevelopment()</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Webhooks/WebhookInsecureTargets.cs:17-18</code>, its
-          documentation citing this record at <code>:7-9</code>), and every consumer of the flag goes through it: the
-          target validator (<code>.../Webhooks/DnsWebhookTargetValidator.cs:30</code>), the sender
-          (<code>.../Webhooks/HttpWebhookSender.cs:45</code>) and the HTTP client&#39;s connect callback
-          (<code>.../Webhooks/WebhookServiceCollectionExtensions.cs:102-106</code>, the gate at <code>:104</code>). A host that sets the flag outside
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Webhooks/WebhookInsecureTargets.cs</code>, its
+          documentation citing this record), and every consumer of the flag goes through it: the
+          target validator (<code>.../Webhooks/DnsWebhookTargetValidator.cs</code>), the sender
+          (<code>.../Webhooks/HttpWebhookSender.cs</code>) and the HTTP client&#39;s connect callback
+          (<code>.../Webhooks/WebhookServiceCollectionExtensions.cs</code>, the gate). A host that sets the flag outside
           Development logs one startup warning that it is ignored
-          (<code>.../Webhooks/InsecureWebhookTargetsNoticeService.cs:27</code>, message text at <code>:40</code>).</li>
+          (<code>.../Webhooks/InsecureWebhookTargetsNoticeService.cs</code>, message text).</li>
           <li><strong>JWT key strength.</strong> <code>JwtKeyStrengthValidator</code> holds an asymmetric signing or validation key to
           the strength floor (RSA at <code>Jwt:MinimumRsaKeySizeBits</code>, EC on P-384) and outside Development a
           shortfall fails options validation, so the host does not start
-          (<code>.../Startup/Auth/JwtKeyStrengthValidator.cs:9-16</code>, failure at <code>:108</code>). Only when
-          <code>environment?.IsDevelopment() == true</code> does it log one warning and pass (<code>:102-106</code>, message text
-          at <code>:113</code>). The environment is an optional constructor argument defaulting to null, and a missing
-          environment is documented as never Development (<code>:18-24</code>), so no environment means the floor is
+          (<code>.../Startup/Auth/JwtKeyStrengthValidator.cs</code>, failure). Only when
+          <code>environment?.IsDevelopment() == true</code> does it log one warning and pass (message text). The environment is an optional constructor argument defaulting to null, and a missing
+          environment is documented as never Development, so no environment means the floor is
           enforced. <code>JwksKeyStrengthValidator</code> applies the same floor to the JWKS keys (the current key
           while publishing is enabled and every <code>Jwks:AdditionalKeys</code> entry), takes the same optional
           environment, documented &quot;when absent the floor is enforced&quot;
-          (<code>.../Startup/Auth/JwksKeyStrengthValidator.cs:10-23</code>), and decides through the same static
-          <code>JwtKeyStrengthValidator.Outcome</code> (<code>:61</code>; <code>JwtKeyStrengthValidator.cs:92-109</code>). Both are
-          registered together (<code>.../Startup/WebApplicationBuilderExtensions.Authentication.cs:136-151</code>).</li>
+          (<code>.../Startup/Auth/JwksKeyStrengthValidator.cs</code>), and decides through the same static
+          <code>JwtKeyStrengthValidator.Outcome</code> (<code>JwtKeyStrengthValidator.cs</code>). Both are
+          registered together (<code>.../Startup/WebApplicationBuilderExtensions.Authentication.cs</code>).</li>
           </ul>
           <p><code>RequireHttpsMetadata</code> on forwarded JWT bearer is the hybrid the SMTP gate was modelled on: explicit
           argument, then configuration, then <code>!environment.IsDevelopment()</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.Authentication.cs:64-66</code>),
-          with a startup-warning filter registered when a non-Development host opts out (<code>:68-72</code>).</p>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.Authentication.cs</code>),
+          with a startup-warning filter registered when a non-Development host opts out.</p>
           <p><strong>The remaining environment-conditional relaxations are plain <code>IsDevelopment()</code> checks, not
           fail-closed gates</strong>, and this record names them as such: most read a non-nullable environment the
           host always supplies, so there is no unknown case for them to close against (three read a nullable
@@ -346,111 +340,99 @@
           exception to the rule.</p>
           <ul>
           <li>CORS: the pipeline selects <code>CorsPolicyAllowAll</code> in Development and <code>CorsPolicyAllowSpecificOrigins</code>
-          otherwise (<code>.../Startup/Pipeline/MiddlewarePipelineBuilder.cs:90-92</code>); the allow-any policy is
-          registered at <code>.../Startup/WebApplicationBuilderExtensions.cs:153-156</code> behind an analyzer
-          suppression that states the scope (<code>:152</code>). The Aspire gateway takes the same shape on its default
-          policy (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/GatewayCorsExtensions.cs:34-42</code>). See
+          otherwise (<code>.../Startup/Pipeline/MiddlewarePipelineBuilder.cs</code>); the allow-any policy is
+          registered at <code>.../Startup/WebApplicationBuilderExtensions.cs</code> behind an analyzer
+          suppression that states the scope. The Aspire gateway takes the same shape on its default
+          policy (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/GatewayCorsExtensions.cs</code>). See
           ADR-082.</li>
-          <li>Cookie <code>Secure</code> flag: the session cookies use
-          <code>Secure = !environment.IsDevelopment() || context.Request.IsHttps</code>
-          (<code>.../MMCA.Common.API/SessionCookies/SessionCookieJar.cs:114</code>), so every non-Development host sets
-          the flag whatever the request scheme, and in Development an HTTPS request also gets it; only a
-          plain-http request in Development goes without it, whatever the host name (rationale at
-          <code>:105-109</code>). The culture cookie takes the same shape,
-          <code>Secure = !app.Environment.IsDevelopment() || context.Request.IsHttps</code>
-          (<code>.../Startup/WebApplicationExtensions.cs:119</code>, its suppression naming the <code>SessionCookieJar</code>
-          rule at <code>:109</code>). The view-as overlay cookie takes the session
-          cookies&#39; shape, <code>Secure = !development || context.Request.IsHttps</code>, but reads the environment
-          as <code>services?.GetService&lt;IWebHostEnvironment&gt;()?.IsDevelopment() == true</code>
-          (<code>.../MMCA.Common.API/SessionCookies/ViewAsOverlayCookie.cs:169</code>, <code>:174</code>), so a context with no
-          request services reads as not Development and gets the flag.</li>
+          <li>Cookie <code>Secure</code> flag: the session cookies use <code>Secure = !environment.IsDevelopment() || context.Request.IsHttps</code> (<code>.../MMCA.Common.API/SessionCookies/SessionCookieJar.cs</code>), so every
+          non-Development host sets the flag whatever the request scheme, and in Development an HTTPS request also
+          gets it; only a plain-http request in Development goes without it, whatever the host name. The culture
+          cookie takes the same shape, <code>Secure = !app.Environment.IsDevelopment() || context.Request.IsHttps</code>
+          (<code>.../Startup/WebApplicationExtensions.cs</code>, its suppression naming the <code>SessionCookieJar</code> rule). The view-as
+          overlay cookie takes the session cookies&#39; shape, <code>Secure = !development || context.Request.IsHttps</code>, but
+          reads the environment as <code>services?.GetService&lt;IWebHostEnvironment&gt;()?.IsDevelopment() == true</code>
+          (<code>.../MMCA.Common.API/SessionCookies/ViewAsOverlayCookie.cs</code>), so a context with no request services reads
+          as not Development and gets the flag.</li>
           <li>HSTS: <code>_enableHsts = options.Value.EnableHsts &amp;&amp; !environment.IsDevelopment()</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Security/SecurityHeaders.cs:175</code>), so Development
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Security/SecurityHeaders.cs</code>), so Development
           is the only way to suppress it once a host enables it. CSP is built from the same flag
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Security/BlazorCspPolicyProvider.cs:41</code>). See
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Security/BlazorCspPolicyProvider.cs</code>). See
           ADR-023.</li>
           <li>Pseudo-locale: added to the supported cultures and accepted by <code>/culture/set</code> only in Development
-          (<code>.../Startup/WebApplicationExtensions.cs:60-63</code>, <code>:100</code>, applied at <code>:107</code>). The culture switcher offers it in
-          the menu only when <code>Services.GetService&lt;IHostEnvironment&gt;()?.IsDevelopment() == true</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Globalization/CultureSwitcher.razor:68-71</code>), so
-          a WASM render, which registers no <code>IHostEnvironment</code> (<code>:64-67</code>), does not offer it; the WASM bootstrap takes the
-          decision as an explicit <code>allowPseudoLocale</code> argument from the host
-          (<code>.../MMCA.Common.UI/Services/Culture/MmcaCultureBootstrap.cs:57</code>, documented at <code>:44-55</code>; the
-          argument-less overload at <code>:41-42</code> passes <code>false</code>).</li>
+          (<code>.../Startup/WebApplicationExtensions.cs</code>, applied). The culture switcher offers it in the menu only when
+          <code>Services.GetService&lt;IHostEnvironment&gt;()?.IsDevelopment() == true</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Globalization/CultureSwitcher.razor</code>), so a WASM render,
+          which registers no <code>IHostEnvironment</code>, does not offer it; the WASM bootstrap takes the decision as an
+          explicit <code>allowPseudoLocale</code> argument from the host
+          (<code>.../MMCA.Common.UI/Services/Culture/MmcaCultureBootstrap.cs</code>; the argument-less overload passes <code>false</code>).</li>
           <li>Design-time database skip: database initialization returns early only when the host is
           Development and the <code>OpenApiDesignTimeKey</code> setting is true
-          (<code>.../Startup/DatabaseInitializationExtensions.cs:175-178</code>, key at <code>:31</code>), so a build-time OpenAPI run does not
+          (<code>.../Startup/DatabaseInitializationExtensions.cs</code>, key), so a build-time OpenAPI run does not
           touch a database.</li>
           <li>gRPC reflection: the shared service host maps the reflection service, declared <code>AllowAnonymous()</code>
           for the fallback authorization policy, only in Development
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostApplicationExtensions.cs:68-73</code>),
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostApplicationExtensions.cs</code>),
           so a deployed host exposes no anonymous descriptor endpoint.</li>
-          <li>OpenAPI document: <code>MapCommonOpenApi</code> maps the document with <code>AllowAnonymous()</code> only when the host
-          is Development or <code>OpenApi:ExposeOutsideDevelopment</code> is true
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Endpoints/OpenApiEndpointExtensions.cs:71-72</code>,
-          <code>:84</code>, key at <code>:36</code>, default false), so Staging and Production answer 404 unless a host opts in
-          by configuration (documented at <code>:21-24</code>, <code>:41-44</code>). The ADC and Store service hosts call it
-          through the shared service-host start-up (<code>.../ServiceHostApplicationExtensions.cs:66</code>). The opt-in
-          is the one named exception to the rule: it is a bare boolean outside the environment check, so a
-          copied setting maps the anonymous document in any environment, Production included (<code>:41-44</code>),
-          and unlike the SMTP, <code>RequireHttpsMetadata</code> and webhook opt-outs it logs no startup warning. The
-          exposure is the API&#39;s description, not its data. ADR-046 documents its posture.</li>
+          <li>OpenAPI document: <code>MapCommonOpenApi</code> maps the document with <code>AllowAnonymous()</code> only when the host is
+          Development or <code>OpenApi:ExposeOutsideDevelopment</code> is true
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Endpoints/OpenApiEndpointExtensions.cs</code>, key,
+          default false), so Staging and Production answer 404 unless a host opts in by configuration. The ADC and
+          Store service hosts call it through the shared service-host start-up
+          (<code>.../ServiceHostApplicationExtensions.cs</code>). The opt-in is the one named exception to the rule: it is a bare
+          boolean outside the environment check, so a copied setting maps the anonymous document in any environment,
+          Production included, and unlike the SMTP, <code>RequireHttpsMetadata</code> and webhook opt-outs it logs no startup
+          warning. The exposure is the API&#39;s description, not its data. ADR-046 documents its posture.</li>
           <li>Blazor error handling: <code>UseMmcaBlazorWebPipeline</code> runs the host&#39;s <code>DevelopmentPipeline</code> callback
           in Development and only outside it installs
           <code>UseExceptionHandler(&quot;/Error&quot;, createScopeForErrors: true)</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:204-211</code>).</li>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs</code>).</li>
           <li>MiniProfiler results: when <code>ApplicationSettings:UseMiniProfiler</code> is true, the <code>/profiler</code> result
           and result-list routes authorize a request only when
           <code>RequestServices.GetService&lt;IHostEnvironment&gt;()?.IsDevelopment() == true</code>
-          (<code>.../Startup/MiniProfilerExtensions.cs:35-36</code>, predicate at <code>:45-46</code>), so a deployed host, or
-          one with no registered environment, answers 401 and shows no SQL text or timings (documented at
-          <code>:18-23</code>, which also names the host&#39;s own <code>MiniProfilerOptions</code> override as the way to expose them
+          (<code>.../Startup/MiniProfilerExtensions.cs</code>, predicate), so a deployed host, or
+          one with no registered environment, answers 401 and shows no SQL text or timings (documented, which also names the host&#39;s own <code>MiniProfilerOptions</code> override as the way to expose them
           elsewhere).</li>
           </ul>
           <p>The Serilog minimum level (<code>Debug</code> in Development, <code>Information</code> otherwise,
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Logging/SerilogHostExtensions.cs:108-109</code>, applied at
-          <code>:139</code>) and the
-          rolling file sink (written outside Production, <code>ShouldWriteFileSink</code> at <code>:119-120</code>, see ADR-041) are
-          also environment-conditional but relax no security control, so they are not part of this inventory.
-          The same holds for the error page&#39;s Development guidance block, which adds static text only
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Components/Pages/Error.razor:42-54</code>), and for
-          the key-ring-at-rest startup warning, which the Azure and Google Cloud data protection registrations
-          skip in Development when no key-encryption key is configured
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure.Startup/AzureDataProtectionExtensions.cs:95-99</code>,
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/GoogleCloudDataProtectionExtensions.cs:116-121</code>): it
-          suppresses a warning, not a control. The RabbitMQ connection notice is the same kind: it logs a
-          startup warning about default credentials or a cleartext URI unless the environment is
-          Development, reading null as not Development, and refuses nothing
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/RabbitMq/RabbitMqConnectionSecurityNoticeService.cs:27</code>,
-          documented at <code>:7-11</code>). Two more startup notices take that shape, warning outside Development and
-          when no environment is registered, and refusing nothing: the key-ring persistence notice, for a host
-          that stores protected data under a DataProtection key ring it does not persist, except on Azure App
-          Service, which persists the ring itself (detected by <code>WEBSITE_INSTANCE_ID</code>)
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DataProtection/KeyRingPersistenceNoticeService.cs:50-52</code>,
-          documented at <code>:8-27</code>), and the origin-signing notice, for a host that restores origins from a
-          broker or internal-command rows while signing is inactive
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/OriginSigning/OriginSigningNoticeService.cs:22</code>,
-          documented at <code>:7-13</code>). Development silences that second warning and nothing else: whether an origin
-          is signed or verified does not depend on the environment
-          (<a href="150-authenticated-origin-on-background-hops.html">ADR-150</a>). Response compression in the Blazor web
-          pipeline is also environment-conditional, skipped in Development so that hot reload can inject its
-          script into the HTML
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:197-200</code>,
-          rationale at <code>:192-196</code>), and it relaxes no control.</p>
+          <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Logging/SerilogHostExtensions.cs</code>, applied) and the rolling
+          file sink (written outside Production, <code>ShouldWriteFileSink</code>, see ADR-041) are also environment-conditional
+          but relax no security control, so they are not part of this inventory. The same holds for the error page&#39;s
+          Development guidance block, which adds static text only
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Components/Pages/Error.razor</code>), and for the
+          key-ring-at-rest startup warning, which the Azure and Google Cloud data protection registrations skip in
+          Development when no key-encryption key is configured
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure.Startup/AzureDataProtectionExtensions.cs</code>,
+          <code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/GoogleCloudDataProtectionExtensions.cs</code>): it suppresses a warning,
+          not a control. The RabbitMQ connection notice is the same kind: it logs a startup warning about default
+          credentials or a cleartext URI unless the environment is Development, reading null as not Development, and
+          refuses nothing
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/RabbitMq/RabbitMqConnectionSecurityNoticeService.cs</code>,
+          documented). Two more startup notices take that shape, warning outside Development and when no environment is
+          registered, and refusing nothing: the key-ring persistence notice, for a host that stores protected data under
+          a DataProtection key ring it does not persist, except on Azure App Service, which persists the ring itself
+          (detected by <code>WEBSITE_INSTANCE_ID</code>)
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DataProtection/KeyRingPersistenceNoticeService.cs</code>,
+          documented), and the origin-signing notice, for a host that restores origins from a broker or internal-command
+          rows while signing is inactive
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/OriginSigning/OriginSigningNoticeService.cs</code>,
+          documented). Development silences that second warning and nothing else: whether an origin is signed or
+          verified does not depend on the environment (<a href="150-authenticated-origin-on-background-hops.html">ADR-150</a>).
+          Response compression in the Blazor web pipeline is also environment-conditional, skipped in Development so
+          that hot reload can inject its script into the HTML
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs</code>), and it relaxes no
+          control.</p>
           <p>Three fail-closed gates that are pure functions are tested on exactly the closing case: the
           EF gate with no environment registered is false
-          (<code>MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/SensitiveDataLoggingGateTests.cs:45-46</code>,
-          outside-Development at <code>:28-33</code>), SMTP with no environment enables TLS
-          (<code>.../Mail/SmtpTransportSecurityTests.cs:38-39</code>), as does an unparseable configured value
-          (<code>:54-57</code>), and the webhook gate, exercised through the target validator with the flag set and no
+          (<code>MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/SensitiveDataLoggingGateTests.cs</code>, outside-Development), SMTP with no environment enables TLS
+          (<code>.../Mail/SmtpTransportSecurityTests.cs</code>), as does an unparseable configured value, and the webhook gate, exercised through the target validator with the flag set and no
           environment, refuses both a localhost and a private-address target
-          (<code>.../Webhooks/DnsWebhookTargetValidatorTests.cs:147-159</code>, assertion citing this record at <code>:156</code>).
+          (<code>.../Webhooks/DnsWebhookTargetValidatorTests.cs</code>, assertion citing this record).
           The JWT key-strength gate also decides through a static function that takes the nullable
-          environment (<code>JwtKeyStrengthValidator.Outcome</code>, <code>JwtKeyStrengthValidator.cs:92-109</code>), so its null
+          environment (<code>JwtKeyStrengthValidator.Outcome</code>, <code>JwtKeyStrengthValidator.cs</code>), so its null
           case is assertable the same way, but it is tested only through host startup: the signing-key floor
           in Production and Development
-          (<code>MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/Startup/Auth/JwtKeyStrengthStartupTests.cs:23</code>,
-          <code>:55</code>) and the JWKS-key floor in Production (<code>:72</code>, <code>:85</code>), not on its null-environment case.</p>
+          (<code>MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/Startup/Auth/JwtKeyStrengthStartupTests.cs</code>) and the JWKS-key floor in Production, not on its null-environment case.</p>
           <h2 id="rationale">Rationale</h2>
           <ul>
           <li><strong>Unknown is not safe.</strong> The failure this prevents is not a developer flipping a flag on purpose,
@@ -483,24 +465,15 @@
           added without following the rule.</li>
           </ul>
           <h2 id="revision-2026-10-01">Revision (2026-10-01)</h2>
-          <p>No decision or rationale changed. Citations were re-anchored to the current source: the AI gate
-          (<code>DependencyInjection.cs:262-266</code>, remarks <code>:257-260</code>), the <code>RequireHttpsMetadata</code> resolution and
-          warning filter, now in the partial file <code>WebApplicationBuilderExtensions.Authentication.cs:63-65</code> and
-          <code>:67-71</code>, the CORS selection (<code>MiddlewarePipelineBuilder.cs:99-101</code>) and allow-any policy
-          (<code>WebApplicationBuilderExtensions.cs:139-142</code>, suppression <code>:138</code>), the culture cookie <code>Secure</code> flag
-          (<code>WebApplicationExtensions.cs:134</code>), the pseudo-locale check (<code>:119-122</code>), and the CSP flag
-          (<code>BlazorCspPolicyProvider.cs:41</code>).</p>
+          <p>No decision or rationale changed. The <code>RequireHttpsMetadata</code> resolution and warning filter are now in the
+          partial file <code>WebApplicationBuilderExtensions.Authentication.cs</code>.</p>
           <h2 id="revision-2026-10-06">Revision (2026-10-06)</h2>
           <ul>
           <li>The plain-check inventory gained the design-time database skip
-          (<code>DatabaseInitializationExtensions.cs:153</code>), a Development-only branch it previously omitted, and
-          now names the Serilog minimum level (<code>SerilogHostExtensions.cs:77</code>) as environment-conditional but
+          (<code>DatabaseInitializationExtensions.cs</code>), a Development-only branch it previously omitted, and
+          now names the Serilog minimum level (<code>SerilogHostExtensions.cs</code>) as environment-conditional but
           out of scope.</li>
-          <li>Anchors re-verified against current source: <code>RequireHttpsMetadata</code> resolution and warning filter
-          moved to <code>WebApplicationBuilderExtensions.Authentication.cs:64-66</code> and <code>:68-72</code>, the allow-any CORS
-          policy to <code>WebApplicationBuilderExtensions.cs:145-148</code> (suppression <code>:144</code>), the session cookie
-          <code>Secure</code> flag to <code>SessionCookieJar.cs:64</code>, and HSTS to <code>SecurityHeaders.cs:175</code>; all other
-          citations still hold.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ul>
           <h2 id="revision-2026-10-07">Revision (2026-10-07)</h2>
           <p>Re-verified against current source. The rule, the three fail-closed gates and the Development-gated
@@ -509,16 +482,15 @@
           <ol>
           <li>The two endpoint mappings gated on <code>!IsProduction()</code> rather than Development are named as
           outside the rule: <code>MapCommonOpenApi</code> maps the document anonymously
-          (<code>OpenApiEndpointExtensions.cs:62</code>, <code>:74</code>), cross-referenced to ADR-046, and the opt-in
-          <code>MapCommonScalarUi</code> maps the Scalar UI (<code>:91-93</code>), which no consumer host calls.</li>
-          <li>The pseudo-locale bullet adds the UI-side check: <code>CultureSwitcher.razor:24-27</code> reads a nullable
+          (<code>OpenApiEndpointExtensions.cs</code>), cross-referenced to ADR-046, and the opt-in
+          <code>MapCommonScalarUi</code> maps the Scalar UI, which no consumer host calls.</li>
+          <li>The pseudo-locale bullet adds the UI-side check: <code>CultureSwitcher.razor</code> reads a nullable
           <code>IHostEnvironment</code> and offers the pseudo-locale only when it is Development, and the WASM
-          bootstrap takes an explicit <code>allowPseudoLocale</code> argument (<code>MmcaCultureBootstrap.cs:41</code>). The
+          bootstrap takes an explicit <code>allowPseudoLocale</code> argument (<code>MmcaCultureBootstrap.cs</code>). The
           &quot;non-nullable environment&quot; sentence is now scoped to the server-side checks.</li>
-          <li>The out-of-scope sentence adds the Serilog file sink (<code>SerilogHostExtensions.cs:87-88</code>) beside
-          the minimum level (<code>:77</code>), and the error page&#39;s static Development guidance (<code>Error.razor:37</code>).</li>
-          <li>Anchors re-verified against current source: the design-time database skip moved to
-          <code>DatabaseInitializationExtensions.cs:174-177</code>; all other citations still hold.</li>
+          <li>The out-of-scope sentence adds the Serilog file sink (<code>SerilogHostExtensions.cs</code>) beside
+          the minimum level, and the error page&#39;s static Development guidance (<code>Error.razor</code>).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-26">Revision (2026-10-26)</h2>
           <p>Re-verified against current source. The rule, the three fail-closed gates and the rest of the
@@ -526,14 +498,10 @@
           cookie bullet now describes the session and culture cookies separately.</p>
           <ol>
           <li>The session cookies are <code>Secure</code> outside Development whatever the request scheme and, in
-          Development, whenever the request arrived over HTTPS
-          (<code>SessionCookieJar.cs:68</code>, <code>Secure = !environment.IsDevelopment() || context.Request.IsHttps</code>,
-          rationale <code>:60-63</code>); only a plain-http request in Development omits the flag. The culture cookie keeps
-          <code>Secure = !app.Environment.IsDevelopment()</code> (<code>WebApplicationExtensions.cs:135</code>).</li>
-          <li>Anchors re-verified against current source: the CORS selection moved to
-          <code>MiddlewarePipelineBuilder.cs:98-100</code>, and the pseudo-locale supported-cultures branch and
-          <code>/culture/set</code> check to <code>WebApplicationExtensions.cs:81-84</code> and <code>:120-123</code>; all other citations
-          still hold.</li>
+          Development, whenever the request arrived over HTTPS (<code>SessionCookieJar.cs</code>, <code>Secure = !environment.IsDevelopment() || context.Request.IsHttps</code>); only a plain-http request in Development omits
+          the flag. The culture cookie keeps <code>Secure = !app.Environment.IsDevelopment()</code>
+          (<code>WebApplicationExtensions.cs</code>).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-11-17">Revision (2026-11-17)</h2>
           <p>Re-verified against current source. The rule, the three fail-closed gates and the Development-gated
@@ -542,133 +510,97 @@
           <li><code>MapCommonScalarUi</code> and the <code>Scalar.AspNetCore</code> dependency are removed from <code>MMCA.Common.API</code>
           because no host called it; they were removed in the API-projects drift review (MMCA.Common
           v1.300.0). <code>MapCommonOpenApi</code> is now the only mapping the inventory names outside the rule, and
-          the paragraph describes it alone. The <code>MapCommonScalarUi</code> statement and its <code>:91-93</code> anchor in the
+          the paragraph describes it alone. The <code>MapCommonScalarUi</code> statement and its anchor in the
           Revision (2026-10-07) are history and are superseded by this revision.</li>
-          <li>Anchors re-verified against current source: the <code>!IsProduction()</code> check and the anonymous
-          <code>MapOpenApi()</code> call moved to <code>OpenApiEndpointExtensions.cs:61</code> and <code>:73</code>, and the paragraph now
-          cites the shared service-host call (<code>ServiceHostApplicationExtensions.cs:57</code>) through which the ADC
-          and Store service hosts map the document.</li>
+          <li>Anchors re-verified against current source: the <code>!IsProduction()</code> check and the anonymous <code>MapOpenApi()</code>
+          call are in <code>OpenApiEndpointExtensions.cs</code>, and the paragraph now cites the shared service-host call
+          (<code>ServiceHostApplicationExtensions.cs</code>) through which the ADC and Store service hosts map the document.</li>
           </ol>
           <h2 id="revision-2026-11-23">Revision (2026-11-23)</h2>
           <p>Re-verified against current source. The rule, the three gates the record named and the existing
-          plain checks are unchanged in behavior; the inventory missed two fail-closed gates, one nullable
-          server-side check and two Development-gated branches, and several anchors moved.</p>
+          plain checks are unchanged in behavior; the inventory missed two fail-closed gates, one nullable server-side
+          check and and two Development-gated branches.</p>
           <ol>
           <li>Two more fail-closed gates are named in the Decision. The webhook insecure-targets gate
-          (<code>WebhookInsecureTargets.cs:17-18</code>, documentation citing this record at <code>:7-9</code>) is the one
-          decision the validator (<code>DnsWebhookTargetValidator.cs:30</code>), the sender
-          (<code>HttpWebhookSender.cs:45</code>) and the connect callback (<code>WebhookServiceCollectionExtensions.cs:97-99</code>)
+          (<code>WebhookInsecureTargets.cs</code>, documentation citing this record) is the one
+          decision the validator (<code>DnsWebhookTargetValidator.cs</code>), the sender
+          (<code>HttpWebhookSender.cs</code>) and the connect callback (<code>WebhookServiceCollectionExtensions.cs</code>)
           consult, with a startup warning when a deployed host sets the flag
-          (<code>InsecureWebhookTargetsNoticeService.cs:27</code>, <code>:40</code>). The AI endpoint https rule
-          (<code>AiSettings.cs:218-226</code>) falls back to the stamped <code>IsDevelopmentHost</code> (<code>:236-239</code>, <code>:140</code>,
-          stamped at <code>DependencyInjection.cs:126</code>). The Rationale now counts the webhook gate among the
+          (<code>InsecureWebhookTargetsNoticeService.cs</code>). The AI endpoint https rule
+          (<code>AiSettings.cs</code>) falls back to the stamped <code>IsDevelopmentHost</code> (stamped at <code>DependencyInjection.cs</code>). The Rationale now counts the webhook gate among the
           static resolvers and the loud opt-outs.</li>
           <li>The cookie bullet adds the view-as overlay cookie, which reads a nullable environment
-          (<code>ViewAsOverlayCookie.cs:122</code>) and sets <code>Secure = !development || context.Request.IsHttps</code>
-          (<code>:127</code>); the &quot;non-nullable environment&quot; sentence now names it beside the UI-side check.</li>
+          (<code>ViewAsOverlayCookie.cs</code>) and sets <code>Secure = !development || context.Request.IsHttps</code>; the &quot;non-nullable environment&quot; sentence now names it beside the UI-side check.</li>
           <li>The plain-check inventory adds the Development-only anonymous gRPC reflection mapping
-          (<code>ServiceHostApplicationExtensions.cs:59-64</code>) and the Blazor pipeline&#39;s Development branch, which
+          (<code>ServiceHostApplicationExtensions.cs</code>) and the Blazor pipeline&#39;s Development branch, which
           installs <code>UseExceptionHandler(&quot;/Error&quot;, createScopeForErrors: true)</code> only outside Development
-          (<code>BlazorWebHostExtensions.cs:189-196</code>). The out-of-scope paragraph adds the key-ring-at-rest
+          (<code>BlazorWebHostExtensions.cs</code>). The out-of-scope paragraph adds the key-ring-at-rest
           startup warning that the Azure and Google Cloud data protection registrations skip in
-          Development (<code>AzureDataProtectionExtensions.cs:95-99</code>,
-          <code>GoogleCloudDataProtectionExtensions.cs:116-121</code>). The Decision now states which gates&#39; own
+          Development (<code>AzureDataProtectionExtensions.cs</code>, <code>GoogleCloudDataProtectionExtensions.cs</code>). The Decision now states which gates&#39; own
           documentation cites the EF gate or this record, and that the AI endpoint rule applies only when
-          <code>Ai:Enabled</code> is true (<code>AiSettings.cs:155-158</code>); the Rationale and Trade-offs name the two
+          <code>Ai:Enabled</code> is true (<code>AiSettings.cs</code>); the Rationale and Trade-offs name the two
           nullable plain checks.</li>
           <li>The closing-case test paragraph adds the webhook gate&#39;s null-environment test
-          (<code>DnsWebhookTargetValidatorTests.cs:147-159</code>, assertion <code>:156</code>).</li>
-          <li>Anchors re-verified against current source: the AI gate moved to <code>DependencyInjection.cs:264-268</code>
-          (call <code>:179</code>, remarks text <code>:259-261</code>), the allow-any CORS policy to
-          <code>WebApplicationBuilderExtensions.cs:152-155</code> (suppression <code>:151</code>), the session cookie <code>Secure</code>
-          expression to <code>SessionCookieJar.cs:69</code> (rationale <code>:60-64</code>), the culture switcher check to
-          <code>CultureSwitcher.razor:37-40</code> (WASM comment <code>:34-36</code>), and the error page&#39;s Development block to
-          <code>Error.razor:42-54</code>; all other citations still hold.</li>
+          (<code>DnsWebhookTargetValidatorTests.cs</code>, assertion).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
-          <p>Re-verified against current source. The rule, the five fail-closed gates and the other plain checks
-          are unchanged; two plain checks changed in behavior, and most anchors moved.</p>
+          <p>Re-verified against current source. The rule, the five fail-closed gates and the other plain checks are
+          unchanged; two plain checks changed in behavior.</p>
           <ol>
-          <li><code>MapCommonOpenApi</code> is no longer gated on <code>!IsProduction()</code>: it maps the document only when the
-          host is Development or <code>OpenApi:ExposeOutsideDevelopment</code> is true (default false;
-          <code>OpenApiEndpointExtensions.cs:71-72</code>, <code>MapOpenApi().AllowAnonymous()</code> at <code>:84</code>, key at <code>:36</code>),
-          shipped in MMCA.Common v1.332.0. The paragraph naming it as the one mapping outside the rule is
-          replaced by a plain-check bullet that names the configuration opt-in as the one exception to the
-          rule (a bare boolean that maps the anonymous document in any environment and logs no startup
-          warning), the shared start-up call is now <code>ServiceHostApplicationExtensions.cs:66</code>, and the
-          ADR-046 gloss under Related is updated. No <code>!IsProduction()</code> mapping remains in the inventory.</li>
+          <li><code>MapCommonOpenApi</code> is no longer gated on <code>!IsProduction()</code>: it maps the document only when the host is
+          Development or <code>OpenApi:ExposeOutsideDevelopment</code> is true (default false; <code>OpenApiEndpointExtensions.cs</code>,
+          <code>MapOpenApi().AllowAnonymous()</code>), shipped in MMCA.Common v1.332.0. The paragraph naming it as the one
+          mapping outside the rule is replaced by a plain-check bullet that names the configuration opt-in as the one
+          exception to the rule (a bare boolean that maps the anonymous document in any environment and logs no
+          startup warning), and the ADR-046 gloss under Related is updated. No <code>!IsProduction()</code> mapping remains in
+          the inventory.</li>
           <li>The culture cookie now sets <code>Secure = !app.Environment.IsDevelopment() || context.Request.IsHttps</code>
-          (<code>WebApplicationExtensions.cs:119</code>, suppression naming the <code>SessionCookieJar</code> rule at <code>:109</code>),
+          (<code>WebApplicationExtensions.cs</code>, suppression naming the <code>SessionCookieJar</code> rule),
           shipped in MMCA.Common v1.321.0, so the cookie bullet describes it as taking the session cookies&#39;
           shape rather than as a separate rule.</li>
-          <li>Anchors re-verified against current source: <code>PersistenceSettings.cs:26-31</code>; SMTP warning path
-          <code>SmtpTransportSecurity.cs:60-79</code> (condition and log <code>:70-76</code>, message text <code>:84</code>); the AI gate
-          <code>DependencyInjection.cs:316-320</code> (call <code>:192</code>, remarks <code>:311-313</code>); the AI endpoint rule
-          <code>AiSettings.cs:173-176</code> (early return), <code>:243-251</code> (https rule), <code>:261-264</code> (fallback),
-          <code>:158</code> (property), <code>:256-260</code> (fails-closed summary), stamped at <code>DependencyInjection.cs:126-127</code>;
-          the webhook connect callback <code>WebhookServiceCollectionExtensions.cs:100-104</code> (gate <code>:102</code>);
-          CORS selection <code>MiddlewarePipelineBuilder.cs:90-92</code>; allow-any policy
-          <code>WebApplicationBuilderExtensions.cs:153-156</code> (suppression <code>:152</code>); session cookie
-          <code>SessionCookieJar.cs:114</code> (rationale <code>:105-109</code>); view-as overlay cookie
-          <code>ViewAsOverlayCookie.cs:169</code>, <code>:174</code>; pseudo-locale <code>WebApplicationExtensions.cs:60-63</code>, <code>:100</code>,
-          <code>:107</code>; <code>CultureSwitcher.razor:68-71</code> (WASM comment <code>:64-67</code>); <code>MmcaCultureBootstrap.cs:57</code>
-          (doc <code>:44-55</code>); design-time skip <code>DatabaseInitializationExtensions.cs:175-178</code> (key <code>:31</code>); gRPC
-          reflection <code>ServiceHostApplicationExtensions.cs:68-73</code>; Serilog minimum level
-          <code>SerilogHostExtensions.cs:108-109</code> (applied <code>:139</code>) and file sink <code>:119-120</code>. All other citations
-          still hold.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
           <p>Re-verified against current source. The rule, the five gates the record named and the existing
           plain checks are unchanged in behavior; the inventory missed one fail-closed gate, one nullable
           plain check and one out-of-scope notice, and the count of nullable plain checks was wrong.</p>
           <ol>
-          <li>The Decision adds a sixth fail-closed gate: <code>JwtKeyStrengthValidator</code> fails options validation
-          on a key below the strength floor outside Development and only logs a warning and passes when
-          <code>environment?.IsDevelopment() == true</code> (<code>JwtKeyStrengthValidator.cs:102-106</code>, failure <code>:108</code>,
-          warning text <code>:113</code>), its environment an optional constructor argument documented as never
-          Development when absent (<code>:18-24</code>). The same gate covers the JWKS keys (the current key while
-          publishing and every <code>Jwks:AdditionalKeys</code> entry) through <code>JwksKeyStrengthValidator</code>, which takes
-          the same optional environment and decides through the shared static <code>Outcome</code>
-          (<code>JwksKeyStrengthValidator.cs:10-23</code>, <code>:61</code>). The closing-case test paragraph notes that its
-          tests run through host startup, the signing-key floor in Production and Development
-          (<code>JwtKeyStrengthStartupTests.cs:23</code>, <code>:55</code>) and the JWKS-key floor in Production (<code>:72</code>, <code>:85</code>),
-          and do not cover the null case, although <code>Outcome</code> is a static function whose null case is
-          assertable; the Rationale counts it among the static resolvers.</li>
+          <li>The Decision adds a sixth fail-closed gate: <code>JwtKeyStrengthValidator</code> fails options validation on a key
+          below the strength floor outside Development and only logs a warning and passes when
+          <code>environment?.IsDevelopment() == true</code> (<code>JwtKeyStrengthValidator.cs</code>), its environment an optional
+          constructor argument documented as never Development when absent. The same gate covers the JWKS keys (the
+          current key while publishing and every <code>Jwks:AdditionalKeys</code> entry) through <code>JwksKeyStrengthValidator</code>,
+          which takes the same optional environment and decides through the shared static <code>Outcome</code>
+          (<code>JwksKeyStrengthValidator.cs</code>). The closing-case test paragraph notes that its tests run through host
+          startup, the signing-key floor in Production and Development (<code>JwtKeyStrengthStartupTests.cs</code>) and the
+          JWKS-key floor in Production, and do not cover the null case, although <code>Outcome</code> is a static function whose
+          null case is assertable; the Rationale counts it among the static resolvers.</li>
           <li>The plain-check inventory adds the MiniProfiler results routes, authorized only when
-          <code>GetService&lt;IHostEnvironment&gt;()?.IsDevelopment() == true</code> (<code>MiniProfilerExtensions.cs:35-36</code>,
-          <code>:45-46</code>). With it, three plain checks read a nullable environment (the view-as overlay cookie,
+          <code>GetService&lt;IHostEnvironment&gt;()?.IsDevelopment() == true</code> (<code>MiniProfilerExtensions.cs</code>). With it, three plain checks read a nullable environment (the view-as overlay cookie,
           the UI culture switcher and the MiniProfiler routes), not two; the Decision, Rationale and
           Trade-offs say three.</li>
           <li>The out-of-scope paragraph adds the RabbitMQ connection notice, a startup warning that reads null
-          as not Development and refuses nothing (<code>RabbitMqConnectionSecurityNoticeService.cs:27</code>, doc
-          <code>:7-11</code>).</li>
-          <li>Anchors re-verified against current source: the SMTP null-environment test is
-          <code>SmtpTransportSecurityTests.cs:38-39</code> and the unparseable-value test <code>:54-57</code>. All other
-          citations still hold.</li>
+          as not Development and refuses nothing (<code>RabbitMqConnectionSecurityNoticeService.cs</code>).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
           <p>Re-verified against current source. The rule, the count of six fail-closed gates and the plain
-          checks are unchanged; the AI telemetry gate now controls a second relaxation, the out-of-scope
-          paragraph missed two startup notices and one environment-conditional pipeline step, and the AI gate,
-          webhook connect callback and Blazor pipeline anchors moved.</p>
+          checks are unchanged; the AI telemetry gate now controls a second relaxation, the out-of-scope paragraph
+          missed two startup notices and one environment-conditional pipeline step.</p>
           <ol>
           <li>The AI gate&#39;s expression is unchanged but its scope is wider: the Microsoft.Extensions.AI logging
           client, which writes whole prompts and responses at Trace and which <code>AddMmcaChatClient</code> previously
           added in every environment, is added only when <code>IsDevelopmentHost</code> is true
-          (<code>DependencyInjection.cs:200-205</code>), shipped in MMCA.Common v1.343.0. The Decision bullet names
+          (<code>DependencyInjection.cs</code>), shipped in MMCA.Common v1.343.0. The Decision bullet names
           both relaxations.</li>
-          <li>The out-of-scope paragraph adds two warn-only notices that read a nullable environment and treat
-          null as not Development: the key-ring persistence notice
-          (<code>KeyRingPersistenceNoticeService.cs:50-52</code>, documented at <code>:8-27</code>) and the origin-signing notice
-          (<code>OriginSigningNoticeService.cs:22</code>, documented at <code>:7-13</code>). For the second, the environment
-          decides only whether the warning is logged; the first is also skipped on Azure App Service
-          (<code>KeyRingPersistenceNoticeService.cs:52</code>, reason at <code>:24-25</code>). ADR-150 owns origin signing and is added to Related.</li>
-          <li>The same paragraph adds the Blazor pipeline&#39;s response compression, skipped in Development for hot
-          reload (<code>BlazorWebHostExtensions.cs:197-200</code>, rationale <code>:192-196</code>).</li>
-          <li>Anchors re-verified against current source: the AI gate moved to <code>DependencyInjection.cs:322-326</code>
-          (remarks <code>:317-320</code>, call still <code>:192</code>), the webhook connect callback to
-          <code>WebhookServiceCollectionExtensions.cs:102-106</code> (gate <code>:104</code>), and the Blazor exception-handler branch to
-          <code>BlazorWebHostExtensions.cs:204-211</code>.</li>
+          <li>The out-of-scope paragraph adds two warn-only notices that read a nullable environment and treat null as
+          not Development: the key-ring persistence notice (<code>KeyRingPersistenceNoticeService.cs</code>) and the
+          origin-signing notice (<code>OriginSigningNoticeService.cs</code>). For the second, the environment decides only
+          whether the warning is logged; the first is also skipped on Azure App Service
+          (<code>KeyRingPersistenceNoticeService.cs</code>). ADR-150 owns origin signing and is added to Related.</li>
+          <li>The same paragraph adds the Blazor pipeline&#39;s response compression, skipped in Development for hot reload
+          (<code>BlazorWebHostExtensions.cs</code>). 4. The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="related">Related</h2>
           <p><a href="070-fail-fast-configuration-contract.html">ADR-070</a> (binds and validates settings at startup; this

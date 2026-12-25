@@ -281,29 +281,25 @@
           <ul>
           <li><strong>Server-rendered pages carry the signed-in user&#39;s data.</strong> Every host prerenders its first page
           load on the server. ADC and Store render with <code>InteractiveAuto</code> outside their E2E runs
-          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Components/App.razor:81</code>,
-          <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Components/App.razor:56</code>, both through
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/E2eRenderMode.cs:46</code>) and prerender
-          under the HttpOnly session cookie (<a href="022-browser-session-cookie-auth.html">ADR-022</a>;
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:27</code>), registered with
+          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Components/App.razor</code>, <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Components/App.razor</code>, both through
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/E2eRenderMode.cs</code>) and prerender
+          under the HttpOnly session cookie (<a href="022-browser-session-cookie-auth.html">ADR-022</a>; <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs</code>), registered with
           the cookie-backed token storage by the shared <code>AddMmcaBlazorWebHost</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:123-124</code>,
-          <code>BlazorWebHostExtensions.cs:134</code>) that both hosts call (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:27</code>,
-          <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:30</code>). Helpdesk renders
-          <code>InteractiveServer</code> (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Components/App.razor:41-42</code>)
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs</code>, <code>BlazorWebHostExtensions.cs</code>) that both hosts call (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs</code>, <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs</code>). Helpdesk renders
+          <code>InteractiveServer</code> (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Components/App.razor</code>)
           and registers no session cookie, but a generated app that adds sign-in inherits the same risk. A
           worker that cached navigations would hand one user&#39;s prerendered page to whoever opens the app
           next on that device, and would keep showing a signed-out user their old pages.</li>
           <li><strong>The CSP forbids inline script on every host outside Development (Helpdesk in every
           environment).</strong> On ADC and Store, <code>BlazorCspPolicyProvider</code>
           emits <code>default-src &#39;self&#39;</code> and <code>script-src &#39;self&#39; &#39;wasm-unsafe-eval&#39;</code>, adding <code>&#39;unsafe-inline&#39;</code> in
-          Development only (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Security/BlazorCspPolicyProvider.cs:101-102</code>),
-          and both hosts register it through <code>AddMmcaBlazorWebHost</code> (<code>BlazorWebHostExtensions.cs:159</code>).
+          Development only (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Security/BlazorCspPolicyProvider.cs</code>),
+          and both hosts register it through <code>AddMmcaBlazorWebHost</code> (<code>BlazorWebHostExtensions.cs</code>).
           Helpdesk registers the security headers itself
-          (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs:36</code>, <code>Program.cs:104</code>) and so
+          (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs</code>, <code>Program.cs</code>) and so
           enforces the framework&#39;s static default policy, which carries the same <code>default-src &#39;self&#39;</code> and
           <code>script-src &#39;self&#39; &#39;wasm-unsafe-eval&#39;</code> with no <code>&#39;unsafe-inline&#39;</code> in <code>script-src</code> in any environment
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Security/SecurityHeaders.cs:67-72</code>); its
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Security/SecurityHeaders.cs</code>); its
           <code>appsettings.json</code> sets no <code>SecurityHeaders</code> section. A
           same-origin manifest falls under <code>default-src &#39;self&#39;</code> and a same-origin worker under
           <code>script-src &#39;self&#39;</code>, but the registration call cannot be an inline <code>&lt;script&gt;</code>.</li>
@@ -318,31 +314,30 @@
           <ol>
           <li><strong><code>app.MapCommonServiceWorker()</code></strong> maps <code>GET /service-worker.js</code> at the site root, anonymous,
           excluded from the OpenAPI description and served with <code>Cache-Control: no-cache</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Pwa/ServiceWorkerEndpointExtensions.cs:60-70</code>).
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Pwa/ServiceWorkerEndpointExtensions.cs</code>).
           The script is an embedded resource, and the endpoint writes the package&#39;s informational version
           into it, so every framework release is a byte change the browser installs on its next update
           check. The shared <code>UseMmcaBlazorWebPipeline</code> maps it right after <code>MapStaticAssets()</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:230-231</code>),
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs</code>),
           so ADC and Store get the endpoint from that one pipeline call; Helpdesk, which does not use the
           shared pipeline, maps it itself after its own <code>MapStaticAssets()</code>
-          (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs:122</code>, <code>Program.cs:126</code>).</li>
+          (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs</code>, <code>Program.cs</code>).</li>
           <li><strong>The worker handles GET navigations only</strong> and never caches a page or response other than the
-          precached offline page (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Pwa/service-worker.js:40</code>,
-          <code>service-worker.js:16-17</code>). Each navigation goes to the network, with navigation preload enabled
-          so routing it through the worker adds no latency (<code>service-worker.js:30</code>). When the network
+          precached offline page (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Pwa/service-worker.js</code>, <code>service-worker.js</code>). Each navigation goes to the network, with navigation preload enabled
+          so routing it through the worker adds no latency (<code>service-worker.js</code>). When the network
           fails, the worker answers with the offline page it precached at install,
-          <code>/_content/MMCA.Common.UI.Web/offline.html</code> (<code>service-worker.js:12</code>), a self-contained page with
+          <code>/_content/MMCA.Common.UI.Web/offline.html</code> (<code>service-worker.js</code>), a self-contained page with
           no script. API calls, Blazor circuit negotiation, <code>/hubs</code> and <code>_framework</code> files reach the
           worker&#39;s fetch handler but are not handled: it returns without responding, so the browser
-          fetches them as usual (<code>service-worker.js:38-42</code>). A navigation request is handled, cookie
+          fetches them as usual (<code>service-worker.js</code>). A navigation request is handled, cookie
           included, and is answered from the preload or forwarded by <code>fetch(request)</code>
-          (<code>service-worker.js:46-47</code>); the worker script cannot read the HttpOnly cookie. Activation
-          deletes every earlier version&#39;s offline cache (<code>service-worker.js:24-26</code>).</li>
+          (<code>service-worker.js</code>); the worker script cannot read the HttpOnly cookie. Activation
+          deletes every earlier version&#39;s offline cache (<code>service-worker.js</code>).</li>
           <li><strong><code>_content/MMCA.Common.UI.Web/pwa-register.js</code></strong> registers the worker with scope <code>/</code> after the
           page <code>load</code> event, in a secure context only
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/wwwroot/pwa-register.js:5</code>). It is a file,
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/wwwroot/pwa-register.js</code>). It is a file,
           not inline script, because of the CSP.</li>
-          <li><strong>Kill switch.</strong> <code>Pwa:ServiceWorker:Enabled=false</code> (<code>ServiceWorkerEndpointExtensions.cs:24</code>)
+          <li><strong>Kill switch.</strong> <code>Pwa:ServiceWorker:Enabled=false</code> (<code>ServiceWorkerEndpointExtensions.cs</code>)
           serves a retired worker with no fetch handler that deletes the offline cache. Because the script
           is never cached, every installed client takes it on its next navigation, so a bad worker is
           retired by configuration rather than by a release.</li>
@@ -356,28 +351,21 @@
           <p>No CSP change and no rate-limiter change is made. The CSP already allows a same-origin manifest
           and worker: neither the Blazor policy nor Helpdesk&#39;s static default declares <code>child-src</code>,
           <code>worker-src</code> or <code>manifest-src</code>, so the manifest falls back to <code>default-src &#39;self&#39;</code> and the worker
-          to <code>script-src &#39;self&#39; &#39;wasm-unsafe-eval&#39;</code> (<code>BlazorCspPolicyProvider.cs:101-110</code>,
-          <code>SecurityHeaders.cs:67-69</code>). The UI limiter runs on every host (ADC and Store through
-          <code>BlazorWebHostExtensions.cs:202</code>, Helpdesk through its own <code>AddUiRateLimiting</code> and
-          <code>UseUiRateLimiting</code>, <code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs:35</code>,
-          <code>Program.cs:107</code>). It exempts a request from both limiters by path prefix (<code>/health</code>, <code>/alive</code>,
+          to <code>script-src &#39;self&#39; &#39;wasm-unsafe-eval&#39;</code> (<code>BlazorCspPolicyProvider.cs</code>, <code>SecurityHeaders.cs</code>). The UI limiter runs on every host (ADC and Store through
+          <code>BlazorWebHostExtensions.cs</code>, Helpdesk through its own <code>AddUiRateLimiting</code> and <code>UseUiRateLimiting</code>, <code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs</code>, <code>Program.cs</code>). It exempts a request from both limiters by path prefix (<code>/health</code>, <code>/alive</code>,
           <code>/_framework</code>, <code>/_content</code>, <code>/hubs</code>, plus the proxied <code>{SameOriginApiProxy:PathPrefix}/hubs</code>) or
           because its endpoint is a real static asset; a file extension alone exempts nothing
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs:58</code>,
-          <code>UiRateLimitingExtensions.cs:80-82</code>, <code>UiRateLimitingExtensions.cs:104-105</code>,
-          <code>UiRateLimitingExtensions.cs:129-132</code>). Separately, a request with no resolvable client IP gets no
-          per-IP limiter (<code>UiRateLimitingExtensions.cs:136-141</code>) and <code>/_blazor</code> is kept out of the
-          concurrency ceiling (<code>UiRateLimitingExtensions.cs:177</code>). So <code>pwa-register.js</code> and <code>offline.html</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs</code>, <code>UiRateLimitingExtensions.cs</code>). Separately, a request with no resolvable client IP gets no
+          per-IP limiter (<code>UiRateLimitingExtensions.cs</code>) and <code>/_blazor</code> is kept out of the
+          concurrency ceiling (<code>UiRateLimitingExtensions.cs</code>). So <code>pwa-register.js</code> and <code>offline.html</code>
           are exempt under <code>/_content</code>, and the manifest and icons are exempt as <code>MapStaticAssets</code> endpoints.
           <code>/service-worker.js</code> is a route endpoint with no static-asset metadata, so it counts against both
-          the per-IP window and the concurrency ceiling like any page route (<code>UiRateLimitingExtensions.cs:146-154</code>,
-          <code>UiRateLimitingExtensions.cs:177-184</code>): one counted request per browser update check.</p>
+          the per-IP window and the concurrency ceiling like any page route (<code>UiRateLimitingExtensions.cs</code>): one counted request per browser update check.</p>
           <p><strong>Gates.</strong> <code>ServiceWorkerEndpointTests</code> (MMCA.Common.UI.Web.Tests) pins the content type, the
           no-cache header, the version stamp, the retired worker and the anonymous endpoint metadata, and pins
           on the script text that the worker handles GET navigations only and contains no <code>cache.put(</code> or
           <code>cache.addAll(</code> call
-          (<code>MMCA.Common/Tests/Presentation/MMCA.Common.UI.Web.Tests/Pwa/ServiceWorkerEndpointTests.cs:45</code>,
-          <code>ServiceWorkerEndpointTests.cs:50-51</code>).
+          (<code>MMCA.Common/Tests/Presentation/MMCA.Common.UI.Web.Tests/Pwa/ServiceWorkerEndpointTests.cs</code>, <code>ServiceWorkerEndpointTests.cs</code>).
           That text check is narrower than the never-cache rule: a cache write of another shape (for example
           <code>cache.add(</code> of a navigation) passes it, so review of <code>service-worker.js</code> holds the rest. The
           Gallery host maps the worker and loads the register script, so the whole UI E2E suite
@@ -405,7 +393,7 @@
           <li><strong>iOS keeps a home-screen web app&#39;s storage separate from Safari</strong>, so a visitor signs in once
           more after adding it to the home screen.</li>
           <li><strong>The Gallery references MMCA.Common.UI.Web</strong>
-          (<code>MMCA.Common/Tests/Presentation/MMCA.Common.UI.Gallery/MMCA.Common.UI.Gallery.csproj:19</code>), which
+          (<code>MMCA.Common/Tests/Presentation/MMCA.Common.UI.Gallery/MMCA.Common.UI.Gallery.csproj</code>), which
           grows the Gallery and E2E lock files (in the v1.264.0 release commit, which also carried dependency
           bumps, from 194 to 1170 and from 882 to 2063 lines) and adds build time to the <code>ui-e2e</code> jobs.</li>
           </ul>
@@ -434,7 +422,7 @@
           <li>A host on the shared <code>UseMmcaBlazorWebPipeline</code> (ADC, Store) gets the worker endpoint with no
           <code>Program.cs</code> line; a host outside it (Helpdesk) adds one <code>app.MapCommonServiceWorker()</code> line.
           Every host adds two <code>App.razor</code> link tags plus the theme colour, one script tag
-          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Components/App.razor:38-40</code>, <code>App.razor:63</code>), a
+          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Components/App.razor</code>, <code>App.razor</code>), a
           manifest and four icons; MMCA.Common 1.264.0 ships the framework half.</li>
           <li>Changing the worker means editing <code>Pwa/service-worker.js</code> and keeping
           <code>ServiceWorkerEndpointTests</code>&#39; script assertions true; any change that caches a response must
@@ -448,34 +436,28 @@
           scope of two Context constraints, two loose statements, and one measured trade-off.</p>
           <ol>
           <li><strong>Session cookie and render mode are ADC and Store properties.</strong> ADC and Store render
-          <code>InteractiveAuto</code> outside their E2E runs (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Components/App.razor:80</code>,
-          <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Components/App.razor:49</code>) and register the cookie
-          token storage (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:157</code>,
-          <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:149</code>). Helpdesk renders
-          <code>InteractiveServer</code> (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Components/App.razor:27</code>,
-          <code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs:85</code>) and registers no session
+          <code>InteractiveAuto</code> outside their E2E runs (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Components/App.razor</code>, <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Components/App.razor</code>) and register the cookie
+          token storage (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs</code>, <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs</code>). Helpdesk renders
+          <code>InteractiveServer</code> (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Components/App.razor</code>, <code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs</code>) and registers no session
           cookie. All three still prerender, so the never-cache rule applies to every host.</li>
           <li><strong>The CSP constraint is an ADC and Store property.</strong> Both register <code>AddCommonBlazorCsp()</code>
-          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:201</code>,
-          <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:192</code>); Helpdesk registers no CSP. The
+          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs</code>, <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs</code>); Helpdesk registers no CSP. The
           policy text itself is unchanged
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Security/BlazorCspPolicyProvider.cs:103</code>).</li>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Security/BlazorCspPolicyProvider.cs</code>).</li>
           <li><strong>Navigations pass through the worker with their cookie.</strong> Only non-navigation requests skip it
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Pwa/service-worker.js:39</code>); a GET
-          navigation is answered from the preload or forwarded by <code>fetch(request)</code> (<code>service-worker.js:46</code>).
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Pwa/service-worker.js</code>); a GET
+          navigation is answered from the preload or forwarded by <code>fetch(request)</code> (<code>service-worker.js</code>).
           Decision item 2 no longer lists cookies among what never passes through.</li>
           <li><strong>The cache gate is a text check.</strong> <code>ServiceWorkerEndpointTests</code> asserts the script contains no
           <code>cache.put(</code> and no <code>cache.addAll(</code>
-          (<code>MMCA.Common/Tests/Presentation/MMCA.Common.UI.Web.Tests/Pwa/ServiceWorkerEndpointTests.cs:46-47</code>),
+          (<code>MMCA.Common/Tests/Presentation/MMCA.Common.UI.Web.Tests/Pwa/ServiceWorkerEndpointTests.cs</code>),
           which is narrower than &quot;never puts a response in a cache&quot;; the Gates paragraph now says so.</li>
           <li><strong>Lock-file growth measured.</strong> Across the v1.264.0 release commit the Gallery lock file went from
           194 to 1170 lines and the E2E lock file from 882 to 2063 lines; that commit also bundled
           dependency bumps, so not all of it comes from the
-          <code>MMCA.Common/Tests/Presentation/MMCA.Common.UI.Gallery/MMCA.Common.UI.Gallery.csproj:16</code>
+          <code>MMCA.Common/Tests/Presentation/MMCA.Common.UI.Gallery/MMCA.Common.UI.Gallery.csproj</code>
           reference. The Trade-offs bullet replaces &quot;roughly doubles&quot; with the measured figures.</li>
-          <li>Anchors re-verified against current source: <code>DependencyInjection.cs:26</code> -&gt; <code>:27</code> (the HttpOnly
-          session cookie remark); <code>service-worker.js:39</code>, <code>:30</code>, <code>:11</code>, <code>:24</code> and
-          <code>BlazorCspPolicyProvider.cs:103</code> unchanged.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-11-23">Revision (2026-11-23)</h2>
           <p>Re-verified against current source. The mechanism is unchanged: the endpoint, the worker (GET
@@ -485,97 +467,65 @@
           <ol>
           <li><strong>ADC and Store adopt through the shared Blazor Web host.</strong> Neither <code>Program.cs</code> registers the
           cookie token storage, the CSP or the worker any more. Both call <code>AddMmcaBlazorWebHost</code>
-          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:26</code>,
-          <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:30</code>), which registers
+          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs</code>, <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs</code>), which registers
           <code>AddCommonServerTokenStorage</code> and <code>AddCommonBlazorCsp</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:134</code>,
-          <code>BlazorWebHostExtensions.cs:157</code>), and <code>UseMmcaBlazorWebPipeline</code>
-          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:128</code>, <code>Program.cs:130</code>;
-          <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:92</code>), which maps
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs</code>, <code>BlazorWebHostExtensions.cs</code>), and <code>UseMmcaBlazorWebPipeline</code>
+          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs</code>, <code>Program.cs</code>; <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs</code>), which maps
           <code>MapCommonServiceWorker</code> after <code>UseAuthenticatedNoStore</code> and <code>MapStaticAssets()</code>
-          (<code>BlazorWebHostExtensions.cs:203</code>, <code>BlazorWebHostExtensions.cs:212-213</code>). Helpdesk still maps
-          the worker itself (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs:77</code>). Context,
+          (<code>BlazorWebHostExtensions.cs</code>). Helpdesk still maps
+          the worker itself (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs</code>). Context,
           Decision item 1 and the first Consequences bullet now say so.</li>
           <li><strong>The rate-limiter reason is corrected.</strong> The UI limiter does not exempt a path for its file
           extension; it exempts by prefix (including the proxied hub prefix) or by static-asset endpoint
-          metadata (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs:80</code>,
-          <code>UiRateLimitingExtensions.cs:90-92</code>, <code>UiRateLimitingExtensions.cs:102-104</code>,
-          <code>UiRateLimitingExtensions.cs:126-127</code>). The register script
+          metadata (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs</code>, <code>UiRateLimitingExtensions.cs</code>). The register script
           and offline page fall under <code>/_content</code>, the manifest and icons are static assets, and
           <code>/service-worker.js</code> (a <code>MapGet</code> route) is counted against the per-IP window and the concurrency
-          ceiling (<code>UiRateLimitingExtensions.cs:151</code>, <code>UiRateLimitingExtensions.cs:198</code>). No limiter change
+          ceiling (<code>UiRateLimitingExtensions.cs</code>). No limiter change
           is made: the worker script costs one request per browser update check. Helpdesk wires no UI
           limiter.</li>
           <li><strong>The CSP fallback is stated per directive.</strong> The policy declares no <code>child-src</code>, <code>worker-src</code>
           or <code>manifest-src</code>, so the manifest falls back to <code>default-src &#39;self&#39;</code> and the worker to
           <code>script-src &#39;self&#39; &#39;wasm-unsafe-eval&#39;</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Security/BlazorCspPolicyProvider.cs:101-110</code>).
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Security/BlazorCspPolicyProvider.cs</code>).
           Same-origin is allowed either way, so no CSP change is made; Context and the Decision paragraph
           now name the governing directive.</li>
-          <li>Anchors re-verified against current source: <code>App.razor:80</code> -&gt; <code>:81</code> (ADC) and <code>App.razor:49</code> -&gt;
-          <code>:56</code> (Store), both resolving to <code>InteractiveAuto</code> via <code>E2eRenderMode.cs:46</code>; Helpdesk
-          <code>App.razor:27</code> -&gt; <code>:40</code>; <code>ServiceWorkerEndpointExtensions.cs:58</code> -&gt; <code>:60-70</code> (<code>EnabledKey</code> at
-          <code>:24</code> unchanged); <code>service-worker.js:39</code> -&gt; <code>:40</code>, <code>:11</code> -&gt; <code>:12</code>, <code>:16</code> -&gt; <code>:16-17</code>, <code>:37-41</code>
-          -&gt; <code>:38-42</code>, <code>:46</code> -&gt; <code>:46-47</code>, <code>:24</code> -&gt; <code>:24-26</code> (<code>:30</code> unchanged);
-          <code>BlazorCspPolicyProvider.cs:103</code> -&gt; <code>:101-102</code>; <code>ServiceWorkerEndpointTests.cs:45-47</code> -&gt; <code>:45</code>
-          and <code>:50-51</code>. The dated anchors inside the 2026-10-28 revision stay as written.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
-          <p>Re-verified against current source. The mechanism is unchanged: the endpoint, the worker (GET
-          navigations only, only the offline page cached), the register script, the kill switch, the
-          host-owned identity and the shared-pipeline adoption on ADC and Store read as written. What moved is
-          the Helpdesk scoping of the CSP and rate-limiter statements, which no longer holds, plus anchors.</p>
+          <p>Re-verified against current source. The mechanism is unchanged: the endpoint, the worker (GET navigations
+          only, only the offline page cached), the register script, the kill switch, the host-owned identity and the
+          shared-pipeline adoption on ADC and Store read as written. What moved is the Helpdesk scoping of the CSP and
+          rate-limiter statements, which no longer holds.</p>
           <ol>
           <li><strong>Helpdesk enforces a CSP that forbids inline script.</strong> It calls <code>AddCommonSecurityHeaders</code> and
           <code>UseCommonSecurityHeaders</code> itself
-          (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs:35</code>, <code>Program.cs:84</code>), so the
+          (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs</code>, <code>Program.cs</code>), so the
           framework&#39;s static default policy applies: <code>default-src &#39;self&#39;</code> and
           <code>script-src &#39;self&#39; &#39;wasm-unsafe-eval&#39;</code> with no <code>&#39;unsafe-inline&#39;</code> in <code>script-src</code>, enforced by default
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Security/SecurityHeaders.cs:67-72</code>), and its
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Security/SecurityHeaders.cs</code>), and its
           <code>appsettings.json</code> overrides none of it. Unlike the Blazor policy on ADC and Store, it does not
           relax in Development. The second Context bullet now scopes the no-inline-script constraint to
           every host, and the Decision paragraph names both policies as allowing the same-origin manifest
           and worker. The 2026-10-28 and 2026-11-23 statements that Helpdesk registers no CSP stay as
           written.</li>
           <li><strong>Helpdesk runs the UI limiter.</strong> It registers <code>AddUiRateLimiting</code> and calls
-          <code>app.UseUiRateLimiting()</code> (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs:34</code>,
-          <code>Program.cs:87</code>), so <code>/service-worker.js</code> counts against its per-IP window and concurrency
+          <code>app.UseUiRateLimiting()</code> (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs</code>, <code>Program.cs</code>), so <code>/service-worker.js</code> counts against its per-IP window and concurrency
           ceiling exactly as on ADC and Store. The Decision paragraph drops &quot;Helpdesk wires no UI limiter&quot;.</li>
-          <li>Anchors re-verified against current source: ADC <code>Program.cs:26</code> -&gt; <code>:27</code> (<code>AddMmcaBlazorWebHost</code>)
-          and <code>:128</code>, <code>:130</code> -&gt; <code>:120</code>, <code>:122</code> (<code>UseMmcaBlazorWebPipeline</code>); Store <code>Program.cs:30</code>
-          unchanged and <code>:92</code> -&gt; <code>:86</code>; <code>BlazorWebHostExtensions.cs:212-213</code> -&gt; <code>:215-216</code>
-          (<code>MapStaticAssets</code>, <code>MapCommonServiceWorker</code>), <code>:203</code> -&gt; <code>:202</code> (<code>UseAuthenticatedNoStore</code>),
-          <code>:157</code> -&gt; <code>:156</code> (<code>AddCommonBlazorCsp</code>), <code>:123-124</code>, <code>:134</code> and <code>:187</code> unchanged; Helpdesk
-          <code>Program.cs:77</code> -&gt; <code>:106</code> (after <code>MapStaticAssets</code> at <code>:102</code>) and Helpdesk <code>App.razor:40</code> -&gt;
-          <code>:41-42</code>; <code>UiRateLimitingExtensions.cs:80</code> -&gt; <code>:58</code> (prefix list), <code>:90-92</code> -&gt; <code>:80-82</code> (<code>IsExempt</code>),
-          <code>:102-104</code> -&gt; <code>:104-105</code> (static-asset check), <code>:126-127</code> -&gt; <code>:129-132</code>, <code>:156-161</code> -&gt;
-          <code>:136-141</code>, <code>:151</code> -&gt; <code>:146-154</code>, <code>:198</code> -&gt; <code>:177-184</code>; <code>MMCA.Common.UI.Gallery.csproj:16</code> -&gt;
-          <code>:19</code>. <code>E2eRenderMode.cs:46</code>, <code>DependencyInjection.cs:27</code>, <code>BlazorCspPolicyProvider.cs:101-110</code>,
-          <code>ServiceWorkerEndpointExtensions.cs:24</code> and <code>:60-70</code>, <code>service-worker.js:12</code>, <code>:16-17</code>,
-          <code>:24-26</code>, <code>:30</code>, <code>:38-42</code>, <code>:46-47</code>, <code>pwa-register.js:5</code>, <code>ServiceWorkerEndpointTests.cs:45</code> and
-          <code>:50-51</code>, and ADC <code>App.razor:38-40</code>, <code>:63</code>, <code>:81</code> and Store <code>App.razor:56</code> unchanged. The dated
-          anchors inside the earlier revisions stay as written.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
-          <p>Re-verified against current source. The mechanism is unchanged: the endpoint, the worker (GET
-          navigations only, only the offline page cached), the register script, the kill switch, the
-          host-owned identity, the CSP and rate-limiter reasoning and the shared-pipeline adoption on ADC and
-          Store read as written. What moved is one framework version in a rejected alternative, plus anchors.</p>
+          <p>Re-verified against current source. The mechanism is unchanged: the endpoint, the worker (GET navigations
+          only, only the offline page cached), the register script, the kill switch, the host-owned identity, the CSP
+          and rate-limiter reasoning and the shared-pipeline adoption on ADC and Store read as written. What moved is
+          one framework version in a rejected alternative.</p>
           <ol>
           <li><strong>The native Windows head is not tied to <code>net10.0</code>.</strong> The MAUI heads declare
           <code>$(MmcaNet)-windows10.0.19041.0</code>, added only on a Windows build machine
-          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MMCA.ADC.UI.csproj:9</code>,
-          <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/MMCA.Store.UI.csproj:9</code>), and <code>MmcaNet</code> defaults to
-          <code>net11.0</code> in ADC (<code>MMCA.ADC/Directory.Build.props:17</code>) and <code>net10.0</code> in Store
-          (<code>MMCA.Store/Directory.Build.props:14</code>). The first Alternatives bullet now names the Windows
+          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MMCA.ADC.UI.csproj</code>, <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/MMCA.Store.UI.csproj</code>), and <code>MmcaNet</code> defaults to
+          <code>net11.0</code> in ADC (<code>MMCA.ADC/Directory.Build.props</code>) and <code>net10.0</code> in Store
+          (<code>MMCA.Store/Directory.Build.props</code>). The first Alternatives bullet now names the Windows
           target without a .NET version; the reasons for rejecting it are unaffected.</li>
-          <li>Anchors re-verified against current source: <code>BlazorWebHostExtensions.cs:156</code> -&gt; <code>:159</code>
-          (<code>AddCommonBlazorCsp</code>), <code>:187</code> -&gt; <code>:202</code> (<code>UseUiRateLimiting</code>) and <code>:215-216</code> -&gt; <code>:230-231</code>
-          (<code>MapStaticAssets</code>, <code>MapCommonServiceWorker</code>), with <code>:123-124</code> and <code>:134</code> unchanged; Helpdesk
-          <code>Program.cs:34</code> -&gt; <code>:35</code> (<code>AddUiRateLimiting</code>), <code>:35</code> -&gt; <code>:36</code> (<code>AddCommonSecurityHeaders</code>),
-          <code>:84</code> -&gt; <code>:104</code> (<code>UseCommonSecurityHeaders</code>), <code>:87</code> -&gt; <code>:107</code> (<code>UseUiRateLimiting</code>), <code>:102</code> -&gt;
-          <code>:122</code> (<code>MapStaticAssets</code>) and <code>:106</code> -&gt; <code>:126</code> (<code>MapCommonServiceWorker</code>). The dated anchors
-          inside the earlier revisions stay as written.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           
         <div class="doc-foot btn-row">

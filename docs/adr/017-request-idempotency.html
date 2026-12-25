@@ -314,10 +314,8 @@
           <li><strong>The key is scoped to the caller and the endpoint, not taken bare.</strong> The cache key is
           <code>idempotency:{SHA-256(subject | method | route template | client key)}</code>, where the subject is the
           caller&#39;s user id from <code>FindUserIdValue()</code> (the <code>sub</code> claim, falling back to
-          <code>ClaimTypes.NameIdentifier</code>,
-          <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:27-29</code>) or,
-          unauthenticated, <code>anon:{remote address}</code> (<code>anon:unknown</code> when there is no address,
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyFilter.cs:548-549</code>). Keying on the bare
+          <code>ClaimTypes.NameIdentifier</code>, <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs</code>) or,
+          unauthenticated, <code>anon:{remote address}</code> (<code>anon:unknown</code> when there is no address, <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyFilter.cs</code>). Keying on the bare
           client-supplied value made the key space global: two callers who happened to choose the same value
           shared an entry, so one user&#39;s serialized response body was replayed to another, and because
           services can share a single cache instance the collision also reached across endpoints and across
@@ -329,18 +327,16 @@
           cross-restart replay holds only when a distributed backing is configured. A later request with the same
           key replays the cached response and adds an <code>X-Idempotent-Replay: true</code> header so clients can tell a
           replay from a fresh execution. The replay also re-emits the stored <code>Location</code> and <code>ETag</code> headers
-          (<code>IdempotencyFilter.cs:380-388</code>, fields at <code>IdempotencyRecord.cs:31-32</code>); <code>Location</code> is resolved
-          for <code>Created</code>, <code>CreatedAtRoute</code> and <code>CreatedAtAction</code> results (<code>IdempotencyFilter.cs:509-530</code>).</li>
+          (<code>IdempotencyFilter.cs</code>, fields at <code>IdempotencyRecord.cs</code>); <code>Location</code> is resolved
+          for <code>Created</code>, <code>CreatedAtRoute</code> and <code>CreatedAtAction</code> results (<code>IdempotencyFilter.cs</code>).</li>
           <li><strong>The key is bound to the request body and the concrete request target.</strong> Every record carries a
           SHA-256 <code>RequestBodyHash</code> and a SHA-256 <code>RequestTargetHash</code> of the path plus query string exactly as
-          received (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyRecord.cs:27-33</code>,
-          computed at <code>IdempotencyFilter.cs:143-145</code> and <code>:209-213</code>). The cache key holds only the route
+          received (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyRecord.cs</code>, computed at <code>IdempotencyFilter.cs</code>). The cache key holds only the route
           template, so the target hash is what tells <code>PUT /orders/1</code> from <code>PUT /orders/2</code>. A request reusing a
           key with a different body, or against a different target, is not replayed: it gets <strong>422</strong> with an
-          &quot;Idempotency-Key reuse&quot; <code>ProblemDetails</code> (body check <code>IdempotencyFilter.cs:358-364</code>, target check
-          <code>:368-375</code>; results <code>IdempotencyFilter.Refusals.cs:46-55</code>, <code>:64-73</code>), a status distinct from the in-flight 409 because the
+          &quot;Idempotency-Key reuse&quot; <code>ProblemDetails</code> (body check <code>IdempotencyFilter.cs</code>, target check; results <code>IdempotencyFilter.Refusals.cs</code>), a status distinct from the in-flight 409 because the
           client must pick a new key rather than retry. Each refusal increments <code>idempotency.conflict</code> tagged
-          <code>kind=body_mismatch</code> or <code>kind=target_mismatch</code> (<code>IdempotencyMetrics.cs:24</code>, <code>:29</code>).</li>
+          <code>kind=body_mismatch</code> or <code>kind=target_mismatch</code> (<code>IdempotencyMetrics.cs</code>).</li>
           <li><strong>The lock spans execute-and-store, and it is an <code>IDistributedLock</code> when one is registered.</strong> The
           filter takes a fast-path cache read (no lock), then holds a lock across the re-check, the action, and
           the store, so a duplicate cannot slip in between the action finishing and its response reaching the
@@ -349,19 +345,19 @@
           the process-local <code>InProcessDistributedLock</code> (which warns once that it is degraded) otherwise. The
           Redis lock is the single-instance <code>SET key token NX PX ttl</code> acquire with a compare-and-delete release
           script, held for a 30s time-to-live with a 5s wait for the current holder
-          (<code>IdempotencyFilter.cs:101</code>, <code>:108</code>). The lease is not renewed: an action that runs longer than 30s
+          (<code>IdempotencyFilter.cs</code>). The lease is not renewed: an action that runs longer than 30s
           is no longer exclusive for the rest of its run, so a duplicate arriving after the lease lapses
-          executes too (<code>IdempotentAttribute.cs:15-18</code>). Idempotent actions are expected to be short. A duplicate that cannot
+          executes too (<code>IdempotentAttribute.cs</code>). Idempotent actions are expected to be short. A duplicate that cannot
           acquire within that wait, and finds nothing cached when it gives up, gets <strong>409 Conflict</strong> with a
           retry-with-the-same-key <code>ProblemDetails</code>: the original is still running somewhere, so executing would
-          be the double write this filter exists to prevent (<code>IdempotencyFilter.cs:281-290</code>). That 409 carries the
+          be the double write this filter exists to prevent (<code>IdempotencyFilter.cs</code>). That 409 carries the
           error code <code>Idempotency.RequestInFlight</code> and the header <code>X-Idempotency-Status: in-flight</code>
-          (<code>IdempotencyFilter.Refusals.cs:19-34</code>), because it is the one 409 a client answers by sending the same
+          (<code>IdempotencyFilter.Refusals.cs</code>), because it is the one 409 a client answers by sending the same
           request again.</li>
           <li><strong>Infrastructure faults fail open.</strong> When the lock backend throws, the action runs without the lock
-          (<code>IdempotencyFilter.cs:273-279</code>); a cache read fault counts as a miss (<code>:348-353</code>) and a store fault
-          is logged and swallowed (<code>:449-453</code>). Each increments the <code>idempotency.degraded</code> counter
-          (<code>IdempotencyMetrics.cs:52</code>, <code>RecordDegraded</code> at <code>:74</code>).</li>
+          (<code>IdempotencyFilter.cs</code>); a cache read fault counts as a miss and a store fault
+          is logged and swallowed. Each increments the <code>idempotency.degraded</code> counter
+          (<code>IdempotencyMetrics.cs</code>, <code>RecordDegraded</code>).</li>
           <li><strong>The striped semaphore is the fallback for a host that registers no lock.</strong> Without an
           <code>IDistributedLock</code> the filter serializes on a striped <code>SemaphoreSlim</code> (<code>KeyedSemaphoreStripe</code>, the
           same double-check pattern), which is correct for a single replica and for tests. Striping is
@@ -409,10 +405,10 @@
           <li><strong>Response-shape coupling.</strong> Only a 2xx <code>ObjectResult</code> or a body-less 2xx <code>StatusCodeResult</code> is cached,
           and the cached body is the serialized value, so an endpoint whose response depends on per-request state
           (other than the body) will replay the original, not a freshly-computed response. Of the response
-          headers, only <code>Location</code> and <code>ETag</code> are part of the record (<code>IdempotencyRecord.cs:31-32</code>); any other
+          headers, only <code>Location</code> and <code>ETag</code> are part of the record (<code>IdempotencyRecord.cs</code>); any other
           header the original wrote is not replayed.</li>
           <li><strong>A lock or cache outage removes the guard rather than the endpoint.</strong> Failing open
-          (<code>IdempotencyFilter.cs:273-279</code>) keeps writes available when Redis is down, at the price that
+          (<code>IdempotencyFilter.cs</code>) keeps writes available when Redis is down, at the price that
           duplicates arriving during the outage are not serialized; <code>idempotency.degraded</code> is the signal that
           this is happening.</li>
           <li><strong>A key is only ever replayed to the caller that produced it.</strong> Scoping to the subject means a
@@ -429,51 +425,48 @@
           having forgotten it.</p>
           <h3 id="nonidempotent-is-the-other-half-of-the-annotation"><code>[NonIdempotent]</code> is the other half of the annotation</h3>
           <p><code>NonIdempotentAttribute</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/NonIdempotentAttribute.cs:23</code>,
-          <code>[AttributeUsage(AttributeTargets.Method)]</code> at <code>:22</code>) takes a <code>justification</code> as its only constructor
-          argument and exposes it as <code>Justification</code> (<code>:28</code>). It is inert at runtime: it changes no behavior,
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/NonIdempotentAttribute.cs</code>, <code>[AttributeUsage(AttributeTargets.Method)]</code>) takes a <code>justification</code> as its only constructor
+          argument and exposes it as <code>Justification</code>. It is inert at runtime: it changes no behavior,
           registers no filter, and exists only to be read by the gate below and by whoever is looking at the
           action. The justification is positionally required by the compiler and <strong>not otherwise validated</strong>, so
           <code>[NonIdempotent(&quot;&quot;)]</code> compiles and passes.</p>
           <h3 id="the-gate-every-post-declares-an-intent">The gate: every POST declares an intent</h3>
           <p><code>ArchitectureRules.PostActionsDeclareIdempotencyIntent</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Cqrs/ArchitectureRules.Idempotency.cs:44</code>)
-          flags any action carrying <code>[HttpPost]</code> that has neither <code>[Idempotent]</code> nor <code>[NonIdempotent]</code>
-          (<code>:67-74</code>). Consumers inherit it through <code>IdempotencyConventionTestsBase</code>
-          (<code>.../Bases/Cqrs/IdempotencyConventionTestsBase.cs:10</code>), whose single <code>[Fact]</code>
-          <code>PostActions_ShouldDeclare_IdempotencyIntent</code> (<code>:14-16</code>) is the whole body, in the ADR-015 pattern.</p>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Cqrs/ArchitectureRules.Idempotency.cs</code>)
+          flags any action carrying <code>[HttpPost]</code> that has neither <code>[Idempotent]</code> nor <code>[NonIdempotent]</code>. Consumers inherit it through <code>IdempotencyConventionTestsBase</code>
+          (<code>.../Bases/Cqrs/IdempotencyConventionTestsBase.cs</code>), whose single <code>[Fact]</code>
+          <code>PostActions_ShouldDeclare_IdempotencyIntent</code> is the whole body, in the ADR-015 pattern.</p>
           <p>Three scope facts matter for reading a green result correctly. The lookup is <strong>inherit-aware</strong>
-          (<code>GetCustomAttributes(inherit: true)</code>, <code>:80-82</code>), so a consumer overriding a shared controller action
+          (<code>GetCustomAttributes(inherit: true)</code>), so a consumer overriding a shared controller action
           inherits the base&#39;s declaration rather than silently losing it, which is the same question ADR-019 had
-          to settle empirically for <code>[EnableRateLimiting]</code>. Only <strong>concrete</strong> classes are scanned (<code>:49</code>), so an
+          to settle empirically for <code>[EnableRateLimiting]</code>. Only <strong>concrete</strong> classes are scanned, so an
           abstract base&#39;s declaration is checked where it is used rather than twice. And both the HTTP verb and
-          the two markers are matched by attribute <strong>simple name</strong> (<code>:39-41</code>), which keeps the rule free of a
+          the two markers are matched by attribute <strong>simple name</strong>, which keeps the rule free of a
           reference to <code>MMCA.Common.API</code> and means a differently-named lookalike attribute does not count.</p>
           <h3 id="the-shared-auth-controllers-declare-both-ways-and-the-split-is-the-interesting-part">The shared auth controllers declare both ways, and the split is the interesting part</h3>
           <p><code>AuthControllerBase</code> marks register <code>[Idempotent]</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:93-94</code>), which is
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs</code>), which is
           the canonical double-submit: a user pressing the button twice should get one account and one response.
-          Login (<code>:69-70</code>), refresh (<code>:117-118</code>) and revoke (<code>:144-145</code>, with the per-session revoke at
-          <code>:207-208</code>) are <code>[NonIdempotent]</code>, as is the OAuth code exchange
-          (<code>.../Controllers/OAuthControllerBase.cs:149-150</code>). Token issuance must never be replay-cached,
+          Login, refresh and revoke (with the per-session revoke) are <code>[NonIdempotent]</code>, as is the OAuth code exchange
+          (<code>.../Controllers/OAuthControllerBase.cs</code>). Token issuance must never be replay-cached,
           and the sharpest case is refresh: <a href="050-jwt-refresh-token-rotation.html">ADR-050</a> rotates the stored
           refresh token on every use, so a cached replay would hand a client a token pair that has already been
           rotated away and revoked, turning this filter&#39;s safety feature into an authentication failure. The
-          OAuth <code>complete</code> action is a <code>[HttpGet]</code> (<code>OAuthControllerBase.cs:87</code>) and is therefore outside the
+          OAuth <code>complete</code> action is a <code>[HttpGet]</code> (<code>OAuthControllerBase.cs</code>) and is therefore outside the
           gate&#39;s scope rather than unmarked.</p>
           <h3 id="the-no-op-without-a-key-contract-is-now-pinned-by-tests">The no-op-without-a-key contract is now pinned by tests</h3>
           <p>The Decision has always said an absent or blank <code>Idempotency-Key</code> means the action runs normally. That
           is now asserted rather than asserted-about: the filter returns <code>next()</code> untouched at the action stage
-          with no key (<code>.../Idempotency/IdempotencyFilter.cs:132-136</code>), only enables request buffering when a key
-          is present (<code>:121-122</code>), and treats blank as absent (<code>:163-170</code>), with
-          <code>Tests/Presentation/MMCA.Common.API.Tests/Idempotency/IdempotencyFilterPassthroughTests.cs:46</code>, <code>:68</code>
-          and <code>:85</code> covering the missing-header, blank-header and unbuffered-body cases. That matters because it
+          with no key (<code>.../Idempotency/IdempotencyFilter.cs</code>), only enables request buffering when a key
+          is present, and treats blank as absent, with
+          <code>Tests/Presentation/MMCA.Common.API.Tests/Idempotency/IdempotencyFilterPassthroughTests.cs</code>
+          and covering the missing-header, blank-header and unbuffered-body cases. That matters because it
           is the premise of adopting <code>[Idempotent]</code> widely: annotating an existing endpoint cannot change what an
           existing client sees, since a client that sends no key is guaranteed the old path.</p>
           <h3 id="what-this-revision-costs">What this revision costs</h3>
           <ul>
           <li><strong>The gate covers POST only.</strong> The Context above names POST, PUT and PATCH as the verbs exposed to
-          client retries; the rule keys on <code>[HttpPost]</code> (<code>ArchitectureRules.Idempotency.cs:39-41</code>). A <code>PUT</code> or
+          client retries; the rule keys on <code>[HttpPost]</code> (<code>ArchitectureRules.Idempotency.cs</code>). A <code>PUT</code> or
           <code>PATCH</code> that should be deduplicated still gets no prompting, so two thirds of the stated problem is
           outside the gate.</li>
           <li><strong>A justification is required to exist, not to be a reason.</strong> <code>[NonIdempotent(&quot;&quot;)]</code> satisfies the
@@ -487,160 +480,119 @@
           </ul>
           <h2 id="revision-2026-10-01">Revision (2026-10-01)</h2>
           <p>The Decision and Trade-offs are corrected to the filter as it runs today. Four statements had drifted.
-          The cache-key subject is <code>FindUserIdValue()</code> (<code>sub</code>, then <code>ClaimTypes.NameIdentifier</code>,
-          <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:26-28</code>), not a
+          The cache-key subject is <code>FindUserIdValue()</code> (<code>sub</code>, then <code>ClaimTypes.NameIdentifier</code>, <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs</code>), not a
           <code>user_id</code> claim, with <code>anon:unknown</code> when there is no remote address
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyFilter.cs:541-542</code>). A key
-          is bound to a SHA-256 of the request body (<code>IdempotencyRecord.cs:24</code>), and reuse with a different body
-          is refused with 422 instead of replayed (<code>IdempotencyFilter.cs:373-379</code>, <code>:323-332</code>), which is why the
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyFilter.cs</code>). A key
+          is bound to a SHA-256 of the request body (<code>IdempotencyRecord.cs</code>), and reuse with a different body
+          is refused with 422 instead of replayed (<code>IdempotencyFilter.cs</code>), which is why the
           resource stage buffers the body when a key is present. Replays re-emit <code>Location</code> and <code>ETag</code>
-          (<code>IdempotencyRecord.cs:25-26</code>, <code>IdempotencyFilter.cs:386-392</code>, <code>:507-528</code>), so the earlier &quot;a replayed
+          (<code>IdempotencyRecord.cs</code>, <code>IdempotencyFilter.cs</code>), so the earlier &quot;a replayed
           201 does not carry the original <code>Location</code>&quot; no longer holds. Lock, cache-read and cache-store faults
-          fail open and increment <code>idempotency.degraded</code> (<code>IdempotencyFilter.cs:254-259</code>, <code>:363-368</code>,
-          <code>:452-456</code>), which qualifies the mutual-exclusion Trade-off.</p>
-          <p>The shared auth split described in the Revision (2026-08-18) has also moved: register is now
-          <code>[NonIdempotent]</code> (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:93-94</code>;
-          a retry hits the email-exists 409 rather than a replayed token pair), so every POST on
-          <code>AuthControllerBase</code> and <code>OAuthControllerBase</code> is <code>[NonIdempotent]</code>, and the shared <code>[Idempotent]</code>
-          actions are forgot-password and reset-password
-          (<code>.../Controllers/PasswordResetAuthControllerBase.cs:75-76</code>, <code>:99-100</code>). The OAuth exchange is now at
-          <code>OAuthControllerBase.cs:177-178</code> and <code>complete</code> at <code>:97</code>; the filter&#39;s buffering guard is at
-          <code>IdempotencyFilter.cs:122-123</code> and <code>ReadIdempotencyKey</code> at <code>:164-171</code>; the gate&#39;s simple-name remark
-          spans <code>ArchitectureRules.Idempotency.cs:38-41</code>. That earlier section is left as written.</p>
+          fail open and increment <code>idempotency.degraded</code> (<code>IdempotencyFilter.cs</code>), which qualifies the mutual-exclusion Trade-off.</p>
+          <p>The shared auth split described in the Revision (2026-08-18) has also moved: register is now <code>[NonIdempotent]</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs</code>; a retry hits the
+          email-exists 409 rather than a replayed token pair), so every POST on <code>AuthControllerBase</code> and
+          <code>OAuthControllerBase</code> is <code>[NonIdempotent]</code>, and the shared <code>[Idempotent]</code> actions are forgot-password and
+          reset-password (<code>.../Controllers/PasswordResetAuthControllerBase.cs</code>). The OAuth exchange and <code>complete</code> are
+          in <code>OAuthControllerBase.cs</code>; the filter&#39;s buffering guard and <code>ReadIdempotencyKey</code> are in
+          <code>IdempotencyFilter.cs</code>; the gate&#39;s simple-name remark is in <code>ArchitectureRules.Idempotency.cs</code>. That earlier
+          section is left as written.</p>
           <h2 id="revision-2026-10-06">Revision (2026-10-06)</h2>
           <ul>
-          <li>No content change. Two anchors recorded in the earlier Revisions have moved: the per-session revoke
-          (<code>[HttpPost(&quot;revoke/{sessionId:guid}&quot;)]</code> plus <code>[NonIdempotent]</code>) is at
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:208-209</code>, and the
-          OAuth exchange is at <code>.../Controllers/OAuthControllerBase.cs:186-187</code> with <code>complete</code> at <code>:106</code>. The
-          exchange is still the only <code>[HttpPost]</code> on <code>OAuthControllerBase</code>, so every POST on the shared auth
-          controllers remains <code>[NonIdempotent]</code> (register, login, refresh and revoke at <code>AuthControllerBase.cs:93-94</code>,
-          <code>:69-70</code>, <code>:117-118</code>, <code>:144-145</code>), and the 2026-08-18 statement that register is <code>[Idempotent]</code> stays
-          superseded by the Revision (2026-10-01).</li>
+          <li>No content change. The per-session revoke (<code>[HttpPost(&quot;revoke/{sessionId:guid}&quot;)]</code> plus <code>[NonIdempotent]</code>)
+          is at <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs</code>, and the OAuth
+          exchange and <code>complete</code> are in <code>.../Controllers/OAuthControllerBase.cs</code>. The exchange is still the only
+          <code>[HttpPost]</code> on <code>OAuthControllerBase</code>, so every POST on the shared auth controllers remains
+          <code>[NonIdempotent]</code> (register, login, refresh and revoke at <code>AuthControllerBase.cs</code>), and the 2026-08-18
+          statement that register is <code>[Idempotent]</code> stays superseded by the Revision (2026-10-01).</li>
           <li>Anchors in Status, Context, Decision, Rationale and Trade-offs were re-verified against current source
           and are unchanged.</li>
           </ul>
           <h2 id="revision-2026-10-07">Revision (2026-10-07)</h2>
-          <p>Re-verified against current source. The Decision, Rationale and Trade-offs are unchanged and every
-          anchor in them still lands on the code it names. What needs correcting is the inventory of shared
-          declarations recorded in the earlier Revisions (incomplete when written, and since extended), and several
-          of their anchors. Those sections are left as written.</p>
+          <p>Re-verified against current source. The Decision, Rationale and Trade-offs are unchanged and every citation in
+          them still lands on the code it names. What needs correcting is the inventory of shared declarations recorded
+          in the earlier Revisions (incomplete when written, and since extended). Those sections are left as written.</p>
           <ol>
           <li><strong>The shared <code>[Idempotent]</code> actions are more than the password-reset pair.</strong> The Revision
           (2026-10-01) lists forgot-password and reset-password
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/PasswordResetAuthControllerBase.cs:75-76</code>,
-          <code>:99-100</code>, both still exact) as the shared <code>[Idempotent]</code> actions. The shared
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/PasswordResetAuthControllerBase.cs</code>, both still exact) as the shared <code>[Idempotent]</code> actions. The shared
           <code>EmailConfirmationControllerBase</code> (ADR-116) also marks send-email-confirmation and confirm-email
-          <code>[Idempotent]</code> (<code>.../Controllers/EmailConfirmationControllerBase.cs:78-79</code>, <code>:106-107</code>). Outside
+          <code>[Idempotent]</code> (<code>.../Controllers/EmailConfirmationControllerBase.cs</code>). Outside
           auth, the shared bases declare it on the entity create POST
-          (<code>.../Controllers/AggregateRootEntityControllerBase.cs:59-60</code>), the entity update PUT
-          (<code>.../Controllers/CrudEntityControllerBase.cs:88-89</code>) and the legal-acceptance POST
-          (<code>.../Controllers/Legal/LegalAcceptanceControllerBase.cs:93-94</code>), and the shipped concrete
-          <code>NotificationsController</code> (<code>.../Controllers/Notifications/NotificationsController.cs:30</code>) declares
-          it on its POST (<code>:43-44</code>). Every POST on
+          (<code>.../Controllers/AggregateRootEntityControllerBase.cs</code>), the entity update PUT
+          (<code>.../Controllers/CrudEntityControllerBase.cs</code>) and the legal-acceptance POST
+          (<code>.../Controllers/Legal/LegalAcceptanceControllerBase.cs</code>), and the shipped concrete
+          <code>NotificationsController</code> (<code>.../Controllers/Notifications/NotificationsController.cs</code>) declares
+          it on its POST. Every POST on
           <code>AuthControllerBase</code> and <code>OAuthControllerBase</code> remains <code>[NonIdempotent]</code>.</li>
           <li><strong>Not every shared base declares its POSTs.</strong> <code>UsersAdminControllerBase</code> carries neither marker
           on its lock and unlock POSTs
-          (<code>.../Controllers/Administration/UsersAdminControllerBase.cs:128</code>, <code>:148</code>). The gate still holds,
+          (<code>.../Controllers/Administration/UsersAdminControllerBase.cs</code>). The gate still holds,
           because it scans concrete classes only and both consumers override the two actions with
-          <code>[NonIdempotent]</code> (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.API/Controllers/UsersAdminController.cs:33</code>,
-          <code>:42</code>; <code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.API/Controllers/AdminUsersController.cs:38</code>,
-          <code>:46</code>), but a new consumer of that base has to supply the declaration itself rather than inherit it.</li>
-          <li>Anchors re-verified against current source: in <code>AuthControllerBase.cs</code>, login <code>:69-70</code> and
-          register <code>:93-94</code> are unchanged, refresh is at <code>:123-124</code>, revoke at <code>:151-152</code> and the per-session
-          revoke at <code>:215-216</code>; the OAuth exchange (still the only <code>[HttpPost]</code> on <code>OAuthControllerBase</code>, the
-          other verbs at <code>:103</code>, <code>:113</code>, <code>:126</code> being <code>[HttpGet]</code>) is at <code>OAuthControllerBase.cs:230-231</code>
-          with <code>complete</code> at <code>:145</code>; in <code>IdempotencyFilter.cs</code> the no-key <code>next()</code> is at <code>:132-136</code>, the
-          buffering guard at <code>:122-123</code> and <code>ReadIdempotencyKey</code> at <code>:164-171</code> (blank to null at <code>:170</code>);
-          the passthrough tests remain at <code>IdempotencyFilterPassthroughTests.cs:46</code>, <code>:68</code> and <code>:85</code>.</li>
+          <code>[NonIdempotent]</code> (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.API/Controllers/UsersAdminController.cs</code>; <code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.API/Controllers/AdminUsersController.cs</code>), but a new consumer of that base has to supply the declaration itself rather than inherit it.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-21">Revision (2026-10-21)</h2>
-          <p>Re-verified against current source. The Decision, Rationale and Trade-offs are unchanged, and the
-          inventory recorded in the Revision (2026-10-07) still holds in substance: every POST on
-          <code>AuthControllerBase</code> is <code>[NonIdempotent]</code>, the shared bases listed there declare <code>[Idempotent]</code>,
-          <code>UsersAdminControllerBase</code> still carries neither marker on lock and unlock, and both consumers still
-          override those two actions with <code>[NonIdempotent]</code>. Only anchors moved. That section is left as written.</p>
+          <p>Re-verified against current source. The Decision, Rationale and Trade-offs are unchanged, and the inventory
+          recorded in the Revision (2026-10-07) still holds in substance: every POST on <code>AuthControllerBase</code> is
+          <code>[NonIdempotent]</code>, the shared bases listed there declare <code>[Idempotent]</code>, <code>UsersAdminControllerBase</code> still
+          carries neither marker on lock and unlock, and both consumers still override those two actions with
+          <code>[NonIdempotent]</code>. That section is left as written.</p>
           <ol>
-          <li>Anchors re-verified against current source: in
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs</code>, login <code>:69-70</code>
-          and register <code>:93-94</code> are unchanged, refresh is at <code>:124-125</code>, revoke at <code>:152-153</code> and the
-          per-session revoke at <code>:216-217</code>; the entity create POST is at
-          <code>.../Controllers/AggregateRootEntityControllerBase.cs:75-76</code>; the <code>UsersAdminControllerBase</code> lock
-          and unlock POSTs are at <code>.../Controllers/Administration/UsersAdminControllerBase.cs:103</code> and <code>:123</code>;
-          the consumer overrides are at
-          <code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.API/Controllers/UsersAdminController.cs:34</code> and
-          <code>:43</code>, and
-          <code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.API/Controllers/AdminUsersController.cs:103</code>
-          and <code>:111</code>. <code>NotificationsController</code> has a single <code>[Idempotent]</code>, on its POST
-          (<code>.../Controllers/Notifications/NotificationsController.cs:43-44</code>); the separate <code>:30</code> anchor
-          recorded earlier names no declaration and is dropped.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-28">Revision (2026-10-28)</h2>
-          <p>Re-verified against current source. The Decision, Rationale and Trade-offs are unchanged, and the
-          anchors recorded in the Revision (2026-10-21) still hold. What moved is how the Status reads: its
-          2026-08-18 sentence (&quot;the shared auth controllers declare their intent both ways&quot;) pointed at a
-          register/token split inside <code>AuthControllerBase</code> that no longer exists, and the 2026-10-01 Status
-          summary did not say so. The sentence stays true only read across the shared auth bases, and the Status
-          now carries that reading in its 2026-10-28 clause. The earlier sections are left as written.</p>
+          <p>Re-verified against current source. The Decision, Rationale and Trade-offs are unchanged, and the Revision
+          (2026-10-21) still holds. What moved is how the Status reads: its 2026-08-18 sentence (&quot;the shared auth
+          controllers declare their intent both ways&quot;) pointed at a register/token split inside <code>AuthControllerBase</code>
+          that no longer exists, and the 2026-10-01 Status summary did not say so. The sentence stays true only read
+          across the shared auth bases, and the Status now carries that reading in its 2026-10-28 clause. The earlier
+          sections are left as written.</p>
           <ol>
           <li><strong>Register is <code>[NonIdempotent]</code>; &quot;both ways&quot; now holds across four of the shared auth bases,
           not within one.</strong>
           Every POST on <code>AuthControllerBase</code> is <code>[NonIdempotent]</code>: login, register, refresh, revoke and the
           per-session revoke
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:69-70</code>,
-          <code>:93-94</code>, <code>:124-125</code>, <code>:152-153</code>, <code>:216-217</code>), as is the only POST on <code>OAuthControllerBase</code>, the
-          code exchange (<code>.../Controllers/OAuthControllerBase.cs:230-231</code>). The shared auth <code>[Idempotent]</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs</code>), as is the only POST on <code>OAuthControllerBase</code>, the
+          code exchange (<code>.../Controllers/OAuthControllerBase.cs</code>). The shared auth <code>[Idempotent]</code>
           actions are forgot-password and reset-password
-          (<code>.../Controllers/PasswordResetAuthControllerBase.cs:75-76</code>, <code>:99-100</code>) and
+          (<code>.../Controllers/PasswordResetAuthControllerBase.cs</code>) and
           send-email-confirmation and confirm-email
-          (<code>.../Controllers/EmailConfirmationControllerBase.cs:78-79</code>, <code>:106-107</code>). The fifth shared auth
+          (<code>.../Controllers/EmailConfirmationControllerBase.cs</code>). The fifth shared auth
           base, <code>UserAccountAuthControllerBase</code>, declares no POST at all (its write verbs are the <code>[HttpPut]</code>
-          password and preferences actions at <code>.../Controllers/UserAccountAuthControllerBase.cs:87</code> and
-          <code>:113</code>), so it is outside the gate&#39;s scope. The Revision
+          password and preferences actions at <code>.../Controllers/UserAccountAuthControllerBase.cs</code>), so it is outside the gate&#39;s scope. The Revision
           (2026-08-18) claim that register is <code>[Idempotent]</code> has been superseded since the Revision
           (2026-10-01).</li>
-          <li>Anchors re-verified against current source: the auth anchors in item 1; OAuth <code>complete</code> is the
-          <code>[HttpGet]</code> at <code>OAuthControllerBase.cs:145</code>; in <code>IdempotencyFilter.cs</code> the buffering guard is at
-          <code>:122-123</code>, blank-to-null at <code>:170</code>, the 422 reuse title at <code>:327</code>, the <code>ETag</code> replay at <code>:391-392</code>
-          and the anonymous subject at <code>:541-542</code>; <code>idempotency.degraded</code> is at <code>IdempotencyMetrics.cs:46-47</code>
-          and the record&#39;s <code>ETag</code> at <code>IdempotencyRecord.cs:26</code>.</li>
+          <li>OAuth <code>complete</code> is the <code>[HttpGet]</code> in <code>OAuthControllerBase.cs</code>; <code>idempotency.degraded</code> is in
+          <code>IdempotencyMetrics.cs</code> and the record&#39;s <code>ETag</code> in <code>IdempotencyRecord.cs</code>.</li>
           </ol>
           <h2 id="revision-2026-11-23">Revision (2026-11-23)</h2>
-          <p>Re-verified against current source. The Decision, Rationale and Trade-offs are unchanged, and every
-          POST on <code>AuthControllerBase</code> and <code>OAuthControllerBase</code> is still <code>[NonIdempotent]</code>. What moved is the
-          user-admin declaration: <code>UsersAdminControllerBase</code> now declares its own POSTs, so the Revision
-          (2026-10-07) item 2 and the Revision (2026-10-21) consumer-override reading no longer hold, and the
-          Revision (2026-10-28) statement that the 2026-10-21 anchors still hold is stale. The earlier sections
-          are left as written.</p>
+          <p>Re-verified against current source. The Decision, Rationale and Trade-offs are unchanged, and every POST on
+          <code>AuthControllerBase</code> and <code>OAuthControllerBase</code> is still <code>[NonIdempotent]</code>. What moved is the user-admin
+          declaration: <code>UsersAdminControllerBase</code> now declares its own POSTs, so the Revision (2026-10-07) item 2 and
+          the Revision (2026-10-21) consumer-override reading no longer hold, and the Revision (2026-10-28) statement
+          that the 2026-10-21 reading still holds is stale. The earlier sections are left as written.</p>
           <ol>
           <li><strong>The shared user-admin base declares its POSTs; consumers inherit them.</strong>
           <code>UsersAdminControllerBase</code> marks all three of its POSTs <code>[NonIdempotent]</code> with a justification:
           view-as
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/UsersAdminControllerBase.cs:159</code>,
-          <code>:161</code>), lock (<code>:213-214</code>) and unlock (<code>:245-246</code>). Neither consumer overrides them: the ADC
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/UsersAdminControllerBase.cs</code>), lock and unlock. Neither consumer overrides them: the ADC
           <code>UsersAdminController</code> is a sealed subclass whose remarks say the base declares the intent and
           nothing is overridden
-          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.API/Controllers/UsersAdminController.cs:19-21</code>,
-          <code>:27</code>), and the Store <code>AdminUsersController</code>
-          (<code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.API/Controllers/AdminUsersController.cs:35</code>)
+          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.API/Controllers/UsersAdminController.cs</code>), and the Store <code>AdminUsersController</code>
+          (<code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.API/Controllers/AdminUsersController.cs</code>)
           carries no <code>[HttpPost]</code> or <code>[NonIdempotent]</code> of its own. A new consumer of that base that does
           not override these actions passes without supplying a declaration: the gate reflects the
           derived type&#39;s public instance methods
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Cqrs/ArchitectureRules.Idempotency.cs:69</code>),
-          which for an inherited action is the base&#39;s own method carrying the marker (<code>:31-33</code>); the
-          <code>inherit: true</code> lookup (<code>:81</code>) matters only when a consumer overrides one.</li>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Cqrs/ArchitectureRules.Idempotency.cs</code>),
+          which for an inherited action is the base&#39;s own method carrying the marker; the
+          <code>inherit: true</code> lookup matters only when a consumer overrides one.</li>
           <li><strong><code>AuthControllerBase</code> has seven POSTs, not five.</strong> Besides login, register, refresh, revoke and
           the per-session revoke, <code>revoke/current</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:219-220</code>) and
-          <code>view-as/end</code> (<code>:370</code>, <code>[NonIdempotent]</code> at <code>:372</code>) are POSTs, and both are <code>[NonIdempotent]</code>, so
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs</code>) and
+          <code>view-as/end</code> (<code>[NonIdempotent]</code>) are POSTs, and both are <code>[NonIdempotent]</code>, so
           &quot;every POST on <code>AuthControllerBase</code> is <code>[NonIdempotent]</code>&quot; still holds.</li>
-          <li>Anchors re-verified against current source: in <code>AuthControllerBase.cs</code>, login <code>:75-76</code>, register
-          <code>:100-101</code>, refresh <code>:164-165</code>, revoke <code>:189-190</code> and the per-session revoke <code>:423-424</code>; the OAuth
-          exchange (still the only <code>[HttpPost]</code> on <code>OAuthControllerBase</code>) is at
-          <code>.../Controllers/OAuthControllerBase.cs:289-290</code>, with <code>complete</code> the <code>[HttpGet]</code> at <code>:204</code> and the
-          other <code>[HttpGet]</code> verbs at <code>:115</code>, <code>:125</code>, <code>:138</code>, <code>:154</code> and <code>:174</code>; the entity create POST is
-          still at <code>.../Controllers/AggregateRootEntityControllerBase.cs:75-76</code>, and the entity update PUT is
-          at <code>.../Controllers/CrudEntityControllerBase.cs:89-90</code>.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-03">Revision (2026-12-03)</h2>
           <p>MMCA.Common v1.331.0. The opt-in, the caller-scoped cache key, the lock and the fail-open posture are
@@ -648,42 +600,38 @@
           <ol>
           <li><strong>The stored record binds the concrete target (owner decision Q2 C).</strong> <code>IdempotencyRecord</code> gains a
           trailing <code>RequestTargetHash</code>, the lowercase hex SHA-256 of the path plus query string
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyRecord.cs:21-33</code>,
-          <code>IdempotencyFilter.cs:208-212</code>). A key reused against another resource behind the same route
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyRecord.cs</code>, <code>IdempotencyFilter.cs</code>). A key reused against another resource behind the same route
           template is answered with the existing 422 reuse <code>ProblemDetails</code> and counted as
-          <code>idempotency.conflict</code> with <code>kind=target_mismatch</code> (<code>IdempotencyFilter.cs:421-428</code>,
-          <code>IdempotencyMetrics.cs:29</code>). The hash is its own field, not mixed into the body hash, so a record
+          <code>idempotency.conflict</code> with <code>kind=target_mismatch</code> (<code>IdempotencyFilter.cs</code>, <code>IdempotencyMetrics.cs</code>). The hash is its own field, not mixed into the body hash, so a record
           stored before the field existed carries <code>null</code> and is matched on its body alone
-          (<code>IdempotencyFilter.cs:419-422</code>). That is stored-data tolerance, not a compatibility shim: it lets
+          (<code>IdempotencyFilter.cs</code>). That is stored-data tolerance, not a compatibility shim: it lets
           an offline-queue retry that spans the deploy replay instead of receiving a 422 the queue would treat
           as permanent, and such records age out within the <code>IdempotencySettings.CacheExpirationHours</code>
-          retention (24h default, <code>IdempotencyFilter.cs:83</code>).</li>
+          retention (24h default, <code>IdempotencyFilter.cs</code>).</li>
           <li><strong>The 30s lock lease is not renewed.</strong> <code>IdempotentAttribute</code> documents the bound
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotentAttribute.cs:15-18</code>): past
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotentAttribute.cs</code>): past
           30s an action is no longer exclusive, so a long-running idempotent action must either stay short or
           be naturally idempotent. Renewal was considered and not adopted.</li>
           <li><strong><code>AuthControllerBase</code> has an eighth POST.</strong> <code>session/end</code>, the anonymous token-only sign-out the
           Blazor web head calls from <code>DELETE /auth/session-cookie</code> (ADR-022), is <code>[NonIdempotent]</code>, because
           replaying a cached 204 would report a session as ended when the store was never touched
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:201-202</code>), so
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs</code>), so
           every POST on <code>AuthControllerBase</code> is still <code>[NonIdempotent]</code>.</li>
           </ol>
           <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
-          <p>Re-verified against current source. The opt-in, the caller-scoped cache key, the body and target
-          binding, the 30s lock lease with its 5s wait, the 24h default retention, the 409 for an in-flight
-          duplicate and the fail-open posture are unchanged; the anchors in the Decision and Trade-offs moved
-          and are re-pointed in place. The shared declaration inventory recorded in the earlier Revisions is
-          incomplete, and their anchors are stale. Those sections are left as written.</p>
+          <p>Re-verified against current source. The opt-in, the caller-scoped cache key, the body and target binding, the
+          30s lock lease with its 5s wait, the 24h default retention, the 409 for an in-flight duplicate and the
+          fail-open posture are unchanged. The shared declaration inventory recorded in the earlier Revisions is
+          incomplete. Those sections are left as written.</p>
           <ol>
           <li><strong>The shared <code>[Idempotent]</code> inventory is wider than the Revision (2026-10-07) lists.</strong> Besides
           forgot-password and reset-password, send-email-confirmation and confirm-email, the entity create
           POST and update PUT, the legal-acceptance POST and the <code>NotificationsController</code> POST, three more
           shared bases declare it: <code>MachineClientsControllerBase</code> on promote and revoke
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/MachineClients/MachineClientsControllerBase.cs:133-134</code>,
-          <code>:158-159</code>), <code>SignInLinkControllerBase</code> on the sign-in-link POST
-          (<code>.../Controllers/SignInLinks/SignInLinkControllerBase.cs:86-87</code>), and
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/MachineClients/MachineClientsControllerBase.cs</code>), <code>SignInLinkControllerBase</code> on the sign-in-link POST
+          (<code>.../Controllers/SignInLinks/SignInLinkControllerBase.cs</code>), and
           <code>WebhookSubscriptionsControllerBase</code> on disable and enable
-          (<code>.../Controllers/Webhooks/WebhookSubscriptionsControllerBase.cs:155-156</code>, <code>:176-177</code>).</li>
+          (<code>.../Controllers/Webhooks/WebhookSubscriptionsControllerBase.cs</code>).</li>
           <li><strong>The shared <code>[NonIdempotent]</code> declarations hold.</strong> Every POST on <code>AuthControllerBase</code> and the
           only POST on <code>OAuthControllerBase</code> is still <code>[NonIdempotent]</code>; <code>UsersAdminControllerBase</code> still
           declares its view-as, lock and unlock POSTs <code>[NonIdempotent]</code> itself, and neither the ADC
@@ -691,42 +639,16 @@
           <code>[NonIdempotent]</code> of its own; <code>UserAccountAuthControllerBase</code> still declares no POST. The earlier
           Revisions also leave out the other shared <code>[NonIdempotent]</code> POSTs, each of which returns a
           secret, a token pair or a single-use challenge: <code>MachineClientsControllerBase</code> create and rotate
-          (<code>.../Controllers/MachineClients/MachineClientsControllerBase.cs:75</code>, <code>:106</code>), the
-          <code>MachineTokenControllerBase</code> token POST (<code>.../Controllers/MachineClients/MachineTokenControllerBase.cs:46</code>),
-          four <code>PasskeysControllerBase</code> POSTs (<code>.../Controllers/Passkeys/PasskeysControllerBase.cs:63</code>,
-          <code>:111</code>, <code>:230</code>, <code>:255</code>), the <code>SignInLinkControllerBase</code> redeem POST
-          (<code>.../Controllers/SignInLinks/SignInLinkControllerBase.cs:115</code>), four <code>TwoFactorControllerBase</code>
-          POSTs (<code>.../Controllers/TwoFactor/TwoFactorControllerBase.cs:121</code>, <code>:152</code>, <code>:192</code>, <code>:221</code>) and
+          (<code>.../Controllers/MachineClients/MachineClientsControllerBase.cs</code>), the
+          <code>MachineTokenControllerBase</code> token POST (<code>.../Controllers/MachineClients/MachineTokenControllerBase.cs</code>),
+          four <code>PasskeysControllerBase</code> POSTs (<code>.../Controllers/Passkeys/PasskeysControllerBase.cs</code>), the <code>SignInLinkControllerBase</code> redeem POST
+          (<code>.../Controllers/SignInLinks/SignInLinkControllerBase.cs</code>), four <code>TwoFactorControllerBase</code>
+          POSTs (<code>.../Controllers/TwoFactor/TwoFactorControllerBase.cs</code>) and
           <code>WebhookSubscriptionsControllerBase</code> create and rotate-secret
-          (<code>.../Controllers/Webhooks/WebhookSubscriptionsControllerBase.cs:80</code>, <code>:135</code>). So
+          (<code>.../Controllers/Webhooks/WebhookSubscriptionsControllerBase.cs</code>). So
           <code>SignInLinkControllerBase</code>, <code>MachineClientsControllerBase</code> and
           <code>WebhookSubscriptionsControllerBase</code> each declare both ways within one base.</li>
-          <li>Anchors re-verified against current source: in <code>IdempotencyFilter.cs</code> the 24h default is at
-          <code>:84</code> (applied at <code>:497</code>), the lock time-to-live and wait at <code>:101</code> and <code>:108</code>, the buffering
-          guard at <code>:125-126</code>, the no-key <code>next()</code> at <code>:135-140</code>, <code>ReadIdempotencyKey</code> blank-to-null at
-          <code>:175</code>, the lock fault at <code>:273-279</code>, the lock-wait 409 path at <code>:281-290</code>, the 422 titles at
-          <code>:346</code> and <code>:364</code>, the cache read fault at <code>:402-407</code>, the body and target checks at <code>:412-418</code>
-          and <code>:422-429</code> (null-tolerant for old records at <code>:420-422</code>), the replay headers at <code>:434-442</code>,
-          the store fault at <code>:503-507</code>, <code>ResolveLocation</code> at <code>:563-584</code> and the anonymous subject at
-          <code>:602-603</code>; <code>idempotency.degraded</code> is at <code>IdempotencyMetrics.cs:52</code> with <code>RecordDegraded</code> at
-          <code>:74</code>, and the conflict kinds remain at <code>:24</code> and <code>:29</code>; the record&#39;s <code>Location</code> and <code>ETag</code> are
-          at <code>IdempotencyRecord.cs:31-32</code>; <code>FindUserIdValue</code> is at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:27-29</code>. In
-          <code>.../Controllers/AuthControllerBase.cs</code>, login <code>:76-77</code>, register <code>:101-102</code>, refresh
-          <code>:165-166</code>, <code>session/end</code> <code>:202-203</code>, revoke <code>:224-225</code>, <code>revoke/current</code> <code>:254-255</code>,
-          <code>view-as/end</code> <code>:405-407</code> and the per-session revoke <code>:458-459</code>; the OAuth exchange is at
-          <code>.../Controllers/OAuthControllerBase.cs:313-314</code>; in
-          <code>.../Controllers/Administration/UsersAdminControllerBase.cs</code>, view-as <code>:160</code> (<code>[NonIdempotent]</code>
-          at <code>:162</code>), lock <code>:224-225</code> and unlock <code>:257-258</code>; the <code>UserAccountAuthControllerBase</code> PUTs are
-          at <code>.../Controllers/UserAccountAuthControllerBase.cs:85</code> and <code>:111</code>; forgot-password and
-          reset-password at <code>.../Controllers/PasswordResetAuthControllerBase.cs:80-81</code> and <code>:104-105</code>;
-          send-email-confirmation and confirm-email at
-          <code>.../Controllers/EmailConfirmationControllerBase.cs:85-86</code> and <code>:113-114</code>; the entity create
-          POST at <code>.../Controllers/AggregateRootEntityControllerBase.cs:75-76</code>, the entity update PUT at
-          <code>.../Controllers/CrudEntityControllerBase.cs:89-90</code>, the legal-acceptance POST at
-          <code>.../Controllers/Legal/LegalAcceptanceControllerBase.cs:93-94</code> and the <code>NotificationsController</code>
-          POST at <code>.../Controllers/Notifications/NotificationsController.cs:43-44</code>. The passthrough tests
-          remain at <code>IdempotencyFilterPassthroughTests.cs:46</code>, <code>:68</code> and <code>:85</code>.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-23">Revision (2026-12-23)</h2>
           <p>The decision is unchanged: a lock or cache outage removes the guard, not the endpoint. What changes is how
@@ -739,18 +661,18 @@
           nothing. That 409 looked like every other conflict, so a client had to treat it as final, and the offline
           write queue dropped a write it should have kept.</p>
           <p><code>IdempotentRequestInFlight</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Http/IdempotentRequestInFlight.cs:25-59</code>) is now the wire
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Http/IdempotentRequestInFlight.cs</code>) is now the wire
           contract for it: the Problem Details <code>errors</code> array carries the code <code>Idempotency.RequestInFlight</code>, and the
           response carries the header <code>X-Idempotency-Status: in-flight</code> for a retry rule that does not read the body
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyFilter.Refusals.cs:19-34</code>). The
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyFilter.Refusals.cs</code>). The
           status, title and detail are the same as before.</p>
           <p>What a client does now: on this 409 it sends the same request again under the same <code>Idempotency-Key</code>, and
           gets the first attempt&#39;s response or, when that attempt failed, runs the write. Every other 409 is final.
           Common&#39;s own clients follow the rule. The retry policy of <code>AuthenticatedServiceBase</code> resends the request
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/AuthenticatedServiceBase.cs:300-301</code>), and
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/AuthenticatedServiceBase.cs</code>), and
           the offline queue keeps the write for its next pass (<a href="144-offline-writes-and-delta-reads.html">ADR-144</a>).</p>
-          <p>The filter&#39;s three refusal answers moved to <code>IdempotencyFilter.Refusals.cs</code>; the anchors in the Decision
-          are re-pointed.</p>
+          <p>The filter&#39;s three refusal answers moved to <code>IdempotencyFilter.Refusals.cs</code>; the citations in the Decision are
+          updated.</p>
           <h2 id="related">Related</h2>
           <p>ADR-003 (handler idempotency for outbox/event consumers, a distinct concern), ADR-013 (Result is the
           response the filter caches/replays), ADR-014 (the filter keeps the handler thin), ADR-009 (the resilience

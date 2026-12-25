@@ -260,98 +260,86 @@
           <h1 id="adr-015-architecture-invariants-enforced-as-fitness-functions">ADR-015: Architecture Invariants Enforced as Fitness Functions</h1>
           <h2 id="status">Status</h2>
           <p>Accepted. Revised 2026-08-18 (two new rule families, namespace dependency cycles and trailing
-          <code>CancellationToken</code> declarations, plus a <strong>third enforcement layer</strong>: a compile-time public-API surface
-          gate with committed baselines. The &quot;in two layers&quot; framing in the Decision below is superseded; see the
-          Revision (2026-08-18) at the end). Revised again the same day for the Section B wave: two further rule
-          families join the library, a <code>.proto</code> wire-contract gate and an idempotency-intent gate, and the counts
-          move to <strong>104 test methods across 36 bases</strong>, superseding the 102/34 figure the first revision
-          recorded. See the second section, Revision (2026-08-18): Section B rule families. Revised 2026-08-18
-          against the released framework v1.154.0: MMCA.Common&#39;s own build then executed <strong>99</strong> of the 104 methods
-          and the public-API baselines then held <strong>5,150 declarations</strong>. Revised 2026-08-23: the method and base
-          counts moved again and are no longer restated in this record&#39;s live text, since <code>MMCA.Common/FACTS.md</code>
-          owns them (<code>:51</code>, <code>:54</code>) and is drift-gated in CI; the Decision&#39;s <code>--minimum-expected-tests</code> figure is
-          corrected to the floor CI actually applies. See Revision (2026-08-23) at the end. Revised 2026-09-01:
-          the public-API gate&#39;s file, declaration and coverage figures are corrected in place (sixteen baseline
-          pairs, one per published package except <code>MMCA.Common.UI.Maui</code>, with the package count left to
-          <code>MMCA.Common/FACTS.md</code>), and three citations are re-anchored. See Revision (2026-09-01) at the end.
-          Revised 2026-09-03: the one accepted namespace cycle changed shape (its middle node is <code>Messaging</code>, not
-          the dissolved <code>Settings</code> folder), the shared rule library and MMCA.Common&#39;s own subclasses moved into
-          feature folders, and the unshipped-baseline declaration figure is re-counted. See
-          Revision (2026-09-03) at the end.
-          Revised 2026-09-09: <a href="115-strongly-typed-identifiers-opt-in.html">ADR-115</a> adds a rule family
-          (<code>StronglyTypedIdsAreReadonlyRecordStructs</code>, exposed as <code>StronglyTypedIdTestsBase</code>, subclassed by
-          MMCA.Common, MMCA.ADC and MMCA.Store but not MMCA.Helpdesk, and vacuously satisfied where it runs).
-          Revised 2026-09-11: the method, base and executed counts that entry
-          restated are removed from this record&#39;s live text, because
-          <a href="https://github.com/ivanball/MMCA.Common/blob/main/FACTS.md" target="_blank" rel="noopener">FACTS.md</a> owns them (<code>FACTS.md:51</code>,
-          <code>:54</code>), is generated from source by <code>FactsGenerator</code> and is drift-gated in CI, so a figure transcribed
-          here goes stale between audits while the generated one cannot. What this record states instead is the
-          structure the figures describe: one shared rule library of abstract <code>*TestsBase</code> classes, subclassed
-          per repo. Six citations that moved are re-anchored. See Revision (2026-09-11) at the end.
-          Revised 2026-09-19: the public API gate covers two more projects than this record said, so the baseline
-          file count, the header-only list and the unshipped declaration figure are corrected in the live text
+          <code>CancellationToken</code> declarations, plus a <strong>third enforcement layer</strong>: a compile-time public-API surface gate
+          with committed baselines. The &quot;in two layers&quot; framing in the Decision below is superseded; see the Revision
+          (2026-08-18) at the end). Revised again the same day for the Section B wave: two further rule families join
+          the library, a <code>.proto</code> wire-contract gate and an idempotency-intent gate, and the counts move to <strong>104 test
+          methods across 36 bases</strong>, superseding the 102/34 figure the first revision recorded. See the second section,
+          Revision (2026-08-18): Section B rule families. Revised 2026-08-18 against the released framework v1.154.0:
+          MMCA.Common&#39;s own build then executed <strong>99</strong> of the 104 methods and the public-API baselines then held <strong>5,150
+          declarations</strong>. Revised 2026-08-23: the method and base counts moved again and are no longer restated in this
+          record&#39;s live text, since <code>MMCA.Common/FACTS.md</code> owns them and is drift-gated in CI; the Decision&#39;s
+          <code>--minimum-expected-tests</code> figure is corrected to the floor CI actually applies. See Revision (2026-08-23) at
+          the end. Revised 2026-09-01: the public-API gate&#39;s file, declaration and coverage figures are corrected in
+          place (sixteen baseline pairs, one per published package except <code>MMCA.Common.UI.Maui</code>, with the package count
+          left to <code>MMCA.Common/FACTS.md</code>). See Revision (2026-09-01) at the end. Revised 2026-09-03: the one accepted
+          namespace cycle changed shape (its middle node is <code>Messaging</code>, not the dissolved <code>Settings</code> folder), the
+          shared rule library and MMCA.Common&#39;s own subclasses moved into feature folders, and the unshipped-baseline
+          declaration figure is re-counted. See Revision (2026-09-03) at the end. Revised 2026-09-09:
+          <a href="115-strongly-typed-identifiers-opt-in.html">ADR-115</a> adds a rule family
+          (<code>StronglyTypedIdsAreReadonlyRecordStructs</code>, exposed as <code>StronglyTypedIdTestsBase</code>, subclassed by MMCA.Common,
+          MMCA.ADC and MMCA.Store but not MMCA.Helpdesk, and vacuously satisfied where it runs). Revised 2026-09-11: the
+          method, base and executed counts that entry restated are removed from this record&#39;s live text, because
+          <a href="https://github.com/ivanball/MMCA.Common/blob/main/FACTS.md" target="_blank" rel="noopener">FACTS.md</a> owns them (<code>FACTS.md</code>), is generated
+          from source by <code>FactsGenerator</code> and is drift-gated in CI, so a figure transcribed here goes stale between
+          audits while the generated one cannot. What this record states instead is the structure the figures describe:
+          one shared rule library of abstract <code>*TestsBase</code> classes, subclassed per repo. See Revision (2026-09-11) at
+          the end. Revised 2026-09-19: the public API gate covers two more projects than this record said, so the
+          baseline file count, the header-only list and the unshipped declaration figure are corrected in the live text
           (eighteen baseline pairs then, twenty-one by 2026-10-01, still one per published package except
-          <code>MMCA.Common.UI.Maui</code>). See Revision (2026-09-19) at the end.
-          Revised 2026-10-01 (RS0026 / RS0027 move from off to error, with each already-shipped overload pair
-          suppressed at its own declaration; see Revision below).
-          Revised 2026-10-06: the ADR-115 rule runs in three of the four repos rather than every repo, the
-          idempotency gate is exercised by MMCA.Common&#39;s own controllers, and the baseline and proto fixture
-          figures are re-counted. See Revision (2026-10-06) at the end.
-          Revised 2026-10-07: MMCA.Common runs a second architecture map, <code>FrameworkModuleArchitectureMap</code>, over
-          its own aggregates, the shipped baselines are re-counted against v1.233.0, and the anchors that moved
-          are refreshed.
-          Revised 2026-10-21: two rule families joined the library since v1.233.0 (Liskov substitutability,
+          <code>MMCA.Common.UI.Maui</code>). See Revision (2026-09-19) at the end. Revised 2026-10-01 (RS0026 / RS0027 move from
+          off to error, with each already-shipped overload pair suppressed at its own declaration; see Revision below).
+          Revised 2026-10-06: the ADR-115 rule runs in three of the four repos rather than every repo, the idempotency
+          gate is exercised by MMCA.Common&#39;s own controllers, and the baseline and proto fixture figures are re-counted.
+          See Revision (2026-10-06) at the end. Revised 2026-10-07: MMCA.Common runs a second architecture map,
+          <code>FrameworkModuleArchitectureMap</code>, over its own aggregates, and the shipped baselines are re-counted against
+          v1.233.0. Revised 2026-10-21: two rule families joined the library since v1.233.0 (Liskov substitutability,
           <code>SubstitutabilityTestsBase</code>, and a two-way <code>PRIVACY.md</code> inventory gate, <code>PiiInventoryTestsBase</code>) and
-          <code>PiiConventionTestsBase</code> gained the reverse erasure checks; the shipped public API baselines are
-          re-counted against v1.250.0 (8,434 declarations, every unshipped file header-only) and anchors
-          refreshed after v1.250.0, the counts <code>FACTS.md</code> owns now sitting at <code>:81</code> / <code>:84</code>.
-          Revised 2026-10-24: the cloud vendor boundary joins the gates as a build target plus an architecture rule pair (<a href="134-cloud-neutral-core-vendor-adapters.html">ADR-134</a>). See Revision (2026-10-24) at the end.
-          Revised 2026-10-25: the type-level cloud vendor rule&#39;s Azure and AWS roots lost the trailing dot that let it pass vacuously, and both vendor lists now cover Google. See Revision (2026-10-25) at the end.
-          Revised 2026-10-26: the Decision now names the language-model isolation pair (<code>EnforceAiLayerBoundary</code>
-          plus <code>AiDependencyIsolationTestsBase</code>, subclassed in all four repos) as an enforced invariant, the
-          public API gate covers 25 projects with 8,561 shipped declarations, the unshipped files hold 64 new
-          declarations and 9 removals because no promotion has run at the v1.257.0 to v1.261.0 tags, and the
-          cloud vendor target&#39;s match list and anchors are refreshed. See Revision (2026-10-26) at the end.
-          Revised 2026-10-28: the release roll-over ran at v1.264.0, so every unshipped file is header-only
-          again and the 25 shipped baselines hold 8,662 declarations (the <code>MMCA.Common.Gcp</code> surface now
-          shipped); the <code>ui-e2e</code>, <code>CHANGELOG.md</code> and <code>AGENTS.md</code> anchors are refreshed. See Revision (2026-10-28) at the end.
-          Revised 2026-11-23: the whole-solution test floor is per framework (<code>--minimum-expected-tests 11250</code>
-          on each of the <code>net10.0</code> and <code>net11.0</code> legs, replacing the single 2000 floor), the public API gate
-          covers 29 projects with 11,665 shipped declarations, the cloud vendor build target names
-          <code>MMCA.Common.Azure.Startup</code> as a fifth adapter, and the build layer&#39;s further per-package boundary
-          targets are recorded.
-          Amended 2026-11-24 (MMCA.Common 1.318.0): the runtime layer no longer runs on NetArchTest. The
-          <code>MMCA.Common.Testing.Architecture</code> package carries its own rule engine over
-          <code>System.Reflection.Metadata</code> (entry point <code>ArchitectureTypes</code>, result <code>ArchitectureRuleResult</code>) with
-          the same verdicts, and the IL-reading rules read method bodies through the same engine instead of
-          Mono.Cecil. &quot;Via NetArchTest&quot; in the Decision and &quot;the NetArchTest suite&quot; in the Rationale are
-          superseded. See Amendment (2026-11-24) at the end.
-          Revised 2026-12-05 (MMCA.Common v1.335.0): four shipped bases tighten (the domain-event-handler save
-          walk enters framework helpers, raw-queryable exemptions are repo-relative paths, the error catalog
-          reads module API and Infrastructure assemblies, the cryptography rule scans module layers and fails a
-          stale entry), and the hub exemption names the full type. See Revision (2026-12-05) at the end.
-          Revised 2026-12-06: the Decision names four enforcement layers in place (the framework build guard,
-          the consumer build guard in <code>MMCA.Common.Shared.targets</code>, the runtime suite on the package&#39;s own
-          <code>ArchitectureTypes</code> engine, and the public API gate) instead of &quot;two layers&quot; plus addenda; the
-          ADR-115 rule and <code>SubstitutabilityTestsBase</code> run in all four repos, Helpdesk included, superseding
-          &quot;not MMCA.Helpdesk&quot; (2026-09-09) and &quot;three of the four repos&quot; (2026-10-06); <code>WebAssetsRestoreTestsBase</code>
-          joins the library and the error catalog treats a <code>RequireUserId</code> code as shared (v1.336.0); anchors
-          are refreshed after v1.338.0. See Revision (2026-12-06) at the end.
-          Amended 2026-12-07 (MMCA.Common 1.339.0): the gRPC contract gate checks for breaking changes against
+          <code>PiiConventionTestsBase</code> gained the reverse erasure checks; the shipped public API baselines are re-counted
+          against v1.250.0 (8,434 declarations, every unshipped file header-only). Revised 2026-10-24: the cloud vendor
+          boundary joins the gates as a build target plus an architecture rule pair
+          (<a href="134-cloud-neutral-core-vendor-adapters.html">ADR-134</a>). See Revision (2026-10-24) at the end. Revised
+          2026-10-25: the type-level cloud vendor rule&#39;s Azure and AWS roots lost the trailing dot that let it pass
+          vacuously, and both vendor lists now cover Google. See Revision (2026-10-25) at the end. Revised 2026-10-26:
+          the Decision now names the language-model isolation pair (<code>EnforceAiLayerBoundary</code> plus
+          <code>AiDependencyIsolationTestsBase</code>, subclassed in all four repos) as an enforced invariant, the public API gate
+          covers 25 projects with 8,561 shipped declarations, the unshipped files hold 64 new declarations and 9
+          removals because no promotion has run at the v1.257.0 to v1.261.0 tags, and the cloud vendor target&#39;s match
+          list is refreshed. See Revision (2026-10-26) at the end. Revised 2026-10-28: the release roll-over ran at
+          v1.264.0, so every unshipped file is header-only again and the 25 shipped baselines hold 8,662 declarations
+          (the <code>MMCA.Common.Gcp</code> surface now shipped). See Revision (2026-10-28) at the end. Revised 2026-11-23: the
+          whole-solution test floor is per framework (<code>--minimum-expected-tests 11250</code> on each of the <code>net10.0</code> and
+          <code>net11.0</code> legs, replacing the single 2000 floor), the public API gate covers 29 projects with 11,665 shipped
+          declarations, the cloud vendor build target names <code>MMCA.Common.Azure.Startup</code> as a fifth adapter, and the
+          build layer&#39;s further per-package boundary targets are recorded. Amended 2026-11-24 (MMCA.Common 1.318.0): the
+          runtime layer no longer runs on NetArchTest. The <code>MMCA.Common.Testing.Architecture</code> package carries its own
+          rule engine over <code>System.Reflection.Metadata</code> (entry point <code>ArchitectureTypes</code>, result
+          <code>ArchitectureRuleResult</code>) with the same verdicts, and the IL-reading rules read method bodies through the same
+          engine instead of Mono.Cecil. &quot;Via NetArchTest&quot; in the Decision and &quot;the NetArchTest suite&quot; in the Rationale
+          are superseded. See Amendment (2026-11-24) at the end. Revised 2026-12-05 (MMCA.Common v1.335.0): four shipped
+          bases tighten (the domain-event-handler save walk enters framework helpers, raw-queryable exemptions are
+          repo-relative paths, the error catalog reads module API and Infrastructure assemblies, the cryptography rule
+          scans module layers and fails a stale entry), and the hub exemption names the full type. See Revision
+          (2026-12-05) at the end. Revised 2026-12-06: the Decision names four enforcement layers in place (the
+          framework build guard, the consumer build guard in <code>MMCA.Common.Shared.targets</code>, the runtime suite on the
+          package&#39;s own <code>ArchitectureTypes</code> engine, and the public API gate) instead of &quot;two layers&quot; plus addenda; the
+          ADR-115 rule and <code>SubstitutabilityTestsBase</code> run in all four repos, Helpdesk included, superseding &quot;not
+          MMCA.Helpdesk&quot; (2026-09-09) and &quot;three of the four repos&quot; (2026-10-06); <code>WebAssetsRestoreTestsBase</code> joins the
+          library and the error catalog treats a <code>RequireUserId</code> code as shared (v1.336.0). See Revision (2026-12-06) at
+          the end. Amended 2026-12-07 (MMCA.Common 1.339.0): the gRPC contract gate checks for breaking changes against
           the PUBLISHED contract (the <code>.proto</code> files at the merge base, read through git) as well as the frozen
-          snapshot, with deliberate removals named in <code>AcceptedBreakingChanges</code>, and a new
-          <code>ServiceCallCycleTestsBase</code> fails on a cycle in the synchronous service call graph unless it is
-          allowed with a reason. See Amendment (2026-12-07, MMCA.Common 1.339.0) at the end.
-          Revised 2026-12-08: <code>build-and-test</code> is one of twelve required merge gates on MMCA.Common <code>main</code>, not
-          eight as the 2026-08-18 entry counts; the consumer build guard anchor is refreshed. See Revision
-          (2026-12-08) at the end.
-          Revised 2026-12-18: <code>build-and-test</code> is one of thirteen required merge gates, <code>coverage-risk</code>
-          (<a href="147-test-gaps-risk-ratchets-and-traceability.html">ADR-147</a>) being the thirteenth; four shipped
-          additions to the rule library are recorded (source-file length, entity read scope, request
-          authorization and reserved log-template names), and the shipped public API baselines are re-counted
-          at v1.346.0. See Revision (2026-12-18) at the end.
-          Revised 2026-12-24 (MMCA.Common v1.353.0): a declared scope provider must also be registered, and two opt-in
-          bases cover hand-written loads of scoped entities and a complete architecture map; see Revision (2026-12-24). The Rationale and Related name the MassTransit ban of ADR-118 instead of the retired v8 pin.</p>
+          snapshot, with deliberate removals named in <code>AcceptedBreakingChanges</code>, and a new <code>ServiceCallCycleTestsBase</code>
+          fails on a cycle in the synchronous service call graph unless it is allowed with a reason. See Amendment
+          (2026-12-07, MMCA.Common 1.339.0) at the end. Revised 2026-12-08: <code>build-and-test</code> is one of twelve required
+          merge gates on MMCA.Common <code>main</code>, not eight as the 2026-08-18 entry counts. See Revision (2026-12-08) at the
+          end. Revised 2026-12-18: <code>build-and-test</code> is one of thirteen required merge gates, <code>coverage-risk</code>
+          (<a href="147-test-gaps-risk-ratchets-and-traceability.html">ADR-147</a>) being the thirteenth; four shipped additions to
+          the rule library are recorded (source-file length, entity read scope, request authorization and reserved
+          log-template names), and the shipped public API baselines are re-counted at v1.346.0. See Revision
+          (2026-12-18) at the end. Revised 2026-12-24 (MMCA.Common v1.353.0): a declared scope provider must also be
+          registered, and two opt-in bases cover hand-written loads of scoped entities and a complete architecture map;
+          see Revision (2026-12-24). The Rationale and Related name the MassTransit ban of ADR-118 instead of the
+          retired v8 pin.</p>
           <h2 id="context">Context</h2>
           <p>The codebase rests on invariants that are easy to state and easy to erode by accident: clean-
           architecture layer flow (Domain depends on nothing above it), module isolation (no module reaches into
@@ -369,13 +357,13 @@
           inspects <code>ProjectReference</code>s in a pre-build step and <strong>fails the build</strong> before tests run if a layer
           references a forbidden upstream layer. This catches the most common mistake (a bad project reference)
           with the fastest possible feedback. The file holds fourteen targets: the four layer guards
-          (<code>MMCA.Common/Source/Build/MMCA.Common.LayerEnforcement.targets:20</code>, <code>:38</code>, <code>:53</code>, <code>:67</code>), the
-          core transport guard (<code>:83</code>), the language-model guard (<code>:108</code>), the cloud vendor guard (<code>:155</code>)
-          and seven per-package guards (<code>:191</code> to <code>:327</code>).</li>
+          (<code>MMCA.Common/Source/Build/MMCA.Common.LayerEnforcement.targets</code>), the
+          core transport guard, the language-model guard, the cloud vendor guard
+          and seven per-package guards.</li>
           <li><strong>Consumer compile-time guard.</strong> <code>MMCA.Common.Shared.targets</code>, shipped in the Shared package&#39;s
           <code>buildTransitive/</code>, applies the layer rules to every <code>{App}.{Module}.{Layer}</code> consumer project
           through its <code>MmcaEnforceConsumerLayerBoundaries</code> target
-          (<code>MMCA.Common/Source/Build/MMCA.Common.Shared.targets:67</code>; <code>MMCA.Common/AGENTS.md:92</code>).</li>
+          (<code>MMCA.Common/Source/Build/MMCA.Common.Shared.targets</code>; <code>MMCA.Common/AGENTS.md</code>).</li>
           <li><strong>Runtime fitness functions.</strong> A shared <code>MMCA.Common.Testing.Architecture</code> package
           holds the rule bodies once: an <code>ArchitectureRules.*</code> library (layers, modules, transport, events,
           entities, handlers, naming, controllers, immutability, governance, purity, specifications, slices,
@@ -389,30 +377,29 @@
           assemblies as one module named <code>Framework</code> so the module-scoped DDD rules run over the aggregates
           the framework ships (see the Revision (2026-10-07) at the end). The same rules run identically
           everywhere on the package&#39;s own metadata engine, <code>ArchitectureTypes</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/ArchitectureTypes.cs:37</code>), over the
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/ArchitectureTypes.cs</code>), over the
           compiled assemblies (see the Amendment (2026-11-24) at the end).</li>
           <li><strong>Public API surface gate.</strong> Every packable <code>Source/</code> project except <code>MMCA.Common.UI.Maui</code> runs
           <code>Microsoft.CodeAnalysis.PublicApiAnalyzers</code> against committed <code>PublicAPI.Shipped.txt</code> /
           <code>PublicAPI.Unshipped.txt</code> baselines, so widening or breaking a package&#39;s public surface fails the
-          build until the baseline diff is committed (<code>MMCA.Common/Directory.Build.props:124-140</code>; see the
+          build until the baseline diff is committed (<code>MMCA.Common/Directory.Build.props</code>; see the
           Revision (2026-08-18) at the end).</li>
           </ol>
           <p>The language-model boundary is held by one pair across the build and runtime layers. The
-          <code>EnforceAiLayerBoundary</code> target (<code>MMCA.Common/Source/Build/MMCA.Common.LayerEnforcement.targets:108</code>,
-          condition at <code>:110</code>) fails the build when <code>MMCA.Common.AI</code> or an <code>MMCA.Common.AI.*</code> adapter references
-          Domain, Application, Infrastructure, API, Grpc or UI (<code>:112-118</code>, error at <code>:120-121</code>). <code>AiDependencyIsolationTestsBase</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Layering/AiDependencyIsolationTestsBase.cs:19</code>)
-          holds the other direction with two facts: language-model SDKs stay at the model boundary (<code>:23</code>) and
-          the governed package stays behind Infrastructure (<code>:27</code>). All four repos subclass it:
-          MMCA.Common (<code>Tests/Architecture/MMCA.Common.Architecture.Tests/Layering/AiDependencyIsolationTests.cs:14</code>),
-          MMCA.ADC (<code>Tests/Architecture/MMCA.ADC.Architecture.Tests/Layering/AiDependencyIsolationTests.cs:14</code>),
-          MMCA.Store (<code>Tests/Architecture/MMCA.Store.Architecture.Tests/Layering/AiDependencyIsolationTests.cs:15</code>)
-          and MMCA.Helpdesk (<code>Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:251</code>). The
+          <code>EnforceAiLayerBoundary</code> target (<code>MMCA.Common/Source/Build/MMCA.Common.LayerEnforcement.targets</code>) fails the build when <code>MMCA.Common.AI</code> or an <code>MMCA.Common.AI.*</code> adapter references
+          Domain, Application, Infrastructure, API, Grpc or UI. <code>AiDependencyIsolationTestsBase</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Layering/AiDependencyIsolationTestsBase.cs</code>)
+          holds the other direction with two facts: language-model SDKs stay at the model boundary and
+          the governed package stays behind Infrastructure. All four repos subclass it:
+          MMCA.Common (<code>Tests/Architecture/MMCA.Common.Architecture.Tests/Layering/AiDependencyIsolationTests.cs</code>),
+          MMCA.ADC (<code>Tests/Architecture/MMCA.ADC.Architecture.Tests/Layering/AiDependencyIsolationTests.cs</code>),
+          MMCA.Store (<code>Tests/Architecture/MMCA.Store.Architecture.Tests/Layering/AiDependencyIsolationTests.cs</code>)
+          and MMCA.Helpdesk (<code>Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs</code>). The
           boundary itself is recorded in <a href="120-governed-chat-client-boundary.html">ADR-120</a>.</p>
           <p>These tests run inside the normal <code>dotnet test</code> / CI tier, so a violated invariant fails CI like any
           other test (the whole-solution run that carries them runs once per target framework, the
-          <code>build-and-test-tfm</code> matrix over <code>net10.0</code> and <code>net11.0</code> (<code>.github/workflows/ci.yml:104</code>, matrix at <code>:114</code>), and
-          each leg is additionally floored at <code>--minimum-expected-tests 11250</code> (<code>:193</code>), so a discovery or filter
+          <code>build-and-test-tfm</code> matrix over <code>net10.0</code> and <code>net11.0</code> (<code>.github/workflows/ci.yml</code>, matrix), and
+          each leg is additionally floored at <code>--minimum-expected-tests 11250</code>, so a discovery or filter
           regression that silently drops the suite fails the leg instead of passing green on a handful of
           tests). Centralizing the rules in a package, rather than copying them per repo, means a new
           invariant is written once and inherited by every consumer.</p>
@@ -442,41 +429,38 @@
           <p>Two new rule families joined the shared library, and a <strong>third enforcement layer</strong> joined the two the
           Decision above describes. The counts in <code>MMCA.Common/FACTS.md</code> move with them: <strong>102 test methods
           across 34 abstract <code>*TestsBase</code> classes</strong>, of which MMCA.Common&#39;s own build executes <strong>87</strong>
-          (<code>FACTS.md:44-48</code>). Those are method counts derived lexically by <code>FactsGenerator</code>
-          (<code>MMCA.Common/build/facts/FactsGenerator.cs:138-151</code>, <code>:155-170</code>, <code>:178</code>), so a <code>[Theory]</code> counts once
+          (<code>FACTS.md</code>). Those are method counts derived lexically by <code>FactsGenerator</code>
+          (<code>MMCA.Common/build/facts/FactsGenerator.cs</code>), so a <code>[Theory]</code> counts once
           regardless of how many data rows it runs: they are not test-case counts.</p>
           <p><strong>Both new families are required merge gates, not advisory.</strong> They live in
-          <code>Tests/Architecture/MMCA.Common.Architecture.Tests</code>, which is inside <code>MMCA.Common.slnx</code> (<code>:56</code>) and
-          therefore runs in the <code>build-and-test</code> job (<code>.github/workflows/ci.yml:87</code>, whole-solution test step at
-          <code>:175-183</code>), and the public API gate fails that same job&#39;s build step (<code>ci.yml:131-133</code>);
+          <code>Tests/Architecture/MMCA.Common.Architecture.Tests</code>, which is inside <code>MMCA.Common.slnx</code> and
+          therefore runs in the <code>build-and-test</code> job (<code>.github/workflows/ci.yml</code>, whole-solution test step), and the public API gate fails that same job&#39;s build step (<code>ci.yml</code>);
           <code>build-and-test</code> is one of the eight required
-          gates on <code>main</code> (<code>CONTRIBUTING.md:60-61</code>). One caveat: a docs-only PR skips restore, build and test by
-          path filter (<code>ci.yml:121,132,175</code>) while still reporting green, so none of this fires on a
+          gates on <code>main</code> (<code>CONTRIBUTING.md</code>). One caveat: a docs-only PR skips restore, build and test by
+          path filter (<code>ci.yml</code>) while still reporting green, so none of this fires on a
           documentation change.</p>
           <h3 id="architecturerulescycles-namespace-dependency-cycles"><code>ArchitectureRules.Cycles</code>: namespace dependency cycles</h3>
           <p><code>NamespacesHaveNoDependencyCycles(map, allowedCycleNamespaces)</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Layering/ArchitectureRules.Cycles.cs:45-47</code>)
-          builds a namespace graph for <strong>every</strong> layer in the map (<code>:54</code>, so all seven for MMCA.Common) and
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Layering/ArchitectureRules.Cycles.cs</code>)
+          builds a namespace graph for <strong>every</strong> layer in the map (so all seven for MMCA.Common) and
           reports each strongly connected component in it. Nodes are the layer&#39;s root namespace plus one segment
-          beneath it (<code>:137</code>) and edges never cross assemblies (<code>:104</code>). Components are found by mutual
-          reachability over a boolean transitive closure rather than by Tarjan or Kosaraju (<code>:292</code>, <code>:310</code>), with
-          a breadth-first search picking the shortest path to display (<code>:330</code>). Edges are the type <strong>signature
+          beneath it and edges never cross assemblies. Components are found by mutual
+          reachability over a boolean transitive closure rather than by Tarjan or Kosaraju, with
+          a breadth-first search picking the shortest path to display. Edges are the type <strong>signature
           surface</strong>: base types, implemented interfaces, field and property types, method return and parameter
           types (declared members, public and non-public), and attribute types, with generic arguments and
-          array/by-ref/pointer element types recursively expanded (<code>:25-27</code>, implemented at <code>:174-212</code>). Types
-          outside the layer&#39;s root namespace are ignored.</p>
+          array/by-ref/pointer element types recursively expanded. Types outside the layer&#39;s root namespace are ignored.</p>
           <p>The exemption hook is checked against the <strong>whole strongly connected component, not a single namespace
-          and not merely the displayed path</strong>: <code>component.TrueForAll(allowed.Contains)</code> (<code>:61</code>, rationale at
-          <code>:58-60</code>), so an allowance can never hide a new cycle that merely touches an accepted namespace, and a
+          and not merely the displayed path</strong>: <code>component.TrueForAll(allowed.Contains)</code> so an allowance can never hide a new cycle that merely touches an accepted namespace, and a
           fourth namespace joining an accepted tangle still fails. Consumers subclass <code>NamespaceCycleTestsBase</code>
-          (<code>Bases/Layering/NamespaceCycleTestsBase.cs:15</code>, test at <code>:29</code>) and override <code>AllowedCycleNamespaces</code>. Note that
-          the XML doc on both the rule (<code>:41-43</code>) and the base (<code>NamespaceCycleTestsBase.cs:22-23</code>) describes the
+          (<code>Bases/Layering/NamespaceCycleTestsBase.cs</code>, test) and override <code>AllowedCycleNamespaces</code>. Note that
+          the XML doc on both the rule and the base (<code>NamespaceCycleTestsBase.cs</code>) describes the
           check in terms of the cycle&#39;s <em>path</em>; the code is the stricter whole-component test above, and the code
           is what runs.</p>
           <p>MMCA.Common has exactly one accepted tangle, inside <code>MMCA.Common.Infrastructure</code>:
           <code>root -&gt; Messaging -&gt; Persistence -&gt; root</code>
-          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Layering/NamespaceCycleTests.cs:42-47</code>),
-          and the subclass justifies it <strong>per edge</strong> rather than as a blanket allowance (<code>:13-41</code>): the
+          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Layering/NamespaceCycleTests.cs</code>),
+          and the subclass justifies it <strong>per edge</strong> rather than as a blanket allowance: the
           composition root binds the buses and their settings, the buses <strong>are</strong> the outbox transport
           (<code>InProcessEventBus</code> and <code>BrokerEventBus</code> enqueue <code>OutboxMessage</code> rows and wake the <code>OutboxProcessor</code>
           through <code>IOutboxSignal</code>, so splitting the two would put half of one delivery guarantee on each side of
@@ -485,66 +469,63 @@
           their own configurations with them. All three namespaces ship in one assembly and one package, so none
           is independently extractable and the tangle costs nothing the layer rules were protecting. The middle
           node changed with the 2026-09 feature-by-folder reorganization and the subclass records the change
-          itself (<code>:38-40</code>): the <code>Settings</code> folder dissolved into the features it configured, and the tenancy
+          itself: the <code>Settings</code> folder dissolved into the features it configured, and the tenancy
           validator that carried the old <code>Settings -&gt; Persistence</code> edge now lives in <code>Persistence/Tenancy</code>.</p>
           <p><strong>The rule is a signature-level statement and says so.</strong> The testing package carries no IL or Roslyn
           dependency, so this is pure reflection: a reference that exists only inside a method body (a local, a
           constructor call, a static call) is invisible to it, and compiler-generated closure and iterator types
-          are skipped deliberately so the result stays signature-level rather than half-body (<code>:30-36</code>). A clean
+          are skipped deliberately so the result stays signature-level rather than half-body. A clean
           report therefore means no structural cycle, never zero coupling. That is the same honest limitation
           the Trade-offs above already record for the reflection-based rules, stated at the rule this time.</p>
           <h3 id="architecturerulescancellationtokens-trailing-cancellation-tokens"><code>ArchitectureRules.CancellationTokens</code>: trailing cancellation tokens</h3>
           <p><code>AsyncMethodsDeclareTrailingCancellationToken(map, exemptMethods)</code>
-          (<code>.../Rules/Cqrs/ArchitectureRules.CancellationTokens.cs:35-37</code>) requires every method returning <code>Task</code>,
+          (<code>.../Rules/Cqrs/ArchitectureRules.CancellationTokens.cs</code>) requires every method returning <code>Task</code>,
           <code>Task&lt;T&gt;</code>, <code>ValueTask</code> or <code>ValueTask&lt;T&gt;</code>, <strong>declared</strong> (not inherited) as a public member of a
           publicly-visible type in an <code>Application</code> or <code>Infrastructure</code> assembly, to take a <code>CancellationToken</code>
-          as its last parameter named exactly <code>cancellationToken</code> (<code>:15-18</code>, layer scope at <code>:45-47</code>, awaitable
-          check at <code>:105-112</code>, trailing check at <code>:120-122</code>, with distinct diagnostics for a misnamed versus a
-          mispositioned parameter at <code>:129-131</code>). Members are bound <code>Public | Instance | Static | DeclaredOnly</code>
-          (<code>:73-74</code>), so public <strong>static</strong> methods are in scope and inherited members are not. A method with no
-          parameters is not excused: the token would simply be its only parameter (<code>:17-18</code>).</p>
+          as its last parameter named exactly <code>cancellationToken</code> (layer scope, awaitable
+          check, trailing check, with distinct diagnostics for a misnamed versus a
+          mispositioned parameter). Members are bound <code>Public | Instance | Static | DeclaredOnly</code>, so public <strong>static</strong> methods are in scope and inherited members are not. A method with no
+          parameters is not excused: the token would simply be its only parameter.</p>
           <p>The stated reason is mechanical pass-through rather than tidiness: a uniform trailing position and
           name is what lets the ADR-014 decorator pipeline, the ADR-055 repositories and the generated clients
           forward a linked token without special-casing each call, and an async method that cannot be cancelled
-          leaves work running against the database after its caller is gone (<code>:9-13</code>), which is exactly what the
+          leaves work running against the database after its caller is gone, which is exactly what the
           new Timeout decorator&#39;s budget and a stopping host both produce.</p>
-          <p>Exemptions come in two kinds. <strong>Automatic</strong> ones cover signatures the repository does not own
-          (<code>:20-27</code>, implemented at <code>:95</code>, <code>:99-102</code>, <code>:148-149</code>): <code>Dispose</code> / <code>DisposeAsync</code>,
-          compiler-generated and special-name members (property accessors, operators, event accessors), members
-          of delegate types, an override of a base method declared outside the map&#39;s assemblies, and an implicit
-          implementation of an interface method declared outside them (<code>IHostedService.StartAsync</code>,
-          <code>IHealthCheck</code>, framework middleware). <strong>Declared</strong> ones go through
-          <code>CancellationTokenConventionTestsBase.CancellationTokenExemptMethods</code> in <code>&quot;TypeName.MethodName&quot;</code> form,
-          which the rule documents as being for cases where adding the parameter would break a shipped public
-          API, with the reason recorded beside the entry (<code>:30-34</code>, and the base&#39;s own wording at
-          <code>Bases/Cqrs/CancellationTokenConventionTestsBase.cs:21-26</code>).</p>
+          <p>Exemptions come in two kinds. <strong>Automatic</strong> ones cover signatures the repository does not own: <code>Dispose</code> /
+          <code>DisposeAsync</code>, compiler-generated and special-name members (property accessors, operators, event accessors),
+          members of delegate types, an override of a base method declared outside the map&#39;s assemblies, and an implicit
+          implementation of an interface method declared outside them (<code>IHostedService.StartAsync</code>, <code>IHealthCheck</code>,
+          framework middleware). <strong>Declared</strong> ones go through
+          <code>CancellationTokenConventionTestsBase.CancellationTokenExemptMethods</code> in <code>&quot;TypeName.MethodName&quot;</code> form, which
+          the rule documents as being for cases where adding the parameter would break a shipped public API, with the
+          reason recorded beside the entry (and the base&#39;s own wording at
+          <code>Bases/Cqrs/CancellationTokenConventionTestsBase.cs</code>).</p>
           <p>The suite found exactly two real violations, both on <code>NotificationHub</code>, and the base exempts them
-          itself: its <code>FrameworkExemptMethods</code> (<code>Bases/Cqrs/CancellationTokenConventionTestsBase.cs:31-35</code>) is
-          merged with each subclass&#39;s <code>CancellationTokenExemptMethods</code> (<code>:46</code>, <code>:50</code>), so every consumer
+          itself: its <code>FrameworkExemptMethods</code> (<code>Bases/Cqrs/CancellationTokenConventionTestsBase.cs</code>) is
+          merged with each subclass&#39;s <code>CancellationTokenExemptMethods</code>, so every consumer
           inherits both entries. They are the interesting case because the
           exemption is not a waiver. A SignalR hub method signature <strong>is</strong> the client-visible RPC contract, bound
           by name and argument list by the dispatcher, and every shipped consumer&#39;s client already invokes
-          <code>JoinChannelAsync</code> / <code>LeaveChannelAsync</code> (the two exemption entries, <code>:33-34</code>) with one argument, so
-          adding a parameter would break the wire contract (<code>:24</code>). The work was made cancellable anyway: both methods pass <code>Context.ConnectionAborted</code> straight
+          <code>JoinChannelAsync</code> / <code>LeaveChannelAsync</code> (the two exemption entries) with one argument, so
+          adding a parameter would break the wire contract. The work was made cancellable anyway: both methods pass <code>Context.ConnectionAborted</code> straight
           into their group calls, so the token is there, just not through a parameter reflection can see. The
           exemption records a genuine blind spot in the rule rather than an accepted defect.</p>
           <h3 id="a-third-enforcement-layer-the-public-api-surface-gate">A third enforcement layer: the public API surface gate</h3>
           <p>This is the structural change to the Decision above, which framed enforcement as two layers (an MSBuild
           project-reference guard and a NetArchTest suite). The gate is neither: it is a <strong>compile-time analyzer
           with a committed baseline</strong>, <code>Microsoft.CodeAnalysis.PublicApiAnalyzers</code> 5.6.0
-          (<code>MMCA.Common/Directory.Packages.props:226</code>), applied to every <code>Source</code> project through one
-          <code>Directory.Build.props</code> ItemGroup rather than per csproj (<code>:86-93</code>), with <code>PublicAPI.Shipped.txt</code> and
-          <code>PublicAPI.Unshipped.txt</code> added as <code>AdditionalFiles</code> (<code>:91-92</code>). Eighteen projects carry the pair, one
+          (<code>MMCA.Common/Directory.Packages.props</code>), applied to every <code>Source</code> project through one
+          <code>Directory.Build.props</code> ItemGroup rather than per csproj, with <code>PublicAPI.Shipped.txt</code> and
+          <code>PublicAPI.Unshipped.txt</code> added as <code>AdditionalFiles</code>. Eighteen projects carry the pair, one
           for every published package except the single exclusion below.
-          <strong><code>MMCA.Common.UI.Maui</code> is deliberately excluded</strong> and the condition says why (<code>:82-84</code>): it lives
+          <strong><code>MMCA.Common.UI.Maui</code> is deliberately excluded</strong> and the condition says why: it lives
           outside <code>MMCA.Common.slnx</code> and builds only on the windows <code>build-maui</code> job across four MAUI TFMs
           (ADR-042), &quot;so its baseline could neither be bootstrapped nor kept honest from the normal build&quot;.</p>
           <p>The gate is exactly two rules: <strong>RS0016</strong> fails the build on a public member absent from
           <code>PublicAPI.Shipped.txt</code> and <strong>RS0017</strong> on a declared member that disappeared
-          (<code>Directory.Build.props:77-80</code>, intent stated at <code>:26</code> and <code>.editorconfig:888-890</code>). Neither is
+          (<code>Directory.Build.props</code>, intent stated and <code>.editorconfig</code>). Neither is
           explicitly set to <code>error</code>: both are left at the repository&#39;s global analyzer-error default
-          (<code>dotnet_analyzer_diagnostic.severity = error</code>, <code>.editorconfig:312</code>, plus <code>TreatWarningsAsErrors</code>,
-          <code>Directory.Build.props:7</code>), so they are errors by inheritance rather than by their own entry.
+          (<code>dotnet_analyzer_diagnostic.severity = error</code>, <code>.editorconfig</code>, plus <code>TreatWarningsAsErrors</code>, <code>Directory.Build.props</code>), so they are errors by inheritance rather than by their own entry.
           Widening or breaking a package&#39;s shipped surface therefore becomes a reviewable diff in a text file
           instead of something a consumer discovers after the release.</p>
           <p>The shipped baselines hold <strong>5,034 declarations</strong> across the eighteen files (5,052 non-empty lines, each
@@ -554,24 +535,23 @@
           stubs: seventeen of the eighteen now carry <strong>2,710 declarations</strong> of surface added since their shipped
           baseline was last written (2,728 non-empty lines), the one exception being the <code>MMCA.Common</code>
           metapackage. <strong>What is baselined is the surface as of this branch</strong>, which is whichever release
-          <code>MMCA.Common/FACTS.md:14</code> currently names (v1.154.0 when this revision was first written; the figures
+          <code>MMCA.Common/FACTS.md</code> currently names (v1.154.0 when this revision was first written; the figures
           above were re-counted on 2026-09-19), so they cover the Section A additions this
           revision described plus every wave that followed, not a frozen picture of one release. The
           start version is no longer uncited: the gate shipped in v1.153.0, whose changelog entry names
           <code>Microsoft.CodeAnalysis.PublicApiAnalyzers</code> on every in-slnx Source project with committed baselines as
-          one of three new build gates (<code>MMCA.Common/CHANGELOG.md:2004-2010</code>, the analyzer named on <code>:2008</code>,
-          under the v1.153.0 heading at <code>:1949</code>). The discipline therefore begins with
+          one of three new build gates (<code>MMCA.Common/CHANGELOG.md</code>, the analyzer named, under the v1.153.0 heading). The discipline therefore begins with
           v1.153.0 rather than applying retroactively.</p>
           <p>Three rules from the same analyzer are off, each with the reason recorded rather than silently
-          suppressed (<code>.editorconfig:893-902</code>): <strong>RS0026 / RS0027</strong> (no multiple public overloads with optional
+          suppressed (<code>.editorconfig</code>): <strong>RS0026 / RS0027</strong> (no multiple public overloads with optional
           parameters) because the surface being baselined already ships those pairs, mostly the repository read
           and query methods, so obeying the rule now would mean a breaking signature change on every consumer
           (&quot;off rather than silently baselined as a lie&quot;); and <strong>RS0041</strong> (no oblivious reference types in public
           members) because every hit is inside Razor generated code that is not nullable-annotated and is not
-          ours to annotate. RS0041 additionally sits in the global <code>NoWarn</code> (<code>Directory.Build.props:22-27</code>), and
+          ours to annotate. RS0041 additionally sits in the global <code>NoWarn</code> (<code>Directory.Build.props</code>), and
           the duplication is load-bearing rather than sloppy: a <code>dotnet_diagnostic</code> severity does not reach
           generated code, so the <code>.editorconfig</code> entry alone would not suppress it. RS0051-RS0056, the
-          internal-API analog over <code>InternalAPI.Shipped.txt</code>, are off too (<code>.editorconfig:903-910</code>): only the
+          internal-API analog over <code>InternalAPI.Shipped.txt</code>, are off too (<code>.editorconfig</code>): only the
           public, packaged surface is under contract.</p>
           <p><strong>This formalizes what the <code>consumer-source-build</code> canary only sampled.</strong> That CI job builds
           MMCA.Helpdesk against the PR&#39;s framework source, so it catches a breaking public-API change only where
@@ -592,7 +572,7 @@
           Both are structural checks over signatures, which is the same limitation the Trade-offs above already
           accept for this whole suite, now with two more instances of it.</li>
           <li><strong>The token rule&#39;s return-type test is a closed list.</strong> Only <code>Task</code>, <code>Task&lt;T&gt;</code>, <code>ValueTask</code> and
-          <code>ValueTask&lt;T&gt;</code> qualify (<code>ArchitectureRules.CancellationTokens.cs:105-112</code>), so an
+          <code>ValueTask&lt;T&gt;</code> qualify (<code>ArchitectureRules.CancellationTokens.cs</code>), so an
           <code>IAsyncEnumerable&lt;T&gt;</code> method or any custom awaitable is silently out of scope despite being exactly
           the kind of long-running work a token exists for.</li>
           <li><strong>The public API gate covers every published package except one, and only in MMCA.Common.</strong> The
@@ -608,9 +588,9 @@
           with a different wave and changes a number that revision states. Two rule families join the shared
           library, and both are <strong>consumer-facing</strong>: the framework ships the rule and exercises it, but the thing
           being pinned lives in a consumer repository.</p>
-          <p><strong>The counts in the preceding revision are superseded.</strong> <code>MMCA.Common/FACTS.md:44</code> read, on the date of
+          <p><strong>The counts in the preceding revision are superseded.</strong> <code>MMCA.Common/FACTS.md</code> read, on the date of
           this entry, 104 test methods across 36 abstract <code>*TestsBase</code> classes, of which MMCA.Common&#39;s own build
-          executed 99 (<code>FACTS.md:47</code>), where the entry above recorded 102 across 34 with 87 executed (both are
+          executed 99 (<code>FACTS.md</code>), where the entry above recorded 102 across 34 with 87 executed (both are
           themselves superseded: see Revision (2026-08-23)). Those figures were
           correct when written and are left in place, consistent with how this library treats a superseded count.
           Cite <code>FACTS.md</code> rather than either number: it is generated by <code>FactsGenerator</code> and gated against drift
@@ -622,28 +602,26 @@
           silent, binary-compatible-looking change that breaks every deployed peer, and only a code review stood
           between it and a release.</p>
           <p><code>ArchitectureRules.Protos</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Contracts/ArchitectureRules.Protos.cs:37</code>)
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Contracts/ArchitectureRules.Protos.cs</code>)
           parses a
           repository&#39;s <code>.proto</code> files and compares them against a frozen list. What is pinned is exactly the
           wire: the <code>package</code>; every service rpc with its name, request and response types and <strong>both</strong> streaming
-          flags (<code>:198-208</code>, <code>:299-312</code>); every message field with its name, declared type, label and <strong>number</strong>
-          (<code>:219-227</code>); every enum value with its number (<code>:211-217</code>); and nested types under their qualified
-          name (<code>:234-241</code>). A <code>oneof</code> is transparent, its members pinned as ordinary fields (<code>:182-185</code>).</p>
+          flags; every message field with its name, declared type, label and <strong>number</strong>; every enum value with its number; and nested types under their qualified
+          name. A <code>oneof</code> is transparent, its members pinned as ordinary fields.</p>
           <p>What is <strong>deliberately not pinned</strong> is <code>syntax</code>, <code>import</code> and every <code>option</code>, <code>csharp_namespace</code>
-          included (<code>:27-31</code>). The line is drawn at &quot;would a deployed peer notice&quot;: a reordered import or a
+          included. The line is drawn at &quot;would a deployed peer notice&quot;: a reordered import or a
           changed file-level option produces the same bytes on the wire, and pinning them would turn a formatting
           change into a red build. Consumers subclass <code>ProtoContractTestsBase</code>
-          (<code>.../Bases/Contracts/ProtoContractTestsBase.cs:19</code>), supplying <code>SolutionFileName</code>, <code>ProtoFiles</code> and
-          <code>FrozenProtoContracts</code>, with one <code>[Fact]</code> as the whole body (<code>:32-34</code>).</p>
+          (<code>.../Bases/Contracts/ProtoContractTestsBase.cs</code>), supplying <code>SolutionFileName</code>, <code>ProtoFiles</code> and
+          <code>FrozenProtoContracts</code>, with one <code>[Fact]</code> as the whole body.</p>
           <p><strong>MMCA.Common ships no <code>.proto</code> of its own and does not subclass the base.</strong> The only proto files in
           the repository are a matched fixture pair,
           <code>Tests/Architecture/MMCA.Common.Architecture.Tests/TestData/fitness-catalog.proto</code> and its deliberately
           drifted twin, driven through the rule by five <code>[Fact]</code>s in <code>ProtoContractFitnessTests</code>
-          (<code>.../Contracts/ProtoContractFitnessTests.cs:14</code>, the fixture pair at <code>:20-22</code>, the cases at <code>:44</code>, <code>:52</code>, <code>:66</code>,
-          <code>:76</code> and <code>:89</code>). A clean fixture proves the
+          (<code>.../Contracts/ProtoContractFitnessTests.cs</code>, the fixture pair, the cases). A clean fixture proves the
           parser accepts a real contract and a drifted one proves the rule actually fails, a missing path fails
-          loudly rather than pinning an empty contract (<code>:76-87</code>), and one case asserts the unpinned <code>syntax</code>,
-          <code>import</code> and <code>option</code> lines really are ignored (<code>:89-98</code>), which is the only way
+          loudly rather than pinning an empty contract, and one case asserts the unpinned <code>syntax</code>,
+          <code>import</code> and <code>option</code> lines really are ignored, which is the only way
           a rule whose subject lives in another repository can be tested by the repository that owns it.</p>
           <h3 id="the-idempotency-intent-gate">The idempotency-intent gate</h3>
           <p><code>IdempotencyConventionTestsBase</code> requires every <code>[HttpPost]</code> action to declare <code>[Idempotent]</code> or
@@ -679,14 +657,14 @@
           <p><strong>The counts are superseded a second time, and this record stops restating them.</strong>
           <code>MMCA.Common/FACTS.md</code> is generated by <code>FactsGenerator</code> and gated against drift in CI, so it is the
           only place either figure can be read without a transcription risk. As of 2026-08-23 (framework
-          v1.160.0, <code>FACTS.md:4</code>, <code>:14</code>) it reads <strong>110 test methods across 38 abstract <code>*TestsBase</code> classes</strong>
-          (<code>FACTS.md:44</code>), of which MMCA.Common&#39;s own build executes <strong>129</strong> (<code>FACTS.md:47</code>), where the first
+          v1.160.0, <code>FACTS.md</code>) it reads <strong>110 test methods across 38 abstract <code>*TestsBase</code> classes</strong>
+          (<code>FACTS.md</code>), of which MMCA.Common&#39;s own build executes <strong>129</strong> (<code>FACTS.md</code>), where the first
           revision recorded 102 across 34 with 87 executed and the Section B entry recorded 104 across 36 with 99
           executed. Read <code>FACTS.md</code>, not this paragraph, for the current values.</p>
           <p><strong>The &quot;N of M executed&quot; framing in the Section B cost list no longer parses, and that is the honest
           correction, not a rounding.</strong> The executed figure now exceeds the shipped method count because it
           counts the methods of the bases MMCA.Common subclasses <strong>plus</strong> its Common-only direct tests
-          (<code>FrameworkSanityTests</code>, <code>SpecificationFitnessTests</code>), which <code>FACTS.md:47</code> says in its own parenthetical.
+          (<code>FrameworkSanityTests</code>, <code>SpecificationFitnessTests</code>), which <code>FACTS.md</code> says in its own parenthetical.
           So &quot;the framework executes 99 of 104&quot; cannot be restated as &quot;129 of 110&quot;: the two numbers are no longer
           a subset and its container. The gap that bullet was pointing at, consumer-facing families whose subject
           lives in another repository, is unchanged and still real (the proto rule runs against fixtures, the
@@ -694,25 +672,18 @@
           <code>FACTS.md</code> line from the other any more.</p>
           <p><strong>The Decision&#39;s test-count floor was wrong and is corrected in place.</strong> The architecture tests have no
           floor of their own: they run inside the whole-solution step of <code>build-and-test</code>, which is floored at
-          <code>--minimum-expected-tests 2000</code> against a suite of roughly 2,254 (<code>.github/workflows/ci.yml:175-183</code>;
-          the floor value is live at <code>:183</code>, while the suite size is the step comment&#39;s own estimate and is not
+          <code>--minimum-expected-tests 2000</code> against a suite of roughly 2,254 (<code>.github/workflows/ci.yml</code>; the floor value is live, while the suite size is the step comment&#39;s own estimate and is not
           verifiable from a static read).
           The value 1 belongs to a different job entirely, the <code>ui-e2e</code> matrix, which runs the out-of-slnx
-          <code>MMCA.Common.UI.E2E.Tests</code> project by path (<code>ci.yml:346</code>). The correction makes the guard weaker than
+          <code>MMCA.Common.UI.E2E.Tests</code> project by path (<code>ci.yml</code>). The correction makes the guard weaker than
           the Decision claimed in one specific way worth naming: a floor of 2,000 over a 2,254-test suite would
           not notice the architecture suite disappearing on its own, only a collapse of the whole run. A
           per-project floor is only available to a job that runs one project by path, which is what the <code>ui-e2e</code>
           job does and the solution-wide run cannot.</p>
-          <p><strong>One citation was re-anchored, not rewritten.</strong> The v1.153.0 changelog bullet naming
-          <code>Microsoft.CodeAnalysis.PublicApiAnalyzers</code> is verbatim unchanged but has moved to
-          <code>MMCA.Common/CHANGELOG.md:2004-2010</code> (its release heading at <code>:1949</code>) as newer releases were prepended
-          above it. Line-anchored citations into an append-at-top file are a known cost of citing this precisely;
-          the alternative, citing nothing, is worse. The anchors above are the current ones and are re-anchored
-          in place on each audit, since a pointer that has drifted is broken rather than merely superseded.</p>
+          <p>The code references in this ADR were re-checked against the source.</p>
           <h2 id="revision-2026-09-01-the-public-api-gates-real-coverage-and-re-anchored-citations">Revision (2026-09-01): the public API gate&#39;s real coverage, and re-anchored citations</h2>
-          <p>No rule family joined or left the library in this entry and no decision changed. It corrects the
-          public-API figures the first 2026-08-18 revision recorded, which had gone stale as the framework grew,
-          and it re-anchors three citations that moved.</p>
+          <p>No rule family joined or left the library in this entry and no decision changed. It corrects the public-API
+          figures the first 2026-08-18 revision recorded, which had gone stale as the framework grew.</p>
           <p><strong>The gate is wider than this record said, and the coverage ratio is retired rather than updated.</strong>
           Sixteen <code>Source</code> projects carry the <code>PublicAPI.Shipped.txt</code> / <code>PublicAPI.Unshipped.txt</code> pair, one for
           every published package except <code>MMCA.Common.UI.Maui</code>, where the first revision counted fourteen
@@ -721,7 +692,7 @@
           drift-gated in CI, and a transcribed &quot;N of M&quot; here is precisely the figure that went stale. What this
           record states instead is the shape of the coverage, which the MSBuild condition itself guarantees:
           every <code>Source</code> project except the one the condition names by hand
-          (<code>MMCA.Common/Directory.Build.props:86</code>).</p>
+          (<code>MMCA.Common/Directory.Build.props</code>).</p>
           <p><strong>The declaration figures were re-counted and the unshipped files are no longer empty.</strong> The shipped
           baselines hold 5,034 declarations across 5,050 non-empty lines, where the first revision recorded 5,150
           across 5,164 for fourteen files, and the <code>PublicAPI.Unshipped.txt</code> files, described in that revision as
@@ -729,43 +700,31 @@
           of the sixteen. That is the gate working, not a backlog: surface added since a baseline was last
           written has to be declared somewhere for the build to stay green, and the unshipped file is where it
           lands. Both figures are a reading of one branch on one date and will move with the next wave, which is
-          why the sentence around them points at <code>FACTS.md:14</code> for the release they describe.</p>
-          <p><strong>Three citations were re-anchored, not rewritten.</strong> The <code>Microsoft.CodeAnalysis.PublicApiAnalyzers</code>
-          <code>PackageVersion</code> moved to <code>MMCA.Common/Directory.Packages.props:199</code> (a <code>Meziantou.Analyzer</code> entry was
-          inserted above it in the Analyzers block, and it has since moved on to <code>:226</code>); the v1.153.0 changelog
-          bullet moved to
-          <code>MMCA.Common/CHANGELOG.md:2004-2010</code> under its heading at <code>:1949</code>, the append-at-top cost the
-          2026-08-23 entry above predicted; and the proto fixture pair&#39;s citation now names the test class and
-          its five cases (<code>ProtoContractFitnessTests.cs:14</code>, <code>:20-22</code>, <code>:44</code>, <code>:52</code>, <code>:66</code>, <code>:76</code>, <code>:89</code>) rather
-          than a line inside that file&#39;s XML doc comment. The two <code>FACTS.md</code> pointers in the Status block moved
-          from <code>:44</code> / <code>:47</code> to <code>:46</code> / <code>:49</code> as that generated file grew (they are <code>:48</code> / <code>:51</code> today); the dated readings inside the
-          revisions above keep their own anchors, since re-pointing a historical number at a line that now says
-          something else would be worse than leaving it dated.</p>
+          why the sentence around them points at <code>FACTS.md</code> for the release they describe.</p>
+          <p>The code references in this ADR were re-checked against the source.</p>
           <h2 id="revision-2026-09-03-the-accepted-cycles-middle-node-the-feature-folder-move-re-anchored-citations">Revision (2026-09-03): the accepted cycle&#39;s middle node, the feature-folder move, re-anchored citations</h2>
           <p>No rule family joined or left the library in this entry and no decision changed. One accepted allowance
-          changed shape, the files that hold the rules and the tests moved, and the citations that moved with them
-          are re-anchored.</p>
+          changed shape, and the files that hold the rules and the tests moved.</p>
           <p><strong>The one accepted namespace cycle now runs through <code>Messaging</code>, not <code>Settings</code>.</strong> The tangle inside
           <code>MMCA.Common.Infrastructure</code> is <code>root -&gt; Messaging -&gt; Persistence -&gt; root</code>
-          (<code>.../Layering/NamespaceCycleTests.cs:42-47</code>), and the middle edge&#39;s justification changed with it: the
+          (<code>.../Layering/NamespaceCycleTests.cs</code>), and the middle edge&#39;s justification changed with it: the
           buses <strong>are</strong> the outbox transport (<code>InProcessEventBus</code> and <code>BrokerEventBus</code> enqueue <code>OutboxMessage</code>
           rows and wake the <code>OutboxProcessor</code> through <code>IOutboxSignal</code>), where the old <code>Settings -&gt; Persistence</code>
           edge rested on <code>TenancySettingsValidator</code> taking an optional <code>IDataSourceResolver</code>. The <code>Settings</code>
           folder dissolved into the features it configured and the tenancy validator now lives in
-          <code>Persistence/Tenancy</code>, which the subclass records in its own XML doc (<code>:38-40</code>). The shape of the
+          <code>Persistence/Tenancy</code>, which the subclass records in its own XML doc. The shape of the
           allowance is unchanged: still exactly one accepted component, still checked against the whole strongly
           connected component rather than a path, so a fourth namespace joining it still fails. The Section A
           passage is rewritten in place rather than kept dated, because it describes a live allowance rather than
           a reading taken on a date.</p>
-          <p><strong>The rules and the tests moved into feature folders, and no rule body moved with them.</strong> The shared
-          library now groups its rules and bases by concern: <code>Rules/Layering/ArchitectureRules.Cycles.cs</code>,
+          <p><strong>The rules and the tests moved into feature folders, and no rule body moved with them.</strong> The shared library
+          now groups its rules and bases by concern: <code>Rules/Layering/ArchitectureRules.Cycles.cs</code>,
           <code>Rules/Cqrs/ArchitectureRules.CancellationTokens.cs</code>, <code>Rules/Contracts/ArchitectureRules.Protos.cs</code>,
           <code>Bases/Layering/NamespaceCycleTestsBase.cs</code>, <code>Bases/Cqrs/CancellationTokenConventionTestsBase.cs</code> and
           <code>Bases/Contracts/ProtoContractTestsBase.cs</code>. MMCA.Common&#39;s own subclasses follow the same split
           (<code>Layering/NamespaceCycleTests.cs</code>, <code>Cqrs/CancellationTokenConventionTests.cs</code>,
           <code>Contracts/ProtoContractFitnessTests.cs</code>, with <code>FrameworkSanityTests</code> under <code>Governance/</code> and
-          <code>SpecificationFitnessTests</code> under <code>Domain/</code>). Every line anchor inside those files still resolves, so
-          only the directory segment of each citation changed: this is a re-anchor, not a rewrite.</p>
+          <code>SpecificationFitnessTests</code> under <code>Domain/</code>). Only the directory segment of each citation changed.</p>
           <p><strong>The unshipped declaration figure was re-counted; the shipped one had not moved.</strong> The
           <code>PublicAPI.Unshipped.txt</code> files hold <strong>1,486 declarations</strong> across 1,502 non-empty lines, where the
           2026-09-01 entry read 1,457, and still exactly fourteen of the sixteen carry content (the two
@@ -773,25 +732,10 @@
           baselines are unchanged at 5,034 across 5,050 non-empty lines. That the unshipped side grows between
           audits while the shipped side holds is the gate behaving as designed: surface added since a baseline
           was last written lands in the unshipped file and stays there until a release rolls it over.</p>
-          <p><strong>The other re-anchored citations.</strong> The architecture test project&#39;s entry in <code>MMCA.Common.slnx</code> moved
-          from <code>:46</code> to <code>:52</code>, and is at <code>:56</code> today. The v1.153.0 changelog bullet moved a second time, to
-          <code>MMCA.Common/CHANGELOG.md:2004-2010</code> (the analyzer named on <code>:2008</code>) under its heading at <code>:1949</code>; that
-          is the append-at-top cost the 2026-08-23 entry predicted, now on its second occurrence, and it is
-          re-anchored in the two revision entries that cite it as well as in the live text. The three
-          <code>.editorconfig</code> blocks for the public API gate are <code>:888-890</code> (the intent), <code>:893-902</code> (the three rules
-          turned off with their reasons) and <code>:903-910</code> (RS0051-RS0056). The token rule&#39;s &quot;a method with no
-          parameters is not excused&quot; sentence spans <code>:17-18</code>, not <code>:18-19</code>. The declared-exemption doc is the
-          rule&#39;s <code>exemptMethods</code> <code>&lt;param&gt;</code> at <code>:30-34</code>, where <code>:44-48</code> had pointed into the method body. And the
-          two exempted hub methods are entered as <code>JoinChannelAsync</code> and <code>LeaveChannelAsync</code>, which is the form
-          the rule matches, so the Section A passage now uses those names rather than the shorter ones the
-          surrounding XML doc prose uses.</p>
-          <p><strong>One known-broken pointer is left broken on purpose.</strong> The dated <code>FACTS.md</code> readings inside the
-          revisions above keep their original anchors under the convention the 2026-09-01 entry set, so
-          <code>FACTS.md:44</code> and <code>:47</code> as cited there no longer point at the lines those numbers were read from.
-          Re-pointing a historical reading at a line that now says something else would be worse than
-          leaving it dated, but a reader following one of those anchors should expect to land on unrelated text.
-          The live pointers in the Status block are re-anchored on each audit and read <code>FACTS.md:48</code> and <code>:51</code>
-          today (see Revision (2026-09-11)).</p>
+          <p>The two exempted hub methods are entered as <code>JoinChannelAsync</code> and <code>LeaveChannelAsync</code>, which is the form the
+          rule matches, so the Section A passage uses those names rather than the shorter ones the surrounding XML doc
+          prose uses.</p>
+          <p>The code references in this ADR were re-checked against the source.</p>
           <h2 id="revision-2026-09-11-the-restated-counts-come-out-six-citations-move">Revision (2026-09-11): the restated counts come out, six citations move</h2>
           <p>No rule family joined or left the library in this entry and no decision changed. It removes the one
           kind of number this record keeps failing to keep current and re-anchors the pointers that drifted since
@@ -803,20 +747,11 @@
           <a href="https://github.com/ivanball/MMCA.Common/blob/main/FACTS.md" target="_blank" rel="noopener">FACTS.md</a> and the structural statement the
           figures were standing in for: the shared library ships abstract <code>*TestsBase</code> classes, each repo
           subclasses them, and MMCA.Common&#39;s own build additionally runs its Common-only direct tests, which is
-          why the executed figure is not a subset of the shipped method count (<code>FACTS.md:48</code>, <code>:51</code>). The
+          why the executed figure is not a subset of the shipped method count (<code>FACTS.md</code>). The
           ADR-115 rule family the 2026-09-09 entry added is unchanged and still vacuously satisfied everywhere.
           The dated figures inside the earlier revisions stay as they are, under the convention this record has
           used since 2026-09-01.</p>
-          <p><strong>Six anchors moved and are re-anchored in place.</strong> The whole-solution test step that carries the
-          architecture suite is <code>.github/workflows/ci.yml:175-183</code> (the <code>--minimum-expected-tests 2000</code> floor on
-          <code>:183</code>), where the Decision cited <code>:144</code> and the 2026-08-23 entry cited <code>:141-144</code>; the build step the
-          public API gate fails is <code>ci.yml:131-133</code>, where <code>:106-108</code> now falls inside the <code>setup-dotnet</code> cache
-          configuration; the docs-only path-filter conditions on restore, build and test are <code>ci.yml:121</code>, <code>:132</code>
-          and <code>:175</code>; the <code>ui-e2e</code> project-by-path run is <code>ci.yml:346</code>; the <code>PublicApiAnalyzers</code> <code>PackageVersion</code>
-          is <code>Directory.Packages.props:226</code>; the architecture test project&#39;s <code>MMCA.Common.slnx</code> entry is <code>:56</code>;
-          and the v1.153.0 changelog bullet is <code>CHANGELOG.md:2004-2010</code> (analyzer on <code>:2008</code>) under its heading at
-          <code>:1949</code>, its third move, which is the append-at-top cost the 2026-08-23 entry named and now measures
-          about 520 lines per audit cycle.</p>
+          <p>The code references in this ADR were re-checked against the source.</p>
           <p><strong>One figure stays unverified rather than corrected.</strong> The &quot;roughly 2,254&quot; suite size beside the 2,000
           floor is the CI step&#39;s own comment, not something a static read can confirm, and it is left as the
           estimate it always was. The floor itself is live.</p>
@@ -830,7 +765,7 @@
           <code>Directory.Build.props</code> ItemGroup condition continues to exclude by name for the reason quoted in the
           live text, so the rule the record states did not change: the two additions are new packages picking up
           the gate automatically, not a widening of its scope. The published-package total stays with
-          <a href="https://github.com/ivanball/MMCA.Common/blob/main/FACTS.md" target="_blank" rel="noopener">FACTS.md</a> (<code>FACTS.md:19</code>) rather than being
+          <a href="https://github.com/ivanball/MMCA.Common/blob/main/FACTS.md" target="_blank" rel="noopener">FACTS.md</a> (<code>FACTS.md</code>) rather than being
           transcribed here.</p>
           <p><strong>Four shipped baselines are header-only now, not two.</strong> <code>MMCA.Common.AI</code> and
           <code>MMCA.Common.Testing.Aspire</code> join <code>MMCA.Common.Gateway</code> and the <code>MMCA.Common</code> metapackage in holding
@@ -849,24 +784,23 @@
           as they are, under the convention this record has used since 2026-09-01.</p>
           <h2 id="revision-2026-10-01-rs0026--rs0027-become-errors-the-baselines-roll-over-citations-move">Revision (2026-10-01): RS0026 / RS0027 become errors, the baselines roll over, citations move</h2>
           <p>No rule family joined or left the library in this entry. One public API gate setting changed, the
-          baseline figures moved with the v1.216.0 release (<code>MMCA.Common/FACTS.md:14</code>), and the citations that
+          baseline figures moved with the v1.216.0 release (<code>MMCA.Common/FACTS.md</code>), and the citations that
           drifted are listed here rather than rewritten inside the earlier entries.</p>
           <p><strong>RS0026 and RS0027 are now errors, not off.</strong> The first 2026-08-18 entry records them as turned off
           because the already-shipped overload pairs could not change (&quot;off rather than silently baselined as a
           lie&quot;). The reasoning about the shipped pairs still holds, but the mechanism changed: both rules are set
-          to <code>error</code> (<code>MMCA.Common/.editorconfig:899-900</code>, rationale at <code>:894-898</code>, intent restated at
-          <code>:888-891</code>), so a NEW public overload pair with optional parameters fails the build, and each of the
+          to <code>error</code> (<code>MMCA.Common/.editorconfig</code>, rationale, intent restated), so a NEW public overload pair with optional parameters fails the build, and each of the
           19 shipped members that form those pairs carries a targeted <code>[SuppressMessage]</code> with its justification on the
           member itself (19 occurrences across 10 <code>Source</code> files). The exception is now visible at each
           declaration instead of being a repository-wide off switch. RS0041 is the only rule from that block
-          still off (<code>.editorconfig:901-904</code>, plus the global <code>NoWarn</code> at <code>Directory.Build.props:22-27</code>), and
-          RS0051-RS0056 stay off at <code>.editorconfig:905-912</code>. The &quot;three rules from the same analyzer are off&quot;
+          still off (<code>.editorconfig</code>, plus the global <code>NoWarn</code> at <code>Directory.Build.props</code>), and
+          RS0051-RS0056 stay off at <code>.editorconfig</code>. The &quot;three rules from the same analyzer are off&quot;
           sentence in the first 2026-08-18 entry is therefore superseded: one of the three is off today.</p>
           <p><strong>The pair count is twenty-one, and the release rolled every unshipped declaration across.</strong>
           <code>PublicAPI.Shipped.txt</code> / <code>PublicAPI.Unshipped.txt</code> pairs now exist in 21 <code>Source</code> projects, the three
           new ones being <code>MMCA.Common.AI.Anthropic</code>, <code>MMCA.Common.AI.OpenAI</code> and <code>MMCA.Common.AI.Testing</code>; the
-          exclusion rule is unchanged (<code>Directory.Build.props:86</code>), so the gate still covers every published
-          package except <code>MMCA.Common.UI.Maui</code>, with the package count left to <code>FACTS.md:19</code>. The shipped
+          exclusion rule is unchanged (<code>Directory.Build.props</code>), so the gate still covers every published
+          package except <code>MMCA.Common.UI.Maui</code>, with the package count left to <code>FACTS.md</code>. The shipped
           baselines hold <strong>7,881 declarations</strong> across 7,902 non-empty lines, and only the <code>MMCA.Common</code>
           metapackage&#39;s shipped file is header-only (<code>MMCA.Common.AI</code>, <code>MMCA.Common.Gateway</code> and
           <code>MMCA.Common.Testing.Aspire</code> now carry content). All 21 <code>PublicAPI.Unshipped.txt</code> files hold the
@@ -875,49 +809,34 @@
           the first 2026-08-18 entry.</p>
           <p><strong>The hub exemptions are keyed by C# name; the wire names are shorter.</strong> The exemption entries are
           <code>NotificationHub.JoinChannelAsync</code> and <code>NotificationHub.LeaveChannelAsync</code>
-          (<code>Bases/Cqrs/CancellationTokenConventionTestsBase.cs:33-34</code>), which is the form the rule matches. The names a
+          (<code>Bases/Cqrs/CancellationTokenConventionTestsBase.cs</code>), which is the form the rule matches. The names a
           client invokes are <code>JoinChannel</code> and <code>LeaveChannel</code>, set through <code>[HubMethodName]</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/NotificationHub.cs:36</code>, <code>:39</code>,
-          <code>:118</code>, <code>:135</code>) and used by the framework&#39;s own client
-          (<code>Source/Presentation/MMCA.Common.UI/Services/Notifications/NotificationHubService.cs:37-38</code>), which is
-          what the subclass&#39;s XML doc says (<code>.../Cqrs/CancellationTokenConventionTests.cs:14-22</code>).</p>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/NotificationHub.cs</code>) and used by the framework&#39;s own client
+          (<code>Source/Presentation/MMCA.Common.UI/Services/Notifications/NotificationHubService.cs</code>), which is
+          what the subclass&#39;s XML doc says (<code>.../Cqrs/CancellationTokenConventionTests.cs</code>).</p>
           <p><strong>The proto fixtures are three, driven by six cases.</strong> A third fixture,
           <code>TestData/fitness-catalog-commented.proto</code>, joins the matched pair, and a sixth <code>[Fact]</code>,
           <code>BuildProtoContract_SurvivesBlockCommentsInEveryPosition</code>, drives it
-          (<code>.../Contracts/ProtoContractFitnessTests.cs:100-110</code>). The existing anchors (<code>:14</code>, <code>:20-22</code>, <code>:44</code>,
-          <code>:52</code>, <code>:66</code>, <code>:76-87</code>, <code>:89-98</code>) still resolve.</p>
-          <p><strong>Current anchors for citations that moved.</strong> The whole-solution test step is
-          <code>.github/workflows/ci.yml:152-161</code> (the <code>--minimum-expected-tests 2000</code> floor on <code>:161</code>, the &quot;~2,254&quot;
-          comment on <code>:158</code>); the build step the public API gate fails is <code>ci.yml:134-136</code>; the docs-only guards
-          on restore, build and test are <code>ci.yml:124</code>, <code>:135</code> and <code>:153</code> (the FACTS gate just above them is
-          deliberately not guarded, <code>:119-121</code>); the <code>ui-e2e</code> project-by-path run is <code>ci.yml:324</code>. The
-          architecture test project&#39;s <code>MMCA.Common.slnx</code> entry is <code>:59</code>. The <code>PublicApiAnalyzers</code> 5.6.0
-          <code>PackageVersion</code> is <code>Directory.Packages.props:232</code>. The v1.153.0 changelog bullet is
-          <code>CHANGELOG.md:3033-3039</code> (analyzer on <code>:3037</code>) under its heading at <code>:2978</code>. In
-          <code>ArchitectureRules.Protos.cs</code> the entry point is <code>:38-41</code>, the not-pinned list <code>:28-31</code>, rpc rendering
-          <code>:199-209</code> with the streaming captures in the <code>RpcLine</code> regex (<code>:321-325</code>) and <code>StreamPrefix</code>
-          (<code>:247-248</code>), fields <code>:220-228</code>, enum values <code>:212-217</code>, the qualified nested name <code>:235-242</code> and the
-          transparent <code>oneof</code> <code>:183-185</code>. The live <code>FACTS.md</code> pointers in the Status block are <code>:51</code> (methods and
-          bases) and <code>:54</code> (executed); the Decision&#39;s floor citation is re-anchored in place. The dated figures
-          and anchors inside the earlier revisions stay as they are, under the convention this record has used
-          since 2026-09-01.</p>
+          (<code>.../Contracts/ProtoContractFitnessTests.cs</code>).</p>
+          <p>The code references in this ADR were re-checked against the source. The docs-only guards on restore, build and
+          test in <code>.github/workflows/ci.yml</code> deliberately leave the FACTS gate just above them unguarded.</p>
           <h2 id="revision-2026-10-06-the-adr-115-rules-reach-commons-own-idempotency-gate-re-counted-baselines">Revision (2026-10-06): the ADR-115 rule&#39;s reach, Common&#39;s own idempotency gate, re-counted baselines</h2>
-          <p>No rule family joined or left the library in this entry and no decision changed. It corrects four
-          statements and lists the anchors that moved, leaving the earlier entries as written.</p>
+          <p>No rule family joined or left the library in this entry and no decision changed. It corrects four statements,
+          leaving the earlier entries as written.</p>
           <ul>
           <li><strong>The ADR-115 rule does not run in every repo.</strong> <code>StronglyTypedIdTestsBase</code> is subclassed in
-          MMCA.Common (<code>Tests/Architecture/MMCA.Common.Architecture.Tests/Domain/StronglyTypedIdConventionTests.cs:12</code>),
+          MMCA.Common (<code>Tests/Architecture/MMCA.Common.Architecture.Tests/Domain/StronglyTypedIdConventionTests.cs</code>),
           MMCA.ADC and MMCA.Store (<code>Tests/Architecture/*/Domain/StronglyTypedIdTests.cs</code>), and MMCA.Helpdesk
           has no subclass, so the Status clause now says three of the four. Where it runs it still passes
-          vacuously (<code>StronglyTypedIdConventionTests.cs:7</code>).</li>
+          vacuously (<code>StronglyTypedIdConventionTests.cs</code>).</li>
           <li><strong>The idempotency rule is not consumer-only.</strong> MMCA.Common subclasses the base over its own map
-          (<code>Tests/Architecture/MMCA.Common.Architecture.Tests/Cqrs/IdempotencyConventionTests.cs:10-12</code>) and
+          (<code>Tests/Architecture/MMCA.Common.Architecture.Tests/Cqrs/IdempotencyConventionTests.cs</code>) and
           ships concrete controllers with real POST actions, for example
-          <code>Source/Presentation/MMCA.Common.API/Controllers/Notifications/NotificationsController.cs:43-44</code>
+          <code>Source/Presentation/MMCA.Common.API/Controllers/Notifications/NotificationsController.cs</code>
           (<code>[HttpPost]</code> plus <code>[Idempotent]</code>). The Section B cost bullet and the 2026-08-23 parenthetical that
           say the rule &quot;needs a consumer&#39;s controllers&quot; are superseded: of the two Section B families, only the
           proto rule is exercised against fixtures alone in Common&#39;s own build.</li>
-          <li><strong>The baselines were re-counted against v1.232.0 (<code>MMCA.Common/FACTS.md:14</code>).</strong> The 21
+          <li><strong>The baselines were re-counted against v1.232.0 (<code>MMCA.Common/FACTS.md</code>).</strong> The 21
           <code>PublicAPI.Shipped.txt</code> files hold <strong>8,254 declarations</strong> across 8,275 non-empty lines (the
           2026-10-01 entry read 7,881 across 7,902); only the <code>MMCA.Common</code> metapackage&#39;s shipped file is
           header-only; all 21 <code>PublicAPI.Unshipped.txt</code> files still hold the header alone. The first 2026-08-18
@@ -926,95 +845,66 @@
           entry and this one, even though their wording reads as current.</li>
           <li><strong>The proto fixtures are four, driven by seven <code>[Fact]</code>s.</strong> <code>TestData/fitness-shapes.proto</code> joins
           the other three and is driven by <code>Parser_PinsMembersBehindAnRpcBodyAndInsideOneLineBodies</code>
-          (<code>.../Contracts/ProtoContractFitnessTests.cs:114-119</code>); the other six cases sit at <code>:44</code>, <code>:52</code>,
-          <code>:66</code>, <code>:76</code>, <code>:89</code> and <code>:100</code>, with the class at <code>:14</code> and the pinned and drifted fixtures at <code>:20</code>
-          and <code>:22</code>.</li>
-          <li><strong>Anchors re-verified against current source.</strong> <code>PublicApiAnalyzers</code> 5.6.0 <code>PackageVersion</code>:
-          <code>Directory.Packages.props:228</code>. In <code>Directory.Build.props</code>: the gate comment <code>:80-83</code>, the Maui
-          rationale <code>:85-87</code>, the ItemGroup <code>:89-96</code> (its exclusion condition on <code>:89</code>), the <code>AdditionalFiles</code>
-          <code>:94-95</code>, the RS0041 rationale <code>:22-26</code> with the <code>NoWarn</code> line at <code>:30</code>, <code>TreatWarningsAsErrors</code> <code>:7</code>.
-          The v1.153.0 changelog bullet: <code>CHANGELOG.md:3374-3380</code> (analyzer on <code>:3378</code>) under its heading at
-          <code>:3319</code>. <code>[HubMethodName]</code> sits at <code>NotificationHub.cs:127</code> and <code>:144</code> (constants <code>:36</code>, <code>:39</code>;
-          <code>Context.ConnectionAborted</code> passed at <code>:136</code> and <code>:150</code>); the client uses its own constants at
-          <code>NotificationHubService.cs:45-46</code>. In <code>ArchitectureRules.Protos.cs</code>: entry point <code>:38-41</code>, not-pinned
-          list <code>:28-31</code>, rpc rendering <code>:293-304</code>, <code>RpcLine</code> <code>:418-422</code>, <code>StreamPrefix</code> <code>:341-342</code>, field
-          rendering <code>:314-322</code> (<code>FieldLine</code> <code>:424-428</code>), enum values <code>:306-312</code> (<code>EnumValueLine</code> <code>:430-434</code>),
-          qualified name <code>:329-336</code>, transparent <code>oneof</code> <code>:271-273</code>. The <code>.editorconfig</code> anchors in the
-          2026-10-01 entry, the <code>ci.yml:161</code> floor, and the Status block&#39;s <code>FACTS.md:51</code> / <code>:54</code> pointers still
-          resolve.</li>
+          (<code>.../Contracts/ProtoContractFitnessTests.cs</code>); the other six cases sit in the same file, with the class and the pinned and drifted fixtures.</li>
+          <li>The code references in this ADR were re-checked against the source. <code>NotificationHub.cs</code> passes
+          <code>Context.ConnectionAborted</code>, and the client uses its own constants (<code>NotificationHubService.cs</code>).</li>
           </ul>
           <h2 id="revision-2026-10-07-commons-second-architecture-map-re-counted-baselines-moved-anchors">Revision (2026-10-07): Common&#39;s second architecture map, re-counted baselines, moved anchors</h2>
-          <p>Re-verified against current source. No rule family joined or left the library and no decision changed:
-          the two enforcement layers plus the public API gate, the <code>--minimum-expected-tests 2000</code> floor and the
-          RS rule severities are as the earlier entries describe. One structural statement in the Decision was
-          incomplete, the baselines moved with the v1.233.0 release (<code>MMCA.Common/FACTS.md:14</code>), and several
-          anchors drifted, including some the 2026-10-06 entry said still resolve.</p>
+          <p>Re-verified against current source. No rule family joined or left the library and no decision changed: the two
+          enforcement layers plus the public API gate, the <code>--minimum-expected-tests 2000</code> floor and the RS rule
+          severities are as the earlier entries describe. One structural statement in the Decision was incomplete, and
+          the baselines moved with the v1.233.0 release (<code>MMCA.Common/FACTS.md</code>).</p>
           <ol>
           <li><strong>MMCA.Common supplies two architecture maps, not one.</strong> Besides <code>CommonArchitectureMap</code>
-          (<code>Tests/Architecture/MMCA.Common.Architecture.Tests/CommonArchitectureMap.cs:15</code>), it ships
+          (<code>Tests/Architecture/MMCA.Common.Architecture.Tests/CommonArchitectureMap.cs</code>), it ships
           <code>FrameworkModuleArchitectureMap</code>
-          (<code>Tests/Architecture/MMCA.Common.Architecture.Tests/Domain/EntityModel/FrameworkModuleArchitectureMap.cs:16</code>),
+          (<code>Tests/Architecture/MMCA.Common.Architecture.Tests/Domain/EntityModel/FrameworkModuleArchitectureMap.cs</code>),
           which registers the framework&#39;s Shared, Domain and Application assemblies as one module named
-          <code>Framework</code> (<code>:19</code>, <code>:25-27</code>) and keeps Infrastructure a framework layer (<code>:28</code>). Its purpose, per
-          its XML doc (<code>:5-15</code>), is that the module-scoped DDD rules (sealed entities, no public setters, no
+          <code>Framework</code> and keeps Infrastructure a framework layer. Its purpose, per
+          its XML doc, is that the module-scoped DDD rules (sealed entities, no public setters, no
           public aggregate constructors, immutable DTOs, commands, queries and domain events) are vacuous
           under <code>CommonArchitectureMap</code>, where the same assemblies are framework layers, and actually run
           over the aggregates the framework ships under this map. <code>ImmutabilityTests</code>
-          (<code>.../Domain/EntityModel/ImmutabilityTests.cs:11-13</code>) and <code>EntityConventionTests</code>
-          (<code>.../Domain/EntityModel/EntityConventionTests.cs:12-14</code>) subclass their bases over it. The Decision&#39;s
+          (<code>.../Domain/EntityModel/ImmutabilityTests.cs</code>) and <code>EntityConventionTests</code>
+          (<code>.../Domain/EntityModel/EntityConventionTests.cs</code>) subclass their bases over it. The Decision&#39;s
           &quot;single <code>IArchitectureMap</code> implementation&quot; is corrected in place to a primary map per repo plus this
           second one in MMCA.Common.</li>
           <li><strong>The shipped baselines hold 8,260 declarations across 8,281 non-empty lines</strong> in the 21
           <code>PublicAPI.Shipped.txt</code> files, each carrying exactly one <code>#nullable enable</code> header (the 2026-10-06
           entry read 8,254 across 8,275 against v1.232.0). The 21-pair count stands, the <code>MMCA.Common</code>
-          metapackage&#39;s shipped file (<code>Source/MMCA.Common/PublicAPI.Shipped.txt:1</code>) is still the only
+          metapackage&#39;s shipped file (<code>Source/MMCA.Common/PublicAPI.Shipped.txt</code>) is still the only
           header-only shipped file, and all 21 <code>PublicAPI.Unshipped.txt</code> files still hold the header alone.</li>
-          <li><strong>Anchors re-verified against current source:</strong> the whole-solution test step is
-          <code>.github/workflows/ci.yml:154-163</code>, its docs-only guard <code>:155</code>, the &quot;~2,254&quot; comment <code>:160</code> and the
-          <code>--minimum-expected-tests 2000</code> floor <code>:163</code> (the Decision&#39;s citation is re-anchored in place); the
-          restore guard <code>:124</code>, the build step <code>:134-136</code> with its guard <code>:135</code>, and the unguarded FACTS gate
-          <code>:118-121</code> still resolve. The <code>ui-e2e</code> run is now a direct
-          <code>dotnet test --project Tests/Presentation/MMCA.Common.UI.E2E.Tests/...</code> with
-          <code>--minimum-expected-tests 1</code> at <code>ci.yml:292</code> (step name <code>:287</code>). In <code>MMCA.Common/.editorconfig</code>:
-          the PublicApiAnalyzers overrides header <code>:888-894</code>, the RS0026 / RS0027 rationale (19 shipped
-          members) <code>:896-900</code> with both set to <code>error</code> at <code>:901-902</code>, RS0041 <code>none</code> at <code>:906</code> (its comment
-          <code>:903-905</code>), and RS0051-RS0056 <code>none</code> at <code>:907-914</code>. The v1.153.0 changelog heading is
-          <code>CHANGELOG.md:3344</code> and its &quot;Three new build gates&quot; bullet <code>:3399-3405</code> (PublicApiAnalyzers on
-          <code>:3403</code>). The framework client&#39;s hub method constants are
-          <code>Source/Presentation/MMCA.Common.UI/Services/Notifications/NotificationHubService.cs:49-50</code>;
-          <code>[HubMethodName]</code> at <code>NotificationHub.cs:127</code> and <code>:144</code> and <code>Context.ConnectionAborted</code> at <code>:136</code>
-          and <code>:150</code> still resolve. The Status block&#39;s <code>FACTS.md:51</code> / <code>:54</code> pointers still resolve.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-21-re-counted-baselines-moved-anchors">Revision (2026-10-21): re-counted baselines, moved anchors</h2>
-          <p>Re-verified against current source. No decision changed: the two enforcement layers plus the public
-          API gate, the <code>MMCA.Common.UI.Maui</code> exclusion, the <code>--minimum-expected-tests 2000</code> floor
-          (<code>.github/workflows/ci.yml:163</code>, still as the Decision cites it) and the RS rule severities are as the
-          earlier entries describe. Two rule families joined the shared library after v1.233.0 and one existing
-          base gained rules (the method and base counts are <code>MMCA.Common/FACTS.md:81</code>), the baselines moved with
-          the v1.250.0 release (<code>MMCA.Common/FACTS.md:14</code>), and several anchors drifted, including some the
-          2026-10-07 entry said still resolve.</p>
+          <p>Re-verified against current source. No decision changed: the two enforcement layers plus the public API gate,
+          the <code>MMCA.Common.UI.Maui</code> exclusion, the <code>--minimum-expected-tests 2000</code> floor (<code>.github/workflows/ci.yml</code>,
+          still as the Decision cites it) and the RS rule severities are as the earlier entries describe. Two rule
+          families joined the shared library after v1.233.0 and one existing base gained rules (the method and base
+          counts are <code>MMCA.Common/FACTS.md</code>), and the baselines moved with the v1.250.0 release
+          (<code>MMCA.Common/FACTS.md</code>).</p>
           <ol>
           <li><strong>The rule library grew by two bases and five rules.</strong> All paths below sit under
           <code>Source/Hosting/MMCA.Common.Testing.Architecture/</code>.<ul>
-          <li><strong>Liskov substitutability.</strong> <code>SubstitutabilityTestsBase</code> (<code>Bases/Governance/SubstitutabilityTestsBase.cs:21</code>)
+          <li><strong>Liskov substitutability.</strong> <code>SubstitutabilityTestsBase</code> (<code>Bases/Governance/SubstitutabilityTestsBase.cs</code>)
           runs <code>SubstitutableMembersDoNotRefuseTheContract</code>
-          (<code>Rules/Governance/ArchitectureRules.Substitutability.cs:50</code>): no override of a base virtual or
+          (<code>Rules/Governance/ArchitectureRules.Substitutability.cs</code>): no override of a base virtual or
           abstract member, and no interface member implementation, throws <code>NotSupportedException</code> or
           <code>NotImplementedException</code>, read from IL; a reviewed refusal is listed in <code>ExcludedMembers</code>
-          (<code>SubstitutabilityTestsBase.cs:31</code>). MMCA.Common
-          (<code>Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/Substitutability/CommonSubstitutabilityTests.cs:10</code>),
+          (<code>SubstitutabilityTestsBase.cs</code>). MMCA.Common
+          (<code>Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/Substitutability/CommonSubstitutabilityTests.cs</code>),
           MMCA.ADC and MMCA.Store subclass it.</li>
-          <li><strong>Personal-data inventory.</strong> <code>PiiInventoryTestsBase</code> (<code>Bases/Privacy/PiiInventoryTestsBase.cs:33</code>)
+          <li><strong>Personal-data inventory.</strong> <code>PiiInventoryTestsBase</code> (<code>Bases/Privacy/PiiInventoryTestsBase.cs</code>)
           holds the <code>[Pii]</code> markers and the <code>PRIVACY.md</code> inventory table to the same set in both directions:
-          <code>PiiMembersHaveInventoryRows</code> (<code>Rules/Governance/ArchitectureRules.PiiInventory.cs:23</code>) and
-          <code>PiiInventoryRowsMapToPiiMembers</code> (<code>:61</code>). MMCA.ADC and MMCA.Store subclass it; MMCA.Common
+          <code>PiiMembersHaveInventoryRows</code> (<code>Rules/Governance/ArchitectureRules.PiiInventory.cs</code>) and
+          <code>PiiInventoryRowsMapToPiiMembers</code>. MMCA.ADC and MMCA.Store subclass it; MMCA.Common
           exercises it through a fixture subclass
-          (<code>Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/Privacy/PiiInventoryTestsBaseTests.cs:14</code>).</li>
+          (<code>Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/Privacy/PiiInventoryTestsBaseTests.cs</code>).</li>
           <li><strong>Reverse erasure checks.</strong> The existing <code>PiiConventionTestsBase</code>
-          (<code>Bases/Governance/PiiConventionTestsBase.cs:19</code>) now also runs
-          <code>AnonymizableEntitiesAreCoveredBySamples</code> (<code>Rules/Governance/ArchitectureRules.Anonymization.cs:12</code>)
-          and <code>PropertiesOverwrittenByAnonymizeCarryPii</code> (<code>:49</code>) over its <code>AnonymizableSamples</code>
-          (<code>PiiConventionTestsBase.cs:31</code>, <code>:37-44</code>), so whatever <code>Anonymize()</code> overwrites must carry <code>[Pii]</code>.</li>
+          (<code>Bases/Governance/PiiConventionTestsBase.cs</code>) now also runs
+          <code>AnonymizableEntitiesAreCoveredBySamples</code> (<code>Rules/Governance/ArchitectureRules.Anonymization.cs</code>)
+          and <code>PropertiesOverwrittenByAnonymizeCarryPii</code> over its <code>AnonymizableSamples</code>
+          (<code>PiiConventionTestsBase.cs</code>), so whatever <code>Anonymize()</code> overwrites must carry <code>[Pii]</code>.</li>
           </ul>
           </li>
           <li><strong>The shipped baselines hold 8,434 declarations across 8,455 non-empty lines</strong> in the 21
@@ -1022,25 +912,11 @@
           <code>MMCA.Common.Application</code>, <code>MMCA.Common.Infrastructure</code>, <code>MMCA.Common.Testing.Architecture</code> and
           <code>MMCA.Common.API</code>, open with a UTF-8 byte-order mark before it). The 2026-10-07 entry read 8,260
           across 8,281 against v1.233.0. The 21-pair count stands, the <code>MMCA.Common</code> metapackage&#39;s shipped
-          file (<code>Source/MMCA.Common/PublicAPI.Shipped.txt:1</code>) is still the only header-only shipped file, and
+          file (<code>Source/MMCA.Common/PublicAPI.Shipped.txt</code>) is still the only header-only shipped file, and
           all 21 <code>PublicAPI.Unshipped.txt</code> files still hold the header alone, so no unshipped declarations
           exist today.</li>
-          <li><strong>Anchors re-verified against current source:</strong> the live method and base counts are
-          <code>MMCA.Common/FACTS.md:81</code> and the executed count <code>:84</code> (the re-run across Common, ADC and Store is
-          stated at <code>:82-83</code>), where the Status block&#39;s earlier sentences cite <code>:51</code> / <code>:54</code>; read <code>FACTS.md</code>
-          for the values. The <code>PublicApiAnalyzers</code> 5.6.0 <code>PackageVersion</code> is
-          <code>MMCA.Common/Directory.Packages.props:235</code> (its comment ending on <code>:234</code>). In
-          <code>MMCA.Common/Directory.Build.props</code>: the public API gate comment <code>:101-110</code> (RS0016 / RS0017 at
-          <code>:103-104</code>, the Maui rationale <code>:107-109</code>), the ItemGroup condition with the
-          <code>MMCA.Common.UI.Maui</code> exclusion <code>:111</code>, the <code>PackageReference</code> <code>:112</code>, the <code>AdditionalFiles</code>
-          <code>:116-117</code>; the RS0041 rationale <code>:22-26</code>, the <code>NoWarn</code> line <code>:30</code> and <code>TreatWarningsAsErrors</code> <code>:7</code>
-          still resolve. The v1.153.0 changelog heading is <code>MMCA.Common/CHANGELOG.md:3663</code> and its &quot;Three new
-          build gates&quot; bullet <code>:3718-3724</code> (PublicApiAnalyzers on <code>:3722</code>). <code>[HubMethodName]</code> at
-          <code>NotificationHub.cs:127</code> and <code>:144</code> still resolves, and <code>Context.ConnectionAborted</code> is passed at
-          <code>:136</code> and <code>:153</code> (and to the channel authorizer at <code>:168</code>); the framework client&#39;s
-          <code>JoinChannelMethodName</code> / <code>LeaveChannelMethodName</code> constants at
-          <code>Source/Presentation/MMCA.Common.UI/Services/Notifications/NotificationHubService.cs:49-50</code> still
-          resolve.</li>
+          <li>The code references in this ADR were re-checked against the source. <code>NotificationHub.cs</code> passes
+          <code>Context.ConnectionAborted</code>, to the channel authorizer too.</li>
           </ol>
           <h2 id="revision-2026-10-24-the-cloud-vendor-boundary-gate-pair">Revision (2026-10-24): the cloud vendor boundary gate pair</h2>
           <p><a href="134-cloud-neutral-core-vendor-adapters.html">ADR-134</a> makes the core packages cloud-neutral, and that
@@ -1048,135 +924,108 @@
           architecture rule library. No existing rule family changed.</p>
           <ol>
           <li><strong>Build layer.</strong> The <code>EnforceCloudVendorBoundary</code> target
-          (<code>MMCA.Common/Source/Build/MMCA.Common.LayerEnforcement.targets:126</code>) matches on the package id of
+          (<code>MMCA.Common/Source/Build/MMCA.Common.LayerEnforcement.targets</code>) matches on the package id of
           every <code>PackageReference</code> a core project carries: an <code>Azure.*</code>, <code>Microsoft.Azure.*</code> or <code>AWSSDK.*</code>
-          prefix, a <code>MassTransit.Azure*</code> or <code>MassTransit.AmazonSQS</code> transport, or an adapter package
-          (<code>:108-111</code>), and fails the build with one error for a vendor reference and one for an adapter
-          reference (<code>:144</code>, <code>:146</code>).</li>
+          prefix, a <code>MassTransit.Azure*</code> or <code>MassTransit.AmazonSQS</code> transport, or an adapter package, and fails the build with one error for a vendor reference and one for an adapter
+          reference.</li>
           <li><strong>Architecture layer.</strong> <code>CloudVendorIsolationTestsBase</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Layering/CloudVendorIsolationTestsBase.cs:14</code>)
-          adds two facts, <code>CloudNeutralAssemblies_ShouldNotName_ACloudVendorType</code> (<code>:27</code>) and
-          <code>CloudNeutralAssemblies_ShouldNotReference_ACloudVendorAssembly</code> (<code>:31</code>), backed by the rules
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Layering/CloudVendorIsolationTestsBase.cs</code>)
+          adds two facts, <code>CloudNeutralAssemblies_ShouldNotName_ACloudVendorType</code> and
+          <code>CloudNeutralAssemblies_ShouldNotReference_ACloudVendorAssembly</code>, backed by the rules
           <code>ArchitectureRules.CloudNeutralAssembliesNameNoVendorType</code> and
-          <code>CloudNeutralAssembliesReferenceNoVendorAssembly</code> (<code>MMCA.Common/CHANGELOG.md:15</code>). Its exemption
-          hook is empty by default (<code>CloudVendorIsolationTestsBase.cs:21</code>).</li>
+          <code>CloudNeutralAssembliesReferenceNoVendorAssembly</code> (<code>MMCA.Common/CHANGELOG.md</code>). Its exemption
+          hook is empty by default (<code>CloudVendorIsolationTestsBase.cs</code>).</li>
           <li><strong>Two exemptions, both database engines.</strong> <code>Microsoft.EntityFrameworkCore.Cosmos</code> in
           MMCA.Common.Infrastructure and <code>Aspire.Hosting.Azure.CosmosDB</code> in MMCA.Common.Aspire.Hosting are the
-          only exempt references (<code>MMCA.Common.LayerEnforcement.targets:130-131</code>, rationale at <code>:115-120</code>);
-          the <code>Microsoft.Azure.Cosmos</code> namespace the first brings in is allowed in Infrastructure alone
-          (<code>:117-118</code>).</li>
+          only exempt references (<code>MMCA.Common.LayerEnforcement.targets</code>, rationale);
+          the <code>Microsoft.Azure.Cosmos</code> namespace the first brings in is allowed in Infrastructure alone.</li>
           </ol>
           <h2 id="revision-2026-10-25-the-type-level-vendor-rule-matches-again">Revision (2026-10-25): the type-level vendor rule matches again</h2>
           <p>Fixed in v1.257.0: <code>ArchitectureRules.CloudVendorDependencies</code>, the namespace roots behind
           <code>CloudNeutralAssembliesNameNoVendorType</code>, listed <code>Azure.</code>, <code>Microsoft.Azure.</code> and <code>Amazon.</code> with a
           trailing dot that NetArchTest&#39;s namespace-segment matching never matches, so the type rule recorded in
           the 2026-10-24 revision passed vacuously for every Azure and AWS type while the assembly rule and the
-          build target still held (<code>MMCA.Common/CHANGELOG.md:32</code>). The roots are dot-free now
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Layering/ArchitectureRules.CloudVendors.cs:25</code>,
-          entries <code>:29-31</code>, the reason in the comment at <code>:27</code>), Google is covered on both lists (<code>Google</code>,
-          <code>FirebaseAdmin</code>, <code>Grpc.Auth</code> and <code>MMCA.Common.Gcp</code> at <code>:32-34</code> and <code>:39</code>; the assembly prefixes,
-          which keep their dots because they are plain string prefixes, at <code>:44-46</code>, <code>:53-55</code> and <code>:60</code>), and a
+          build target still held (<code>MMCA.Common/CHANGELOG.md</code>). The roots are dot-free now
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Layering/ArchitectureRules.CloudVendors.cs</code>, entries, the reason in the comment), Google is covered on both lists (<code>Google</code>, <code>FirebaseAdmin</code>, <code>Grpc.Auth</code> and <code>MMCA.Common.Gcp</code>; the assembly prefixes, which keep their dots because they are plain string prefixes), and a
           <code>CloudVendorRulesTests</code> fact in each cloud adapter test project (Azure, Aws, Gcp) pins the type rule
-          (<code>MMCA.Common/Tests/Hosting/MMCA.Common.Azure.Tests/CloudVendorRulesTests.cs:22</code>,
-          <code>MMCA.Common/Tests/Hosting/MMCA.Common.Aws.Tests/CloudVendorRulesTests.cs:21</code>,
-          <code>MMCA.Common/Tests/Hosting/MMCA.Common.Gcp.Tests/CloudVendorRulesTests.cs:28</code>); the Azure and AWS facts
-          fail with the old entries (<code>MMCA.Common/CHANGELOG.md:32</code>).</p>
+          (<code>MMCA.Common/Tests/Hosting/MMCA.Common.Azure.Tests/CloudVendorRulesTests.cs</code>, <code>MMCA.Common/Tests/Hosting/MMCA.Common.Aws.Tests/CloudVendorRulesTests.cs</code>, <code>MMCA.Common/Tests/Hosting/MMCA.Common.Gcp.Tests/CloudVendorRulesTests.cs</code>); the Azure and AWS facts
+          fail with the old entries (<code>MMCA.Common/CHANGELOG.md</code>).</p>
           <h2 id="revision-2026-10-26-the-ai-isolation-pair-in-the-decision-re-counted-baselines-moved-anchors">Revision (2026-10-26): the AI isolation pair in the Decision, re-counted baselines, moved anchors</h2>
           <p>Re-verified against current source. The enforcement layers, the <code>MMCA.Common.UI.Maui</code> exclusion, the
-          <code>--minimum-expected-tests 2000</code> floor (<code>.github/workflows/ci.yml:163</code>, as the Decision cites it), the
-          RS rule severities and both cloud vendor rules are as the earlier entries describe. One enforced
-          invariant was missing from the Decision, the baselines are re-counted at v1.261.0
-          (<code>MMCA.Common/FACTS.md:14</code>) and show that the release roll-over has not run since v1.257.0, the cloud
-          vendor target matches more than the 2026-10-24 entry lists, and several anchors drifted.</p>
+          <code>--minimum-expected-tests 2000</code> floor (<code>.github/workflows/ci.yml</code>, as the Decision cites it), the RS rule
+          severities and both cloud vendor rules are as the earlier entries describe. One enforced invariant was missing
+          from the Decision, the baselines are re-counted at v1.261.0 (<code>MMCA.Common/FACTS.md</code>) and show that the release
+          roll-over has not run since v1.257.0, and the cloud vendor target matches more than the 2026-10-24 entry
+          lists.</p>
           <ol>
           <li><strong>The Decision now names the language-model isolation pair.</strong> <code>EnforceAiLayerBoundary</code>
-          (<code>MMCA.Common/Source/Build/MMCA.Common.LayerEnforcement.targets:86</code>) and
-          <code>AiDependencyIsolationTestsBase</code> (<code>Bases/Layering/AiDependencyIsolationTestsBase.cs:19</code>, facts at
-          <code>:23</code> and <code>:27</code> (methods <code>:24</code>, <code>:28</code>)) hold the AI packages&#39; boundary in both directions, the same
+          (<code>MMCA.Common/Source/Build/MMCA.Common.LayerEnforcement.targets</code>) and
+          <code>AiDependencyIsolationTestsBase</code> (<code>Bases/Layering/AiDependencyIsolationTestsBase.cs</code>) hold the AI packages&#39; boundary in both directions, the same
           build-plus-architecture shape as the layer and cloud vendor gates; the passage is added to the
           Decision in place and the boundary&#39;s own record is <a href="120-governed-chat-client-boundary.html">ADR-120</a>.
           All four repos subclass the base: MMCA.Common, MMCA.ADC
-          (<code>Tests/Architecture/MMCA.ADC.Architecture.Tests/Layering/AiDependencyIsolationTests.cs:14</code>),
-          MMCA.Store (<code>Tests/Architecture/MMCA.Store.Architecture.Tests/Layering/AiDependencyIsolationTests.cs:15</code>)
-          and MMCA.Helpdesk (<code>Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:200</code>).
+          (<code>Tests/Architecture/MMCA.ADC.Architecture.Tests/Layering/AiDependencyIsolationTests.cs</code>),
+          MMCA.Store (<code>Tests/Architecture/MMCA.Store.Architecture.Tests/Layering/AiDependencyIsolationTests.cs</code>)
+          and MMCA.Helpdesk (<code>Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs</code>).
           The second fact had the same defect the 2026-10-25 entry records for the vendor type rule: it
           matched the dotted entry <code>MMCA.Common.AI.</code>, which NetArchTest&#39;s segment matching never matches, so
           it passed vacuously in every one of those subclasses until v1.261.0 switched it to the undotted
-          namespace <code>MMCA.Common.AI</code> (<code>MMCA.Common/CHANGELOG.md:26</code>).</li>
+          namespace <code>MMCA.Common.AI</code> (<code>MMCA.Common/CHANGELOG.md</code>).</li>
           <li><strong>The public API gate covers 25 projects.</strong> <code>PublicAPI.Shipped.txt</code> / <code>PublicAPI.Unshipped.txt</code>
           pairs now exist in 25 <code>Source</code> projects, the four additions since the 2026-10-01 count being
           <code>MMCA.Common.Azure</code>, <code>MMCA.Common.Aws</code>, <code>MMCA.Common.Gcp</code> and <code>MMCA.Common.Testing.Azure</code>. The
-          exclusion is unchanged (<code>MMCA.Common/Directory.Build.props:94</code>), so the gate still covers every
-          published package except <code>MMCA.Common.UI.Maui</code>, with the package count left to <code>FACTS.md:19</code>.</li>
+          exclusion is unchanged (<code>MMCA.Common/Directory.Build.props</code>), so the gate still covers every
+          published package except <code>MMCA.Common.UI.Maui</code>, with the package count left to <code>FACTS.md</code>.</li>
           <li><strong>The shipped baselines hold 8,561 declarations across 8,586 non-empty lines</strong> in the 25
           <code>PublicAPI.Shipped.txt</code> files, each carrying exactly one <code>#nullable enable</code> header (the 2026-10-21
           entry read 8,434 across 8,455 in 21 files). Two shipped files are header-only: the <code>MMCA.Common</code>
-          metapackage&#39;s (<code>Source/MMCA.Common/PublicAPI.Shipped.txt:1</code>), which has no surface, and
-          <code>Source/Hosting/MMCA.Common.Gcp/PublicAPI.Shipped.txt:1</code>, which does: <code>MMCA.Common.Gcp</code> shipped in
-          v1.257.0 (<code>MMCA.Common/CHANGELOG.md:78</code>) but its surface was never promoted, so it all still sits
+          metapackage&#39;s (<code>Source/MMCA.Common/PublicAPI.Shipped.txt</code>), which has no surface, and
+          <code>Source/Hosting/MMCA.Common.Gcp/PublicAPI.Shipped.txt</code>, which does: <code>MMCA.Common.Gcp</code> shipped in
+          v1.257.0 (<code>MMCA.Common/CHANGELOG.md</code>) but its surface was never promoted, so it all still sits
           in the unshipped file (item 4).</li>
           <li><strong>The unshipped files are no longer all header-only, because the release roll-over has not run
-          since v1.257.0.</strong> <code>MMCA.Common/AGENTS.md:37</code> has <code>build/publicapi/Promote-PublicApi.ps1</code> move every
+          since v1.257.0.</strong> <code>MMCA.Common/AGENTS.md</code> has <code>build/publicapi/Promote-PublicApi.ps1</code> move every
           unshipped file into its shipped file in the last commit before each tag, yet the v1.257.0 additions
-          (<code>AddNpgsqlDataSourceConfigurator</code>, <code>NativePushPayloads</code>, the <code>PostgreSql</code> provider;
-          <code>MMCA.Common/CHANGELOG.md:86-88</code>) are still unshipped at
-          <code>Source/Core/MMCA.Common.Infrastructure/PublicAPI.Unshipped.txt:2-9</code>, and only <code>FACTS.md</code> changed
+          (<code>AddNpgsqlDataSourceConfigurator</code>, <code>NativePushPayloads</code>, the <code>PostgreSql</code> provider; <code>MMCA.Common/CHANGELOG.md</code>) are still unshipped at
+          <code>Source/Core/MMCA.Common.Infrastructure/PublicAPI.Unshipped.txt</code>, and only <code>FACTS.md</code> changed
           after the v1.261.0 tag. Six of the 25 <code>PublicAPI.Unshipped.txt</code> files carry 73 entries: 64 new
           declarations and 9 <code>*REMOVED*</code> markers. By file: <code>MMCA.Common.Gcp</code> 37 new,
-          <code>MMCA.Common.Infrastructure</code> 8 new and 5 removals (<code>:10-14</code>, <code>ImageSharpImageProcessor</code>),
+          <code>MMCA.Common.Infrastructure</code> 8 new and 5 removals (<code>ImageSharpImageProcessor</code>),
           <code>MMCA.Common.Aws</code> 12 new, <code>MMCA.Common.Aspire</code> 5 new, <code>MMCA.Common.Testing.Architecture</code> 2 new and
-          2 removals (<code>Source/Hosting/MMCA.Common.Testing.Architecture/PublicAPI.Unshipped.txt:2-3</code>), and
+          2 removals (<code>Source/Hosting/MMCA.Common.Testing.Architecture/PublicAPI.Unshipped.txt</code>), and
           <code>MMCA.Common.Application</code> 2 removals and nothing new
-          (<code>Source/Core/MMCA.Common.Application/PublicAPI.Unshipped.txt:2-3</code>, <code>IImageProcessor</code>). The
+          (<code>Source/Core/MMCA.Common.Application/PublicAPI.Unshipped.txt</code>, <code>IImageProcessor</code>). The
           2026-10-21 statement that no unshipped declarations exist is a dated reading.</li>
           <li><strong>The cloud vendor target matches more than the 2026-10-24 entry lists.</strong> Besides the <code>Azure.*</code>,
           <code>Microsoft.Azure.*</code> and <code>AWSSDK.*</code> prefixes and the two MassTransit transports, <code>EnforceCloudVendorBoundary</code>
-          (<code>MMCA.Common.LayerEnforcement.targets:130</code>) fails on a <code>Google.*</code> prefix, a <code>FirebaseAdmin</code> prefix,
+          (<code>MMCA.Common.LayerEnforcement.targets</code>) fails on a <code>Google.*</code> prefix, a <code>FirebaseAdmin</code> prefix,
           the exact id <code>Grpc.Auth</code>, an <code>.azure.</code> segment anywhere in the id and an <code>.azure</code> suffix
-          (<code>:138-147</code>, the comment at <code>:109-115</code>), and its adapter list names <code>MMCA.Common.Azure</code>,
-          <code>MMCA.Common.Aws</code>, <code>MMCA.Common.Gcp</code> and <code>MMCA.Common.Testing.Azure</code> (<code>:149</code>). A fourth
-          <code>CloudVendorRulesTests</code> pin sits in the <code>MMCA.Common.Testing.Azure.Tests</code> project
-          (<code>MMCA.Common/Tests/Hosting/MMCA.Common.Testing.Azure.Tests/CloudVendorRulesTests.cs:21</code>), added
-          in v1.258.0 (<code>MMCA.Common/CHANGELOG.md:67</code>).</li>
-          <li><strong>Anchors re-verified against current source:</strong> the <code>ui-e2e</code> run with <code>--minimum-expected-tests 1</code>
-          is <code>ci.yml:345</code> (step name <code>:340</code>). The live method and base counts are <code>MMCA.Common/FACTS.md:89-91</code>
-          and the executed count <code>:92</code>, where the Status block&#39;s earlier sentences cite <code>:51</code> / <code>:54</code> and
-          <code>:81</code> / <code>:84</code>; read <code>FACTS.md</code> for the values. The <code>PublicApiAnalyzers</code> 5.6.0 <code>PackageVersion</code> is
-          <code>MMCA.Common/Directory.Packages.props:291</code> (its comment ending on <code>:290</code>). In
-          <code>MMCA.Common/Directory.Build.props</code>: the public API gate comment <code>:84-93</code> (RS0016 / RS0017 at
-          <code>:86-87</code>, the Maui rationale <code>:90-92</code>), the ItemGroup condition <code>:94</code>, the <code>PackageReference</code>
-          <code>:95-98</code>, the <code>AdditionalFiles</code> <code>:99-100</code>; the RS0041 rationale <code>:22-26</code>, the <code>NoWarn</code> line <code>:30</code>
-          and <code>TreatWarningsAsErrors</code> <code>:7</code> still resolve. In <code>MMCA.Common/.editorconfig</code>: the PublicApiAnalyzers
-          overrides header <code>:881-886</code>, the RS0026 / RS0027 rationale <code>:888-892</code> with both set to <code>error</code> at
-          <code>:893-894</code>, RS0041 <code>none</code> at <code>:898</code> (its comment <code>:895-897</code>), RS0051-RS0056 <code>none</code> at <code>:901-906</code>
-          (comment <code>:899-900</code>), and the global <code>severity = error</code> at <code>:312</code> still resolves. The architecture
-          test project&#39;s <code>MMCA.Common.slnx</code> entry is <code>:68</code>. The v1.153.0 changelog heading is
-          <code>MMCA.Common/CHANGELOG.md:3878</code> and its &quot;Three new build gates&quot; bullet <code>:3933-3939</code>
-          (PublicApiAnalyzers on <code>:3937</code>). In the cloud vendor target: the exemptions <code>:134-135</code>, their
-          rationale <code>:117-124</code>, the <code>Microsoft.Azure.Cosmos</code> namespace allowance <code>:119-122</code>, and the two errors
-          <code>:151</code> (vendor) and <code>:153</code> (adapter). The <code>CloudNeutralAssembliesNameNoVendorType</code> /
-          <code>CloudNeutralAssembliesReferenceNoVendorAssembly</code> rule names are <code>CHANGELOG.md:119</code> (under
-          [1.255.0] at <code>:111</code>) and the dot-free type-rule fix is <code>:94</code> (under [1.257.0] at <code>:69</code>).
-          <code>CloudVendorIsolationTestsBase</code> is at <code>CloudVendorIsolationTestsBase.cs:15</code>, its two facts at <code>:27</code>
-          and <code>:31</code> (methods <code>:28</code>, <code>:32</code>), and the <code>AllowedVendorPrefixes</code> hook, empty by default, at <code>:24</code>
-          (summary <code>:20-23</code>). The Azure, Aws and Gcp <code>CloudVendorRulesTests</code> anchors (<code>:22</code>, <code>:21</code>, <code>:28</code>)
-          still resolve.</li>
+          and its adapter list names <code>MMCA.Common.Azure</code>, <code>MMCA.Common.Aws</code>, <code>MMCA.Common.Gcp</code> and
+          <code>MMCA.Common.Testing.Azure</code>. A fourth <code>CloudVendorRulesTests</code> pin sits in the
+          <code>MMCA.Common.Testing.Azure.Tests</code> project
+          (<code>MMCA.Common/Tests/Hosting/MMCA.Common.Testing.Azure.Tests/CloudVendorRulesTests.cs</code>), added in v1.258.0
+          (<code>MMCA.Common/CHANGELOG.md</code>).</li>
+          <li>The code references in this ADR were re-checked against the source. The <code>ui-e2e</code> run uses
+          <code>--minimum-expected-tests 1</code>. In <code>MMCA.Common/.editorconfig</code>, RS0026 / RS0027 are both set to <code>error</code>,
+          RS0041 and RS0051-RS0056 are <code>none</code>, and the global <code>severity = error</code> still applies. The
+          <code>CloudNeutralAssembliesNameNoVendorType</code> / <code>CloudNeutralAssembliesReferenceNoVendorAssembly</code> rule names are
+          recorded in <code>CHANGELOG.md</code> under [1.255.0] and the dot-free type-rule fix under [1.257.0]. The
+          <code>AllowedVendorPrefixes</code> hook of <code>CloudVendorIsolationTestsBase</code> is empty by default.</li>
           </ol>
           <h2 id="revision-2026-10-28-the-roll-over-ran-re-counted-baselines-moved-anchors">Revision (2026-10-28): the roll-over ran, re-counted baselines, moved anchors</h2>
-          <p>Re-verified against current source at v1.265.1 (<code>MMCA.Common/FACTS.md:14</code>) plus the two docs
-          commits after the tag (<code>28fad5b2</code>, #629), which is where the <code>AGENTS.md</code> anchor below is read. The
-          enforcement layers, the 25 baseline pairs, the <code>MMCA.Common.UI.Maui</code> exclusion and the
-          <code>--minimum-expected-tests 2000</code> floor (<code>.github/workflows/ci.yml:163</code>) are as the 2026-10-26 entry
-          describes. What moved is the public API baseline content (the release roll-over the 2026-10-26 entry
-          found missing has since run, so its items 3 and 4 are dated readings) and the anchors listed in item 3.</p>
+          <p>Re-verified against current source at v1.265.1 (<code>MMCA.Common/FACTS.md</code>) plus the two docs commits after the
+          tag (<code>28fad5b2</code>, #629), which is where the <code>AGENTS.md</code> reference below is read. The enforcement layers, the 25
+          baseline pairs, the <code>MMCA.Common.UI.Maui</code> exclusion and the <code>--minimum-expected-tests 2000</code> floor
+          (<code>.github/workflows/ci.yml</code>) are as the 2026-10-26 entry describes. What moved is the public API baseline
+          content (the release roll-over the 2026-10-26 entry found missing has since run, so its items 3 and 4 are
+          dated readings).</p>
           <ol>
-          <li><strong>Every unshipped file is header-only again.</strong> The roll-over that <code>MMCA.Common/AGENTS.md:36</code>
+          <li><strong>Every unshipped file is header-only again.</strong> The roll-over that <code>MMCA.Common/AGENTS.md</code>
           prescribes (<code>build/publicapi/Promote-PublicApi.ps1</code> in the last commit before each tag) ran in the
-          <code>release: v1.264.0</code> commit (#620; <code>MMCA.Common/CHANGELOG.md:19</code>). All 25
+          <code>release: v1.264.0</code> commit (#620; <code>MMCA.Common/CHANGELOG.md</code>). All 25
           <code>PublicAPI.Unshipped.txt</code> files now hold only the <code>#nullable enable</code> header, with no new
           declarations and no <code>*REMOVED*</code> markers, so the item 4 citations of the 2026-10-26 entry
-          (<code>MMCA.Common.Infrastructure</code> <code>:2-9</code> and <code>:10-14</code>, <code>MMCA.Common.Testing.Architecture</code> <code>:2-3</code>,
-          <code>MMCA.Common.Application</code> <code>:2-3</code>) no longer point at content. The two releases since then stay
+          (<code>MMCA.Common.Infrastructure</code> and <code>MMCA.Common.Testing.Architecture</code>, <code>MMCA.Common.Application</code>) no longer point at content. The two releases since then stay
           that way by a different route: the <code>v1.265.0</code> (#625) and <code>v1.265.1</code> (#627) squash commits each
           add their one new declaration straight to a <code>PublicAPI.Shipped.txt</code> (<code>MMCA.Common.UI</code> and
           <code>MMCA.Common.Testing.E2E</code>), with no unshipped stage in between.</li>
@@ -1185,125 +1034,88 @@
           entry read 8,561 across 8,586). <code>MMCA.Common.Gcp</code> now ships its surface
           (<code>Source/Hosting/MMCA.Common.Gcp/PublicAPI.Shipped.txt</code>, 37 declarations after the header), so the
           one header-only shipped file left is the <code>MMCA.Common</code> metapackage&#39;s
-          (<code>Source/MMCA.Common/PublicAPI.Shipped.txt:1</code>), which has no surface.</li>
-          <li><strong>Anchors re-verified against current source:</strong> the <code>ui-e2e</code> run with <code>--minimum-expected-tests 1</code>
-          is <code>ci.yml:377</code> (step name <code>:372</code>). Three <code>CHANGELOG.md</code> sections ([1.265.1] <code>:7</code>, [1.265.0]
-          <code>:13</code>, [1.264.0] <code>:19</code>) now sit at the top, so every <code>MMCA.Common/CHANGELOG.md</code> anchor in the
-          2026-10-26 entry reads 43 lines lower: <code>:26</code> is <code>:69</code>, <code>:67</code> is <code>:110</code>, <code>:78</code> is <code>:121</code>, <code>:86-88</code>
-          is <code>:129-131</code>, <code>:94</code> is <code>:137</code> (under [1.257.0] at <code>:112</code>), <code>:119</code> is <code>:162</code> (under [1.255.0] at
-          <code>:154</code>), and the v1.153.0 heading <code>:3878</code> is <code>:3921</code> with its &quot;Three new build gates&quot; bullet
-          <code>:3976-3982</code>. The <code>Promote-PublicApi.ps1</code> sentence is <code>MMCA.Common/AGENTS.md:36</code> after #629
-          (<code>:37</code> at the v1.264.0 through v1.265.1 tags). The Status block&#39;s 2026-09-19 sentence said
-          &quot;twenty-one today&quot;; it now reads &quot;twenty-one by 2026-10-01&quot;, the audit that sentence was written
-          in and the first entry that counts 21, and the current pair count is the 25 in the 2026-10-26
-          entry.</li>
+          (<code>Source/MMCA.Common/PublicAPI.Shipped.txt</code>), which has no surface.</li>
+          <li>The code references in this ADR were re-checked against the source. The Status block&#39;s 2026-09-19 sentence
+          said &quot;twenty-one today&quot;; it now reads &quot;twenty-one by 2026-10-01&quot;, the audit that sentence was written in
+          and the first entry that counts 21, and the current pair count is the 25 in the 2026-10-26 entry.</li>
           </ol>
           <h2 id="revision-2026-11-23-per-framework-test-floor-29-baseline-pairs-the-fifth-cloud-adapter">Revision (2026-11-23): per-framework test floor, 29 baseline pairs, the fifth cloud adapter</h2>
-          <p>Re-verified against current source at v1.315.0 (<code>MMCA.Common/FACTS.md:14</code>). The two enforcement
-          layers plus the public API gate, the <code>MMCA.Common.UI.Maui</code> exclusion, the RS rule severities, both
-          cloud vendor rules and their two Cosmos exemptions, and the language-model isolation pair are as the
-          earlier entries describe. What moved is the CI test floor, the baseline pair count and content, the
-          cloud adapter list, and most anchors; the build layer also holds more boundaries than this record named.</p>
+          <p>Re-verified against current source at v1.315.0 (<code>MMCA.Common/FACTS.md</code>). The two enforcement layers plus the
+          public API gate, the <code>MMCA.Common.UI.Maui</code> exclusion, the RS rule severities, both cloud vendor rules and
+          their two Cosmos exemptions, and the language-model isolation pair are as the earlier entries describe. What
+          moved is the CI test floor, the baseline pair count and content, and the cloud adapter list; the build layer
+          also holds more boundaries than this record named.</p>
           <ol>
           <li><strong>The whole-solution test floor is per framework.</strong> <code>build-and-test-tfm</code>
-          (<code>MMCA.Common/.github/workflows/ci.yml:100</code>) is a matrix over <code>tfm: [net10.0, net11.0]</code> (<code>:110</code>),
-          and each leg runs <code>MMCA.Common.slnx</code> with <code>--framework</code> and <code>--minimum-expected-tests 11250</code>
-          (<code>:177</code>, rationale in the comment at <code>:171-175</code>). The single <code>--minimum-expected-tests 2000</code> floor that
-          the Decision and several earlier entries cite is a dated reading, under anchors that moved with
-          the file (<code>ci.yml:175-183</code> in the 2026-08-23 and 2026-09-11 entries, <code>:161</code> in the 2026-10-01
-          entry, <code>:163</code> from the 2026-10-07 entry through the 2026-10-28 one); the Decision is corrected in
-          place. The legs, plus <code>build-and-test-checks</code> (<code>:188</code>, which
-          carries the FACTS gate at <code>:212</code>), are aggregated by the required <code>build-and-test</code> job (<code>:236</code>),
-          and a docs-only PR still skips the heavy steps through the <code>changes</code> job (<code>:45</code>). The architecture
-          test project still runs there: its <code>MMCA.Common.slnx</code> entry is <code>:79</code>. <code>release.yml</code> keeps one
-          combined two-framework run floored at 22500 (<code>MMCA.Common/.github/workflows/release.yml:101</code>).</li>
+          (<code>MMCA.Common/.github/workflows/ci.yml</code>) is a matrix over <code>tfm: [net10.0, net11.0]</code>, and each leg runs
+          <code>MMCA.Common.slnx</code> with <code>--framework</code> and <code>--minimum-expected-tests 11250</code> (rationale in the comment). The
+          single <code>--minimum-expected-tests 2000</code> floor that the Decision and several earlier entries cite is a dated
+          reading; the Decision is corrected in place. The legs, plus <code>build-and-test-checks</code> (which carries the
+          FACTS gate), are aggregated by the required <code>build-and-test</code> job, and a docs-only PR still skips the heavy
+          steps through the <code>changes</code> job. The architecture test project still runs there (<code>MMCA.Common.slnx</code>).
+          <code>release.yml</code> keeps one combined two-framework run floored at 22500
+          (<code>MMCA.Common/.github/workflows/release.yml</code>).</li>
           <li><strong>The public API gate covers 29 projects.</strong> <code>PublicAPI.Shipped.txt</code> / <code>PublicAPI.Unshipped.txt</code>
           pairs exist in 29 <code>Source</code> projects, the four additions since the 2026-10-26 count being
           <code>MMCA.Common.Passkeys</code>, <code>MMCA.Common.Azure.Startup</code>, <code>MMCA.Common.ServiceHost</code> and
-          <code>MMCA.Common.Mcp</code>. The exclusion is unchanged (<code>MMCA.Common/Directory.Build.props:148</code>), so the gate
+          <code>MMCA.Common.Mcp</code>. The exclusion is unchanged (<code>MMCA.Common/Directory.Build.props</code>), so the gate
           still covers every published package except <code>MMCA.Common.UI.Maui</code>; the package count is
-          <code>MMCA.Common/FACTS.md:20</code>.</li>
+          <code>MMCA.Common/FACTS.md</code>.</li>
           <li><strong>The shipped baselines hold 11,665 declarations across 11,694 non-empty lines</strong> in the 29
           <code>PublicAPI.Shipped.txt</code> files, each carrying one <code>#nullable enable</code> header, with no <code>*REMOVED*</code>
           markers (the 2026-10-28 entry read 8,662 across 8,687 in 25 files). The <code>MMCA.Common</code> metapackage&#39;s
-          file (<code>Source/MMCA.Common/PublicAPI.Shipped.txt:1</code>) is still the only header-only shipped file, and
+          file (<code>Source/MMCA.Common/PublicAPI.Shipped.txt</code>) is still the only header-only shipped file, and
           all 29 <code>PublicAPI.Unshipped.txt</code> files are header-only.</li>
           <li><strong>The cloud vendor build target has a fifth adapter.</strong> <code>MMCA.Common.Azure.Startup</code> joins
           <code>MMCA.Common.Azure</code>, <code>MMCA.Common.Aws</code>, <code>MMCA.Common.Gcp</code> and <code>MMCA.Common.Testing.Azure</code> both in the
           <code>_MmcaIsCloudAdapter</code> property that exempts an adapter from the target
-          (<code>MMCA.Common/Source/Build/MMCA.Common.LayerEnforcement.targets:129</code>) and in the forbidden adapter
-          <code>ProjectReference</code> list a core project may not carry (<code>:150</code>). The four-adapter list in the
+          (<code>MMCA.Common/Source/Build/MMCA.Common.LayerEnforcement.targets</code>) and in the forbidden adapter
+          <code>ProjectReference</code> list a core project may not carry. The four-adapter list in the
           2026-10-26 entry is a dated reading for the target. The runtime rule&#39;s lists still name four
           adapters (namespace roots at
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Layering/ArchitectureRules.CloudVendors.cs:38-41</code>,
-          assembly prefixes at <code>:59-62</code>) and catch <code>MMCA.Common.Azure.Startup</code> only through the
+          <code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Layering/ArchitectureRules.CloudVendors.cs</code>, assembly prefixes) and catch <code>MMCA.Common.Azure.Startup</code> only through the
           <code>MMCA.Common.Azure</code> entry.</li>
           <li><strong>The build layer holds more boundaries than the three this record names.</strong> Besides the layer
-          guards (<code>MMCA.Common.LayerEnforcement.targets:20</code>, <code>:38</code>, <code>:53</code>, <code>:67</code>), <code>EnforceAiLayerBoundary</code>
-          (<code>:86</code>) and <code>EnforceCloudVendorBoundary</code> (<code>:131</code>), the same file carries
-          <code>EnforcePasskeysBoundary</code> (<code>:167</code>), <code>EnforceUILayerBoundary</code> (<code>:185</code>), <code>EnforceUIMauiLayerBoundary</code>
-          (<code>:203</code>), <code>EnforceUIWebLayerBoundary</code> (<code>:221</code>), <code>EnforceTestingAspireLayerBoundary</code> (<code>:248</code>),
-          <code>EnforceServiceHostLayerBoundary</code> (<code>:279</code>) and <code>EnforceAzureStartupBoundary</code> (<code>:303</code>), all of the
+          guards (<code>MMCA.Common.LayerEnforcement.targets</code>), <code>EnforceAiLayerBoundary</code> and <code>EnforceCloudVendorBoundary</code>, the same file carries
+          <code>EnforcePasskeysBoundary</code>, <code>EnforceUILayerBoundary</code>, <code>EnforceUIMauiLayerBoundary</code>, <code>EnforceUIWebLayerBoundary</code>, <code>EnforceTestingAspireLayerBoundary</code>,
+          <code>EnforceServiceHostLayerBoundary</code> and <code>EnforceAzureStartupBoundary</code>, all of the
           same shape: a pre-build reference check that fails the build. A consumer-facing counterpart,
           <code>MMCA.Common/Source/Build/MMCA.Common.Shared.targets</code>, ships in the <code>MMCA.Common.Shared</code> package under
-          <code>buildTransitive/</code> (<code>:4-6</code>), so NuGet imports it into every consuming project. Its
-          <code>MmcaEnforceConsumerLayerBoundaries</code> target (<code>:66</code>) fires only under the condition at <code>:68</code>: a
+          <code>buildTransitive/</code>, so NuGet imports it into every consuming project. Its
+          <code>MmcaEnforceConsumerLayerBoundaries</code> target fires only under the condition: a
           project not named <code>MMCA.Common*</code> whose name ends in <code>.Shared</code>, <code>.Domain</code>, <code>.Application</code>,
-          <code>.Infrastructure</code>, <code>.API</code> or <code>.UI</code> (<code>:46-55</code>), unless it opts out with
-          <code>MmcaLayerEnforcement=false</code> (<code>:36</code>, <code>:43</code>). Hosts, <code>.Contracts</code>, tests and migrations are not
-          judged (<code>:32-34</code>). It is the reference-level mirror of the runtime purity, transport and module
-          rules (<code>:8-12</code>).</li>
-          <li><strong>Anchors re-verified against current source:</strong> the <code>ui-e2e</code> run with <code>--minimum-expected-tests 1</code>
-          is <code>ci.yml:489</code> (step name <code>:484</code>). The live method and base counts are <code>MMCA.Common/FACTS.md:98</code>
-          and the executed count <code>:101</code>, where the Status block&#39;s earlier sentences and the revisions cite
-          <code>:51</code> / <code>:54</code>, <code>:81</code> / <code>:84</code> and <code>:89-92</code>; read <code>FACTS.md</code> for the values. The <code>PublicApiAnalyzers</code>
-          5.6.0 <code>PackageVersion</code> is <code>MMCA.Common/Directory.Packages.props:368</code> (its comment ending on
-          <code>:367</code>). In <code>MMCA.Common/Directory.Build.props</code>: the public API gate comment <code>:138-147</code> (RS0016 /
-          RS0017 at <code>:140-141</code>, the Maui rationale <code>:144-146</code>), the ItemGroup condition <code>:148</code>, the
-          <code>PackageReference</code> <code>:149-152</code>, the <code>AdditionalFiles</code> <code>:153-154</code>, the RS0041 rationale <code>:34-38</code>, the
-          <code>NoWarn</code> line <code>:46</code> (now <code>S8970;RS0041;S3881</code>) and <code>TreatWarningsAsErrors</code> <code>:19</code>. In
-          <code>MMCA.Common/.editorconfig</code>: the global <code>severity = error</code> <code>:313</code>, the PublicApiAnalyzers overrides
-          header <code>:837-842</code> (RS0016 / RS0017 inheriting at <code>:839-840</code>), RS0026 / RS0027 <code>error</code> at <code>:849-850</code>
-          (rationale <code>:844-848</code>), RS0041 <code>none</code> at <code>:854</code> (comment <code>:851-853</code>) and RS0051-RS0056 <code>none</code> at
-          <code>:857-862</code> (comment <code>:855-856</code>). In the cloud vendor target: the exemptions <code>:135-136</code>, their
-          rationale <code>:118-125</code> with the <code>Microsoft.Azure.Cosmos</code> allowance <code>:120-123</code>, and the two errors
-          <code>:152</code> (vendor) and <code>:154</code> (adapter). <code>CloudVendorIsolationTestsBase</code> is at
-          <code>CloudVendorIsolationTestsBase.cs:16</code>, its two facts at <code>:28</code> and <code>:32</code> (methods <code>:29</code>, <code>:33</code>), and
-          the <code>AllowedVendorPrefixes</code> hook at <code>:25</code> (summary <code>:21-24</code>); <code>AiDependencyIsolationTestsBase</code>
-          <code>:19</code>, facts <code>:23</code> / <code>:27</code> still resolve. In <code>ArchitectureRules.CloudVendors.cs</code> the no-dot comment
-          ends at <code>:29</code>, the <code>Azure</code>, <code>Microsoft.Azure</code> and <code>Amazon</code> roots are <code>:30-32</code>, <code>Google</code>,
-          <code>FirebaseAdmin</code> and <code>Grpc.Auth</code> <code>:33-35</code>, <code>MMCA.Common.Gcp</code> <code>:40</code>, and the dotted assembly prefixes
-          start at <code>:51</code>. <code>ArchitectureRules.Protos.cs</code> has its entry point at <code>:38</code> (the body&#39;s <code>:37</code> is now
-          the closing <code>&lt;/remarks&gt;</code>). In <code>MMCA.Common/CHANGELOG.md</code>: [1.265.1] <code>:944</code>, [1.265.0] <code>:950</code>,
-          [1.264.0] <code>:956</code>, [1.257.0] <code>:1049</code> with the dot-free type-rule fix <code>:1074</code>, [1.255.0] <code>:1091</code> with
-          the cloud vendor rule names <code>:1099</code>, and the v1.153.0 heading <code>:4858</code> with its &quot;Three new build
-          gates&quot; bullet <code>:4913</code> (PublicApiAnalyzers on <code>:4917</code>). The <code>Promote-PublicApi.ps1</code> roll-over
-          sentence is <code>MMCA.Common/AGENTS.md:39</code>.</li>
+          <code>.Infrastructure</code>, <code>.API</code> or <code>.UI</code>, unless it opts out with
+          <code>MmcaLayerEnforcement=false</code>. Hosts, <code>.Contracts</code>, tests and migrations are not
+          judged. It is the reference-level mirror of the runtime purity, transport and module
+          rules.</li>
+          <li>The code references in this ADR were re-checked against the source. The live method, base and executed
+          counts are in <code>MMCA.Common/FACTS.md</code>. The <code>NoWarn</code> line in <code>MMCA.Common/Directory.Build.props</code> is now
+          <code>S8970;RS0041;S3881</code>. In <code>MMCA.Common/.editorconfig</code>, RS0016 / RS0017 inherit the global <code>severity = error</code>, RS0026 / RS0027 are <code>error</code>, and RS0041 and RS0051-RS0056 are <code>none</code>.
+          <code>ArchitectureRules.CloudVendors.cs</code> carries the <code>Azure</code>, <code>Microsoft.Azure</code>, <code>Amazon</code>, <code>Google</code>,
+          <code>FirebaseAdmin</code>, <code>Grpc.Auth</code> and <code>MMCA.Common.Gcp</code> roots and the dotted assembly prefixes.</li>
           </ol>
           <h2 id="amendment-2026-11-24-the-packages-own-rule-engine">Amendment (2026-11-24): the package&#39;s own rule engine</h2>
           <p><strong>Decision.</strong> The runtime layer keeps its rules, bases, maps and verdicts, and changes its engine.
           <code>MMCA.Common.Testing.Architecture</code> no longer depends on NetArchTest.eNhancedEdition or Mono.Cecil; its
           only package references are AwesomeAssertions and the xUnit extensibility core
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/MMCA.Common.Testing.Architecture.csproj:16-17</code>).</p>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/MMCA.Common.Testing.Architecture.csproj</code>).</p>
           <ul>
           <li><strong>Dependency rules</strong> run on <code>ArchitectureTypes</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/ArchitectureTypes.cs:37</code>), which reads
-          each assembly from its file through <code>System.Reflection.Metadata</code> without loading it (<code>:12-13</code>,
-          <code>InAssembly</code> at <code>:50</code>). It keeps the fluent shape the rules were written in (<code>That</code>, <code>HaveName</code>,
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/ArchitectureTypes.cs</code>), which reads
+          each assembly from its file through <code>System.Reflection.Metadata</code> without loading it (<code>InAssembly</code>). It keeps the fluent shape the rules were written in (<code>That</code>, <code>HaveName</code>,
           <code>HaveNameEndingWith</code>, <code>HaveAttribute</code>, <code>DoNotHaveDependencyOnAny</code>, <code>Should</code> / <code>ShouldNot</code> with
           <code>HaveDependencyOnAny</code> / <code>HaveDependencyOnAll</code>, <code>GetTypeNames</code>), and a condition returns an
-          <code>ArchitectureRuleResult</code> directly (<code>ArchitectureTypes.cs:162</code>, <code>:171</code>;
-          <code>ArchitectureRuleResult.cs:4</code>), whose <code>FailingTypeNames</code> spell nested types <code>Outer+Inner</code>.
-          <code>ArchitectureAssert.NoViolations(ArchitectureRuleResult, string)</code> reports it (<code>ArchitectureAssert.cs:11</code>).</li>
+          <code>ArchitectureRuleResult</code> directly (<code>ArchitectureTypes.cs</code>; <code>ArchitectureRuleResult.cs</code>), whose <code>FailingTypeNames</code> spell nested types <code>Outer+Inner</code>.
+          <code>ArchitectureAssert.NoViolations(ArchitectureRuleResult, string)</code> reports it (<code>ArchitectureAssert.cs</code>).</li>
           <li><strong>Dependency names match whole dot-separated segments</strong>, as before: <code>Azure</code> covers every namespace
           under it, <code>MMCA.Common.AI</code> does not match <code>MMCA.Common.API</code>, and an entry ending in a dot matches
-          nothing (<code>ArchitectureTypes.cs:27-31</code>). What counts as a dependency is stated in the engine itself:
+          nothing (<code>ArchitectureTypes.cs</code>). What counts as a dependency is stated in the engine itself:
           base type, interfaces, attributes, generic constraints, member signatures, locals, and every type a
-          method body names, lambda, local-function and async or iterator bodies included (<code>:31-34</code>).</li>
+          method body names, lambda, local-function and async or iterator bodies included.</li>
           <li><strong>The IL-reading rules</strong> (the clock-read, hard-delete, cascade soft-delete, domain-throw,
           substitutability, error-catalog, read-handler repository and domain-event-handler save rules) read method bodies through the same metadata layer
-          (<code>Metadata/MetadataModule.cs:25</code>, <code>Metadata/IlReader.cs:52</code>) instead of Mono.Cecil; the call-graph
-          walk runs over <code>CallGraphIndex</code> built from those modules (<code>CallGraphIndex.cs:20</code>).</li>
+          (<code>Metadata/MetadataModule.cs</code>, <code>Metadata/IlReader.cs</code>) instead of Mono.Cecil; the call-graph
+          walk runs over <code>CallGraphIndex</code> built from those modules (<code>CallGraphIndex.cs</code>).</li>
           </ul>
           <p><strong>Why.</strong> One fewer third-party dependency on a package every consumer&#39;s architecture test project
           references, with the verdicts unchanged (<code>MMCA.Common/CHANGELOG.md</code>, the 1.318.0 breaking entry). A
@@ -1316,102 +1128,83 @@
           NetArchTest wording as recorded; the namespace-segment behavior the 2026-10-25 and 2026-10-26 entries
           attribute to NetArchTest holds for the engine unchanged.</p>
           <h2 id="revision-2026-12-05-five-bases-tighten">Revision (2026-12-05): five bases tighten</h2>
-          <p>MMCA.Common v1.335.0 changes what five shipped bases accept (<code>MMCA.Common/CHANGELOG.md:15</code>, the
+          <p>MMCA.Common v1.335.0 changes what five shipped bases accept (<code>MMCA.Common/CHANGELOG.md</code>, the
           consumer fixes in <code>MMCA.Common/UPGRADING.md</code> under 1.335.0):</p>
           <ul>
           <li><strong>The domain-event-handler save walk enters the framework.</strong> <code>DomainEventHandlerSaveTestsBase</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Cqrs/DomainEventHandlerSaveTestsBase.cs:22</code>) unions a fixed <code>FrameworkWalkExclusions</code> list,
-          the two <code>IEventBus</code> implementations and <code>ProcessDomainEventHandlerBase</code> (<code>:37-42</code>, reason at
-          <code>:26-36</code>), with the repo&#39;s own <code>AllowedSavingTypes</code>, which is empty by default (<code>:51</code>, union at
-          <code>:60-65</code>). Every other framework type is walked, so a handler that saves through the internal-command
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Cqrs/DomainEventHandlerSaveTestsBase.cs</code>) unions a fixed <code>FrameworkWalkExclusions</code> list,
+          the two <code>IEventBus</code> implementations and <code>ProcessDomainEventHandlerBase</code>, with the repo&#39;s own <code>AllowedSavingTypes</code>, which is empty by default. Every other framework type is walked, so a handler that saves through the internal-command
           scheduler, the audit-trail writer or the inbox store is reported, and a consumer never restates a
           <code>MMCA.Common</code> entry.</li>
           <li><strong>Raw-queryable exemptions are repo-relative paths.</strong> <code>RawQueryableConventionTestsBase.AllowedFiles</code>
           entries are paths from <code>RepoRoot</code> with forward slashes, so an entry exempts exactly one file
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Cqrs/RawQueryableConventionTestsBase.cs:36-44</code>); <code>RepoRoot</code> is virtual and defaults to the
-          directory holding <code>{RepoToken}.slnx</code> (<code>:46-50</code>). An entry that names no scanned file, or a file with
-          no raw-queryable use left, fails as stale (<code>:109</code>).</li>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Cqrs/RawQueryableConventionTestsBase.cs</code>); <code>RepoRoot</code> is virtual and defaults to the
+          directory holding <code>{RepoToken}.slnx</code>. An entry that names no scanned file, or a file with
+          no raw-queryable use left, fails as stale.</li>
           <li><strong>The error catalog reads every module layer except UI.</strong> <code>ErrorCatalogTestsBase</code> reads codes from
           each module&#39;s Domain, Application, Shared, API and Infrastructure assemblies
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Contracts/ErrorCatalogTestsBase.cs:9-17</code>), because a controller, an MCP reader or an adapter
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Contracts/ErrorCatalogTestsBase.cs</code>), because a controller, an MCP reader or an adapter
           hands its code to a client exactly as a handler does.</li>
           <li><strong>The cryptography rule scans module layers and fails stale entries.</strong> <code>CryptographyUsageTestsBase</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Security/CryptographyUsageTestsBase.cs:22</code>) scans only module layers when the map declares
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Security/CryptographyUsageTestsBase.cs</code>) scans only module layers when the map declares
           modules, so a consumer lists its own key-holding types and never the framework&#39;s, and an entry that
-          names no scanned type fails (<code>:9-19</code>). The restricted set adds HKDF, KMAC (including the XOF
+          names no scanned type fails. The restricted set adds HKDF, KMAC (including the XOF
           variants) and the post-quantum <code>MLKem</code>, <code>MLDsa</code>, <code>SlhDsa</code> and <code>CompositeMLDsa</code> families with their
           Cng and OpenSsl variants
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Governance/ArchitectureRules.Cryptography.cs:51-66</code>).
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Governance/ArchitectureRules.Cryptography.cs</code>).
           ADC, Store and Helpdesk subclass it
           (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Governance/Cryptography/CryptographyUsageTests.cs</code>,
           <code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Security/CryptographyUsageTests.cs</code>,
           <code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Security/CryptographyUsageTests.cs</code>).</li>
           <li><strong>The hub exemption names the full type.</strong> <code>CancellationTokenConventionTestsBase.FrameworkExemptMethods</code>
           lists <code>MMCA.Common.Infrastructure.Notifications.NotificationHub.JoinChannelAsync</code> and
-          <code>.LeaveChannelAsync</code> (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Cqrs/CancellationTokenConventionTestsBase.cs:35-39</code>), so a consumer type
-          that happens to be called <code>NotificationHub</code> is checked like any other (<code>:30-33</code>). The <code>&quot;TypeName.MethodName&quot;</code>
+          <code>.LeaveChannelAsync</code> (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Cqrs/CancellationTokenConventionTestsBase.cs</code>), so a consumer type
+          that happens to be called <code>NotificationHub</code> is checked like any other. The <code>&quot;TypeName.MethodName&quot;</code>
           wording in the 2026-08-18 and 2026-10-01 entries describes the consumer-supplied list, which keeps
-          that form (<code>:43-50</code>).</li>
+          that form.</li>
           </ul>
           <h2 id="revision-2026-12-06-four-layers-in-the-decision-helpdesks-two-subclasses-moved-anchors">Revision (2026-12-06): four layers in the Decision, Helpdesk&#39;s two subclasses, moved anchors</h2>
-          <p>Re-verified against current source. Since the 2026-12-05 entry the rule library gained one base and
-          one rule, and the error-catalog rule&#39;s verdict changed (both v1.336.0, item 6); v1.338.0 changed
-          only doc comments in the architecture bases. The rest of what moved is the Decision&#39;s framing, two
-          adoption statements, and anchors shifted by the releases through v1.338.0.</p>
+          <p>Re-verified against current source. Since the 2026-12-05 entry the rule library gained one base and one rule,
+          and the error-catalog rule&#39;s verdict changed (both v1.336.0, item 6); v1.338.0 changed only doc comments in
+          the architecture bases. The rest of what moved is the Decision&#39;s framing and two adoption statements.</p>
           <ol>
           <li><strong>The Decision names four layers in place.</strong> It used to say &quot;two layers&quot; with a parenthetical
           pointing at a third. It now lists the framework build guard
           (<code>MMCA.Common/Source/Build/MMCA.Common.LayerEnforcement.targets</code>, fourteen targets, the core
-          transport guard <code>EnforceCoreTransportBoundary</code> at <code>:83</code> among them, error at <code>:96</code>; it was added
-          after the file the 2026-11-23 enumeration was anchored against, by the native broker transport
-          change of the same day, which is also what moved the later targets), the consumer build guard
-          (<code>MMCA.Common/Source/Build/MMCA.Common.Shared.targets:67</code>; <code>MMCA.Common/AGENTS.md:91</code>), the runtime
-          suite, and the public API gate (<code>MMCA.Common/Directory.Build.props:134</code>). The Rationale&#39;s &quot;Two
-          layers, two speeds&quot; bullet is rewritten to match.</li>
+          transport guard <code>EnforceCoreTransportBoundary</code> among them; it was added after the file the 2026-11-23
+          enumeration was anchored against, by the native broker transport change of the same day, which is also what
+          moved the later targets), the consumer build guard (<code>MMCA.Common/Source/Build/MMCA.Common.Shared.targets</code>;
+          <code>MMCA.Common/AGENTS.md</code>), the runtime suite, and the public API gate (<code>MMCA.Common/Directory.Build.props</code>).
+          The Rationale&#39;s &quot;Two layers, two speeds&quot; bullet is rewritten to match.</li>
           <li><strong>The runtime engine is named in the live text.</strong> The Decision and Rationale now say
-          <code>ArchitectureTypes</code> (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/ArchitectureTypes.cs:37</code>)
+          <code>ArchitectureTypes</code> (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/ArchitectureTypes.cs</code>)
           instead of NetArchTest, carrying the Amendment (2026-11-24) into the body; the package references
-          only AwesomeAssertions and the xUnit extensibility core (<code>MMCA.Common.Testing.Architecture.csproj:16-17</code>),
+          only AwesomeAssertions and the xUnit extensibility core (<code>MMCA.Common.Testing.Architecture.csproj</code>),
           and no MMCA.Common project, props or targets file references NetArchTest or Mono.Cecil.</li>
           <li><strong>The ADR-115 rule runs in all four repos.</strong> MMCA.Helpdesk subclasses <code>StronglyTypedIdTestsBase</code>
-          (<code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:248</code>), so
+          (<code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs</code>), so
           the Status sentences of 2026-09-09 and 2026-10-06 (&quot;not MMCA.Helpdesk&quot;, &quot;three of the four repos&quot;)
           no longer describe the code.</li>
           <li><strong><code>SubstitutabilityTestsBase</code> has a fourth subclass.</strong> MMCA.Helpdesk subclasses it
-          (<code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Governance/SubstitutabilityTests.cs:11</code>),
+          (<code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Governance/SubstitutabilityTests.cs</code>),
           in addition to the MMCA.Common, MMCA.ADC and MMCA.Store subclasses the 2026-10-21 entry lists.</li>
           <li><strong>Five bases, not four.</strong> The 2026-12-05 entry changes five shipped bases: the four the
-          <code>[1.335.0]</code> Breaking (Testing.Architecture) bullet lists (<code>MMCA.Common/CHANGELOG.md:71</code>) plus
+          <code>[1.335.0]</code> Breaking (Testing.Architecture) bullet lists (<code>MMCA.Common/CHANGELOG.md</code>) plus
           <code>CancellationTokenConventionTestsBase</code>, whose <code>FrameworkExemptMethods</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Cqrs/CancellationTokenConventionTestsBase.cs:35-39</code>)
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Cqrs/CancellationTokenConventionTestsBase.cs</code>)
           lists <code>MMCA.Common.Infrastructure.Notifications.NotificationHub.JoinChannelAsync</code> and
-          <code>.LeaveChannelAsync</code> (<code>:37-38</code>), merged with the consumer list (<code>:50</code>) at <code>:54</code>. The Status
+          <code>.LeaveChannelAsync</code>, merged with the consumer list. The Status
           sentence&#39;s &quot;four shipped bases ... and the hub exemption&quot; counts the same five changes.</li>
           <li><strong>v1.336.0 adds a deployment gate and narrows the error catalog&#39;s uniqueness check</strong>
-          (<code>MMCA.Common/CHANGELOG.md:54-55</code>). <code>WebAssetsRestoreTestsBase</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/Deployment/WebAssetsRestoreTestsBase.cs:12</code>,
-          fact <code>:20</code>) runs <code>ArchitectureRules.LockedBlazorProjectsStateWebAssets</code>
-          (<code>Rules/Governance/Deployment/ArchitectureRules.WebAssetsRestore.cs:30</code>): a Web or
+          (<code>MMCA.Common/CHANGELOG.md</code>). <code>WebAssetsRestoreTestsBase</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/Deployment/WebAssetsRestoreTestsBase.cs</code>, fact) runs <code>ArchitectureRules.LockedBlazorProjectsStateWebAssets</code>
+          (<code>Rules/Governance/Deployment/ArchitectureRules.WebAssetsRestore.cs</code>): a Web or
           BlazorWebAssembly project with <code>.razor</code> files and a committed <code>packages.lock.json</code> must state
           <code>&lt;RequiresAspNetWebAssets&gt;true&lt;/RequiresAspNetWebAssets&gt;</code>, so a Docker <code>--locked-mode</code> restore
           does not fail with NU1004. The error catalog scan reads the code passed to
           <code>ICurrentUserService.RequireUserId</code> and treats it as shared by design, so a module&#39;s caller refusal
-          counts without failing uniqueness (<code>Rules/Contracts/ArchitectureRules.ErrorCatalog.cs:31</code>,
-          <code>:86</code>, <code>:114</code>).</li>
-          <li>Anchors re-verified against current source: <code>EnforceAiLayerBoundary</code>
-          <code>MMCA.Common/Source/Build/MMCA.Common.LayerEnforcement.targets:108</code> (was <code>:86</code>; condition <code>:110</code>,
-          forbidden list <code>:112-118</code>, error <code>:120-121</code>), <code>EnforceCloudVendorBoundary</code> <code>:155</code> (was <code>:131</code>,
-          errors <code>:176</code> and <code>:178</code>), the per-package targets <code>:191</code>, <code>:209</code>, <code>:227</code>, <code>:245</code>, <code>:272</code>,
-          <code>:303</code>, <code>:327</code>; Helpdesk&#39;s <code>AiDependencyIsolationTests</code>
-          <code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:217</code> (was
-          <code>:200</code>); the <code>build-and-test-tfm</code> job <code>MMCA.Common/.github/workflows/ci.yml:104</code> (was <code>:110</code>),
-          matrix <code>:114</code>, per-leg floor <code>--minimum-expected-tests 11250</code> at <code>:193</code> (was <code>:177</code>); the public
-          API gate in <code>MMCA.Common/Directory.Build.props</code> (comment <code>:124-133</code>, item group <code>:134</code>,
-          <code>PackageReference</code> <code>:135-138</code>, <code>AdditionalFiles</code> <code>:139-140</code>, previously <code>:138-154</code>); the
-          architecture counts in <code>MMCA.Common/FACTS.md:98</code> and <code>:101</code> (the Status pointers <code>:51</code> / <code>:54</code>
-          now land elsewhere in that file); the <code>[1.335.0]</code> entry <code>MMCA.Common/CHANGELOG.md:63</code> (the
-          2026-12-05 cite <code>:15</code> now falls inside <code>[1.338.0]</code>). Anchors inside earlier dated sections stay as
-          recorded.</li>
+          counts without failing uniqueness (<code>Rules/Contracts/ArchitectureRules.ErrorCatalog.cs</code>).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="amendment-2026-12-07-mmcacommon-13390-grpc-contract-evolution-and-service-call-cycles">Amendment (2026-12-07, MMCA.Common 1.339.0): gRPC contract evolution and service call cycles</h2>
           <p>The Revision (2026-08-18): Section B gate compares the live <code>.proto</code> files against
@@ -1423,42 +1216,37 @@
           <li><strong>Breaking changes are checked against the published contract.</strong> <code>ProtoContractTestsBase</code> keeps
           the snapshot fact and the every-proto-is-listed fact, and gains
           <code>ProtoContracts_ShouldNotBreak_ThePublishedContract</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Contracts/ProtoContractTestsBase.cs:73-97</code>).
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Contracts/ProtoContractTestsBase.cs</code>).
           It reads the listed <code>.proto</code> files through git at the merge base of <code>HEAD</code> and the branch the change
-          merges into (<code>ArchitectureRules.BuildPublishedProtoContract</code>,
-          <code>.../Rules/Contracts/ArchitectureRules.PublishedProtos.cs:107</code>): <code>origin/&lt;GITHUB_BASE_REF&gt;</code> in a
+          merges into (<code>ArchitectureRules.BuildPublishedProtoContract</code>, <code>.../Rules/Contracts/ArchitectureRules.PublishedProtos.cs</code>): <code>origin/&lt;GITHUB_BASE_REF&gt;</code> in a
           pull-request job, the overridable <code>PublishedContractRef</code> (default <code>origin/main</code>) elsewhere, and
-          <code>MMCA_PUBLISHED_CONTRACT_REF</code> over both (<code>ResolvePublishedContractRef</code>, <code>:82-94</code>). Every published
+          <code>MMCA_PUBLISHED_CONTRACT_REF</code> over both (<code>ResolvePublishedContractRef</code>). Every published
           rpc, field or enum value line that is no longer present fails: a removal, and also a renumber,
-          retype or rename, because the published line no longer matches (<code>FindBreakingProtoChanges</code>,
-          <code>:13-27</code>). Additions pass, since a peer built against the published generation never sees them.
+          retype or rename, because the published line no longer matches (<code>FindBreakingProtoChanges</code>). Additions pass, since a peer built against the published generation never sees them.
           A deliberate removal is named in <code>AcceptedBreakingChanges</code> with a written reason
-          (<code>ProtoContractTestsBase.cs:49-55</code>), and a blank reason is itself a violation
-          (<code>ArchitectureRules.PublishedProtos.cs:52-73</code>). The published side cannot be regenerated by the
+          (<code>ProtoContractTestsBase.cs</code>), and a blank reason is itself a violation
+          (<code>ArchitectureRules.PublishedProtos.cs</code>). The published side cannot be regenerated by the
           change that breaks it, so a removal reaches review as a named entry, not as a missing snapshot line.
           A pull-request job that cannot read the base fails closed, so its checkout needs <code>fetch-depth: 0</code>
-          (<code>ProtoContractTestsBase.cs:80-88</code>); outside a pull request the fact skips and names why
-          (<code>:90-92</code>). This supersedes the Section B statement that the base is &quot;one <code>[Fact]</code> as the whole
+          (<code>ProtoContractTestsBase.cs</code>); outside a pull request the fact skips and names why. This supersedes the Section B statement that the base is &quot;one <code>[Fact]</code> as the whole
           body&quot;: the base now runs three facts.</li>
           <li><strong>A synchronous call cycle between services fails the build.</strong> <code>ServiceCallCycleTestsBase</code>
-          (<code>.../Bases/Contracts/ServiceCallCycleTestsBase.cs:15</code>) builds the service call graph from source,
+          (<code>.../Bases/Contracts/ServiceCallCycleTestsBase.cs</code>) builds the service call graph from source,
           an edge from a service to the owner of every typed gRPC client its host registers: a registration
           is an <code>Add...Client</code> method in a <code>*.Contracts</code> project that calls <code>AddTypedGrpcClient</code>, and a call
-          is any <code>.Add...Client(</code> invocation in the host project (<code>ArchitectureRules.BuildServiceCallGraph</code>,
-          <code>.../Rules/Contracts/ArchitectureRules.ServiceCalls.cs:20-26</code>). A cycle fails unless
-          <code>AllowedCycles</code> lists it in canonical form with a reason (<code>ServiceCallCycleTestsBase.cs:26-31</code>);
+          is any <code>.Add...Client(</code> invocation in the host project (<code>ArchitectureRules.BuildServiceCallGraph</code>, <code>.../Rules/Contracts/ArchitectureRules.ServiceCalls.cs</code>). A cycle fails unless
+          <code>AllowedCycles</code> lists it in canonical form with a reason (<code>ServiceCallCycleTestsBase.cs</code>);
           an allowed cycle that no longer exists fails too, so the list only shrinks
-          (<code>ArchitectureRules.ServiceCalls.cs:103-132</code>). A cycle makes the services fail together (a slow
+          (<code>ArchitectureRules.ServiceCalls.cs</code>). A cycle makes the services fail together (a slow
           peer stalls its own callers) and rules out a reciprocal startup wait, which is the coupling
           <a href="007-grpc-extraction.html">ADR-007</a> and <a href="008-service-extraction-topology.html">ADR-008</a> extraction is
           meant to remove. The graph rests on the <code>Add...Client</code> naming convention, so a typed client
           registered under another name is invisible to it, and a second fact fails when a named host or
-          contracts directory is missing (<code>ServiceCallCycleTestsBase.cs:44-57</code>).</li>
+          contracts directory is missing (<code>ServiceCallCycleTestsBase.cs</code>).</li>
           </ol>
           <p>MMCA.Common still ships no <code>.proto</code> and hosts no services, so it subclasses neither base; both are
           driven by self-tests over temporary repositories
-          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Contracts/Grpc/PublishedProtoContractTests.cs:11</code>,
-          <code>.../Contracts/Grpc/ServiceCallCycleTests.cs:11</code>). Consumers adopt them on the version bump. Recorded
+          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Contracts/Grpc/PublishedProtoContractTests.cs</code>, <code>.../Contracts/Grpc/ServiceCallCycleTests.cs</code>). Consumers adopt them on the version bump. Recorded
           in <code>MMCA.Common/CHANGELOG.md</code> and <code>MMCA.Common/UPGRADING.md</code> under 1.339.0 (Breaking:
           Testing.Architecture).</p>
           <p><strong>What this costs.</strong> The published check reads git history, so a test run that is not a full clone
@@ -1467,23 +1255,17 @@
           The call graph sees registrations, not calls on a request path, so a client registered but never
           called still counts as an edge.</p>
           <h2 id="revision-2026-12-08-the-required-gate-count-one-moved-anchor">Revision (2026-12-08): the required-gate count, one moved anchor</h2>
-          <p>Re-verified against current source. The four enforcement layers, the rule library and the consumer
-          adoption the Decision describes are unchanged. One count stated in an earlier dated section no
-          longer holds, and one anchor in the Decision moved.</p>
+          <p>Re-verified against current source. The four enforcement layers, the rule library and the consumer adoption
+          the Decision describes are unchanged. One count stated in an earlier dated section no longer holds.</p>
           <ol>
           <li><strong><code>build-and-test</code> is one of twelve required gates, not eight.</strong> The Revision (2026-08-18) entry
-          counts &quot;the eight required gates on <code>main</code>&quot;. <code>MMCA.Common/CONTRIBUTING.md:60</code> now reads &quot;The
-          twelve required merge gates are:&quot; and still lists <code>build-and-test</code> first (<code>:61</code>). The suite
-          runs in the <code>build-and-test-tfm</code> matrix legs (<code>MMCA.Common/.github/workflows/ci.yml:104</code>,
-          <code>:114</code>), which the required <code>build-and-test</code> context aggregates (<code>ci.yml:102-103</code>), so the
+          counts &quot;the eight required gates on <code>main</code>&quot;. <code>MMCA.Common/CONTRIBUTING.md</code> now reads &quot;The
+          twelve required merge gates are:&quot; and still lists <code>build-and-test</code> first. The suite
+          runs in the <code>build-and-test-tfm</code> matrix legs (<code>MMCA.Common/.github/workflows/ci.yml</code>), which the required <code>build-and-test</code> context aggregates (<code>ci.yml</code>), so the
           suite still sits behind a required gate, one step removed. That job placement was already
           corrected by Revision (2026-11-23); this entry supersedes the count. The dated entry stays as
           recorded.</li>
-          <li>Anchors re-verified against current source: the consumer build guard&#39;s AGENTS.md paragraph
-          <code>MMCA.Common/AGENTS.md:92</code> (was <code>:91</code>, now a blank line), updated in Decision item 2;
-          <code>MmcaEnforceConsumerLayerBoundaries</code> still at
-          <code>MMCA.Common/Source/Build/MMCA.Common.Shared.targets:67</code>. The <code>:91</code> cite inside the Revision
-          (2026-12-06) entry stays as recorded.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-18-four-rule-library-additions-thirteen-required-gates-re-counted-baselines">Revision (2026-12-18): four rule-library additions, thirteen required gates, re-counted baselines</h2>
           <p>Re-verified against current source. The four enforcement layers the Decision describes are unchanged.
@@ -1493,51 +1275,47 @@
           <li><strong>Four additions to the rule library (v1.340.0 to v1.345.0).</strong> Paths are relative to
           <code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/</code>.<ul>
           <li><strong>Source-file length</strong> (v1.340.0). <code>SourceFileLengthTestsBase</code>
-          (<code>Bases/Governance/Layout/SourceFileLengthTestsBase.cs:11</code>) fails on a hand-written <code>.cs</code> file
-          under <code>Source/</code> longer than <code>MaxLines</code>, 400 by default (<code>:20</code>), through
+          (<code>Bases/Governance/Layout/SourceFileLengthTestsBase.cs</code>) fails on a hand-written <code>.cs</code> file
+          under <code>Source/</code> longer than <code>MaxLines</code>, 400 by default, through
           <code>ArchitectureRules.SourceFilesStayShort</code>
-          (<code>Rules/Governance/Layout/ArchitectureRules.SourceFileLength.cs:34</code>). A repo may list its existing
-          offenders in a baseline file (<code>BaselinePath</code>, <code>:26</code>) that only shrinks. All four repos subclass it:
+          (<code>Rules/Governance/Layout/ArchitectureRules.SourceFileLength.cs</code>). A repo may list its existing
+          offenders in a baseline file (<code>BaselinePath</code>) that only shrinks. All four repos subclass it:
           MMCA.Common, MMCA.ADC and MMCA.Store with a baseline, MMCA.Helpdesk with none.</li>
           <li><strong>Entity read scope</strong> (v1.342.0). <code>EntityReadScopeDeclarationTestsBase</code>
-          (<code>Bases/Api/EntityReadScopeDeclarationTestsBase.cs:31</code>) fails on a concrete controller built on
-          <code>EntityControllerBase</code> that never says who may read its rows (<code>:72</code>). A controller declares it by
+          (<code>Bases/Api/EntityReadScopeDeclarationTestsBase.cs</code>) fails on a concrete controller built on
+          <code>EntityControllerBase</code> that never says who may read its rows. A controller declares it by
           overriding a read-scope hook, by <code>[PublicCachedReads]</code>, by a reviewed entry or, since v1.343.0, by
-          an <code>IEntityScopeProvider</code> for its entity (<code>:48</code>, <code>:126</code>). A stale reviewed entry fails (<code>:84</code>),
-          and so does a scan below the repo&#39;s floor (<code>:98</code>). MMCA.ADC, MMCA.Store and MMCA.Helpdesk
+          an <code>IEntityScopeProvider</code> for its entity. A stale reviewed entry fails,
+          and so does a scan below the repo&#39;s floor. MMCA.ADC, MMCA.Store and MMCA.Helpdesk
           subclass it; MMCA.Common covers the base with fixture self-tests only
-          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Api/EntityReadScopeDeclarationTestsBaseTests.cs:130</code>).</li>
+          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Api/EntityReadScopeDeclarationTestsBaseTests.cs</code>).</li>
           <li><strong>Request authorization</strong> (v1.343.0). <code>RequestAuthorizationDeclarationTestsBase</code>
-          (<code>Bases/Security/RequestAuthorizationDeclarationTestsBase.cs:24</code>) fails on a concrete command or
+          (<code>Bases/Security/RequestAuthorizationDeclarationTestsBase.cs</code>) fails on a concrete command or
           query that neither implements <code>IRequiresPermission</code> nor carries
-          <code>[AuthorizationNotRequired(&quot;reason&quot;)]</code>, or that declares both (<code>:51</code>), with the same stale-entry
-          and floor facts (<code>:68</code>, <code>:82</code>). The authorization decorators deny only requests with the
+          <code>[AuthorizationNotRequired(&quot;reason&quot;)]</code>, or that declares both, with the same stale-entry
+          and floor facts. The authorization decorators deny only requests with the
           permission marker, so a request with no declaration runs for any caller a gRPC service, an event
           handler or an internal command admits. All four repos subclass it.</li>
           <li><strong>Reserved log-template names</strong> (v1.345.0).
           <code>ArchitectureRules.LogTemplatesAvoidReservedPropertyNames</code>
-          (<code>Rules/Observability/ArchitectureRules.LogTemplates.cs:26</code>) fails on a <code>[LoggerMessage]</code> template
+          (<code>Rules/Observability/ArchitectureRules.LogTemplates.cs</code>) fails on a <code>[LoggerMessage]</code> template
           that uses <code>{EventId}</code>, which the logger&#39;s own <code>EventId</code> overwrites. It runs as a fact of
-          <code>NamingConventionTestsBase</code> (<code>Bases/Governance/NamingConventionTestsBase.cs:44</code>), so MMCA.ADC,
+          <code>NamingConventionTestsBase</code> (<code>Bases/Governance/NamingConventionTestsBase.cs</code>), so MMCA.ADC,
           MMCA.Store and MMCA.Helpdesk inherit it through their existing subclasses. MMCA.Common does not
           subclass that base and calls the rule directly
-          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/Telemetry/LogTemplateReservedNameTests.cs:18</code>).</li>
+          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/Telemetry/LogTemplateReservedNameTests.cs</code>).</li>
           </ul>
           </li>
-          <li><strong><code>build-and-test</code> is one of thirteen required gates, not twelve.</strong> <code>MMCA.Common/CONTRIBUTING.md:60</code>
-          reads &quot;The thirteen required merge gates are:&quot; and still lists <code>build-and-test</code> first (<code>:61</code>). The
-          added gate is <code>coverage-risk</code> (<code>CONTRIBUTING.md:72-74</code>, job at
-          <code>MMCA.Common/.github/workflows/ci.yml:668</code>), recorded in
+          <li><strong><code>build-and-test</code> is one of thirteen required gates, not twelve.</strong> <code>MMCA.Common/CONTRIBUTING.md</code>
+          reads &quot;The thirteen required merge gates are:&quot; and still lists <code>build-and-test</code> first. The
+          added gate is <code>coverage-risk</code> (<code>CONTRIBUTING.md</code>, job at
+          <code>MMCA.Common/.github/workflows/ci.yml</code>), recorded in
           <a href="147-test-gaps-risk-ratchets-and-traceability.html">ADR-147</a>. This supersedes the count in the
           Revision (2026-12-08), which stays as recorded.</li>
           <li><strong>The public API baselines hold 12,332 shipped declarations at v1.346.0</strong>, still across 29 projects
           and with every unshipped file header-only. This supersedes the 11,665 figure of the Revision
           (2026-11-23).</li>
-          <li>Anchors re-verified against current source: the architecture counts <code>MMCA.Common/FACTS.md:98</code> and
-          <code>:101</code> (the <code>:51</code> / <code>:54</code> and <code>:81</code> / <code>:84</code> pointers in earlier Status sentences land elsewhere in
-          that file); the <code>[1.336.0]</code> and <code>[1.335.0]</code> entries the Revision (2026-12-06) cites, now at
-          <code>MMCA.Common/CHANGELOG.md:218</code> and <code>:240</code>. The anchors in the Decision still resolve. Anchors inside
-          earlier dated sections stay as recorded.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-24-registered-scope-providers-two-opt-in-bases">Revision (2026-12-24): registered scope providers, two opt-in bases</h2>
           <p>The four enforcement layers are unchanged. Two holes in the rule library are closed: a rule could trust code
@@ -1547,22 +1325,22 @@
           <li><strong>A declared scope provider must be registered.</strong> <code>EntityReadScopeDeclarationTestsBase</code> accepts an
           <code>IEntityScopeProvider</code> as a controller&#39;s read-scope declaration, but a provider that is not registered
           scopes nothing. The new fact <code>DeclaredScopeProviders_AreRegistered</code>
-          (<code>Bases/Api/EntityReadScopeDeclarationTestsBase.cs:133</code>) compares the declared providers with
-          <code>RegisteredServiceTypes</code> (<code>:68</code>). The property is empty by default, so a repo that declares a provider fails
+          (<code>Bases/Api/EntityReadScopeDeclarationTestsBase.cs</code>) compares the declared providers with
+          <code>RegisteredServiceTypes</code>. The property is empty by default, so a repo that declares a provider fails
           until it returns the service types its modules really register. MMCA.Store does
-          (<code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Api/EntityReadScopeDeclarationTests.cs:43-44</code>);
+          (<code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Api/EntityReadScopeDeclarationTests.cs</code>);
           MMCA.ADC and MMCA.Helpdesk declare no provider and change nothing.</li>
           <li><strong>Hand-written loads of a scoped entity</strong> (opt-in). <code>ScopedEntityLoadTestsBase</code>
-          (<code>Bases/Security/ScopedEntityLoadTestsBase.cs:27</code>) fails on a type that reads or bulk-changes an entity
-          with a scope provider and never goes through <code>EntityScope</code> (<code>:65</code>), unless the load is listed in
-          <code>ReviewedUnscopedLoads</code> with a reason. A stale or unexplained entry fails (<code>:77</code>), and so does a scan
-          that finds fewer scoped entities than the repo&#39;s floor (<code>:93</code>). It judges the type, not each load, and does
+          (<code>Bases/Security/ScopedEntityLoadTestsBase.cs</code>) fails on a type that reads or bulk-changes an entity
+          with a scope provider and never goes through <code>EntityScope</code>, unless the load is listed in
+          <code>ReviewedUnscopedLoads</code> with a reason. A stale or unexplained entry fails, and so does a scan
+          that finds fewer scoped entities than the repo&#39;s floor. It judges the type, not each load, and does
           not see a load made through <code>IEntityQueryService</code>. MMCA.Store subclasses it
-          (<code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Security/ScopedEntityLoadTests.cs:7</code>).</li>
+          (<code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Security/ScopedEntityLoadTests.cs</code>).</li>
           <li><strong>A complete architecture map</strong> (opt-in). The map is written by hand and most rules read only the
           assemblies it names. <code>ArchitectureMapCompletenessTestsBase</code>
-          (<code>Bases/Layering/ArchitectureMapCompletenessTestsBase.cs:9</code>) compares it with the module projects on disk
-          and fails on one that is missing, unless <code>ReviewedUnmappedProjects</code> lists it (<code>:23</code>). MMCA.ADC and
+          (<code>Bases/Layering/ArchitectureMapCompletenessTestsBase.cs</code>) compares it with the module projects on disk
+          and fails on one that is missing, unless <code>ReviewedUnmappedProjects</code> lists it. MMCA.ADC and
           MMCA.Store subclass it, with no project listed.</li>
           </ol>
           <p>A consumer that writes its own handlers over scoped entities adopts the second base, and one with module

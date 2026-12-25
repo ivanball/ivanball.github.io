@@ -260,435 +260,379 @@
           <h1 id="adr-134-cloud-neutral-core-with-vendor-adapter-packages">ADR-134: Cloud-Neutral Core With Vendor Adapter Packages</h1>
           <h2 id="status">Status</h2>
           <p>Accepted (2026-10-24). The change is the MMCA.Common v1.255.0 entry of the framework changelog
-          (<code>MMCA.Common/CHANGELOG.md:1880</code>, Added at <code>:1884-1890</code>, Fixed at <code>:1894</code>, Breaking at <code>:1898-1902</code>) and
-          its upgrade section (<code>MMCA.Common/UPGRADING.md:1503</code>). It amends the records whose Azure integrations
+          (<code>MMCA.Common/CHANGELOG.md</code>, Added, Fixed, Breaking) and
+          its upgrade section (<code>MMCA.Common/UPGRADING.md</code>). It amends the records whose Azure integrations
           moved: <a href="041-observability-and-telemetry.html">ADR-041</a>, <a href="044-native-push-delivery.html">ADR-044</a>,
           <a href="045-managed-file-storage-and-avatars.html">ADR-045</a>, <a href="061-runtime-secret-management.html">ADR-061</a>,
           <a href="066-broker-transport-selection.html">ADR-066</a>, <a href="069-shared-data-protection-key-ring.html">ADR-069</a>,
           <a href="015-architecture-fitness-functions.html">ADR-015</a> and
           <a href="118-message-transport-library-policy.html">ADR-118</a>; each carries a 2026-10-24 revision.</p>
-          <p>Revised 2026-10-25 (MMCA.Common v1.257.0, <code>MMCA.Common/CHANGELOG.md:112</code>): AWS gains the vault configuration, DataProtection key
+          <p>Revised 2026-10-25 (MMCA.Common v1.257.0, <code>MMCA.Common/CHANGELOG.md</code>): AWS gains the vault configuration, DataProtection key
           ring and native push Azure already had, plus passwordless PostgreSQL through RDS IAM (Azure covers
-          passwordless SQL Server through Entra instead) (<code>:116-120</code>); a third cloud adapter, MMCA.Common.Gcp, covers storage, secrets, the key ring, push,
-          passwordless PostgreSQL and telemetry for Google Cloud (<code>:121-128</code>); Google Cloud has no MassTransit v8
-          Pub/Sub transport, so its broker answer is a built-in, cloud-neutral <code>PostgreSql</code> provider (<code>:129</code>);
+          passwordless SQL Server through Entra instead); a third cloud adapter, MMCA.Common.Gcp, covers storage, secrets, the key ring, push,
+          passwordless PostgreSQL and telemetry for Google Cloud; Google Cloud has no MassTransit v8
+          Pub/Sub transport, so its broker answer is a built-in, cloud-neutral <code>PostgreSql</code> provider;
           the core gains the <code>INpgsqlDataSourceConfigurator</code> hook and the public <code>NativePushPayloads</code> builders
-          the adapters share (<code>:130-131</code>); the startup tripwires gain one check per new gate and the key-ring
-          rule now fails when more than one of three key-ring gates is set (<code>:132</code>, <code>:138</code>); and the type-level
-          vendor rule, which had passed vacuously for every Azure and AWS type, is fixed (<code>:137</code>). The Decision
+          the adapters share; the startup tripwires gain one check per new gate and the key-ring
+          rule now fails when more than one of three key-ring gates is set; and the type-level
+          vendor rule, which had passed vacuously for every Azure and AWS type, is fixed. The Decision
           below reads as the current state; the options weighed on 2026-10-25 are added to Alternatives
-          rejected. Revised 2026-10-26: the MassTransit pins behind the SQS and PostgreSQL transports read
-          8.5.12 after v1.260.0, and anchors refreshed against v1.261.0. Revised 2026-10-28: the
-          <code>MMCA.Common.Testing.Azure</code> pin of the type-level vendor rule is recorded beside the three adapter
-          pins, and anchors refreshed after v1.265.1. Revised 2026-11-12 (v1.289.0,
-          <code>MMCA.Common/CHANGELOG.md:7</code>): the Azure start-up calls ship in a fourth adapter package,
-          MMCA.Common.Azure.Startup (<code>:46</code>, <code>:67</code>); the composed service host takes vendor calls only as
-          callbacks; MMCA.Common.Aws gains an OpenTelemetry exporter and MMCA.Common.Azure gains PostgreSQL
-          Entra token login, each with its startup tripwire; and anchors refreshed. Revised 2026-11-23:
-          MMCA.Common.Azure gains Entra token login for Azure Redis through a new core Redis configurator
-          hook and managed-identity sign-in for the Service Bus transport, the host tripwire checks four
-          boolean gates (adding RDS IAM, Cloud SQL IAM and Azure Redis Entra), the infrastructure tripwire
-          also checks passkeys and machine clients, the <code>aws-integration</code> floor is 13 tests, and anchors
-          refreshed after v1.315.0.
-          Amended 2026-11-24 (MMCA.Common 1.318.0): the AWS key ring is one S3 object gated on
-          <code>DataProtection:S3ObjectUri</code> instead of Parameter Store (the <code>Amazon.AspNetCore.DataProtection.SSM</code>
-          dependency is gone, <a href="069-shared-data-protection-key-ring.html">ADR-069</a> Amendment (2026-11-24)), native
-          push reaches Azure Notification Hubs through an own REST client instead of the
-          <code>Microsoft.Azure.NotificationHubs</code> SDK (same <code>NativePush</code> configuration), the composed service host
-          no longer references MinVer, and the vendor-rule note names the package&#39;s own rule engine. The
-          Decision&#39;s AWS bullet, the tripwire key list and the service-host bullet are corrected in place.
-          Revised 2026-12-02 (MMCA.Common v1.329.0, <code>MMCA.Common/CHANGELOG.md:13</code>): the type forwards
-          MMCA.Common.Azure kept for the three moved start-up classes are removed (13 forwarded PublicAPI
-          entries). Source is unchanged, because MMCA.Common.Azure still references MMCA.Common.Azure.Startup
-          and the namespace stays <code>MMCA.Common.Azure</code>; only a host binary compiled against an older
-          MMCA.Common.Azure is rebuilt (<code>MMCA.Common/UPGRADING.md:39-47</code>). The Decision&#39;s MMCA.Common.Azure
-          bullet is corrected in place.
-          Revised 2026-12-05 (MMCA.Common v1.335.0, <code>MMCA.Common/CHANGELOG.md:30</code>): the adapters keep the
-          Result contract under credential, transport and wire-format failures, SQS host queues keep messages
-          14 days, SNS sends to 16 users at a time, and the first GCP telemetry token fetch is bounded; see
-          Revision (2026-12-05) at the end.
-          Revised 2026-12-06: the broker description follows the framework&#39;s own transports after MassTransit
-          left in v1.316.0 (<code>IBrokerTransport</code> registers services and declares a redelivery cap, the SQS cap
-          shortens intervals instead of failing, headers travel in one <code>mmca-headers</code> attribute, the
-          PostgreSQL broker shares the configured data source including its migration), the two
-          MassTransit-only trade-offs are dropped, the Pub/Sub rejection is restated, the CI bullet gains the
-          <code>azure-integration</code> tier and the 18-test AWS floor, and anchors refreshed after v1.335.0; see
-          Revision (2026-12-06) at the end.
-          Revised 2026-12-08: the infrastructure tripwire also fails <code>AuditTrail:Enabled</code> without
-          <code>AddAuditTrail</code> (v1.339.0), the framework guide lists 12 required contexts rather than nine, and
-          anchors refreshed after v1.341.0; see Revision (2026-12-08) at the end.
-          Revised 2026-12-18: the framework guide lists 13 required contexts rather than 12, and anchors
-          refreshed after v1.346.0; see Revision (2026-12-18) at the end.</p>
+          rejected. Revised 2026-10-26: the MassTransit pins behind the SQS and PostgreSQL transports read 8.5.12 after
+          v1.260.0. Revised 2026-10-28: the <code>MMCA.Common.Testing.Azure</code> pin of the type-level vendor rule is recorded
+          beside the three adapter pins. Revised 2026-11-12 (v1.289.0, <code>MMCA.Common/CHANGELOG.md</code>): the Azure start-up
+          calls ship in a fourth adapter package, MMCA.Common.Azure.Startup; the composed service host takes vendor
+          calls only as callbacks; MMCA.Common.Aws gains an OpenTelemetry exporter and MMCA.Common.Azure gains
+          PostgreSQL Entra token login, each with its startup tripwire. Revised 2026-11-23: MMCA.Common.Azure gains
+          Entra token login for Azure Redis through a new core Redis configurator hook and managed-identity sign-in for
+          the Service Bus transport, the host tripwire checks four boolean gates (adding RDS IAM, Cloud SQL IAM and
+          Azure Redis Entra), the infrastructure tripwire also checks passkeys and machine clients, and the
+          <code>aws-integration</code> floor is 13 tests. Amended 2026-11-24 (MMCA.Common 1.318.0): the AWS key ring is one S3
+          object gated on <code>DataProtection:S3ObjectUri</code> instead of Parameter Store (the
+          <code>Amazon.AspNetCore.DataProtection.SSM</code> dependency is gone, <a href="069-shared-data-protection-key-ring.html">ADR-069</a>
+          Amendment (2026-11-24)), native push reaches Azure Notification Hubs through an own REST client instead of the
+          <code>Microsoft.Azure.NotificationHubs</code> SDK (same <code>NativePush</code> configuration), the composed service host no longer
+          references MinVer, and the vendor-rule note names the package&#39;s own rule engine. The Decision&#39;s AWS bullet,
+          the tripwire key list and the service-host bullet are corrected in place. Revised 2026-12-02 (MMCA.Common
+          v1.329.0, <code>MMCA.Common/CHANGELOG.md</code>): the type forwards MMCA.Common.Azure kept for the three moved start-up
+          classes are removed (13 forwarded PublicAPI entries). Source is unchanged, because MMCA.Common.Azure still
+          references MMCA.Common.Azure.Startup and the namespace stays <code>MMCA.Common.Azure</code>; only a host binary compiled
+          against an older MMCA.Common.Azure is rebuilt (<code>MMCA.Common/UPGRADING.md</code>). The Decision&#39;s MMCA.Common.Azure
+          bullet is corrected in place. Revised 2026-12-05 (MMCA.Common v1.335.0, <code>MMCA.Common/CHANGELOG.md</code>): the
+          adapters keep the Result contract under credential, transport and wire-format failures, SQS host queues keep
+          messages 14 days, SNS sends to 16 users at a time, and the first GCP telemetry token fetch is bounded; see
+          Revision (2026-12-05) at the end. Revised 2026-12-06: the broker description follows the framework&#39;s own
+          transports after MassTransit left in v1.316.0 (<code>IBrokerTransport</code> registers services and declares a redelivery
+          cap, the SQS cap shortens intervals instead of failing, headers travel in one <code>mmca-headers</code> attribute, the
+          PostgreSQL broker shares the configured data source including its migration), the two MassTransit-only
+          trade-offs are dropped, the Pub/Sub rejection is restated, and the CI bullet gains the <code>azure-integration</code>
+          tier and the 18-test AWS floor; see Revision (2026-12-06) at the end. Revised 2026-12-08: the infrastructure
+          tripwire also fails <code>AuditTrail:Enabled</code> without <code>AddAuditTrail</code> (v1.339.0), and the framework guide lists 12
+          required contexts rather than nine; see Revision (2026-12-08) at the end. Revised 2026-12-18: the framework
+          guide lists 13 required contexts rather than 12; see Revision (2026-12-18) at the end.</p>
           <h2 id="context">Context</h2>
           <p>Before v1.255.0 the core packages carried the Azure SDKs themselves: MMCA.Common.Infrastructure,
           MMCA.Common.Aspire, MMCA.Common.API and MMCA.Common.Testing each referenced Azure packages, and
           MMCA.Common.Testing brought Testcontainers.ServiceBus, Azure.Messaging.ServiceBus and
-          MassTransit.Azure.ServiceBus.Core into every test project that used it (<code>MMCA.Common/CHANGELOG.md:1898</code>).
+          MassTransit.Azure.ServiceBus.Core into every test project that used it (<code>MMCA.Common/CHANGELOG.md</code>).
           A consumer that never runs on Azure (a self-hosted deployment, or one on AWS) still restored, audited
           and shipped those dependencies, and the broker selection was a closed enum, <code>MessageBusProvider</code>, so a
-          second cloud&#39;s transport could only be added by editing the core (<code>MMCA.Common/CHANGELOG.md:1899</code>).</p>
+          second cloud&#39;s transport could only be added by editing the core (<code>MMCA.Common/CHANGELOG.md</code>).</p>
           <p>The framework already had a working shape for optional vendor code. The AI boundary
           (<a href="120-governed-chat-client-boundary.html">ADR-120</a>) keeps the provider SDKs in separate packages
           (<code>MMCA.Common.AI.Anthropic</code>, <code>MMCA.Common.AI.OpenAI</code>) and resolves a configured provider name against
           the factories those packages register, failing at boot when the name matches none
-          (<code>MMCA.Common/Source/Core/MMCA.Common.AI/Providers/AiProviderValidator.cs:6-12</code>, <code>:16</code>). The cloud
+          (<code>MMCA.Common/Source/Core/MMCA.Common.AI/Providers/AiProviderValidator.cs</code>). The cloud
           integrations had no equivalent: their SDKs were unconditional references of the core.</p>
           <h2 id="decision">Decision</h2>
           <p><strong>The core packages reference no cloud SDK. Each vendor integration ships in an adapter package that
           references the core, and a host opts in with one registration call per capability.</strong> The framework
-          guide states the rule (<code>MMCA.Common/AGENTS.md:167</code>).</p>
+          guide states the rule (<code>MMCA.Common/AGENTS.md</code>).</p>
           <ul>
           <li><strong>Four cloud adapter packages and one test adapter.</strong> Azure ships as two packages, the AWS and
           Google Cloud adapters as one each; the authoritative package list is <code>MMCA.Common/FACTS.md</code>
-          (<code>MMCA.Common.Azure.Startup</code> at <code>:42</code>, the two Azure packages&#39; references at <code>:79-80</code>). Every call
-          is opt-in and a no-op until its gate key is set (<code>MMCA.Common/CHANGELOG.md:1842</code>, <code>:1847</code>).<ul>
+          (<code>MMCA.Common.Azure.Startup</code>, the two Azure packages&#39; references). Every call
+          is opt-in and a no-op until its gate key is set (<code>MMCA.Common/CHANGELOG.md</code>).<ul>
           <li><code>MMCA.Common.Azure.Startup</code>: the Azure start-up calls, with no EF Core or messaging
           dependency, so a gateway or any host that needs only start-up wiring takes them without EF Core,
           the broker transports, Service Bus, Notification Hubs or the Blob file storage adapter; it keeps
           the Blob SDK, because the key ring is stored in a blob
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure.Startup/MMCA.Common.Azure.Startup.csproj:4</code>,
-          <code>:14-19</code>, <code>:21</code>, <code>:25</code>; <code>MMCA.Common/CHANGELOG.md:1340</code>, <code>:1356</code>). Key Vault as a configuration source,
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure.Startup/MMCA.Common.Azure.Startup.csproj</code>; <code>MMCA.Common/CHANGELOG.md</code>). Key Vault as a configuration source,
           <code>AddAzureKeyVaultConfiguration()</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure.Startup/AzureKeyVaultConfigurationExtensions.cs:23</code>, <code>:80</code>);
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure.Startup/AzureKeyVaultConfigurationExtensions.cs</code>);
           the Blob plus Key Vault DataProtection key ring, <code>AddAzureDataProtection()</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure.Startup/AzureDataProtectionExtensions.cs:20</code>, <code>:54</code>); and
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure.Startup/AzureDataProtectionExtensions.cs</code>); and
           the Azure Monitor exporter, <code>AddAzureMonitorExporter()</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure.Startup/AzureMonitorExporterExtensions.cs:12</code>, <code>:55</code>,
-          calling <code>UseAzureMonitor()</code> at <code>:86</code>). The three types keep the <code>MMCA.Common.Azure</code> namespace
-          (<code>MMCA.Common.Azure.Startup.csproj:5-7</code>). The package carries only the Key Vault configuration,
-          DataProtection, Blob storage, Azure.Identity and Azure Monitor SDKs (<code>:21-29</code>, the direct
-          <code>Azure.Storage.Blobs</code> reference at <code>:25</code>) and references MMCA.Common.Aspire alone, for the
-          <code>HostIntegrationMarker</code> receipt (<code>:33</code>), which brings that package&#39;s RabbitMQ, Npgsql,
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure.Startup/AzureMonitorExporterExtensions.cs</code>, calling <code>UseAzureMonitor()</code>). The three types keep the <code>MMCA.Common.Azure</code> namespace
+          (<code>MMCA.Common.Azure.Startup.csproj</code>). The package carries only the Key Vault configuration,
+          DataProtection, Blob storage, Azure.Identity and Azure Monitor SDKs (the direct
+          <code>Azure.Storage.Blobs</code> reference) and references MMCA.Common.Aspire alone, for the
+          <code>HostIntegrationMarker</code> receipt, which brings that package&#39;s RabbitMQ, Npgsql,
           SQLite, SqlClient and Redis driver references (for its own health checks) with it
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/MMCA.Common.Aspire.csproj:28-48</code>); the <code>EnforceAzureStartupBoundary</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/MMCA.Common.Aspire.csproj</code>); the <code>EnforceAzureStartupBoundary</code>
           build target holds it to an allow-list of MMCA.Common.Aspire and MMCA.Common.Shared
-          (<code>MMCA.Common/Source/Build/MMCA.Common.LayerEnforcement.targets:320-339</code>).</li>
+          (<code>MMCA.Common/Source/Build/MMCA.Common.LayerEnforcement.targets</code>).</li>
           <li><code>MMCA.Common.Azure</code>: references MMCA.Common.Azure.Startup, so a host on the full adapter still
           gets the three start-up calls
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/MMCA.Common.Azure.csproj:39</code>). It carries no type
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/MMCA.Common.Azure.csproj</code>). It carries no type
           forwards for the three moved types, so a host compiled against an older <code>MMCA.Common.Azure</code> binary
-          is rebuilt to resolve them in <code>MMCA.Common.Azure.Startup</code> (<code>MMCA.Common/CHANGELOG.md:432</code>;
-          <code>MMCA.Common/UPGRADING.md:387</code>).
+          is rebuilt to resolve them in <code>MMCA.Common.Azure.Startup</code> (<code>MMCA.Common/CHANGELOG.md</code>; <code>MMCA.Common/UPGRADING.md</code>).
           What stays here is everything beyond start-up: Blob file storage,
           <code>AddAzureBlobFileStorage(configuration)</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/AzureServiceCollectionExtensions.cs:44</code>); Notification
-          Hubs native push, <code>AddAzureNotificationHubsPush(configuration)</code> (<code>:97</code>); the Service Bus
-          transport, <code>AddAzureServiceBusTransport()</code> (<code>:156</code>), which signs in with a <code>DefaultAzureCredential</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/AzureServiceCollectionExtensions.cs</code>); Notification
+          Hubs native push, <code>AddAzureNotificationHubsPush(configuration)</code>; the Service Bus
+          transport, <code>AddAzureServiceBusTransport()</code>, which signs in with a <code>DefaultAzureCredential</code>
           Entra token when <code>MessageBus:AzureServiceBus:FullyQualifiedNamespace</code> is set (pinned to
           <code>MessageBus:AzureServiceBus:ManagedIdentityClientId</code> when that is set), so the namespace can run
-          with shared access keys off, and otherwise resolves a connection string (<code>:142-153</code>;
-          enforced at <code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/Messaging/AzureServiceBusTransport.cs:67-77</code>;
-          <code>MMCA.Common/CHANGELOG.md:870</code>); Entra token login for Azure Database
-          for PostgreSQL, <code>AddAzurePostgreSqlEntraAuthentication(configuration)</code> (<code>:183</code>), gated on the
-          boolean <code>AzurePostgreSql:EntraAuthentication:Enabled</code> (<code>:161</code>, <code>:187-193</code>; section at
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/PostgreSql/AzurePostgreSqlEntraAuthenticationSettings.cs:13</code>);
+          with shared access keys off, and otherwise resolves a connection string (enforced at <code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/Messaging/AzureServiceBusTransport.cs</code>; <code>MMCA.Common/CHANGELOG.md</code>); Entra token login for Azure Database
+          for PostgreSQL, <code>AddAzurePostgreSqlEntraAuthentication(configuration)</code>, gated on the
+          boolean <code>AzurePostgreSql:EntraAuthentication:Enabled</code> (section at
+          <code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/PostgreSql/AzurePostgreSqlEntraAuthenticationSettings.cs</code>);
           and Entra token login for Azure Cache for Redis and Azure Managed Redis,
-          <code>AddAzureRedisEntraAuthentication(configuration)</code> (<code>:232</code>), gated on the boolean
-          <code>AzureRedis:EntraAuthentication:Enabled</code> (<code>:216</code>, <code>:236-242</code>).
+          <code>AddAzureRedisEntraAuthentication(configuration)</code>, gated on the boolean
+          <code>AzureRedis:EntraAuthentication:Enabled</code>.
           The PostgreSQL login is one more configurator registered through <code>AddNpgsqlDataSourceConfigurator</code>
-          (<code>AzureServiceCollectionExtensions.cs:209</code>;
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/PostgreSql/AzurePostgreSqlEntraAuthenticationConfigurator.cs:23</code>):
+          (<code>AzureServiceCollectionExtensions.cs</code>; <code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/PostgreSql/AzurePostgreSqlEntraAuthenticationConfigurator.cs</code>):
           Npgsql&#39;s periodic password provider sends a <code>DefaultAzureCredential</code> token for the
-          <code>https://ossrdbms-aad.database.windows.net/.default</code> scope (<code>AzureServiceCollectionExtensions.cs:160-166</code>;
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/PostgreSql/AzurePostgreSqlAccessTokenSource.cs:15</code>),
-          refreshed every four minutes (<code>AzurePostgreSqlEntraAuthenticationConfigurator.cs:26</code>), and a
+          <code>https://ossrdbms-aad.database.windows.net/.default</code> scope (<code>AzureServiceCollectionExtensions.cs</code>; <code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/PostgreSql/AzurePostgreSqlAccessTokenSource.cs</code>),
+          refreshed every four minutes (<code>AzurePostgreSqlEntraAuthenticationConfigurator.cs</code>), and a
           configured PostgreSQL connection string that does not require TLS fails registration, because the
-          token travels as the password (<code>AzureServiceCollectionExtensions.cs:169-172</code>, <code>:195-197</code>). It has
+          token travels as the password (<code>AzureServiceCollectionExtensions.cs</code>). It has
           not been tried against a live Azure Database for PostgreSQL server. The Redis login is a
           configurator registered through the core <code>AddRedisConfigurationOptionsConfigurator</code>
-          (<code>AzureServiceCollectionExtensions.cs:254-255</code>;
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/Redis/AzureRedisEntraAuthenticationConfigurator.cs:21</code>)
-          over Microsoft.Azure.StackExchangeRedis (<code>MMCA.Common.Azure.csproj:34</code>;
-          <code>MMCA.Common/Directory.Packages.props:190</code>), which re-authenticates open connections before each
+          (<code>AzureServiceCollectionExtensions.cs</code>; <code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/Redis/AzureRedisEntraAuthenticationConfigurator.cs</code>)
+          over Microsoft.Azure.StackExchangeRedis (<code>MMCA.Common.Azure.csproj</code>; <code>MMCA.Common/Directory.Packages.props</code>), which re-authenticates open connections before each
           token expires; a Redis connection string that carries a password or sets <code>ssl=false</code> fails when
-          its connection is configured (<code>AzureServiceCollectionExtensions.cs:225-227</code>;
-          <code>AzureRedisEntraAuthenticationConfigurator.cs:45-60</code>;
-          <code>MMCA.Common/CHANGELOG.md:869</code>). The Entra ID SQL
-          authentication provider (<code>Microsoft.Data.SqlClient.Extensions.Azure</code>,
-          <code>MMCA.Common.Azure.csproj:31</code>) arrives by referencing the package, with no call
-          (<code>MMCA.Common/CHANGELOG.md:1884</code>).</li>
+          its connection is configured (<code>AzureServiceCollectionExtensions.cs</code>; <code>AzureRedisEntraAuthenticationConfigurator.cs</code>; <code>MMCA.Common/CHANGELOG.md</code>). The Entra ID SQL
+          authentication provider (<code>Microsoft.Data.SqlClient.Extensions.Azure</code>, <code>MMCA.Common.Azure.csproj</code>) arrives by referencing the package, with no call
+          (<code>MMCA.Common/CHANGELOG.md</code>).</li>
           <li><code>MMCA.Common.Aws</code>: S3-compatible storage, <code>AddS3FileStorage(configuration)</code>, and the SQS/SNS
           transport, <code>AddAmazonSqsTransport()</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/AwsServiceCollectionExtensions.cs:30</code>, <code>:51</code>, <code>:86</code>);
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/AwsServiceCollectionExtensions.cs</code>);
           Secrets Manager as a configuration source, <code>AddAwsSecretsManagerConfiguration()</code>, reading the
           <code>SecretsManager</code> section
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/AwsSecretsManagerConfigurationExtensions.cs:26</code>,
-          <code>:83</code>); the S3 key ring, <code>AddAwsDataProtection()</code>, one object written by the framework&#39;s own repository,
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/AwsSecretsManagerConfigurationExtensions.cs</code>); the S3 key ring, <code>AddAwsDataProtection()</code>, one object written by the framework&#39;s own repository,
           gated on <code>DataProtection:S3ObjectUri</code> with an optional <code>DataProtection:KmsKeyId</code> selecting SSE-KMS
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/AwsDataProtectionExtensions.cs:70</code>, <code>:23</code>, <code>:24</code>;
-          no DataProtection package, only <code>AWSSDK.S3</code>; <a href="069-shared-data-protection-key-ring.html">ADR-069</a>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/AwsDataProtectionExtensions.cs</code>; no DataProtection package, only <code>AWSSDK.S3</code>; <a href="069-shared-data-protection-key-ring.html">ADR-069</a>
           Amendment (2026-11-24)); SNS mobile
           push with a DynamoDB installation registry, <code>AddAmazonSnsPush(configuration)</code>
-          (<code>AwsServiceCollectionExtensions.cs:174</code>; <code>MMCA.Common/CHANGELOG.md:1845</code>); and RDS / Aurora IAM
-          authentication for PostgreSQL, <code>AddAwsRdsIamAuthentication(configuration)</code> (<code>AwsServiceCollectionExtensions.cs:108</code>), gated on the
+          (<code>AwsServiceCollectionExtensions.cs</code>; <code>MMCA.Common/CHANGELOG.md</code>); and RDS / Aurora IAM
+          authentication for PostgreSQL, <code>AddAwsRdsIamAuthentication(configuration)</code> (<code>AwsServiceCollectionExtensions.cs</code>), gated on the
           <code>Rds:IamAuthentication</code> section
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Rds/RdsIamAuthenticationSettings.cs:11</code>) with the
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Rds/RdsIamAuthenticationSettings.cs</code>) with the
           token refreshed every 10 minutes
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Rds/RdsIamAuthenticationConfigurator.cs:24</code>); and
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Rds/RdsIamAuthenticationConfigurator.cs</code>); and
           the OpenTelemetry exporter, <code>AddAwsTelemetryExporter()</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/AwsTelemetryExporterExtensions.cs:89</code>), gated on
-          <code>AwsTelemetry:Region</code> (<code>:47</code>, <code>:103-108</code>), which must follow <code>AddServiceDefaults()</code> (<code>:91-99</code>)
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/AwsTelemetryExporterExtensions.cs</code>), gated on
+          <code>AwsTelemetry:Region</code>, which must follow <code>AddServiceDefaults()</code>
           and sends traces to X-Ray and, when <code>AwsTelemetry:LogGroup</code> and <code>AwsTelemetry:LogStream</code> are both
-          set, logs to CloudWatch Logs, over OTLP/HTTP signed with AWS Signature Version 4 (<code>:40-41</code>,
-          <code>:50-51</code>). It exports no metrics: one request is capped at 1,000 data points and the
-          OpenTelemetry .NET SDK cannot split one metric, so metrics go through an ADOT collector
-          (<code>:66-69</code>). Without static keys, the default credential chain is warmed by a hosted service while
+          set, logs to CloudWatch Logs, over OTLP/HTTP signed with AWS Signature Version 4. It exports no metrics: one request is capped at 1,000 data points and the
+          OpenTelemetry .NET SDK cannot split one metric, so metrics go through an ADOT collector. Without static keys, the default credential chain is warmed by a hosted service while
           the host starts, never at registration, and a failed warm-up is logged without failing the host
-          (<code>:57-62</code>, <code>:128-136</code>;
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Telemetry/AwsTelemetryCredentialWarmup.cs:19-21</code>). The
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Telemetry/AwsTelemetryCredentialWarmup.cs</code>). The
           signature covers a fixed header set: <code>host</code>, <code>content-type</code>, the <code>x-amz-*</code> headers the signer
           adds and, on a logs request, <code>x-aws-log-group</code> and <code>x-aws-log-stream</code>; every other header goes out
-          unsigned (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Telemetry/AwsSigV4ExportHandler.cs:16-18</code>).
+          unsigned (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Telemetry/AwsSigV4ExportHandler.cs</code>).
           The exporter is tested against the SDK signer and a loopback receiver and has not been exercised
-          against live X-Ray or CloudWatch Logs endpoints (<code>AwsTelemetryExporterExtensions.cs:72-74</code>).</li>
-          <li><code>MMCA.Common.Gcp</code>, over Application Default Credentials throughout (<code>MMCA.Common/CHANGELOG.md:1847</code>):
+          against live X-Ray or CloudWatch Logs endpoints (<code>AwsTelemetryExporterExtensions.cs</code>).</li>
+          <li><code>MMCA.Common.Gcp</code>, over Application Default Credentials throughout (<code>MMCA.Common/CHANGELOG.md</code>):
           Cloud Storage, <code>AddGoogleCloudStorage(configuration)</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/GcpServiceCollectionExtensions.cs:27</code>, <code>:50</code>), gated
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/GcpServiceCollectionExtensions.cs</code>), gated
           on <code>FileStorage:GcsBucket</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/Storage/GcsFileStorageSettings.cs:15</code>, <code>:18</code>); Secret
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/Storage/GcsFileStorageSettings.cs</code>); Secret
           Manager as a configuration source, <code>AddGoogleSecretManagerConfiguration()</code>, reading the
           <code>GoogleSecretManager</code> section
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/GoogleSecretManagerConfigurationExtensions.cs:26</code>,
-          <code>:83</code>); the key ring in one Cloud Storage object, <code>AddGoogleCloudDataProtection()</code>, gated on
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/GoogleSecretManagerConfigurationExtensions.cs</code>); the key ring in one Cloud Storage object, <code>AddGoogleCloudDataProtection()</code>, gated on
           <code>DataProtection:GcsObjectUri</code> with optional Cloud KMS encryption at <code>DataProtection:GcpKmsKeyName</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/GoogleCloudDataProtectionExtensions.cs:24</code>, <code>:37</code>,
-          <code>:42</code>, <code>:77</code>);
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/GoogleCloudDataProtectionExtensions.cs</code>);
           FCM HTTP v1 push with a Firestore installation registry, <code>AddFirebaseCloudMessagingPush(configuration)</code>
-          (<code>GcpServiceCollectionExtensions.cs:157</code>), which accepts FCM registration tokens only
-          (<code>MMCA.Common/CHANGELOG.md:1851</code>); Cloud SQL IAM authentication for PostgreSQL,
-          <code>AddCloudSqlIamAuthentication(configuration)</code> (<code>GcpServiceCollectionExtensions.cs:99</code>), gated on the <code>CloudSql:IamAuthentication</code>
+          (<code>GcpServiceCollectionExtensions.cs</code>), which accepts FCM registration tokens only
+          (<code>MMCA.Common/CHANGELOG.md</code>); Cloud SQL IAM authentication for PostgreSQL,
+          <code>AddCloudSqlIamAuthentication(configuration)</code> (<code>GcpServiceCollectionExtensions.cs</code>), gated on the <code>CloudSql:IamAuthentication</code>
           section
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/CloudSql/CloudSqlIamAuthenticationSettings.cs:13</code>)
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/CloudSql/CloudSqlIamAuthenticationSettings.cs</code>)
           with the token refreshed every minute
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/CloudSql/CloudSqlIamAuthenticationConfigurator.cs:26</code>);
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/CloudSql/CloudSqlIamAuthenticationConfigurator.cs</code>);
           and the Telemetry (OTLP) API exporter, <code>AddGoogleCloudTelemetryExporter()</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/GoogleCloudTelemetryExporterExtensions.cs:101</code>),
-          which must follow <code>AddServiceDefaults()</code> (<code>:107-109</code>) and exports traces and logs only: the API
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/GoogleCloudTelemetryExporterExtensions.cs</code>),
+          which must follow <code>AddServiceDefaults()</code> and exports traces and logs only: the API
           accepts at most 200 data points per metric request and the OpenTelemetry .NET SDK cannot split one
-          metric, so metrics go through the Google-built OpenTelemetry Collector (<code>:78-88</code>). The Google
+          metric, so metrics go through the Google-built OpenTelemetry Collector. The Google
           adapter has no broker transport (see the <code>PostgreSql</code> provider below).</li>
           <li><code>MMCA.Common.Testing.Azure</code>: the Service Bus emulator broker-parity fixture,
           <code>ServiceBusEmulatorFixtureBase</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Azure/Fixtures/ServiceBusEmulatorFixtureBase.cs:57</code>).</li>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Azure/Fixtures/ServiceBusEmulatorFixtureBase.cs</code>).</li>
           </ul>
           </li>
           <li><strong>Configuration sections and keys are unchanged.</strong> Only the call and the type names moved; no shim
-          or <code>[Obsolete]</code> alias is left in the core (<code>MMCA.Common/CHANGELOG.md:1898</code>). Each adapter binds the
+          or <code>[Obsolete]</code> alias is left in the core (<code>MMCA.Common/CHANGELOG.md</code>). Each adapter binds the
           section the core used: Blob storage and S3 both read <code>FileStorage</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Storage/S3StorageClientFactory.cs:13</code>), and the
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Storage/S3StorageClientFactory.cs</code>), and the
           Notification Hubs registration keeps the <code>NativePush</code> gate of <code>Enabled</code> plus a connection string and
-          hub name (<code>AzureServiceCollectionExtensions.cs:105-110</code>).</li>
+          hub name (<code>AzureServiceCollectionExtensions.cs</code>).</li>
           <li><strong>The message bus provider is a string resolved against registered transports.</strong>
           <code>MessageBusSettings.Provider</code> is a <code>string</code> defaulting to <code>InProcess</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:26</code>), and the
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs</code>), and the
           built-in names are the <code>MessageBusProviders</code> constants <code>InProcess</code>, <code>RabbitMq</code> and <code>PostgreSql</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/MessageBusProviders.cs:10</code>,
-          <code>:16</code>, <code>:19</code>, <code>:28</code>). The extension point is <code>IBrokerTransport</code>: a <code>Name</code>, a
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/MessageBusProviders.cs</code>). The extension point is <code>IBrokerTransport</code>: a <code>Name</code>, a
           <code>MaxRedeliveryDelay</code> (<code>null</code> when the broker has no delay cap) and
           <code>Register(IServiceCollection, BrokerTransportContext)</code>, which registers the transport&#39;s publisher
           and hosted receiver
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/IBrokerTransport.cs:29</code>,
-          <code>:36</code>, <code>:53</code>; <code>BrokerTransportContext.cs:11</code>), registered through <code>AddBrokerTransport</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:208</code>, added as
-          an enumerable singleton at <code>:217</code>). <code>AddBrokerMessaging</code> (<code>:66</code>) returns early for <code>InProcess</code>
-          (<code>:75-78</code>), otherwise resolves the transport by name (<code>:87</code>, <code>ResolveBrokerTransport</code> at <code>:233</code>, with
-          RabbitMQ and PostgreSQL built in at <code>:235-243</code>) and calls its <code>Register</code> (<code>:186</code>). A name
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/IBrokerTransport.cs</code>; <code>BrokerTransportContext.cs</code>), registered through <code>AddBrokerTransport</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs</code>, added as
+          an enumerable singleton). <code>AddBrokerMessaging</code> returns early for <code>InProcess</code>, otherwise resolves the transport by name (<code>ResolveBrokerTransport</code>, with
+          RabbitMQ and PostgreSQL built in) and calls its <code>Register</code>. A name
           with no registered transport throws there, naming the adapter package and call for the two known
-          adapter names, <code>AzureServiceBus</code> and <code>AmazonSqs</code> (<code>MessageBusProviders.cs:35-40</code>;
-          <code>DependencyInjection.Messaging.cs:257-265</code>). A transport only moves bytes: the topology, the wire
+          adapter names, <code>AzureServiceBus</code> and <code>AmazonSqs</code> (<code>MessageBusProviders.cs</code>; <code>DependencyInjection.Messaging.cs</code>). A transport only moves bytes: the topology, the wire
           format, the receive pipeline (origin restore, inbox, retry, redelivery and dead-letter decisions),
           the outbox-only publish path and the tracing are framework code, the same on every broker, with
           one exception: the PostgreSQL receiver&#39;s own delivery limit for a row claimed too often without a
-          decision (<code>IBrokerTransport.cs:8-15</code>), with one <code>IBrokerReceivePipeline</code> registered at
-          <code>DependencyInjection.Messaging.cs:125-135</code>. <code>BrokerTransportPolicies</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/BrokerTransportPolicies.cs:18</code>)
-          holds the shared pure functions: the in-process retry delay, <code>RetryDelay</code> (<code>:38</code>), and the
-          second-level redelivery intervals, <code>BuildRedeliveryIntervals</code> (<code>:63</code>, and <code>:76</code> clamped to the
+          decision (<code>IBrokerTransport.cs</code>), with one <code>IBrokerReceivePipeline</code> registered at
+          <code>DependencyInjection.Messaging.cs</code>. <code>BrokerTransportPolicies</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/BrokerTransportPolicies.cs</code>)
+          holds the shared pure functions: the in-process retry delay, <code>RetryDelay</code>, and the
+          second-level redelivery intervals, <code>BuildRedeliveryIntervals</code> (clamped to the
           transport&#39;s <code>MaxRedeliveryDelay</code>). Backpressure is no policy there: each transport reads
-          <code>PrefetchCount</code> and <code>ConcurrentMessageLimit</code> directly (<code>:7-9</code>).</li>
+          <code>PrefetchCount</code> and <code>ConcurrentMessageLimit</code> directly.</li>
           <li><strong>A broker that needs only a database is built in: <code>PostgreSql</code>.</strong> <code>PostgreSqlBrokerTransport</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlBrokerTransport.cs:40</code>,
-          <code>Name</code> at <code>:59</code>) keeps subscriptions, queued messages and dead letters in three tables of one
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlBrokerTransport.cs</code>, <code>Name</code>) keeps subscriptions, queued messages and dead letters in three tables of one
           PostgreSQL database, written on Npgsql against the same <code>IBrokerTransport</code> contract an adapter
           implements, so any PostgreSQL is the broker, which is why it is core rather than an adapter
-          (<code>PostgreSqlBrokerTransport.cs:11-17</code>). It is the broker for Google Cloud, for which the
+          (<code>PostgreSqlBrokerTransport.cs</code>). It is the broker for Google Cloud, for which the
           framework ships no Pub/Sub transport (see Alternatives rejected). The <code>MessageBus:PostgreSql</code> section
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlTransportSettings.cs:11</code>)
-          carries <code>Schema</code> and <code>Role</code> (<code>:21</code>, <code>:28</code>; both default <code>transport</code>, <code>:14</code>) and
-          <code>MigrateOnStartup</code>, default <code>true</code> (<code>:36</code>). A redelivery pushes the row&#39;s <code>visible_after</code> out, so
-          there is no delay cap (<code>PostgreSqlBrokerTransport.cs:21-23</code>; <code>MaxRedeliveryDelay</code> is <code>null</code> at
-          <code>:62</code>), and a consuming host also runs <code>PostgreSqlDeadLetterCleanupService</code> over its queue&#39;s dead
-          letters (<code>:31-32</code>).</li>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlTransportSettings.cs</code>)
+          carries <code>Schema</code> and <code>Role</code> (both default <code>transport</code>) and
+          <code>MigrateOnStartup</code>, default <code>true</code>. A redelivery pushes the row&#39;s <code>visible_after</code> out, so
+          there is no delay cap (<code>PostgreSqlBrokerTransport.cs</code>; <code>MaxRedeliveryDelay</code> is <code>null</code>), and a consuming host also runs <code>PostgreSqlDeadLetterCleanupService</code> over its queue&#39;s dead
+          letters.</li>
           <li><strong>Passwordless PostgreSQL goes through one cloud-neutral hook, and Redis through a sibling.</strong>
           <code>INpgsqlDataSourceConfigurator</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/INpgsqlDataSourceConfigurator.cs:23</code>,
-          <code>Configure(NpgsqlDataSourceBuilder)</code> at <code>:27</code>) is registered with <code>AddNpgsqlDataSourceConfigurator</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Persistence.cs:24</code>, as an
-          enumerable at <code>:28</code>), which switches PostgreSQL onto one shared <code>NpgsqlDataSource</code> per connection
-          string (<code>:32-34</code>) for the contexts, the readiness check and the <code>PostgreSql</code> broker alike, the
-          broker&#39;s startup schema migration included (<code>PostgreSqlBrokerTransport.cs:35-37</code>, the message
-          store built on the shared data source at <code>:120-122</code>). With none registered the raw connection string path is
-          unchanged (<code>INpgsqlDataSourceConfigurator.cs:12-13</code>). <code>AddAwsRdsIamAuthentication</code> and
-          <code>AddCloudSqlIamAuthentication</code> are both configurators behind this hook (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Rds/RdsIamAuthenticationConfigurator.cs:21</code>,
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/CloudSql/CloudSqlIamAuthenticationConfigurator.cs:23</code>).
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/INpgsqlDataSourceConfigurator.cs</code>, <code>Configure(NpgsqlDataSourceBuilder)</code>) is registered with <code>AddNpgsqlDataSourceConfigurator</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Persistence.cs</code>, as an
+          enumerable), which switches PostgreSQL onto one shared <code>NpgsqlDataSource</code> per connection
+          string for the contexts, the readiness check and the <code>PostgreSql</code> broker alike, the
+          broker&#39;s startup schema migration included (<code>PostgreSqlBrokerTransport.cs</code>, the message
+          store built on the shared data source). With none registered the raw connection string path is
+          unchanged (<code>INpgsqlDataSourceConfigurator.cs</code>). <code>AddAwsRdsIamAuthentication</code> and
+          <code>AddCloudSqlIamAuthentication</code> are both configurators behind this hook (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Rds/RdsIamAuthenticationConfigurator.cs</code>, <code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/CloudSql/CloudSqlIamAuthenticationConfigurator.cs</code>).
           The Redis twin is <code>IRedisConfigurationOptionsConfigurator</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/IRedisConfigurationOptionsConfigurator.cs:29</code>),
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/IRedisConfigurationOptionsConfigurator.cs</code>),
           registered with <code>AddRedisConfigurationOptionsConfigurator</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Caching.cs:291</code>): it
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Caching.cs</code>): it
           adjusts the StackExchange.Redis <code>ConfigurationOptions</code> of every Redis connection the framework
           opens (the distributed cache, the Redis client, the output cache, the SignalR backplane and the
           Redis health check), and with none registered each connection is built from its connection string
-          unchanged (<code>MMCA.Common/CHANGELOG.md:868</code>). <code>AddAzureRedisEntraAuthentication</code> is its one
+          unchanged (<code>MMCA.Common/CHANGELOG.md</code>). <code>AddAzureRedisEntraAuthentication</code> is its one
           configurator today.</li>
           <li><strong>The push payload builders are core.</strong> <code>NativePushPayloads</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/Push/NativePushPayloads.cs:13</code>,
-          <code>BuildFcmV1Payload</code> at <code>:20</code>, <code>BuildApnsPayload</code> at <code>:42</code>) is public and called by the
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/Push/NativePushPayloads.cs</code>, <code>BuildFcmV1Payload</code>, <code>BuildApnsPayload</code>) is public and called by the
           Notification Hubs sender
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/Notifications/AzureNotificationHubNativePushSender.cs:35-36</code>)
-          and the SNS message builder (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Notifications/SnsPushMessage.cs:29-30</code>);
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/Notifications/AzureNotificationHubNativePushSender.cs</code>)
+          and the SNS message builder (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Notifications/SnsPushMessage.cs</code>);
           the FCM adapter maps the same fields onto FirebaseAdmin&#39;s typed <code>Message</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/Notifications/FcmPushMessage.cs:7-9</code>).</li>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/Notifications/FcmPushMessage.cs</code>).</li>
           <li><strong>OTLP is the only built-in exporter.</strong> <code>AddServiceDefaults()</code> turns on <code>UseOtlpExporter()</code> when
           <code>OTEL_EXPORTER_OTLP_ENDPOINT</code> is set
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs:220</code>, <code>:224</code>). Azure Monitor
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs</code>). Azure Monitor
           is the adapter call <code>AddAzureMonitorExporter()</code>, which throws when it runs before
           <code>AddServiceDefaults()</code> because the framework&#39;s outbox and probe filter processors must be registered
-          ahead of the exporter (<code>AzureMonitorExporterExtensions.cs:63-64</code>; <code>Extensions.Telemetry.cs:171</code>;
-          <code>MMCA.Common/CHANGELOG.md:1900</code>).</li>
+          ahead of the exporter (<code>AzureMonitorExporterExtensions.cs</code>; <code>Extensions.Telemetry.cs</code>; <code>MMCA.Common/CHANGELOG.md</code>).</li>
           <li><strong>Startup tripwires fail fast when vendor configuration exists without its adapter.</strong> Two
           <code>IValidateOptions</code> validators run under <code>ValidateOnStart</code>, before any hosted service starts.
           <code>CloudAdapterTripwire</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/CloudAdapterTripwire.cs:34</code>,
-          registered by <code>AddInfrastructure</code> at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:289-291</code>) fails
-          <code>NativePush:Enabled=true</code> whose <code>INativePushSender</code> is still the null default (<code>:37</code>, <code>:89-94</code>),
-          naming the call of each of the three push adapters (<code>:93</code>). The same validator also fails
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/CloudAdapterTripwire.cs</code>, registered by <code>AddInfrastructure</code> at
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs</code>) fails
+          <code>NativePush:Enabled=true</code> whose <code>INativePushSender</code> is still the null default,
+          naming the call of each of the three push adapters. The same validator also fails
           <code>Passkeys:Enabled</code> without the passkey ceremony, <code>MachineClients:Enabled</code> without machine
-          clients (<code>:44</code>, <code>:51</code>, <code>:74-85</code>) and, since v1.339.0, <code>AuditTrail:Enabled</code> without
-          <code>AddAuditTrail</code> (<code>:59</code>, <code>:87</code>; <code>MMCA.Common/CHANGELOG.md:179</code>), so it is not cloud-only. A
+          clients and, since v1.339.0, <code>AuditTrail:Enabled</code> without
+          <code>AddAuditTrail</code> (<code>MMCA.Common/CHANGELOG.md</code>), so it is not cloud-only. A
           tripwire fires only on a key that declares intent, so a <code>FileStorage</code> section, which is routinely
-          shared across a solution&#39;s services, is deliberately not checked (<code>:26-30</code>); a host that lost its
-          storage adapter fails each upload with <code>FileStorage.NotConfigured</code> instead (v1.256.0,
-          <code>MMCA.Common/CHANGELOG.md:1870-1878</code>).
+          shared across a solution&#39;s services, is deliberately not checked; a host that lost its
+          storage adapter fails each upload with <code>FileStorage.NotConfigured</code> instead (v1.256.0, <code>MMCA.Common/CHANGELOG.md</code>).
           <code>HostIntegrationTripwire</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Integrations/HostIntegrationTripwire.cs:15</code>, <code>:87</code>,
-          registered by <code>AddServiceDefaults()</code> at <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:65-67</code>)
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Integrations/HostIntegrationTripwire.cs</code>, registered by <code>AddServiceDefaults()</code> at <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs</code>)
           checks one gate key per host-level adapter call: <code>APPLICATIONINSIGHTS_CONNECTION_STRING</code>,
-          <code>KeyVault:Uri</code> and <code>DataProtection:BlobStorageUri</code> (<code>:20</code>, <code>:23</code>, <code>:26</code>), <code>SecretsManager:NamePrefix</code>,
-          <code>DataProtection:S3ObjectUri</code> and <code>AwsTelemetry:Region</code> (<code>:29</code>, <code>:32</code>, <code>:49</code>), and
-          <code>GoogleSecretManager:NamePrefix</code>, <code>DataProtection:GcsObjectUri</code> and <code>GoogleCloudTelemetry:ProjectId</code>
-          (<code>:40</code>, <code>:43</code>, <code>:46</code>; the checks at <code>:91-135</code>), against the <code>HostIntegrationMarker</code> each adapter call
-          registers
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Integrations/HostIntegrationMarker.cs:10</code>,
-          names at <code>HostIntegrationNames.cs:17</code>, <code>:20</code>, <code>:23</code>, <code>:26</code>, <code>:29</code>, <code>:32</code>, <code>:35</code>, <code>:38</code>, <code>:41</code>; registered at
-          <code>AzureKeyVaultConfigurationExtensions.cs:115</code>, <code>AzureDataProtectionExtensions.cs:71</code>,
-          <code>AzureMonitorExporterExtensions.cs:76</code>, <code>AwsSecretsManagerConfigurationExtensions.cs:126</code>,
-          <code>AwsDataProtectionExtensions.cs:88</code>, <code>AwsTelemetryExporterExtensions.cs:122</code>,
-          <code>GoogleSecretManagerConfigurationExtensions.cs:117</code>, <code>GoogleCloudDataProtectionExtensions.cs:103</code>,
-          <code>GoogleCloudTelemetryExporterExtensions.cs:127</code>). The three Azure start-up messages name
-          MMCA.Common.Azure.Startup, or MMCA.Common.Azure, which includes it (<code>HostIntegrationTripwire.cs:94</code>,
-          <code>:99</code>, <code>:104</code>). Four keys are boolean gates, one per passwordless login call:
+          <code>KeyVault:Uri</code> and <code>DataProtection:BlobStorageUri</code>, <code>SecretsManager:NamePrefix</code>,
+          <code>DataProtection:S3ObjectUri</code> and <code>AwsTelemetry:Region</code>, and <code>GoogleSecretManager:NamePrefix</code>,
+          <code>DataProtection:GcsObjectUri</code> and <code>GoogleCloudTelemetry:ProjectId</code>, against the <code>HostIntegrationMarker</code> each
+          adapter call registers
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Integrations/HostIntegrationMarker.cs</code>, names at
+          <code>HostIntegrationNames.cs</code>; registered at <code>AzureKeyVaultConfigurationExtensions.cs</code>,
+          <code>AzureDataProtectionExtensions.cs</code>, <code>AzureMonitorExporterExtensions.cs</code>,
+          <code>AwsSecretsManagerConfigurationExtensions.cs</code>, <code>AwsDataProtectionExtensions.cs</code>,
+          <code>AwsTelemetryExporterExtensions.cs</code>, <code>GoogleSecretManagerConfigurationExtensions.cs</code>,
+          <code>GoogleCloudDataProtectionExtensions.cs</code>, <code>GoogleCloudTelemetryExporterExtensions.cs</code>). The three Azure
+          start-up messages name MMCA.Common.Azure.Startup, or MMCA.Common.Azure, which includes it
+          (<code>HostIntegrationTripwire.cs</code>). Four keys are boolean gates, one per passwordless login call:
           <code>AzurePostgreSql:EntraAuthentication:Enabled</code>, <code>Rds:IamAuthentication:Enabled</code>,
-          <code>CloudSql:IamAuthentication:Enabled</code> and <code>AzureRedis:EntraAuthentication:Enabled</code> (<code>:56</code>, <code>:62</code>,
-          <code>:68</code>, <code>:74</code>; checks at <code>:137-156</code>). True without
+          <code>CloudSql:IamAuthentication:Enabled</code> and <code>AzureRedis:EntraAuthentication:Enabled</code>. True without
           <code>AddAzurePostgreSqlEntraAuthentication(configuration)</code>, <code>AddAwsRdsIamAuthentication(configuration)</code>,
           <code>AddCloudSqlIamAuthentication(configuration)</code> or <code>AddAzureRedisEntraAuthentication(configuration)</code>
-          respectively fails, and so does a value that is neither blank nor a boolean (<code>:179-193</code>, read at
-          <code>:202-211</code>; names at <code>HostIntegrationNames.cs:44</code>, <code>:50</code>, <code>:53</code>, <code>:47</code>, registered at
-          <code>AzureServiceCollectionExtensions.cs:206</code>, <code>AwsServiceCollectionExtensions.cs:137</code>,
-          <code>GcpServiceCollectionExtensions.cs:121</code> and <code>AzureServiceCollectionExtensions.cs:251</code>). It also fails a host that sets more than
-          one of the three key-ring gates, since two rings split cookies across replicas
-          (<code>HostIntegrationTripwire.cs:76-82</code>, <code>:158-166</code>). A section holding only blank placeholders stays
-          silent (<code>:195</code>).</li>
+          respectively fails, and so does a value that is neither blank nor a boolean (names at
+          <code>HostIntegrationNames.cs</code>, registered at <code>AzureServiceCollectionExtensions.cs</code>,
+          <code>AwsServiceCollectionExtensions.cs</code>, <code>GcpServiceCollectionExtensions.cs</code> and
+          <code>AzureServiceCollectionExtensions.cs</code>). It also fails a host that sets more than one of the three key-ring
+          gates, since two rings split cookies across replicas (<code>HostIntegrationTripwire.cs</code>). A section holding only
+          blank placeholders stays silent.</li>
           <li><strong>The boundary is gated twice, matched on package id.</strong> The <code>EnforceCloudVendorBoundary</code> build target
           fails a core project whose <code>PackageReference</code> is an Azure, AWS or Google Cloud package (an
           <code>Azure.*</code>, <code>Microsoft.Azure.*</code>, <code>AWSSDK.*</code> or <code>Google.*</code> id, <code>FirebaseAdmin</code> or <code>Grpc.Auth</code>), a
           retired MassTransit vendor transport id (still refused), or whose <code>ProjectReference</code> names an
           adapter project, <code>MMCA.Common.Gcp</code> and <code>MMCA.Common.Azure.Startup</code> included
-          (<code>MMCA.Common/Source/Build/MMCA.Common.LayerEnforcement.targets:133-138</code>, adapters at <code>:153</code>,
-          target at <code>:155</code>, patterns at <code>:162-172</code>, adapter references at <code>:173-174</code>, errors at <code>:176-177</code>
-          and <code>:178-179</code>). <code>CloudVendorIsolationTestsBase</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Layering/CloudVendorIsolationTestsBase.cs:16</code>)
-          fails a core assembly that names a vendor type or references a vendor or adapter assembly
-          (<code>:28-30</code>, <code>:32-34</code>), against the namespace roots <code>Azure</code>, <code>Microsoft.Azure</code>, <code>Amazon</code>, <code>Google</code>,
-          <code>FirebaseAdmin</code> and <code>Grpc.Auth</code> plus the vendor transports and adapters
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Layering/ArchitectureRules.CloudVendors.cs:32-43</code>,
-          the retired MassTransit vendor transports still listed at <code>:38-39</code>)
-          and the matching assembly-name prefixes (through <code>:64</code>, MassTransit at <code>:59-60</code>). The
-          <code>MMCA.Common.Azure</code> entries (<code>:40</code>, <code>:61</code>)
-          also cover MMCA.Common.Azure.Startup, whose types keep that namespace
-          (<code>MMCA.Common.Azure.Startup.csproj:7</code>) and whose assembly name starts with that prefix. The roots
-          carry no trailing dot because the rule engine matches whole namespace segments and an entry ending in a
-          dot matches nothing (<code>ArchitectureRules.CloudVendors.cs:30-31</code>); each cloud adapter test project (Azure, Aws, Gcp) pins that with a <code>CloudVendorRulesTests</code> case naming its own
-          SDK
-          (<code>MMCA.Common/Tests/Hosting/MMCA.Common.Azure.Tests/CloudVendorRulesTests.cs:22</code>,
-          <code>MMCA.Common/Tests/Hosting/MMCA.Common.Aws.Tests/CloudVendorRulesTests.cs:21</code>,
-          <code>MMCA.Common/Tests/Hosting/MMCA.Common.Gcp.Tests/CloudVendorRulesTests.cs:28</code>), and the test
-          adapter&#39;s project pins its own adapter entry with a type naming <code>ServiceBusEmulatorFixtureBase</code>
-          (<code>MMCA.Common/Tests/Hosting/MMCA.Common.Testing.Azure.Tests/CloudVendorRulesTests.cs:21</code>,
-          <code>:24</code>), since the assembly rule also catches any name ending in <code>.Azure</code> and could not detect that
-          entry being dropped (<code>:9-12</code>).</li>
+          (<code>MMCA.Common/Source/Build/MMCA.Common.LayerEnforcement.targets</code>). <code>CloudVendorIsolationTestsBase</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Layering/CloudVendorIsolationTestsBase.cs</code>)
+          fails a core assembly that names a vendor type or references a vendor or adapter assembly, against the
+          namespace roots <code>Azure</code>, <code>Microsoft.Azure</code>, <code>Amazon</code>, <code>Google</code>, <code>FirebaseAdmin</code> and <code>Grpc.Auth</code> plus the
+          vendor transports and adapters
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Layering/ArchitectureRules.CloudVendors.cs</code>,
+          the retired MassTransit vendor transports still listed) and the matching assembly-name prefixes. The
+          <code>MMCA.Common.Azure</code> entries also cover MMCA.Common.Azure.Startup, whose types keep that namespace
+          (<code>MMCA.Common.Azure.Startup.csproj</code>) and whose assembly name starts with that prefix. The roots carry no
+          trailing dot because the rule engine matches whole namespace segments and an entry ending in a dot matches
+          nothing (<code>ArchitectureRules.CloudVendors.cs</code>); each cloud adapter test project (Azure, Aws, Gcp) pins that
+          with a <code>CloudVendorRulesTests</code> case naming its own SDK
+          (<code>MMCA.Common/Tests/Hosting/MMCA.Common.Azure.Tests/CloudVendorRulesTests.cs</code>,
+          <code>MMCA.Common/Tests/Hosting/MMCA.Common.Aws.Tests/CloudVendorRulesTests.cs</code>,
+          <code>MMCA.Common/Tests/Hosting/MMCA.Common.Gcp.Tests/CloudVendorRulesTests.cs</code>), and the test adapter&#39;s project
+          pins its own adapter entry with a type naming <code>ServiceBusEmulatorFixtureBase</code>
+          (<code>MMCA.Common/Tests/Hosting/MMCA.Common.Testing.Azure.Tests/CloudVendorRulesTests.cs</code>), since the assembly
+          rule also catches any name ending in <code>.Azure</code> and could not detect that entry being dropped.</li>
           <li><strong>Exactly two references are exempt, both database engines rather than cloud services.</strong>
           <code>Microsoft.EntityFrameworkCore.Cosmos</code> in MMCA.Common.Infrastructure, because Cosmos DB is one of the
           framework&#39;s data engines and brings <code>Microsoft.Azure.Cosmos</code> transitively, so that namespace is
           allowed in Infrastructure alone; and <code>Aspire.Hosting.Azure.CosmosDB</code> in MMCA.Common.Aspire.Hosting,
           the AppHost-side emulator resource that never reaches a service process
-          (<code>MMCA.Common.LayerEnforcement.targets:142-149</code>, exemptions at <code>:159-160</code>;
-          <code>CloudVendorIsolationTestsBase.cs:21-26</code>). Neither the Google Cloud additions nor
+          (<code>MMCA.Common.LayerEnforcement.targets</code>, exemptions; <code>CloudVendorIsolationTestsBase.cs</code>). Neither the Google Cloud additions nor
           MMCA.Common.Azure.Startup added an exemption.</li>
           <li><strong>The composed service host takes vendor calls only as callbacks.</strong> MMCA.Common.ServiceHost
           references API, Aspire and Grpc and takes no package reference of its own
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/MMCA.Common.ServiceHost.csproj:10-12</code>, <code>:18-20</code>);
-          <code>EnforceCloudVendorBoundary</code> covers it like any core project (<code>MMCA.Common.LayerEnforcement.targets:298-299</code>).
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/MMCA.Common.ServiceHost.csproj</code>);
+          <code>EnforceCloudVendorBoundary</code> covers it like any core project (<code>MMCA.Common.LayerEnforcement.targets</code>).
           A host passes its vendor registrations into <code>AddMmcaServiceHost</code> through <code>MmcaServiceHostOptions</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/MmcaServiceHostOptions.cs:12</code>, <code>:16</code>):
-          <code>ConfigureConfigurationSources</code> runs first, for Key Vault for example (<code>:62-66</code>);
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/MmcaServiceHostOptions.cs</code>):
+          <code>ConfigureConfigurationSources</code> runs first, for Key Vault for example;
           <code>AfterServiceDefaults</code> runs right after <code>AddServiceDefaults()</code>, for an exporter such as Azure
-          Monitor and the shared key ring (<code>:68-72</code>); and <code>RegisterBrokerTransports</code> runs immediately before
-          the application pipeline, for the Service Bus transport for example (<code>:80-84</code>).</li>
+          Monitor and the shared key ring; and <code>RegisterBrokerTransports</code> runs immediately before
+          the application pipeline, for the Service Bus transport for example.</li>
           <li><strong>S3-compatible, not S3-only.</strong> <code>AddS3FileStorage</code> targets Amazon S3, Cloudflare R2, MinIO and the
-          GCS XML API from one <code>FileStorage</code> section (<code>MMCA.Common/CHANGELOG.md:1885</code>;
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Storage/S3FileStorageSettings.cs:13</code>,
-          <code>S3FileStorageService.cs:23</code>). Request checksum calculation and response checksum validation both
+          GCS XML API from one <code>FileStorage</code> section (<code>MMCA.Common/CHANGELOG.md</code>; <code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Storage/S3FileStorageSettings.cs</code>, <code>S3FileStorageService.cs</code>). Request checksum calculation and response checksum validation both
           default to <code>WHEN_REQUIRED</code> rather than the AWS SDK default
-          (<code>S3FileStorageSettings.cs:59</code>, <code>:65</code>, <code>:72</code>; <code>AwsServiceCollectionExtensions.cs:41-42</code>), the posture
+          (<code>S3FileStorageSettings.cs</code>; <code>AwsServiceCollectionExtensions.cs</code>), the posture
           that keeps the non-AWS stores working. The native Google adapter reads its own <code>Gcs</code>-prefixed keys
-          of the same section, so the two never collide (<code>MMCA.Common/CHANGELOG.md:1848</code>).</li>
+          of the same section, so the two never collide (<code>MMCA.Common/CHANGELOG.md</code>).</li>
           <li><strong>The SQS transport works within SQS limits.</strong> <code>AmazonSqsTransport</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Messaging/AmazonSqsTransport.cs:40</code>) registers under
-          the provider name <code>AmazonSqs</code> (<code>:43</code>) and runs on the AWS SDK SQS and SNS clients alone
-          (<code>:13-16</code>). SQS caps a message delay at 900 seconds (<code>MaxDelaySeconds</code>, <code>:46</code>), which the
-          transport declares as its <code>MaxRedeliveryDelay</code> (<code>:65</code>); the receive pipeline shortens every
-          second-level redelivery interval to that cap (<code>:28-30</code>; <code>BrokerTransportPolicies.cs:76-85</code>), so a
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Messaging/AmazonSqsTransport.cs</code>) registers under
+          the provider name <code>AmazonSqs</code> and runs on the AWS SDK SQS and SNS clients alone. SQS caps a message delay at 900 seconds (<code>MaxDelaySeconds</code>), which the
+          transport declares as its <code>MaxRedeliveryDelay</code>; the receive pipeline shortens every
+          second-level redelivery interval to that cap (<code>BrokerTransportPolicies.cs</code>), so a
           configured interval over 900 seconds is shortened rather than refused. Every framework header
           travels packed into one SNS/SQS message attribute, <code>mmca-headers</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Messaging/AmazonSqsMessageMapping.cs:13-22</code>;
-          <code>AmazonSqsTransport.cs:24-25</code>), so a fully stamped message never meets the 10-attribute cap.</li>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Messaging/AmazonSqsMessageMapping.cs</code>; <code>AmazonSqsTransport.cs</code>), so a fully stamped message never meets the 10-attribute cap.</li>
           <li><strong>The adapters are exercised against real infrastructure.</strong> The <code>aws-integration</code> CI job runs
           MMCA.Common.Aws against LocalStack through Testcontainers
-          (<code>MMCA.Common/.github/workflows/ci.yml:1308</code>, test run with a floor of 18 tests at <code>:1356</code>, the
-          per-area count stated at <code>:1347-1349</code>), the <code>gcp-integration</code> job runs MMCA.Common.Gcp against
-          fake-gcs-server and the Firestore emulator (<code>:1368</code>, floor of 14 at <code>:1422</code>), and the
-          <code>azure-integration</code> job runs the Service Bus emulator tier (<code>:1434</code>, floor of 6 at <code>:1482</code>); none
-          is a required check (<code>MMCA.Common/AGENTS.md:38</code>; the 13 required contexts are listed at <code>:39</code>).
+          (<code>MMCA.Common/.github/workflows/ci.yml</code>, test run with a floor of 18 tests, the
+          per-area count stated), the <code>gcp-integration</code> job runs MMCA.Common.Gcp against
+          fake-gcs-server and the Firestore emulator (floor of 14), and the
+          <code>azure-integration</code> job runs the Service Bus emulator tier (floor of 6); none
+          is a required check (<code>MMCA.Common/AGENTS.md</code>; the 13 required contexts are listed).
           The PostgreSQL tier covers a periodic password provider and the <code>PostgreSql</code> broker
-          (<code>MMCA.Common/CHANGELOG.md:1859</code>).</li>
+          (<code>MMCA.Common/CHANGELOG.md</code>).</li>
           </ul>
           <h2 id="rationale">Rationale</h2>
           <ul>
           <li><strong>A broker that needs a database, not a cloud service, belongs in the core.</strong> The PostgreSQL
-          transport runs on any PostgreSQL, managed or self-hosted (<code>PostgreSqlBrokerTransport.cs:11-17</code>), so putting it
+          transport runs on any PostgreSQL, managed or self-hosted (<code>PostgreSqlBrokerTransport.cs</code>), so putting it
           in MMCA.Common.Gcp would have hidden a cloud-neutral broker behind one vendor&#39;s package.</li>
           <li><strong>A consumer pays only for the cloud it runs on.</strong> With the SDKs in adapters, a self-hosted or AWS
           deployment restores, audits and ships no Azure package, and an Azure deployment carries no AWS one.</li>
           <li><strong>The AI provider shape already worked.</strong> Optional vendor code in its own package, selected by name
-          and refused at boot when the name has no registration (<code>AiProviderValidator.cs:6-12</code>), is the model
+          and refused at boot when the name has no registration (<code>AiProviderValidator.cs</code>), is the model
           the cloud adapters follow, so a reader of one boundary already knows the other.</li>
           <li><strong>A string provider is open to extension without editing the core.</strong> A closed enum forced every new
           transport into MMCA.Common.Infrastructure; <code>IBrokerTransport</code> lets an adapter add one, and
           because a transport only moves bytes, the framework receive pipeline and <code>BrokerTransportPolicies</code>
           keep retry, redelivery and dead-letter decisions identical across all of them, save the
-          PostgreSQL receiver&#39;s delivery limit (<code>IBrokerTransport.cs:8-15</code>).</li>
+          PostgreSQL receiver&#39;s delivery limit (<code>IBrokerTransport.cs</code>).</li>
           <li><strong>Unchanged configuration keeps the move to code.</strong> A deployment&#39;s environment variables, Bicep and
           Key Vault names stay as they are; only the package reference and the registration calls change.</li>
           <li><strong>Silent degradation is the failure mode the tripwires remove.</strong> Before the move, the core wired
@@ -700,36 +644,35 @@
           <ul>
           <li><strong>Every Azure host gains calls it did not need before.</strong> <code>AddAzureMonitorExporter()</code> after
           <code>AddServiceDefaults()</code> and <code>AddAzureServiceBusTransport()</code> before <code>AddBrokerMessaging</code> are new, and
-          the Key Vault, DataProtection and push calls are renamed (<code>MMCA.Common/UPGRADING.md:1503</code>).</li>
+          the Key Vault, DataProtection and push calls are renamed (<code>MMCA.Common/UPGRADING.md</code>).</li>
           <li><strong>Registration order matters in two places.</strong> The exporter must follow <code>AddServiceDefaults()</code>
-          (<code>AzureMonitorExporterExtensions.cs:63-64</code>), and an adapter transport must be registered before
-          <code>AddBrokerMessaging</code> resolves it (<code>DependencyInjection.Messaging.cs:201-202</code>, <code>:87</code>).</li>
+          (<code>AzureMonitorExporterExtensions.cs</code>), and an adapter transport must be registered before
+          <code>AddBrokerMessaging</code> resolves it (<code>DependencyInjection.Messaging.cs</code>).</li>
           <li><strong>The Cosmos engine still brings an Azure assembly into Infrastructure.</strong> <code>Microsoft.Azure.Cosmos</code>
           arrives transitively through <code>Microsoft.EntityFrameworkCore.Cosmos</code>, so the core is cloud-neutral in
           its cloud-service integrations, not free of every Azure assembly
-          (<code>MMCA.Common.LayerEnforcement.targets:144-147</code>).</li>
+          (<code>MMCA.Common.LayerEnforcement.targets</code>).</li>
           <li><strong>SQS redelivery is shorter than the framework default.</strong> The framework default is
-          <code>[60, 600, 3600]</code> (<code>MessageBusSettings.cs:197</code>); SQS cannot delay an hour, so the pipeline clamps
-          that list to <code>[60, 600, 900]</code> (<code>AmazonSqsTransport.cs:65</code>; <code>BrokerTransportPolicies.cs:76-85</code>).</li>
+          <code>[60, 600, 3600]</code> (<code>MessageBusSettings.cs</code>); SQS cannot delay an hour, so the pipeline clamps
+          that list to <code>[60, 600, 900]</code> (<code>AmazonSqsTransport.cs</code>; <code>BrokerTransportPolicies.cs</code>).</li>
           <li><strong>The cloud integration tiers are not required checks.</strong> A regression in MMCA.Common.Aws,
           MMCA.Common.Gcp or the Service Bus transport shows as a red <code>aws-integration</code>, <code>gcp-integration</code>
-          or <code>azure-integration</code> job without blocking a merge (<code>MMCA.Common/CHANGELOG.md:1854</code>, <code>:1890</code>;
-          <code>MMCA.Common/AGENTS.md:38</code>).</li>
+          or <code>azure-integration</code> job without blocking a merge (<code>MMCA.Common/CHANGELOG.md</code>; <code>MMCA.Common/AGENTS.md</code>).</li>
           <li><strong>Google Cloud metrics need a collector.</strong> <code>AddGoogleCloudTelemetryExporter()</code> ships traces and
           logs; metrics reach Google only through the Google-built OpenTelemetry Collector
-          (<code>GoogleCloudTelemetryExporterExtensions.cs:78-88</code>).</li>
+          (<code>GoogleCloudTelemetryExporterExtensions.cs</code>).</li>
           <li><strong>AWS metrics need a collector too.</strong> <code>AddAwsTelemetryExporter()</code> ships traces and logs; metrics
-          reach AWS only through an ADOT collector (<code>AwsTelemetryExporterExtensions.cs:66-69</code>).</li>
+          reach AWS only through an ADOT collector (<code>AwsTelemetryExporterExtensions.cs</code>).</li>
           <li><strong>Two capabilities have not run against the live cloud.</strong> The AWS exporter is proven against the
-          SDK signer and a loopback receiver only (<code>AwsTelemetryExporterExtensions.cs:72-74</code>), and the Azure
+          SDK signer and a loopback receiver only (<code>AwsTelemetryExporterExtensions.cs</code>), and the Azure
           PostgreSQL Entra login has not been tried on a live Azure Database for PostgreSQL server. Both are
           open items.</li>
           <li><strong>The Google push adapter takes FCM tokens only.</strong> An APNs-platform registration fails validation,
-          so an iOS client registers an FCM token (<code>MMCA.Common/CHANGELOG.md:1851</code>).</li>
+          so an iOS client registers an FCM token (<code>MMCA.Common/CHANGELOG.md</code>).</li>
           <li><strong>Neither managed SQL Server offers IAM database authentication.</strong> RDS for SQL Server keeps a password connection
-          string loaded from Secrets Manager (<code>MMCA.Common/CHANGELOG.md:1846</code>); Cloud SQL for SQL Server (<code>:1852</code>)
+          string loaded from Secrets Manager (<code>MMCA.Common/CHANGELOG.md</code>); Cloud SQL for SQL Server
           takes either a password connection string from Secret Manager or, on SQL Server 2022 and later, Entra
-          ID through MMCA.Common.Azure (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/GcpServiceCollectionExtensions.cs:89-91</code>).</li>
+          ID through MMCA.Common.Azure (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/GcpServiceCollectionExtensions.cs</code>).</li>
           </ul>
           <h2 id="alternatives-rejected">Alternatives rejected</h2>
           <p>Weighed and rejected on 2026-10-24.</p>
@@ -751,49 +694,46 @@
           MassTransit, Service Bus, Notification Hubs or the Blob file storage adapter for them (the Blob SDK
           stays, for the key ring), so those three calls moved
           to MMCA.Common.Azure.Startup
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure.Startup/MMCA.Common.Azure.Startup.csproj:14-19</code>;
-          <code>MMCA.Common.LayerEnforcement.targets:320-326</code>). The split is by host shape, not by capability:
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure.Startup/MMCA.Common.Azure.Startup.csproj</code>; <code>MMCA.Common.LayerEnforcement.targets</code>). The split is by host shape, not by capability:
           the rest of the Azure adapter stays one package, and so does every other cloud.</li>
           </ul>
           <p>Weighed and rejected on 2026-10-25.</p>
           <ul>
           <li><strong>A Google Pub/Sub transport.</strong> It would give Google Cloud a native broker. When it was weighed,
-          no MassTransit v8 Pub/Sub transport existed (<code>MMCA.Common/CHANGELOG.md:1855</code>); that reason no
+          no MassTransit v8 Pub/Sub transport existed (<code>MMCA.Common/CHANGELOG.md</code>); that reason no
           longer separates it from the others, since the framework now owns every transport over the vendor
-          SDKs behind one receive pipeline (<code>IBrokerTransport.cs:8-20</code>;
-          <a href="118-message-transport-library-policy.html">ADR-118</a>). The rejection rests on the <code>PostgreSql</code>
+          SDKs behind one receive pipeline (<code>IBrokerTransport.cs</code>; <a href="118-message-transport-library-policy.html">ADR-118</a>). The rejection rests on the <code>PostgreSql</code>
           provider already giving Google Cloud a broker on Cloud SQL, so a Pub/Sub transport would be one
           more transport to own and keep at parity for a capability the provider already covers. Revisit
           when a Google Cloud host needs a broker that Cloud SQL cannot serve.</li>
           <li><strong>MassTransit v9 for a wider transport set.</strong> v9 is commercial with a runtime licence key, which
           <a href="118-message-transport-library-policy.html">ADR-118</a> rejects. The option is closed: MassTransit left
-          the framework in v1.316.0 (<code>MMCA.Common/CHANGELOG.md:756</code>) and <code>DependencyVersionTests</code> fails the
-          build on any <code>MassTransit*</code> pin (<code>MMCA.Common/Directory.Packages.props:172-175</code>).</li>
+          the framework in v1.316.0 (<code>MMCA.Common/CHANGELOG.md</code>) and <code>DependencyVersionTests</code> fails the
+          build on any <code>MassTransit*</code> pin (<code>MMCA.Common/Directory.Packages.props</code>).</li>
           <li><strong>Google&#39;s own DataProtection packages.</strong> They are prerelease only, and a stable package cannot
           depend on a prerelease (NU5104), so the key-ring repository and the Cloud KMS encryptor are the
-          framework&#39;s own (<code>MMCA.Common/CHANGELOG.md:1850</code>; <code>MMCA.Common/Directory.Packages.props:229-233</code>).
+          framework&#39;s own (<code>MMCA.Common/CHANGELOG.md</code>; <code>MMCA.Common/Directory.Packages.props</code>).
           Revisit when Google publishes a stable release.</li>
           <li><strong>Exporting Google Cloud metrics without a collector.</strong> The Telemetry API caps a metric request at
           200 data points and the OpenTelemetry .NET SDK offers no supported way to split one metric&#39;s points
           across requests, so a host with more than 200 time series would have whole batches rejected
-          (<code>GoogleCloudTelemetryExporterExtensions.cs:78-81</code>). Revisit when the SDK can split a metric or the
+          (<code>GoogleCloudTelemetryExporterExtensions.cs</code>). Revisit when the SDK can split a metric or the
           API cap rises.</li>
           <li><strong>The PostgreSQL transport inside MMCA.Common.Gcp.</strong> It would keep the core free of one more
           package, but the transport needs only a database and works on any PostgreSQL
-          (<code>PostgreSqlBrokerTransport.cs:11-17</code>), so an AWS, Azure or self-hosted consumer would have to
+          (<code>PostgreSqlBrokerTransport.cs</code>), so an AWS, Azure or self-hosted consumer would have to
           reference the Google adapter to use it. Revisit if the transport ever needs a Google SDK.</li>
           </ul>
           <h2 id="consequences">Consequences</h2>
           <ul>
           <li><strong>The change is breaking.</strong> The renames, moved types and new calls are mapped once in
-          <code>MMCA.Common/UPGRADING.md:1503</code> (the old-to-new table at <code>:1511</code> and the seven-step fix per host
-          at <code>:1558-1580</code>) rather than restated here; <code>Microsoft.Data.SqlClient.Extensions.Azure</code> now arrives only through
-          MMCA.Common.Azure, so any process whose SQL connection string uses <code>Authentication=Active Directory ...</code> references that package (<code>MMCA.Common/CHANGELOG.md:1898</code>).</li>
+          <code>MMCA.Common/UPGRADING.md</code> (the old-to-new table and the seven-step fix per host) rather than restated here; <code>Microsoft.Data.SqlClient.Extensions.Azure</code> now arrives only through
+          MMCA.Common.Azure, so any process whose SQL connection string uses <code>Authentication=Active Directory ...</code> references that package (<code>MMCA.Common/CHANGELOG.md</code>).</li>
           <li><strong>A configured redelivery list now replaces the default.</strong> Making the provider a string came with
           <code>RedeliveryIntervalsSeconds</code> becoming <code>null</code> when unconfigured
-          (<code>MessageBusSettings.cs:220</code>), which fixes the binder appending a configured list to the old
+          (<code>MessageBusSettings.cs</code>), which fixes the binder appending a configured list to the old
           initializer, so <code>[0]</code> turns second-level redelivery off as documented
-          (<code>BrokerTransportPolicies.cs:56-59</code>, <code>:82-85</code>; <code>MMCA.Common/CHANGELOG.md:1894</code>).</li>
+          (<code>BrokerTransportPolicies.cs</code>; <code>MMCA.Common/CHANGELOG.md</code>).</li>
           <li><strong>A new cloud is an adapter, not a core change.</strong> A transport implements <code>IBrokerTransport</code>, storage
           implements <code>IFileStorageService</code>, and a tripwire message names the call, with the build and
           architecture gates holding the core free of the new SDK.</li>
@@ -802,111 +742,62 @@
           </ul>
           <h2 id="revision-2026-10-26">Revision (2026-10-26)</h2>
           <p>Re-verified against current source. The decision is unchanged: the core references no cloud SDK,
-          the three cloud adapters and the test adapter keep their calls and gates, and both boundary gates
-          still hold. What moved is the MassTransit pin version and a set of line numbers. Most moved with
-          releases v1.258.0 through v1.261.0 (the CHANGELOG, UPGRADING, AGENTS, ci.yml and several source
-          anchors); the <code>IBrokerTransport.cs</code>, <code>S3StorageClientFactory.cs</code> and
-          <code>MMCA.Common.LayerEnforcement.targets</code> anchors were already stale at v1.257.0, since those files are
-          unchanged since that release.</p>
+          the three cloud adapters and the test adapter keep their calls and gates, and both boundary gates still hold.
+          What moved is the MassTransit pin version.</p>
           <ol>
           <li>The MassTransit family moved from 8.5.11 to 8.5.12 in v1.260.0
-          (<code>MMCA.Common/CHANGELOG.md:43</code>), so <code>MassTransit.AmazonSQS</code> reads 8.5.12
-          (<code>MMCA.Common/Directory.Packages.props:130</code>) and <code>MassTransit.SqlTransport.PostgreSQL</code> reads 8.5.12
-          (<code>MMCA.Common/Directory.Packages.props:136</code>); both stay on the same version as every other
-          MassTransit pin (<code>MMCA.Common/Directory.Packages.props:125-127</code>).</li>
-          <li>Anchors re-verified against current source: the v1.255.0 entry at <code>MMCA.Common/CHANGELOG.md:111</code>
-          (Added <code>:115-121</code>, Fixed <code>:125</code>, Breaking <code>:129-133</code>), the v1.256.0 entry at <code>:97</code> (Fixed <code>:101-109</code>), and the
-          v1.257.0 entry at <code>:69</code> (Added <code>:73-90</code>, Fixed <code>:94-95</code>); the upgrade section at
-          <code>MMCA.Common/UPGRADING.md:98</code> (table <code>:106-122</code>, seven-step fix <code>:151-175</code>); the guide bullet at
-          <code>MMCA.Common/AGENTS.md:146</code>; <code>IBrokerTransport.cs:25</code>, <code>:31</code>, <code>:41</code>; <code>NativePushPayloads.cs:13</code>,
-          <code>:20</code>, <code>:42</code>; <code>MessageBusSettings.cs:217</code> (default intervals) and <code>:240</code>
-          (<code>RedeliveryIntervalsSeconds</code>); <code>S3StorageClientFactory.cs:13</code>; <code>S3FileStorageService.cs:23</code>;
-          <code>MMCA.Common.LayerEnforcement.targets:119-122</code> (the Cosmos-transitive note); and the CI jobs
-          <code>aws-integration</code> at <code>MMCA.Common/.github/workflows/ci.yml:902-903</code> (floor 14 at <code>:940</code>) and
-          <code>gcp-integration</code> at <code>:942-943</code> (floor 14 at <code>:987</code>).</li>
+          (<code>MMCA.Common/CHANGELOG.md</code>), so <code>MassTransit.AmazonSQS</code> reads 8.5.12
+          (<code>MMCA.Common/Directory.Packages.props</code>) and <code>MassTransit.SqlTransport.PostgreSQL</code> reads 8.5.12
+          (<code>MMCA.Common/Directory.Packages.props</code>); both stay on the same version as every other
+          MassTransit pin (<code>MMCA.Common/Directory.Packages.props</code>).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-28">Revision (2026-10-28)</h2>
           <p>Re-verified against current source. The decision is unchanged: the core references no cloud SDK,
-          the adapters keep their calls and gates, both boundary gates still hold, and both CI tier floors
-          are still 14 tests. What moved is line numbers in the CHANGELOG, AGENTS and ci.yml after releases
-          through v1.265.1, plus one test pin the record had not named.</p>
+          the adapters keep their calls and gates, both boundary gates still hold, and both CI tier floors are still 14
+          tests. What was added is one test pin the record had not named.</p>
           <ol>
           <li>The type-level vendor rule has a fourth pin: MMCA.Common.Testing.Azure.Tests names
           <code>ServiceBusEmulatorFixtureBase</code> and asserts the type rule flags it
-          (<code>MMCA.Common/Tests/Hosting/MMCA.Common.Testing.Azure.Tests/CloudVendorRulesTests.cs:21</code>,
-          <code>:24</code>), because the assembly rule also matches any name ending in <code>.Azure</code> and so cannot catch
-          that adapter entry being dropped (<code>:9-12</code>). Listed under Fixed in v1.258.0 (<code>MMCA.Common/CHANGELOG.md:110</code>).</li>
-          <li>Anchors re-verified against current source: the v1.255.0 entry at <code>MMCA.Common/CHANGELOG.md:154</code>
-          (Added <code>:158-164</code>, Fixed <code>:168</code>, Breaking <code>:172-176</code>), the v1.256.0 entry at <code>:140</code> (Fixed
-          <code>:144-152</code>), and the v1.257.0 entry at <code>:112</code> (Added <code>:116-133</code>, Fixed <code>:137-138</code>); the guide
-          bullet at <code>MMCA.Common/AGENTS.md:147</code>; the CI jobs <code>aws-integration</code> at
-          <code>MMCA.Common/.github/workflows/ci.yml:934-935</code> (floor 14 at <code>:972</code>) and <code>gcp-integration</code> at
-          <code>:974-975</code> (floor 14 at <code>:1019</code>); and the two method anchors now named in full,
-          <code>AwsServiceCollectionExtensions.cs:107</code> (<code>AddAwsRdsIamAuthentication</code>) and
-          <code>GcpServiceCollectionExtensions.cs:90</code> (<code>AddCloudSqlIamAuthentication</code>).</li>
+          (<code>MMCA.Common/Tests/Hosting/MMCA.Common.Testing.Azure.Tests/CloudVendorRulesTests.cs</code>), because the assembly rule also matches any name ending in <code>.Azure</code> and so cannot catch
+          that adapter entry being dropped. Listed under Fixed in v1.258.0 (<code>MMCA.Common/CHANGELOG.md</code>).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-11-23">Revision (2026-11-23)</h2>
           <p>Re-verified against current source. The decision is unchanged: the core references no cloud SDK,
           the four cloud adapters and the test adapter keep their calls and gates, both boundary gates still
           hold, and every MassTransit pin still reads 8.5.12. What moved is the Azure adapter&#39;s scope (a Redis
-          login and managed-identity Service Bus sign-in, v1.313.0), the startup tripwires (three more
-          boolean gates, v1.310.0 and v1.313.0), one CI floor, and line numbers across the CHANGELOG,
-          UPGRADING, AGENTS, ci.yml, Directory.Packages.props and the adapter sources through v1.315.0.</p>
+          login and managed-identity Service Bus sign-in, v1.313.0), the startup tripwires (three more boolean gates,
+          v1.310.0 and v1.313.0) and one CI floor.</p>
           <ol>
           <li>MMCA.Common.Azure gains <code>AddAzureRedisEntraAuthentication(configuration)</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/AzureServiceCollectionExtensions.cs:201</code>), gated
-          on <code>AzureRedis:EntraAuthentication:Enabled</code> (<code>:185</code>, <code>:205-211</code>), which puts every framework
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/AzureServiceCollectionExtensions.cs</code>), gated
+          on <code>AzureRedis:EntraAuthentication:Enabled</code>, which puts every framework
           Redis connection on Entra token login through
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/Redis/AzureRedisEntraAuthenticationConfigurator.cs:21</code>
-          over Microsoft.Azure.StackExchangeRedis 3.3.1 (<code>MMCA.Common/Directory.Packages.props:215</code>,
-          <code>MMCA.Common.Azure.csproj:38</code>; <code>MMCA.Common/CHANGELOG.md:80</code>).</li>
+          <code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/Redis/AzureRedisEntraAuthenticationConfigurator.cs</code>
+          over Microsoft.Azure.StackExchangeRedis 3.3.1 (<code>MMCA.Common/Directory.Packages.props</code>, <code>MMCA.Common.Azure.csproj</code>; <code>MMCA.Common/CHANGELOG.md</code>).</li>
           <li>The core gains a Redis sibling of the PostgreSQL hook: <code>IRedisConfigurationOptionsConfigurator</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/IRedisConfigurationOptionsConfigurator.cs:30</code>),
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/IRedisConfigurationOptionsConfigurator.cs</code>),
           registered with <code>AddRedisConfigurationOptionsConfigurator</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Caching.cs:253</code>;
-          <code>MMCA.Common/CHANGELOG.md:79</code>). The Decision bullet on passwordless connections now names both.</li>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Caching.cs</code>; <code>MMCA.Common/CHANGELOG.md</code>). The Decision bullet on passwordless connections now names both.</li>
           <li><code>AddAzureServiceBusTransport()</code> signs in with a <code>DefaultAzureCredential</code> Entra token when
           <code>MessageBus:AzureServiceBus:FullyQualifiedNamespace</code> is set, optionally pinned by
           <code>MessageBus:AzureServiceBus:ManagedIdentityClientId</code>
-          (<code>AzureServiceCollectionExtensions.cs:113-122</code>; <code>Messaging/AzureServiceBusTransport.cs:67-77</code>;
-          <code>MMCA.Common/CHANGELOG.md:81</code>).</li>
+          (<code>AzureServiceCollectionExtensions.cs</code>; <code>Messaging/AzureServiceBusTransport.cs</code>; <code>MMCA.Common/CHANGELOG.md</code>).</li>
           <li><code>HostIntegrationTripwire</code> checks four boolean gates, not one:
           <code>AzurePostgreSql:EntraAuthentication:Enabled</code>, <code>Rds:IamAuthentication:Enabled</code>,
           <code>CloudSql:IamAuthentication:Enabled</code> and <code>AzureRedis:EntraAuthentication:Enabled</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Integrations/HostIntegrationTripwire.cs:56</code>,
-          <code>:62</code>, <code>:68</code>, <code>:74</code>; checks <code>:137-156</code>), with names at <code>HostIntegrationNames.cs:44</code>, <code>:50</code>,
-          <code>:53</code>, <code>:47</code> and receipts at <code>AzureServiceCollectionExtensions.cs:175</code>,
-          <code>AwsServiceCollectionExtensions.cs:137</code>, <code>GcpServiceCollectionExtensions.cs:113</code> and
-          <code>AzureServiceCollectionExtensions.cs:220</code>. The RDS and
-          Cloud SQL gates landed in v1.310.0 (<code>MMCA.Common/CHANGELOG.md:145</code>, <code>:149</code>).</li>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Integrations/HostIntegrationTripwire.cs</code>; checks), with names at <code>HostIntegrationNames.cs</code> and receipts at <code>AzureServiceCollectionExtensions.cs</code>,
+          <code>AwsServiceCollectionExtensions.cs</code>, <code>GcpServiceCollectionExtensions.cs</code> and
+          <code>AzureServiceCollectionExtensions.cs</code>. The RDS and
+          Cloud SQL gates landed in v1.310.0 (<code>MMCA.Common/CHANGELOG.md</code>).</li>
           <li><code>CloudAdapterTripwire</code> also fails <code>Passkeys:Enabled</code> without the passkey ceremony and
           <code>MachineClients:Enabled</code> without machine clients
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/CloudAdapterTripwire.cs:42</code>,
-          <code>:49</code>, <code>:64-75</code>), so the Decision no longer describes it as push-only.</li>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/CloudAdapterTripwire.cs</code>), so the Decision no longer describes it as push-only.</li>
           <li>The <code>aws-integration</code> floor is 13 tests, not 14: the broadcast-topic test went with
-          <code>BroadcastAsync</code> on 2026-11-07 (<code>MMCA.Common/.github/workflows/ci.yml:1236-1238</code>, <code>:1245</code>). The
-          <code>gcp-integration</code> floor stays 14 (<code>:1312</code>).</li>
-          <li>Anchors re-verified against current source: the v1.255.0 entry at <code>MMCA.Common/CHANGELOG.md:1091</code>
-          (Added <code>:1095-1101</code>, Fixed <code>:1105</code>, Breaking <code>:1109-1113</code>), the v1.256.0 entry at <code>:1077</code> (Fixed
-          <code>:1081-1089</code>), the v1.257.0 entry at <code>:1049</code> (Added <code>:1053-1070</code>, Fixed <code>:1074-1075</code>) and the
-          v1.289.0 entry at <code>:511</code> (<code>:551</code>, <code>:567</code>, <code>:573</code>); the upgrade section at
-          <code>MMCA.Common/UPGRADING.md:876</code> (table <code>:884-900</code>, seven-step fix <code>:929-953</code>); the guide bullet at
-          <code>MMCA.Common/AGENTS.md:165</code>; the CI jobs <code>aws-integration</code> at
-          <code>MMCA.Common/.github/workflows/ci.yml:1197</code> and <code>gcp-integration</code> at <code>:1257</code>; the pins at
-          <code>MMCA.Common/Directory.Packages.props:188-193</code> (MassTransit family and AmazonSQS), <code>:194-199</code>
-          (SqlTransport.PostgreSQL), <code>:232</code> (DataProtection.SSM) and the Google prerelease note at
-          <code>:255-259</code>; <code>AzureServiceCollectionExtensions.cs:44</code>, <code>:86</code>, <code>:125</code>, <code>:152</code>, <code>:178</code>;
-          <code>AwsServiceCollectionExtensions.cs:30</code>, <code>:51</code>, <code>:86</code>, <code>:108</code>, <code>:174</code>, checksum doc <code>:41-42</code>;
-          <code>GcpServiceCollectionExtensions.cs:27</code>, <code>:49</code>, <code>:91</code>, <code>:149</code>, <code>:81-84</code>;
-          <code>AzureDataProtectionExtensions.cs:54</code> (receipt <code>:71</code>), <code>AzureKeyVaultConfigurationExtensions.cs</code>
-          receipt <code>:115</code>, <code>AzureMonitorExporterExtensions.cs:65</code> (receipt <code>:63</code>),
-          <code>GoogleCloudDataProtectionExtensions.cs:77</code> (receipt <code>:103</code>); <code>MMCA.Common.Azure.csproj:47</code>
-          (the Azure.Startup reference); <code>MMCA.Common.Azure.Startup.csproj:21-29</code>, <code>:25</code>, <code>:37</code>;
-          <code>HostIntegrationTripwire.cs:87</code> (Validate), <code>:91-135</code>, <code>:94</code>, <code>:99</code>, <code>:104</code>, <code>:76-82</code>,
-          <code>:158-166</code>, <code>:179-193</code>, <code>:195</code>, <code>:202-211</code>; <code>CloudAdapterTripwire.cs:32</code>, <code>:35</code>, <code>:77-82</code>, <code>:81</code>,
-          <code>:24-28</code>, registered at <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:244-246</code>;
-          and <code>HostIntegrationTripwire</code> registered at
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:50-52</code>.</li>
+          <code>BroadcastAsync</code> on 2026-11-07 (<code>MMCA.Common/.github/workflows/ci.yml</code>). The
+          <code>gcp-integration</code> floor stays 14.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-05">Revision (2026-12-05)</h2>
           <p>MMCA.Common v1.335.0 tightens what each cloud adapter does under failure and load. The decision is
@@ -914,149 +805,90 @@
           <ol>
           <li><strong>SQS host queues keep messages 14 days</strong>, the SQS maximum: the topology provisioner sets
           <code>MessageRetentionPeriod</code> to 1,209,600 seconds on the host queue and its error queue when it
-          creates them (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Messaging/AmazonSqsTopologyProvisioner.cs:31</code>, <code>:195</code>, <code>:202</code>);
-          a queue that already exists keeps the attributes it was created with (<code>:188-189</code>).</li>
+          creates them (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Messaging/AmazonSqsTopologyProvisioner.cs</code>);
+          a queue that already exists keeps the attributes it was created with.</li>
           <li><strong>SNS native push sends with bounded parallelism.</strong> <code>SnsNativePushSender</code> runs each user&#39;s registry
           lookup and publishes 16 users at a time
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Notifications/SnsNativePushSender.cs:48</code>, <code>Parallel.ForEachAsync</code> at
-          <code>:67-69</code>) instead of one after another.</li>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Notifications/SnsNativePushSender.cs</code>, <code>Parallel.ForEachAsync</code>) instead of one after another.</li>
           <li><strong>Credential and transport failures are failed Results.</strong> The S3 store and the SNS registrar report
           an <code>AmazonClientException</code> (a credential chain that cannot resolve) as well as a service error
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/AwsCallFailure.cs:23-25</code>; <code>SnsPushDeviceRegistrar.cs:70</code>, <code>:110</code>, <code>:145</code>);
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/AwsCallFailure.cs</code>; <code>SnsPushDeviceRegistrar.cs</code>);
           Blob storage reports <code>AuthenticationFailedException</code> (ADR-045); the FCM registrar catches the
           transport-failure set the SNS and Notification Hubs registrars use
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/Notifications/FcmPushDeviceRegistrar.cs:68</code>, <code>:96</code>, <code>:121</code>); and the
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/Notifications/FcmPushDeviceRegistrar.cs</code>); and the
           Notification Hubs REST client wraps an unreadable success body (<code>JsonException</code>,
           <code>FormatException</code>, <code>XmlException</code>) in <code>NotificationHubException</code> as its interface promises
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/Notifications/NotificationHubWireFormat.cs:241-242</code>,
-          <code>NotificationHubRestClient.cs:121-124</code>, <code>:177</code>). The GCS client is the exception by design: it is
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/Notifications/NotificationHubWireFormat.cs</code>, <code>NotificationHubRestClient.cs</code>). The GCS client is the exception by design: it is
           built and validated at host start (ADR-045), so a missing credential fails the boot rather than
           hiding behind per-call failures.</li>
           <li><strong>The first GCP telemetry token fetch is bounded.</strong> <code>GoogleCloudTelemetryAccessToken.StartAsync</code>
           waits at most 10 seconds for the first token, then logs and lets the background refresh loop keep
           trying, so an unreachable metadata server no longer holds the host start
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/Telemetry/GoogleCloudTelemetryAccessToken.cs:45</code>, <code>:51-69</code>).</li>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/Telemetry/GoogleCloudTelemetryAccessToken.cs</code>).</li>
           </ol>
           <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
           <p>Re-verified against current source. The decision is unchanged: the core references no cloud SDK,
           the four cloud adapters and the test adapter keep their calls and gates, and both boundary gates
           still hold. What moved is the broker description, which still described MassTransit mechanics after
-          MassTransit left the framework in v1.316.0 (<code>MMCA.Common/CHANGELOG.md:577</code>; no messaging library is
-          pinned, <code>MMCA.Common/Directory.Packages.props:164-167</code>), one CI floor and a new CI tier, and line
-          numbers across the CHANGELOG, UPGRADING, AGENTS, ci.yml and the adapter sources through v1.335.0.</p>
+          MassTransit left the framework in v1.316.0 (<code>MMCA.Common/CHANGELOG.md</code>; no messaging library is pinned,
+          <code>MMCA.Common/Directory.Packages.props</code>), one CI floor and a new CI tier.</p>
           <ol>
           <li><code>IBrokerTransport</code> is a <code>Name</code>, a <code>MaxRedeliveryDelay</code> and
           <code>Register(IServiceCollection, BrokerTransportContext)</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/IBrokerTransport.cs:29</code>,
-          <code>:36</code>, <code>:53</code>), and <code>AddBrokerMessaging</code> calls <code>Register</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:167</code>). A
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/IBrokerTransport.cs</code>), and <code>AddBrokerMessaging</code> calls <code>Register</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs</code>). A
           transport only moves bytes; topology, wire format and the retry, redelivery and dead-letter
           decisions are the framework receive pipeline&#39;s, except the PostgreSQL receiver&#39;s delivery limit
-          for a row claimed too often without a decision (<code>IBrokerTransport.cs:8-15</code>;
-          <code>DependencyInjection.Messaging.cs:117-124</code>).</li>
+          for a row claimed too often without a decision (<code>IBrokerTransport.cs</code>; <code>DependencyInjection.Messaging.cs</code>).</li>
           <li><code>BrokerTransportPolicies</code> holds the shared delay functions, <code>RetryDelay</code> and
           <code>BuildRedeliveryIntervals</code>, the latter clamped to a transport&#39;s delay cap
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/BrokerTransportPolicies.cs:38</code>,
-          <code>:63</code>, <code>:76</code>), plus the internal 30-second <code>SettleFailureBackoff</code> (<code>:27</code>); transports read <code>PrefetchCount</code> and <code>ConcurrentMessageLimit</code> directly (<code>:7-9</code>). The
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/BrokerTransportPolicies.cs</code>), plus the internal 30-second <code>SettleFailureBackoff</code>; transports read <code>PrefetchCount</code> and <code>ConcurrentMessageLimit</code> directly. The
           Decision and Rationale bullets are corrected.</li>
           <li>The <code>PostgreSql</code> broker is framework code on Npgsql under <code>Transports/PostgreSql/</code>
-          (<code>PostgreSqlBrokerTransport.cs:11-17</code>, <code>:40</code>, <code>Name</code> at <code>:59</code>, no delay cap at <code>:62</code>), with
-          <code>Schema</code>, <code>Role</code> and <code>MigrateOnStartup</code> at <code>PostgreSqlTransportSettings.cs:21</code>, <code>:28</code>, <code>:36</code> and a
-          dead-letter cleanup service (<code>PostgreSqlBrokerTransport.cs:31-32</code>). With an
+          (<code>PostgreSqlBrokerTransport.cs</code>, <code>Name</code>, no delay cap), with
+          <code>Schema</code>, <code>Role</code> and <code>MigrateOnStartup</code> at <code>PostgreSqlTransportSettings.cs</code> and a
+          dead-letter cleanup service (<code>PostgreSqlBrokerTransport.cs</code>). With an
           <code>INpgsqlDataSourceConfigurator</code> registered it runs on the shared data source, the startup
-          migration included (<code>:35-37</code>, <code>:120-122</code>), so the trade-off that an IAM-only broker database
+          migration included, so the trade-off that an IAM-only broker database
           cannot migrate at startup is dropped, as is the trade-off that every consumer restores the SQL
           transport and Dapper.</li>
           <li><code>AmazonSqsTransport</code> declares the 900-second SQS cap as its <code>MaxRedeliveryDelay</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Messaging/AmazonSqsTransport.cs:46</code>, <code>:65</code>), and the
-          pipeline shortens a longer interval to it instead of failing registration (<code>:28-30</code>), so the
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Messaging/AmazonSqsTransport.cs</code>), and the
+          pipeline shortens a longer interval to it instead of failing registration, so the
           effective SQS default is <code>[60, 600, 900]</code>, the framework default
-          (<code>MessageBusSettings.cs:197</code>) clamped. Headers travel in one <code>mmca-headers</code> message attribute
-          (<code>AmazonSqsMessageMapping.cs:13-22</code>).</li>
+          (<code>MessageBusSettings.cs</code>) clamped. Headers travel in one <code>mmca-headers</code> message attribute
+          (<code>AmazonSqsMessageMapping.cs</code>).</li>
           <li>The Google Pub/Sub rejection no longer rests on MassTransit lacking a Pub/Sub transport; it rests
           on the <code>PostgreSql</code> provider already serving Google Cloud on Cloud SQL. The MassTransit v9 entry
           is recorded as closed. The 2026-10-25 Status sentence keeps its original wording.</li>
-          <li>The <code>aws-integration</code> floor is 18 tests (<code>MMCA.Common/.github/workflows/ci.yml:1344</code>, count at
-          <code>:1335-1337</code>), and a third cloud tier, <code>azure-integration</code>, runs the Service Bus emulator
-          (<code>:1422</code>, floor 6 at <code>:1470</code>); none of the three is a required check.</li>
-          <li>Anchors re-verified against current source: the v1.255.0 entry at <code>MMCA.Common/CHANGELOG.md:1703</code>
-          (body <code>:1707-1723</code>), v1.256.0 at <code>:1689</code>, v1.257.0 at <code>:1661</code> (body <code>:1665-1682</code>), v1.289.0 at
-          <code>:1123</code>, v1.313.0 at <code>:658</code> (<code>:691-693</code>), v1.329.0 at <code>:251</code> and v1.335.0 at <code>:63</code>; the upgrade
-          sections at <code>MMCA.Common/UPGRADING.md:1244</code> and <code>:128</code>; the guide bullet at
-          <code>MMCA.Common/AGENTS.md:166</code>; <code>AzureServiceCollectionExtensions.cs:97</code>, <code>:105-110</code>, <code>:156</code>, <code>:183</code>,
-          <code>:206</code>, <code>:209</code>, <code>:232</code>, <code>:251</code>, <code>:254</code>; <code>MMCA.Common.Azure.csproj:31</code>, <code>:34</code>, <code>:39</code>;
-          <code>MMCA.Common/Directory.Packages.props:182</code>; <code>GcpServiceCollectionExtensions.cs:50</code>, <code>:89-91</code>,
-          <code>:99</code>, <code>:121</code>, <code>:157</code>; <code>HostIntegrationTripwire.cs:49</code>; receipts
-          <code>AzureMonitorExporterExtensions.cs:76</code>, <code>AwsSecretsManagerConfigurationExtensions.cs:126</code>,
-          <code>AwsDataProtectionExtensions.cs:88</code>, <code>GoogleSecretManagerConfigurationExtensions.cs:117</code>;
-          <code>AzureMonitorExporterExtensions.cs:55</code>, <code>:63-64</code>, <code>:86</code>; <code>IRedisConfigurationOptionsConfigurator.cs:29</code>;
-          <code>DependencyInjection.Caching.cs:291</code>; <code>MessageBusSettings.cs:26</code>, <code>:220</code>;
-          <code>MessageBusProviders.cs:28</code>, <code>:35-40</code>; <code>ServiceBusEmulatorFixtureBase.cs:57</code>;
-          <code>MMCA.Common.LayerEnforcement.targets:155</code>, <code>:159-160</code>, <code>:142-149</code>, <code>:298-299</code>, <code>:320-339</code>, <code>:320-326</code>;
-          <code>MMCA.Common/Directory.Packages.props:221-226</code>; <code>MMCA.Common/AGENTS.md:37-38</code>; and
-          <code>ArchitectureRules.CloudVendors.cs:40</code>, <code>:61</code>.</li>
+          <li>The <code>aws-integration</code> floor is 18 tests (<code>MMCA.Common/.github/workflows/ci.yml</code>, count), and a third cloud tier, <code>azure-integration</code>, runs the Service Bus emulator
+          (floor 6); none of the three is a required check.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
           <p>Re-verified against current source. The decision is unchanged: the core references no cloud SDK,
           the four cloud adapters and the test adapter keep their calls and gates, both boundary gates still
-          hold, and the three cloud CI floors are still 18, 14 and 6 tests. What moved is one more
-          infrastructure tripwire check (v1.339.0), the count of required contexts the framework guide
-          lists, and line numbers across the CHANGELOG, UPGRADING, AGENTS, ci.yml, Directory.Packages.props
-          and several core sources through v1.341.0.</p>
+          hold, and the three cloud CI floors are still 18, 14 and 6 tests. What moved is one more infrastructure
+          tripwire check (v1.339.0) and the count of required contexts the framework guide lists.</p>
           <ol>
           <li><code>CloudAdapterTripwire</code> also fails <code>AuditTrail:Enabled</code> when <code>AddAuditTrail</code> was never called,
           since an enabled section without the call writes no change history and raises no error
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/CloudAdapterTripwire.cs:53-59</code>,
-          the check at <code>:87</code>; <code>MMCA.Common/CHANGELOG.md:71</code>; <code>MMCA.Common/UPGRADING.md:107</code>). The Decision&#39;s
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/CloudAdapterTripwire.cs</code>, the check; <code>MMCA.Common/CHANGELOG.md</code>; <code>MMCA.Common/UPGRADING.md</code>). The Decision&#39;s
           tripwire bullet names it beside passkeys and machine clients.</li>
           <li>The framework guide lists 12 required contexts, not nine; the three cloud tiers are still not
-          among them (<code>MMCA.Common/AGENTS.md:38</code>, <code>:39</code>). The Decision&#39;s CI bullet is corrected.</li>
-          <li>Anchors re-verified against current source: the v1.255.0 entry at <code>MMCA.Common/CHANGELOG.md:1772</code>
-          (body <code>:1776-1792</code>), v1.256.0 at <code>:1758</code> (<code>:1762-1770</code>), v1.257.0 at <code>:1730</code> (body
-          <code>:1734-1751</code>), v1.289.0 at <code>:1192</code> (<code>:1232</code>, <code>:1248</code>), v1.313.0 at <code>:727</code> (<code>:760-762</code>), v1.316.0
-          at <code>:646</code>, v1.329.0 at <code>:320</code> and v1.335.0 at <code>:132</code>; the upgrade sections at
-          <code>MMCA.Common/UPGRADING.md:1323</code> (table <code>:1331</code>, seven-step fix <code>:1378-1400</code>) and <code>:207</code>; the
-          guide bullet at <code>MMCA.Common/AGENTS.md:167</code>; the CI jobs <code>aws-integration</code> at
-          <code>MMCA.Common/.github/workflows/ci.yml:1308</code> (floor 18 at <code>:1356</code>, count at <code>:1347-1349</code>),
-          <code>gcp-integration</code> at <code>:1368</code> (floor 14 at <code>:1422</code>) and <code>azure-integration</code> at <code>:1434</code> (floor 6
-          at <code>:1482</code>); <code>MMCA.Common/Directory.Packages.props:166-169</code> (no messaging library pinned),
-          <code>:184</code> (Microsoft.Azure.StackExchangeRedis) and <code>:223-227</code> (the Google prerelease note);
-          <code>CloudAdapterTripwire.cs:34</code>, <code>:37</code>, <code>:44</code>, <code>:51</code>, <code>:74-85</code>, <code>:89-94</code>, <code>:93</code>, <code>:26-30</code>,
-          registered at <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:289-291</code>;
-          <code>HostIntegrationTripwire</code> registered at
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:65-67</code>; the driver references at
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/MMCA.Common.Aspire.csproj:26-46</code>; and
-          <code>Extensions.Telemetry.cs:220</code>, <code>:224</code> (the OTLP exporter) and <code>:171</code> (the outbox filter
-          processor).</li>
+          among them (<code>MMCA.Common/AGENTS.md</code>). The Decision&#39;s CI bullet is corrected.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
           <p>Re-verified against current source. The decision is unchanged: the core references no cloud SDK,
           the four cloud adapters and the test adapter keep their calls and gates, both startup tripwires
-          check the same keys, both boundary gates still hold, and the three cloud CI floors are still 18, 14
-          and 6 tests. What moved is the count of required contexts the framework guide lists, and line
-          numbers in the CHANGELOG, UPGRADING, Directory.Packages.props, MMCA.Common.Aspire.csproj and the
-          broker registration through v1.346.0, plus a few anchors that earlier refreshes had left stale.</p>
+          check the same keys, both boundary gates still hold, and the three cloud CI floors are still 18, 14 and 6
+          tests. What moved is the count of required contexts the framework guide lists.</p>
           <ol>
           <li>The framework guide lists 13 required contexts, not 12; the added one is <code>coverage-risk</code>, and the
-          three cloud tiers are still not among them (<code>MMCA.Common/AGENTS.md:38</code>, <code>:39</code>). The Decision&#39;s CI
+          three cloud tiers are still not among them (<code>MMCA.Common/AGENTS.md</code>). The Decision&#39;s CI
           bullet is corrected.</li>
-          <li>Anchors re-verified against current source: the v1.255.0 entry at <code>MMCA.Common/CHANGELOG.md:1880</code>
-          (Added <code>:1884-1890</code>, Fixed <code>:1894</code>, Breaking <code>:1898-1902</code>), v1.256.0 at <code>:1866</code> (<code>:1870-1878</code>),
-          v1.257.0 at <code>:1838</code> (body <code>:1842-1859</code>), v1.289.0 at <code>:1300</code> (<code>:1340</code>, <code>:1356</code>), v1.313.0 at
-          <code>:835</code> (<code>:868-870</code>), v1.316.0 at <code>:754</code> (<code>:756</code>), v1.329.0 at <code>:428</code> (<code>:432</code>) and v1.339.0 at
-          <code>:133</code> (<code>:179</code>); the upgrade sections at <code>MMCA.Common/UPGRADING.md:1503</code> (table <code>:1511</code>,
-          seven-step fix <code>:1558-1580</code>) and <code>:387</code>; <code>MMCA.Common/Directory.Packages.props:172-175</code> (no
-          messaging library pinned), <code>:190</code> (Microsoft.Azure.StackExchangeRedis) and <code>:229-233</code> (the Google
-          prerelease note);
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:66</code>
-          (<code>AddBrokerMessaging</code>), <code>:75-78</code>, <code>:87</code>, <code>:125-135</code> (the receive pipeline), <code>:186</code>, <code>:201-202</code>,
-          <code>:208</code> (<code>AddBrokerTransport</code>), <code>:217</code>, <code>:233</code> (<code>ResolveBrokerTransport</code>), <code>:235-243</code> and
-          <code>:257-265</code>; <code>BrokerTransportContext.cs:11</code>; <code>AwsSecretsManagerConfigurationExtensions.cs:26</code>,
-          <code>:83</code>; <code>GoogleSecretManagerConfigurationExtensions.cs:26</code>, <code>:83</code>;
-          <code>AzureNotificationHubNativePushSender.cs:35-36</code>; <code>MMCA.Common.Azure.Startup.csproj:33</code> (the Aspire
-          reference); <code>ArchitectureRules.CloudVendors.cs:30-31</code> (an entry ending in a dot matches nothing);
-          and the driver references at
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/MMCA.Common.Aspire.csproj:28-48</code>.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           
         <div class="doc-foot btn-row">

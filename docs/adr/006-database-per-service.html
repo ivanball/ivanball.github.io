@@ -259,41 +259,29 @@
           <p class="eyebrow doc-kicker">Architecture Decision Record</p>
           <h1 id="adr-006-database-per-service">ADR-006: Database per Service</h1>
           <h2 id="status">Status</h2>
-          <p>Accepted (2026-06-07). Supersedes the earlier &quot;deliberately one shared database&quot; stance.
-          Clarified 2026-06-27: the single context class became <strong>one sealed context class per engine</strong> when
-          ADR-018 added the orthogonal engine axis (the <code>Name</code>/database axis here is unchanged).
-          Updated 2026-09-03: the legacy <code>AtlDevCon</code> archive database no longer exists (dropped 2026-09-02);
-          rollback now restores from a bacpac blob.
-          Revised 2026-09-09: PostgreSQL is a fourth engine
-          (<a href="113-postgresql-as-a-first-class-engine.html">ADR-113</a>), so the per-engine context set is
-          SQL Server / Cosmos / SQLite / PostgreSQL; the one-instance-per-database rule below is unchanged.
-          Revised 2026-10-06: the <code>AtlDevCon</code> bacpac was deleted on 2026-10-03, so no pre-cutover rollback
-          copy exists; the four live <code>ADC_*</code> databases rely on their own PITR plus LTR.
-          Revised 2026-10-07: anchors refreshed after the v1.233.0 release.
-          Revised 2026-10-21: the Decision bullet now names <code>PostgreSQLDbContext</code> among the per-engine
-          contexts, attributes once-per-key caching to the scoped <code>DbContextFactory</code> (not
-          <code>PhysicalDbContextFactory</code>), and scopes the no-per-module-context rule to concrete runtime contexts
-          (abstract per-module <code>ModuleApplicationDbContext</code> DbSet holders exist);
-          <code>infra/main.bicep</code> anchors refreshed.
-          Revised 2026-10-26: per-module <code>ModuleApplicationDbContext</code> declarations are scoped to modules that
-          own their own aggregates (ADC Notification declares none); <code>infra/main.bicep</code> anchors refreshed.
-          Revised 2026-10-28: anchors refreshed after Helpdesk #199 moved the no-per-module-context rule to
-          <code>MMCA.Helpdesk/AGENTS.md:62</code>.
-          Revised 2026-11-17: the abstract per-module <code>ModuleApplicationDbContext</code> DbSet holders were deleted
-          from ADC, Store and Helpdesk (nothing derived from or referenced them, and their <code>DbSet</code> lists had
-          drifted from the model); no module declares a DbContext class of any kind.
-          Revised 2026-11-23: the ADC Decision bullet now says the two attendee hot-path databases run at S2
-          Standard instead of Basic while <code>conferenceMode</code> is on; anchors refreshed.
-          Revised 2026-12-06: the retired <code>AtlDevCon</code> downgrade runbook is no longer cited as evidence (ADC
-          #392 deleted it; <code>infra/DISASTER-RECOVERY.md</code> records its retirement), and anchors are refreshed.
-          Revised 2026-12-08: anchors refreshed after <code>infra/main.bicep</code> grew above the database
-          declarations.
-          Revised 2026-12-17: all four ADC databases, not two, now move to S2 Standard while
-          <code>conferenceMode</code> is on (ADC #423); anchors refreshed (see the Revision (2026-12-17)).
-          Revised 2026-12-18: the <code>infra/main.bicep</code> archive-note and LTR anchors are refreshed.
-          Revised 2026-12-21 (v1.349.0): in a host with a database per module, a publish or a deferred command
-          can name its owning entity, and its outbox or deferred-command row is then written to that entity&#39;s
-          database inside the caller&#39;s transaction; see the Revision (2026-12-21) at the end.</p>
+          <p>Accepted (2026-06-07). Supersedes the earlier &quot;deliberately one shared database&quot; stance. Clarified 2026-06-27:
+          the single context class became <strong>one sealed context class per engine</strong> when ADR-018 added the orthogonal
+          engine axis (the <code>Name</code>/database axis here is unchanged). Updated 2026-09-03: the legacy <code>AtlDevCon</code> archive
+          database no longer exists (dropped 2026-09-02); rollback now restores from a bacpac blob. Revised 2026-09-09:
+          PostgreSQL is a fourth engine (<a href="113-postgresql-as-a-first-class-engine.html">ADR-113</a>), so the per-engine
+          context set is SQL Server / Cosmos / SQLite / PostgreSQL; the one-instance-per-database rule below is
+          unchanged. Revised 2026-10-06: the <code>AtlDevCon</code> bacpac was deleted on 2026-10-03, so no pre-cutover rollback
+          copy exists; the four live <code>ADC_*</code> databases rely on their own PITR plus LTR. Revised 2026-10-21: the Decision
+          bullet now names <code>PostgreSQLDbContext</code> among the per-engine contexts, attributes once-per-key caching to the
+          scoped <code>DbContextFactory</code> (not <code>PhysicalDbContextFactory</code>), and scopes the no-per-module-context rule to
+          concrete runtime contexts (abstract per-module <code>ModuleApplicationDbContext</code> DbSet holders exist). Revised
+          2026-10-26: per-module <code>ModuleApplicationDbContext</code> declarations are scoped to modules that own their own
+          aggregates (ADC Notification declares none). Revised 2026-11-17: the abstract per-module
+          <code>ModuleApplicationDbContext</code> DbSet holders were deleted from ADC, Store and Helpdesk (nothing derived from or
+          referenced them, and their <code>DbSet</code> lists had drifted from the model); no module declares a DbContext class of
+          any kind. Revised 2026-11-23: the ADC Decision bullet now says the two attendee hot-path databases run at S2
+          Standard instead of Basic while <code>conferenceMode</code> is on. Revised 2026-12-06: the retired <code>AtlDevCon</code> downgrade
+          runbook is no longer cited as evidence (ADC #392 deleted it; <code>infra/DISASTER-RECOVERY.md</code> records its
+          retirement). Revised 2026-12-17: all four ADC databases, not two, now move to S2 Standard while
+          <code>conferenceMode</code> is on (ADC #423; see the Revision (2026-12-17)). Revised 2026-12-21 (v1.349.0): in a host
+          with a database per module, a publish or a deferred command can name its owning entity, and its outbox or
+          deferred-command row is then written to that entity&#39;s database inside the caller&#39;s transaction; see the
+          Revision (2026-12-21) at the end.</p>
           <h2 id="context">Context</h2>
           <p>When the modules were first extracted into independently-deployable services, all services in an
           app still pointed at a <strong>single shared SQL database</strong> with a single <code>OutboxMessages</code> table. That
@@ -310,10 +298,10 @@
           <ul>
           <li><strong>One sealed concrete context class <em>per engine</em>, one instance per database.</strong> We do <strong>not</strong>
           introduce a per-module DbContext class, concrete or abstract: the model is built from the
-          module&#39;s entity configurations alone (rule stated at <code>MMCA.Helpdesk/AGENTS.md:64</code>). ADC
+          module&#39;s entity configurations alone (rule stated at <code>MMCA.Helpdesk/AGENTS.md</code>). ADC
           Notification still owns the <code>ADC_Notification</code> database, but its <code>PushNotification</code> and
           <code>UserNotification</code> entities live in MMCA.Common
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:148-149</code>), so its module
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs</code>), so its module
           projects are API, Application and Shared only, with no Infrastructure project. The default engine is SQL Server (<code>SQLServerDbContext</code>); ADR-018
           later added <code>SqliteDbContext</code> and <code>CosmosDbContext</code>, and ADR-113 added <code>PostgreSQLDbContext</code>, each
           a sealed subclass of the abstract <code>ApplicationDbContext</code>. The singleton <code>PhysicalDbContextFactory</code>
@@ -324,15 +312,14 @@
           The forbidden split is <em>per-module</em>, not per-engine.</li>
           <li><strong>ADC</strong> runs <code>ADC_Identity</code>, <code>ADC_Conference</code>, <code>ADC_Engagement</code>, <code>ADC_Notification</code>: locally on
           the shared Aspire SQL container and in Azure as four Basic-tier databases, all four of which move to S2 Standard while <code>conferenceMode</code> is
-          on (<code>MMCA.ADC/infra/main.bicep:246-251</code>, <code>:1579-1581</code>). Those four are the
+          on (<code>MMCA.ADC/infra/main.bicep</code>). Those four are the
           entire application data estate: the legacy <code>AtlDevCon</code> database was exported to a bacpac blob in the
           <code>sql-archive</code> container and dropped on 2026-09-02, and <code>infra/main.bicep</code> no
           longer declares it. That bacpac was itself deleted permanently on 2026-10-03 (blob soft delete and
           versioning were off), so there is no restore path to the pre-cutover <code>AtlDevCon</code> data; its contents
           had already been copied into the per-service databases at cutover, and those four databases keep
-          their own PITR plus LTR (<code>MMCA.ADC/infra/main.bicep:1541-1547</code>, <code>MMCA.ADC/infra/main.bicep:1594</code>,
-          <code>MMCA.ADC/infra/DISASTER-RECOVERY.md:27</code>). The downgrade, export and drop runbook that carried out
-          the archive is retired, with git history keeping it (<code>MMCA.ADC/infra/DISASTER-RECOVERY.md:31-32</code>).</li>
+          their own PITR plus LTR (<code>MMCA.ADC/infra/main.bicep</code>, <code>MMCA.ADC/infra/DISASTER-RECOVERY.md</code>). The downgrade, export and drop runbook that carried out
+          the archive is retired, with git history keeping it (<code>MMCA.ADC/infra/DISASTER-RECOVERY.md</code>).</li>
           <li><strong>Per-source outbox.</strong> Each database has its own <code>OutboxMessages</code>; the <code>OutboxProcessor</code> drains
           only the sources its host owns, so no service ever sees another&#39;s rows.</li>
           <li><strong>Cross-service references are scalar IDs, not FKs.</strong> <code>CrossDataSourceDegradeConvention</code> removes
@@ -362,223 +349,130 @@
           <ul>
           <li>The ADC Decision bullet no longer names the <code>AtlDevCon</code> bacpac as the rollback source of record:
           the blob was deleted permanently on 2026-10-03, so no pre-cutover restore path exists, and the live
-          <code>ADC_*</code> databases rely on PITR plus LTR (bacpac deletion at <code>MMCA.ADC/infra/main.bicep:921</code>,
-          LTR policy at <code>MMCA.ADC/infra/main.bicep:966</code>, <code>MMCA.ADC/infra/POST-CUTOVER-atldevcon-downgrade.md:103</code>). The 2026-09-03 Status note is kept as
+          <code>ADC_*</code> databases rely on PITR plus LTR (bacpac deletion at <code>MMCA.ADC/infra/main.bicep</code>, LTR policy at <code>MMCA.ADC/infra/main.bicep</code>, <code>MMCA.ADC/infra/POST-CUTOVER-atldevcon-downgrade.md</code>). The 2026-09-03 Status note is kept as
           recorded on that date.</li>
           <li>Anchors re-verified against current source.</li>
           </ul>
           <h2 id="revision-2026-10-07">Revision (2026-10-07)</h2>
-          <p>Re-verified against current source. The decision is unchanged: four per-service <code>ADC_*</code> databases,
-          no <code>AtlDevCon</code> database or bacpac, and PITR plus LTR as the only restore path. Only the
-          <code>infra/main.bicep</code> anchors moved; the 2026-10-06 revision above keeps the anchors it recorded.</p>
+          <p>Re-verified against current source. The decision is unchanged: four per-service <code>ADC_*</code> databases, no
+          <code>AtlDevCon</code> database or bacpac, and PITR plus LTR as the only restore path.</p>
           <ol>
-          <li>Anchors re-verified against current source: the <code>AtlDevCon</code> archived-and-dropped note with the
-          2026-10-03 bacpac deletion at <code>MMCA.ADC/infra/main.bicep:937</code> (was <code>:921</code>), the
-          <code>serviceDatabaseLtr</code> policy (weekly <code>P4W</code>, monthly <code>P12M</code>, yearly <code>P1Y</code>) at
-          <code>MMCA.ADC/infra/main.bicep:982</code> (was <code>:966</code>); <code>MMCA.ADC/infra/POST-CUTOVER-atldevcon-downgrade.md:103</code>
-          and <code>MMCA.ADC/infra/DISASTER-RECOVERY.md:27</code> are unchanged.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-21">Revision (2026-10-21)</h2>
-          <p>Re-verified against current source. The decision is unchanged: one sealed context class per engine,
-          one instance per database, four per-service <code>ADC_*</code> databases with PITR plus LTR as the only restore
-          path. The Decision bullet now names all four engine contexts and assigns the per-key cache to the
-          right factory; the <code>infra/main.bicep</code> anchors moved again. The 2026-10-06 and 2026-10-07 revisions
-          above keep the anchors they recorded.</p>
+          <p>Re-verified against current source. The decision is unchanged: one sealed context class per engine, one
+          instance per database, four per-service <code>ADC_*</code> databases with PITR plus LTR as the only restore path. The
+          Decision bullet now names all four engine contexts and assigns the per-key cache to the right factory.</p>
           <ol>
           <li>The per-engine context set in the Decision bullet now includes <code>PostgreSQLDbContext</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/PostgreSQLDbContext.cs:23</code>,
-          ADR-113) alongside <code>SQLServerDbContext.cs:15</code>, <code>SqliteDbContext.cs:12</code> and <code>CosmosDbContext.cs:15</code>,
-          all sealed over the abstract <code>ApplicationDbContext.cs:46</code>.</li>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/PostgreSQLDbContext.cs</code>, ADR-113) alongside <code>SQLServerDbContext.cs</code>, <code>SqliteDbContext.cs</code> and <code>CosmosDbContext.cs</code>,
+          all sealed over the abstract <code>ApplicationDbContext.cs</code>.</li>
           <li>Once-per-key materialization belongs to the scoped <code>DbContextFactory</code>: its
           <code>Dictionary&lt;DataSourceKey, ApplicationDbContext&gt;</code> at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/DbContextFactory.cs:74</code>
-          is checked at <code>DbContextFactory.cs:103</code> before calling the singleton <code>PhysicalDbContextFactory</code>
-          (<code>PhysicalDbContextFactory.cs:19</code>), whose <code>Create</code> at <code>PhysicalDbContextFactory.cs:25-33</code> builds a
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/DbContextFactory.cs</code>
+          is checked at <code>DbContextFactory.cs</code> before calling the singleton <code>PhysicalDbContextFactory</code>
+          (<code>PhysicalDbContextFactory.cs</code>), whose <code>Create</code> at <code>PhysicalDbContextFactory.cs</code> builds a
           new context on every call.</li>
           <li>The no-per-module-context rule now says no per-module <em>concrete</em> context class: every consumer
           module declares an abstract <code>ModuleApplicationDbContext</code> that only lists its <code>DbSet</code>s (for example
-          <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Infrastructure/Persistence/DbContexts/ModuleApplicationDbContext.cs:22</code>,
-          <code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Infrastructure/Persistence/DbContexts/ModuleApplicationDbContext.cs:14</code>),
-          and none is subclassed at runtime. The rule points at <code>MMCA.Helpdesk/AGENTS.md:74</code>, which states it
+          <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Infrastructure/Persistence/DbContexts/ModuleApplicationDbContext.cs</code>, <code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Infrastructure/Persistence/DbContexts/ModuleApplicationDbContext.cs</code>),
+          and none is subclassed at runtime. The rule points at <code>MMCA.Helpdesk/AGENTS.md</code>, which states it
           in that form, instead of a convention name that has no source of its own.</li>
-          <li>Anchors re-verified against current source: the <code>AtlDevCon</code> archived-and-dropped note with the
-          2026-10-03 bacpac deletion at <code>MMCA.ADC/infra/main.bicep:1080</code> (deletion sentence at <code>:1085</code>;
-          was <code>:937</code>), the <code>serviceDatabaseLtr</code> policy at <code>MMCA.ADC/infra/main.bicep:1132</code> (weekly <code>P4W</code>,
-          monthly <code>P12M</code>, yearly <code>P1Y</code> at <code>:1137-1139</code>; was <code>:982</code>);
-          <code>MMCA.ADC/infra/POST-CUTOVER-atldevcon-downgrade.md:103</code> and <code>MMCA.ADC/infra/DISASTER-RECOVERY.md:27</code>
-          are unchanged.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-26">Revision (2026-10-26)</h2>
-          <p>Re-verified against current source. The decision is unchanged: one sealed context class per engine,
-          one instance per database, four per-service <code>ADC_*</code> databases with PITR plus LTR as the only restore
-          path. The Decision bullet now scopes per-module <code>ModuleApplicationDbContext</code> declarations to modules
-          that own their own aggregates, and its <code>infra/main.bicep</code> anchors moved. The 2026-10-21 revision above keeps
-          the wording and anchors it recorded (its &quot;every consumer module&quot; statement and its
-          <code>PostgreSQLDbContext.cs:23</code> anchor are superseded by this revision).</p>
+          <p>Re-verified against current source. The decision is unchanged: one sealed context class per engine, one
+          instance per database, four per-service <code>ADC_*</code> databases with PITR plus LTR as the only restore path. The
+          Decision bullet now scopes per-module <code>ModuleApplicationDbContext</code> declarations to modules that own their own
+          aggregates. The 2026-10-21 revision&#39;s &quot;every consumer module&quot; statement is superseded by this revision.</p>
           <ol>
           <li>Not every consumer module declares a <code>ModuleApplicationDbContext</code>. ADC Identity
-          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Infrastructure/Persistence/DbContexts/ModuleApplicationDbContext.cs:15</code>),
-          Conference (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Infrastructure/Persistence/DbContexts/ModuleApplicationDbContext.cs:22</code>),
-          Engagement (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Infrastructure/Persistence/DbContexts/ModuleApplicationDbContext.cs:20</code>)
+          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Infrastructure/Persistence/DbContexts/ModuleApplicationDbContext.cs</code>),
+          Conference (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Infrastructure/Persistence/DbContexts/ModuleApplicationDbContext.cs</code>),
+          Engagement (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Infrastructure/Persistence/DbContexts/ModuleApplicationDbContext.cs</code>)
           and Helpdesk Tickets
-          (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Infrastructure/Persistence/DbContexts/ModuleApplicationDbContext.cs:14</code>)
+          (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Infrastructure/Persistence/DbContexts/ModuleApplicationDbContext.cs</code>)
           do; ADC Notification declares none. Its module projects are only <code>MMCA.ADC.Notification.API</code>,
           <code>MMCA.ADC.Notification.Application</code> and <code>MMCA.ADC.Notification.Shared</code> (the host-side
           <code>MMCA.ADC.Notification.Contracts</code> and <code>MMCA.ADC.Notification.Service</code> projects live under
           <code>MMCA.ADC/Source/Services</code>), and none of them is an Infrastructure project. Notification still
           owns persistence: the <code>ADC_Notification</code> database maps <code>PushNotification</code> and <code>UserNotification</code>
           to a <code>Notification</code> schema
-          (<code>MMCA.ADC/Source/Hosting/MMCA.ADC.Migrations.SqlServer.Notification/Migrations/SQLServerDbContextModelSnapshot.cs:95</code>,
-          <code>:156</code>), but those entities live in MMCA.Common and the module owns no aggregates of its own
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:269-270</code>). The Decision
+          (<code>MMCA.ADC/Source/Hosting/MMCA.ADC.Migrations.SqlServer.Notification/Migrations/SQLServerDbContextModelSnapshot.cs</code>), but those entities live in MMCA.Common and the module owns no aggregates of its own
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs</code>). The Decision
           bullet keeps &quot;Each module may declare&quot; and names Notification as the module that does not.</li>
-          <li>Anchors re-verified against current source: <code>PostgreSQLDbContext</code> is declared at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/PostgreSQLDbContext.cs:24</code>
-          (was <code>:23</code>); the <code>AtlDevCon</code> archived-and-dropped note at <code>MMCA.ADC/infra/main.bicep:1114</code> (was
-          <code>:1080</code>), with the 2026-10-03 bacpac deletion sentence at <code>:1119</code> (was <code>:1085</code>) and a second
-          mention in the LTR comment at <code>:1164-1165</code>; the <code>serviceDatabaseLtr</code> policy at
-          <code>MMCA.ADC/infra/main.bicep:1166</code> (was <code>:1132</code>), weekly <code>P4W</code>, monthly <code>P12M</code>, yearly <code>P1Y</code> at
-          <code>:1171-1173</code> (values unchanged); <code>MMCA.Helpdesk/AGENTS.md:74</code>,
-          <code>MMCA.ADC/infra/POST-CUTOVER-atldevcon-downgrade.md:103</code> and
-          <code>MMCA.ADC/infra/DISASTER-RECOVERY.md:27</code> are unchanged.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-28">Revision (2026-10-28)</h2>
-          <p>Re-verified against current source. The decision is unchanged: one sealed context class per engine,
-          one instance per database, abstract per-module <code>ModuleApplicationDbContext</code> DbSet holders only in
-          modules that own their own aggregates, and four per-service <code>ADC_*</code> databases with PITR plus LTR as
-          the only restore path. Only the Helpdesk <code>AGENTS.md</code> anchor moved: Helpdesk #199 moved
-          template-engine traps out of that file, which shifted the rule up. The 2026-10-21 and 2026-10-26
-          revisions above keep the anchors they recorded (their <code>MMCA.Helpdesk/AGENTS.md:74</code> was correct when
-          written and is superseded by this revision).</p>
+          <p>Re-verified against current source. The decision is unchanged: one sealed context class per engine, one
+          instance per database, abstract per-module <code>ModuleApplicationDbContext</code> DbSet holders only in modules that own
+          their own aggregates, and four per-service <code>ADC_*</code> databases with PITR plus LTR as the only restore path.</p>
           <ol>
-          <li>Anchors re-verified against current source: the no-per-module-context rule (&quot;one instance per
-          database, never a per-module context class (ADR-006)&quot;) at <code>MMCA.Helpdesk/AGENTS.md:62</code> (was
-          <code>:74</code>, which now holds the unrelated tenancy override-key bullet);
-          <code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Infrastructure/Persistence/DbContexts/ModuleApplicationDbContext.cs:14</code>,
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:269-270</code>, the <code>AtlDevCon</code>
-          note at <code>MMCA.ADC/infra/main.bicep:1114</code> and the <code>serviceDatabaseLtr</code> policy at
-          <code>MMCA.ADC/infra/main.bicep:1166</code> are unchanged.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-11-17">Revision (2026-11-17)</h2>
-          <p>The decision is unchanged: one sealed context class per engine, one instance per database, four
-          per-service <code>ADC_*</code> databases with PITR plus LTR as the only restore path. What changed is the
-          per-module holder. The abstract <code>ModuleApplicationDbContext</code> classes in ADC (Conference,
-          Engagement, Identity), Store (Catalog, Identity, Sales) and Helpdesk (Tickets) were deleted: no code
-          derived from or referenced any of them, the runtime model never read their <code>DbSet</code> lists, and those
-          lists had already drifted (ADC Conference lacked <code>SessionAiScore</code> and <code>SpeakerQuestionAnswer</code>,
-          Engagement lacked <code>TicketImportRun</code>, Store Catalog lacked <code>ProductVariant</code>). A module now declares no
-          DbContext class at all, and the rule is restated at <code>MMCA.Helpdesk/AGENTS.md:64</code>. The earlier
-          revisions keep the wording and anchors they recorded; their <code>ModuleApplicationDbContext</code> anchors are
-          superseded by this revision. Source: the 2026-11-17 Infrastructure-projects drift review (item A5).</p>
+          <p>The decision is unchanged: one sealed context class per engine, one instance per database, four per-service
+          <code>ADC_*</code> databases with PITR plus LTR as the only restore path. What changed is the per-module holder. The
+          abstract <code>ModuleApplicationDbContext</code> classes in ADC (Conference, Engagement, Identity), Store (Catalog,
+          Identity, Sales) and Helpdesk (Tickets) were deleted: no code derived from or referenced any of them, the
+          runtime model never read their <code>DbSet</code> lists, and those lists had already drifted (ADC Conference lacked
+          <code>SessionAiScore</code> and <code>SpeakerQuestionAnswer</code>, Engagement lacked <code>TicketImportRun</code>, Store Catalog lacked
+          <code>ProductVariant</code>). A module now declares no DbContext class at all, and the rule is restated at
+          <code>MMCA.Helpdesk/AGENTS.md</code>. Source: the 2026-11-17 Infrastructure-projects drift review (item A5).</p>
           <h2 id="revision-2026-11-23">Revision (2026-11-23)</h2>
-          <p>Re-verified against current source. The decision is unchanged: one sealed context class per engine,
-          one instance per database, no module DbContext class, and four per-service <code>ADC_*</code> databases with
-          PITR plus LTR as the only restore path. The ADC Decision bullet now qualifies the Basic tier for
-          conference mode, and its anchors moved. The earlier revisions keep the anchors they recorded (their
-          <code>ApplicationDbContext.cs:46</code>, <code>SQLServerDbContextModelSnapshot.cs:95</code> / <code>:156</code>, <code>Program.cs:269-270</code>,
-          <code>main.bicep:1114</code> and <code>main.bicep:1166</code> anchors are superseded by this revision).</p>
+          <p>Re-verified against current source. The decision is unchanged: one sealed context class per engine, one
+          instance per database, no module DbContext class, and four per-service <code>ADC_*</code> databases with PITR plus LTR as
+          the only restore path. The ADC Decision bullet now qualifies the Basic tier for conference mode.</p>
           <ol>
           <li>Two of the four ADC databases leave Basic in conference mode: <code>conferenceScaledDatabaseNames</code>
-          (<code>MMCA.ADC/infra/main.bicep:215-217</code>) lists <code>ADC_Conference</code> and <code>ADC_Engagement</code>, and the
+          (<code>MMCA.ADC/infra/main.bicep</code>) lists <code>ADC_Conference</code> and <code>ADC_Engagement</code>, and the
           per-service database resource gives those two <code>S2</code> / <code>Standard</code> while <code>conferenceMode</code> is on and
-          <code>Basic</code> (capacity 5) otherwise (<code>MMCA.ADC/infra/main.bicep:1308-1310</code>). The four names are
-          declared at <code>MMCA.ADC/infra/main.bicep:1292-1295</code> and locally at
-          <code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:37-40</code>.</li>
-          <li>Anchors re-verified against current source: the abstract <code>ApplicationDbContext</code> at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:53</code>
-          (was <code>:46</code>); the comment placing <code>PushNotification</code> and <code>UserNotification</code> in MMCA.Common at
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:141-142</code> (was <code>:269-270</code>);
-          the <code>Notification</code> schema mappings at
-          <code>MMCA.ADC/Source/Hosting/MMCA.ADC.Migrations.SqlServer.Notification/Migrations/SQLServerDbContextModelSnapshot.cs:111</code>
-          and <code>:172</code> (was <code>:95</code>, <code>:156</code>), over the MMCA.Common entity types declared at <code>:25</code> and <code>:114</code>;
-          the Notification module is still the three API, Application and Shared projects under
-          <code>MMCA.ADC/Source/Modules/Notification</code>; the <code>AtlDevCon</code> archived-and-dropped note at
-          <code>MMCA.ADC/infra/main.bicep:1271</code> (was <code>:1114</code>), with the 2026-10-03 bacpac deletion sentence at
-          <code>:1276-1277</code> and a second mention in the LTR comment at <code>:1321-1322</code>; the <code>serviceDatabaseLtr</code>
-          policy at <code>MMCA.ADC/infra/main.bicep:1323</code> (was <code>:1166</code>), weekly <code>P4W</code>, monthly <code>P12M</code>, yearly
-          <code>P1Y</code> at <code>:1328-1330</code> (values unchanged); <code>MMCA.Helpdesk/AGENTS.md:64</code>,
-          <code>MMCA.ADC/infra/POST-CUTOVER-atldevcon-downgrade.md:103</code> and
-          <code>MMCA.ADC/infra/DISASTER-RECOVERY.md:27</code> are unchanged.</li>
+          <code>Basic</code> (capacity 5) otherwise (<code>MMCA.ADC/infra/main.bicep</code>). The four names are
+          declared at <code>MMCA.ADC/infra/main.bicep</code> and locally at
+          <code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs</code>.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
-          <p>Re-verified against current source. The decision is unchanged: one sealed context class per engine,
-          one instance per database, no module DbContext class, and four per-service <code>ADC_*</code> databases with
-          PITR plus LTR as the only restore path (two of them at S2 Standard while <code>conferenceMode</code> is on).
-          What moved is the evidence: ADC #392 deleted <code>MMCA.ADC/infra/POST-CUTOVER-atldevcon-downgrade.md</code>,
-          so every earlier revision&#39;s citation of it (<code>:103</code>) is superseded by this revision, and the anchors
-          moved. The earlier revisions keep the anchors they recorded.</p>
+          <p>Re-verified against current source. The decision is unchanged: one sealed context class per engine, one
+          instance per database, no module DbContext class, and four per-service <code>ADC_*</code> databases with PITR plus LTR as
+          the only restore path (two of them at S2 Standard while <code>conferenceMode</code> is on). What moved is the evidence:
+          ADC #392 deleted <code>MMCA.ADC/infra/POST-CUTOVER-atldevcon-downgrade.md</code>, so every earlier revision&#39;s citation of
+          it is superseded by this revision.</p>
           <ol>
           <li>The Decision bullet no longer cites the deleted downgrade runbook. Its replacement evidence is
-          <code>MMCA.ADC/infra/DISASTER-RECOVERY.md:31-32</code>, which records that the downgrade, export and drop
+          <code>MMCA.ADC/infra/DISASTER-RECOVERY.md</code>, which records that the downgrade, export and drop
           runbook was retired once the archive was done (RUN-7) and that git history keeps it; the bacpac
-          deletion it records at <code>MMCA.ADC/infra/DISASTER-RECOVERY.md:27</code> is unchanged (<code>:26-29</code>). The
+          deletion it records at <code>MMCA.ADC/infra/DISASTER-RECOVERY.md</code> is unchanged. The
           tracked <code>MMCA.ADC/infra/</code> directory now holds <code>DISASTER-RECOVERY.md</code>, <code>OPERATIONS.md</code>,
           <code>SQL-MANAGED-IDENTITY.md</code>, <code>foundation.bicep</code>, <code>main.bicep</code> and <code>workbooks/</code>.</li>
-          <li>Anchors re-verified against current source: the abstract <code>ApplicationDbContext</code> at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:44</code>
-          (was <code>:53</code>), with the four sealed engine contexts unchanged at <code>SQLServerDbContext.cs:15</code>,
-          <code>PostgreSQLDbContext.cs:24</code>, <code>SqliteDbContext.cs:12</code> and <code>CosmosDbContext.cs:15</code>, and
-          <code>PhysicalDbContextFactory.cs:19</code> unchanged; the comment placing <code>PushNotification</code> and
-          <code>UserNotification</code> in MMCA.Common at
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:148-149</code> (was <code>:141-142</code>);
-          <code>conferenceScaledDatabaseNames</code> at <code>MMCA.ADC/infra/main.bicep:235-238</code> (was <code>:215-217</code>), with the
-          <code>S2</code> / <code>Standard</code> versus <code>Basic</code> (capacity 5) sku expression at <code>:1552-1554</code> (was <code>:1308-1310</code>);
-          <code>serviceDatabaseNames</code> at <code>MMCA.ADC/infra/main.bicep:1535-1540</code>, the four names at <code>:1536-1539</code>
-          (was <code>:1292-1295</code>), and locally at <code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:37-40</code>
-          (unchanged); the <code>AtlDevCon</code> archived-and-dropped note at <code>MMCA.ADC/infra/main.bicep:1515-1521</code>
-          (was <code>:1271</code>), with the 2026-10-03 bacpac deletion sentence at <code>:1520-1521</code> (was <code>:1276-1277</code>)
-          and the second mention in the LTR comment at <code>:1565-1566</code> (was <code>:1321-1322</code>); the
-          <code>serviceDatabaseLtr</code> policy at <code>MMCA.ADC/infra/main.bicep:1567</code> (was <code>:1323</code>), weekly <code>P4W</code>,
-          monthly <code>P12M</code>, yearly <code>P1Y</code> at <code>:1572-1574</code> (was <code>:1328-1330</code>, values unchanged);
-          <code>MMCA.Helpdesk/AGENTS.md:64</code> is unchanged.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
-          <p>Re-verified against current source. The decision is unchanged: one sealed context class per engine,
-          one instance per database, no module DbContext class, and four per-service <code>ADC_*</code> databases with
-          PITR plus LTR as the only restore path (two of them at S2 Standard while <code>conferenceMode</code> is on).
-          Only the <code>infra/main.bicep</code> anchors cited in the Decision bullet moved. The earlier revisions keep
-          the anchors they recorded.</p>
+          <p>Re-verified against current source. The decision is unchanged: one sealed context class per engine, one
+          instance per database, no module DbContext class, and four per-service <code>ADC_*</code> databases with PITR plus LTR as
+          the only restore path (two of them at S2 Standard while <code>conferenceMode</code> is on).</p>
           <ol>
-          <li>Anchors re-verified against current source: <code>conferenceScaledDatabaseNames</code> at
-          <code>MMCA.ADC/infra/main.bicep:242-245</code> (was <code>:235-238</code>), still listing only <code>ADC_Conference</code> and
-          <code>ADC_Engagement</code>, with the <code>S2</code> / <code>Standard</code> versus <code>Basic</code> (capacity 5) sku expression at
-          <code>:1559-1561</code> (was <code>:1552-1554</code>, behavior unchanged); the <code>AtlDevCon</code> archived-and-dropped note
-          at <code>MMCA.ADC/infra/main.bicep:1522-1528</code> (was <code>:1515-1521</code>), with the 2026-10-03 bacpac deletion
-          sentence at <code>:1527-1528</code> and the second mention in the LTR comment at <code>:1572-1573</code>; the
-          <code>serviceDatabaseLtr</code> policy at <code>MMCA.ADC/infra/main.bicep:1574</code> (was <code>:1567</code>), weekly <code>P4W</code>,
-          monthly <code>P12M</code>, yearly <code>P1Y</code> at <code>:1579-1581</code> (values unchanged);
-          <code>MMCA.ADC/infra/DISASTER-RECOVERY.md:27</code> and <code>:31-32</code> are unchanged.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-17">Revision (2026-12-17)</h2>
-          <p>Re-verified against current source. The decision is unchanged: one sealed context class per engine,
-          one instance per database, no module DbContext class, and four per-service <code>ADC_*</code> databases with
-          PITR plus LTR as the only restore path. What changed is the conference-mode tier: all four
-          databases now leave Basic for the day, not only the two attendee hot-path ones. The earlier
-          revisions keep the wording and anchors they recorded; their two-database statements are superseded
-          by this revision.</p>
+          <p>Re-verified against current source. The decision is unchanged: one sealed context class per engine, one
+          instance per database, no module DbContext class, and four per-service <code>ADC_*</code> databases with PITR plus LTR as
+          the only restore path. What changed is the conference-mode tier: all four databases now leave Basic for the
+          day, not only the two attendee hot-path ones. The earlier revisions&#39; two-database statements are superseded by
+          this revision.</p>
           <ol>
-          <li><code>conferenceScaledDatabaseNames</code> (<code>MMCA.ADC/infra/main.bicep:246-251</code>, was <code>:242-245</code>) now
-          lists <code>ADC_Identity</code>, <code>ADC_Conference</code>, <code>ADC_Engagement</code> and <code>ADC_Notification</code>, and the
-          per-service database resource gives each of them <code>S2</code> / <code>Standard</code> while <code>conferenceMode</code> is
-          on and <code>Basic</code> (capacity 5) otherwise (<code>:1579-1581</code>, was <code>:1559-1561</code>, expression unchanged),
-          with the comment at <code>:1576</code> recording the change. Conference-day load reaches every database:
-          sign-in and token refresh on Identity, push and in-app notifications on Notification. ADC #423
-          made the change.</li>
+          <li><code>conferenceScaledDatabaseNames</code> (<code>MMCA.ADC/infra/main.bicep</code>) now lists <code>ADC_Identity</code>, <code>ADC_Conference</code>,
+          <code>ADC_Engagement</code> and <code>ADC_Notification</code>, and the per-service database resource gives each of them <code>S2</code> /
+          <code>Standard</code> while <code>conferenceMode</code> is on and <code>Basic</code> (capacity 5) otherwise (expression unchanged), with a
+          comment recording the change. Conference-day load reaches every database: sign-in and token refresh on
+          Identity, push and in-app notifications on Notification. ADC #423 made the change.</li>
           </ol>
           <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
-          <p>Re-verified against current source. The decision is unchanged: one sealed context class per engine,
-          one instance per database, no module DbContext class, and four per-service <code>ADC_*</code> databases with
-          PITR plus LTR as the only restore path (all four at S2 Standard while <code>conferenceMode</code> is on). Only
-          the <code>infra/main.bicep</code> archive-note and LTR anchors cited in the Decision bullet moved. The earlier
-          revisions keep the anchors they recorded.</p>
+          <p>Re-verified against current source. The decision is unchanged: one sealed context class per engine, one
+          instance per database, no module DbContext class, and four per-service <code>ADC_*</code> databases with PITR plus LTR as
+          the only restore path (all four at S2 Standard while <code>conferenceMode</code> is on).</p>
           <ol>
-          <li>Anchors re-verified against current source: the <code>AtlDevCon</code> archived-and-dropped note at
-          <code>MMCA.ADC/infra/main.bicep:1541-1547</code> (was <code>:1522-1528</code>), with the 2026-10-03 bacpac deletion
-          sentence at <code>:1546-1547</code> and the second mention in the LTR comment at <code>:1592-1593</code>; the
-          <code>serviceDatabaseLtr</code> policy at <code>MMCA.ADC/infra/main.bicep:1594</code> (was <code>:1574</code>), weekly <code>P4W</code>,
-          monthly <code>P12M</code>, yearly <code>P1Y</code> at <code>:1599-1601</code> (values unchanged);
-          <code>conferenceScaledDatabaseNames</code> at <code>:246-251</code>, the sku expression at <code>:1579-1581</code>, and
-          <code>MMCA.ADC/infra/DISASTER-RECOVERY.md:27</code> and <code>:31-32</code> are unchanged.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-21">Revision (2026-12-21)</h2>
           <p>MMCA.Common v1.349.0. The decision above is unchanged: one sealed context class per engine, one
@@ -590,62 +484,56 @@
           in ONE host. There the owner-less <code>IEventBus.PublishAsync</code> and <code>IInternalCommandScheduler.ScheduleAsync</code>
           write their row to the one configured source (<code>Outbox:DataSource</code>, <code>InternalCommands:DataSource</code>),
           which is not the database the caller&#39;s entity change commits to, so the row needs a second commit
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Events/IEventBus.cs:30-35</code>,
-          <code>MMCA.Common/Source/Core/MMCA.Common.Application/InternalCommands/IInternalCommandScheduler.cs:78-83</code>).</p>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Events/IEventBus.cs</code>, <code>MMCA.Common/Source/Core/MMCA.Common.Application/InternalCommands/IInternalCommandScheduler.cs</code>).</p>
           <p><strong>Decision.</strong></p>
           <ol>
           <li><strong>A publish or a deferred command may name its owning entity type.</strong>
-          <code>IEventBus.PublishForAsync&lt;TOwner&gt;</code> (<code>IEventBus.cs:46</code>, <code>:58</code>) and
-          <code>IInternalCommandScheduler.ScheduleForAsync&lt;TOwner&gt;</code> (<code>IInternalCommandScheduler.cs:94</code>, <code>:110</code>),
+          <code>IEventBus.PublishForAsync&lt;TOwner&gt;</code> (<code>IEventBus.cs</code>) and
+          <code>IInternalCommandScheduler.ScheduleForAsync&lt;TOwner&gt;</code> (<code>IInternalCommandScheduler.cs</code>),
           two overloads each with the cancellation token required, write the outbox row or the
           deferred-command row to the database that owns <code>TOwner</code>, inside the caller&#39;s transaction, so the
-          entity change and its message commit or roll back together (<code>IEventBus.cs:30-33</code>,
-          <code>IInternalCommandScheduler.cs:78-81</code>). The buses pick the target per batch
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/InProcessEventBus.cs:134-137</code>,
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerEventBus.cs:91-94</code>), as does
+          entity change and its message commit or roll back together (<code>IEventBus.cs</code>, <code>IInternalCommandScheduler.cs</code>). The buses pick the target per batch
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/InProcessEventBus.cs</code>, <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerEventBus.cs</code>), as does
           the scheduler
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/InternalCommandScheduler.cs:135-152</code>).</li>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/InternalCommandScheduler.cs</code>).</li>
           <li><strong>With no owner the configured home source is used</strong>, as before: <code>FrameworkTableTargets.Home</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/FrameworkTableTargets.cs:123</code>)
-          names the target from the caller&#39;s settings, and <code>FrameworkTableTargets.OwnedBy</code> (<code>:141</code>) names
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/FrameworkTableTargets.cs</code>)
+          names the target from the caller&#39;s settings, and <code>FrameworkTableTargets.OwnedBy</code> names
           the owner&#39;s database. The owner-less <code>PublishAsync</code> and <code>ScheduleAsync</code> are unchanged.</li>
           <li><strong>An unknown owner is a programming error, never a fallback to the configured source.</strong>
           <code>OwnedBy</code> throws <code>InvalidOperationException</code> naming the caller and the owner when no entity type
-          configuration registers the owner (<code>FrameworkTableTargets.cs:149-150</code>). The buses let it
+          configuration registers the owner (<code>FrameworkTableTargets.cs</code>). The buses let it
           propagate (they throw); the scheduler catches it, logs it and returns a failure with the code
-          <code>InternalCommands.UnknownOwner</code> (<code>InternalCommandScheduler.cs:141-148</code>, code at <code>:189-191</code>).</li>
+          <code>InternalCommands.UnknownOwner</code> (<code>InternalCommandScheduler.cs</code>, code).</li>
           <li><strong>The new members are default interface members</strong> that fall back to the owner-less call, so a
-          hand-written implementation or test double keeps compiling (<code>IEventBus.cs:46-48</code>,
-          <code>IInternalCommandScheduler.cs:94-99</code>); <code>InProcessEventBus</code> (<code>:86</code>, <code>:95</code>), <code>BrokerEventBus</code>
-          (<code>:58</code>, <code>:67</code>) and the framework scheduler (<code>InternalCommandScheduler.cs:78</code>, <code>:90</code>) override them.</li>
+          hand-written implementation or test double keeps compiling (<code>IEventBus.cs</code>, <code>IInternalCommandScheduler.cs</code>); <code>InProcessEventBus</code>, <code>BrokerEventBus</code> and the framework scheduler (<code>InternalCommandScheduler.cs</code>) override them.</li>
           <li><strong>Breaking for hand construction.</strong> The two public bus constructors take <code>FrameworkTableTargets</code>
           in place of <code>IDataSourceResolver</code>, same position, parameter <code>tableTargets</code>
-          (<code>InProcessEventBus.cs:55</code>, <code>BrokerEventBus.cs:34</code>). A host that resolves <code>IEventBus</code> from the
+          (<code>InProcessEventBus.cs</code>, <code>BrokerEventBus.cs</code>). A host that resolves <code>IEventBus</code> from the
           container changes nothing; code that builds either class by hand passes
           <code>new FrameworkTableTargets(entityDataSourceRegistry, dataSourceResolver)</code>
-          (<code>MMCA.Common/CHANGELOG.md:11</code>).</li>
+          (<code>MMCA.Common/CHANGELOG.md</code>).</li>
           <li><strong>An opt-in fitness base reports owner-less calls.</strong> <code>OwnerRoutedMessagingTestsBase</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Messaging/OwnerRoutedMessagingTestsBase.cs:17</code>,
-          fact at <code>:30-32</code>) runs <code>ArchitectureRules.PublishesAndSchedulesNameTheirOwner</code>
-          (<code>.../Rules/Messaging/ArchitectureRules.OwnerRoutedMessaging.cs:53</code>), which reports each type in
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Messaging/OwnerRoutedMessagingTestsBase.cs</code>, fact) runs <code>ArchitectureRules.PublishesAndSchedulesNameTheirOwner</code>
+          (<code>.../Rules/Messaging/ArchitectureRules.OwnerRoutedMessaging.cs</code>), which reports each type in
           the module layers that calls the owner-less <code>IEventBus.PublishAsync</code>, <code>InProcessEventBus.PublishAsync</code>,
           <code>BrokerEventBus.PublishAsync</code> or <code>IInternalCommandScheduler.ScheduleAsync</code>, naming the
-          owner-routed call to use (<code>:17-20</code>). A message that belongs with no entity is listed in
-          <code>ReviewedOwnerlessCallers</code> (<code>OwnerRoutedMessagingTestsBase.cs:27</code>); an entry that names no type
-          making such a call is reported as stale (<code>ArchitectureRules.OwnerRoutedMessaging.cs:78</code>).</li>
+          owner-routed call to use. A message that belongs with no entity is listed in
+          <code>ReviewedOwnerlessCallers</code> (<code>OwnerRoutedMessagingTestsBase.cs</code>); an entry that names no type
+          making such a call is reported as stale (<code>ArchitectureRules.OwnerRoutedMessaging.cs</code>).</li>
           </ol>
           <p><strong>Consequences.</strong></p>
           <ul>
           <li>A row written to the owner&#39;s database is delivered with no setting to change: the drain visits
           every relational source backing a registered entity, plus the configured home
-          (<code>FrameworkTableTargets.cs:9-12</code>, <code>:44</code>). In a single-database host both calls land in the same
-          place (<code>MMCA.Common/CHANGELOG.md:16</code>).</li>
+          (<code>FrameworkTableTargets.cs</code>). In a single-database host both calls land in the same
+          place (<code>MMCA.Common/CHANGELOG.md</code>).</li>
           <li>The owner must live in a relational source. <code>BrokerEventBus</code> throws naming the owner when its
-          database does not support <code>OutboxMessage</code> (<code>BrokerEventBus.cs:96-99</code>); <code>ScheduleForAsync&lt;TOwner&gt;</code>
+          database does not support <code>OutboxMessage</code> (<code>BrokerEventBus.cs</code>); <code>ScheduleForAsync&lt;TOwner&gt;</code>
           for an owner in a non-relational source throws from EF Core, as the owner-less call does for a
-          non-relational configured source, and is not a failure result (<code>MMCA.Common/UPGRADING.md:151-152</code>).</li>
+          non-relational configured source, and is not a failure result (<code>MMCA.Common/UPGRADING.md</code>).</li>
           <li>The fitness base does not see a call made through an application type that implements either
-          interface; the forwarding type is reported instead (<code>MMCA.Common/UPGRADING.md:153-156</code>).</li>
+          interface; the forwarding type is reported instead (<code>MMCA.Common/UPGRADING.md</code>).</li>
           </ul>
           <p><strong>Rejected alternatives.</strong></p>
           <ul>

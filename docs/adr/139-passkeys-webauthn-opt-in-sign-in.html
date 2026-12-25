@@ -262,20 +262,18 @@
           <p>Accepted (2026-11-08). Ships in MMCA.Common v1.281.0 as a new package, <code>MMCA.Common.Passkeys</code>
           (the package list and count are owned by <code>MMCA.Common/FACTS.md</code>). Off unless the host calls
           <code>AddPasskeys</code> and sets <code>Passkeys:Enabled</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Passkeys/PasskeySettings.cs:24-25</code>, default
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Passkeys/PasskeySettings.cs</code>, default
           false).
           Amended 2026-11-12: MMCA.ADC is the first consumer to carry the code path,
           switched off in production (see Consequences).
           Revised 2026-11-23: a passkey sign-in mints through the private <code>IssueTokensCoreAsync</code> (the
-          issuance choke point), not the protected <code>IssueTokensAsync</code> wrapper that now runs a second-factor
-          challenge first; Fido2 is at 4.3.3; anchors refreshed.
-          Revised 2026-12-06: the <code>PasskeyCredentials</code> gate is a model contributor registered by
-          <code>AddInfrastructure</code> (<a href="148-model-contributors-for-optional-framework-tables.html">ADR-148</a>), not code in
-          <code>ApplicationDbContext</code>, and the <code>auth_time</code> step-up also gates two-factor enrollment; anchors refreshed.
-          Revised 2026-12-08: anchors refreshed after <code>AuthenticationServiceBase</code> was split into partial files
-          by concern.
-          Revised 2026-12-18: deleting a passkey needs the same recent sign-in as registering one, and startup
-          validation refuses an http origin outside loopback and an origin outside the relying party.</p>
+          issuance choke point), not the protected <code>IssueTokensAsync</code> wrapper that now runs a second-factor challenge
+          first; Fido2 is at 4.3.3. Revised 2026-12-06: the <code>PasskeyCredentials</code> gate is a model contributor registered
+          by <code>AddInfrastructure</code> (<a href="148-model-contributors-for-optional-framework-tables.html">ADR-148</a>), not code in
+          <code>ApplicationDbContext</code>, and the <code>auth_time</code> step-up also gates two-factor enrollment. Revised 2026-12-08:
+          <code>AuthenticationServiceBase</code> was split into partial files by concern. Revised 2026-12-18: deleting a passkey
+          needs the same recent sign-in as registering one, and startup validation refuses an http origin outside
+          loopback and an origin outside the relying party.</p>
           <h2 id="context">Context</h2>
           <p>A password plus a TOTP code is phishable: a convincing proxy page collects both and replays them
           within the code&#39;s window. The only passwordless path the framework offered was the emailed sign-in
@@ -286,17 +284,14 @@
           <li><strong>The token path already has one choke point.</strong> Every interactive sign-in mints through the
           private <code>AuthenticationServiceBase.IssueTokensCoreAsync</code>, which refuses a service account and
           hands off to <code>AuthSessionIssuer.IssueAsync</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Sessions.cs:219-240</code>),
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Sessions.cs</code>),
           which opens a refresh session (<a href="097-multi-device-refresh-sessions.html">ADR-097</a>). The framework&#39;s own
-          sign-ins call it directly (<code>AuthenticationServiceBase.Login.cs:147</code>,
-          <code>AuthenticationServiceBase.Registration.cs:116</code>, <code>AuthenticationServiceBase.AlternateSignIn.cs:69</code>,
-          <code>:108</code>); an app-level sign-in goes through the protected <code>IssueTokensAsync</code> wrapper, which runs the
-          second-factor challenge first (<code>AuthenticationServiceBase.Sessions.cs:184-206</code>). A new app-level sign-in method that mints
+          sign-ins call it directly (<code>AuthenticationServiceBase.Login.cs</code>, <code>AuthenticationServiceBase.Registration.cs</code>, <code>AuthenticationServiceBase.AlternateSignIn.cs</code>); an app-level sign-in goes through the protected <code>IssueTokensAsync</code> wrapper, which runs the
+          second-factor challenge first (<code>AuthenticationServiceBase.Sessions.cs</code>). A new app-level sign-in method that mints
           through <code>IssueTokensAsync</code> (and so reaches <code>IssueTokensCoreAsync</code>) inherits sessions, sign-in history and revocation with no second path.</li>
           <li><strong>The second-factor claim already exists.</strong> <code>mfa</code> is an amr-style claim whose presence is the
-          assertion and whose value names the method (<code>otp</code>, <code>recovery</code>;
-          <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/AuthClaimTypes.cs:49-70</code>), and a refresh carries it
-          over (<code>AuthenticationServiceBase.Sessions.cs:69</code>).</li>
+          assertion and whose value names the method (<code>otp</code>, <code>recovery</code>; <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/AuthClaimTypes.cs</code>), and a refresh carries it
+          over (<code>AuthenticationServiceBase.Sessions.cs</code>).</li>
           <li><strong>WebAuthn verification is security-critical parsing.</strong> Attestation and assertion verification means
           CBOR, COSE keys, signature formats and origin binding. The maintained .NET library for it,
           Fido2NetLib, pulls <code>NSec.Cryptography</code> and the native libsodium.</li>
@@ -313,129 +308,114 @@
           Registering or deleting a passkey needs an interactive sign-in at most ten minutes old, judged by a new
           <code>auth_time</code> claim. Web heads only.</strong></p>
           <ol>
-          <li><strong>One package holds the WebAuthn library, behind a core contract.</strong> <code>MMCA.Common.Passkeys</code>
-          references Application and the <code>Fido2</code> package and nothing else
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Passkeys/MMCA.Common.Passkeys.csproj:7-13</code>), at 4.3.3
-          (<code>MMCA.Common/Directory.Packages.props:142</code>; the comment at <code>:136-141</code> states why it is kept to one
-          reviewed version and inside this package). The CPM entry is a bare version, which NuGet reads as
-          a floor (<code>[4.3.3, )</code>); what holds it to 4.3.3 is the committed lock file
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Passkeys/packages.lock.json:7-8</code>) restored with
-          <code>--locked-mode</code> in CI (<code>MMCA.Common/.github/workflows/ci.yml:149</code>). It supplies the internal
-          <code>Fido2PasskeyCeremony</code> behind the core <code>IPasskeyCeremony</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Passkeys/Fido2PasskeyCeremony.cs:20</code>). Two gates keep the
-          boundary true:<ul>
+          <li><strong>One package holds the WebAuthn library, behind a core contract.</strong> <code>MMCA.Common.Passkeys</code> references
+          Application and the <code>Fido2</code> package and nothing else
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Passkeys/MMCA.Common.Passkeys.csproj</code>), at 4.3.3
+          (<code>MMCA.Common/Directory.Packages.props</code>; the comment there states why it is kept to one reviewed version
+          and inside this package). The CPM entry is a bare version, which NuGet reads as a floor (<code>[4.3.3, )</code>); what
+          holds it to 4.3.3 is the committed lock file
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Passkeys/packages.lock.json</code>) restored with <code>--locked-mode</code> in CI
+          (<code>MMCA.Common/.github/workflows/ci.yml</code>). It supplies the internal <code>Fido2PasskeyCeremony</code> behind the core
+          <code>IPasskeyCeremony</code> (<code>MMCA.Common/Source/Core/MMCA.Common.Passkeys/Fido2PasskeyCeremony.cs</code>). Two gates keep
+          the boundary true:<ul>
           <li><strong>Build time.</strong> <code>EnforcePasskeysBoundary</code> fails any other <code>MMCA.Common.*</code> project that references
           <code>MMCA.Common.Passkeys</code> or declares a package reference whose id starts with <code>Fido2</code> or is
           <code>NSec.Cryptography</code> or <code>libsodium</code>; <code>*.Tests</code> projects are exempt as the package&#39;s consumers
-          (<code>MMCA.Common/Source/Build/MMCA.Common.LayerEnforcement.targets:182-206</code>).</li>
+          (<code>MMCA.Common/Source/Build/MMCA.Common.LayerEnforcement.targets</code>).</li>
           <li><strong>Test time.</strong> <code>PasskeysIsolationTests</code> asserts that no core layer, nor Aspire, the testing
           packages or the MCP package, names a type from <code>MMCA.Common.Passkeys</code>, <code>Fido2NetLib</code> or <code>NSec</code>,
           or references an assembly with those prefixes or <code>libsodium</code>
-          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Passkeys/PasskeysIsolationTests.cs:14-25</code>,
-          <code>:29-50</code>).</li>
+          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Passkeys/PasskeysIsolationTests.cs</code>).</li>
           </ul>
           </li>
           <li><strong>One call registers it.</strong> <code>services.AddPasskeys(configuration)</code> binds the <code>Passkeys</code> section with
           <code>ValidateOnStart</code> and a validator, and registers the ceremony, the challenge store and
           <code>IPasskeyService</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Passkeys/PasskeysServiceCollectionExtensions.cs:37-56</code>). The
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Passkeys/PasskeysServiceCollectionExtensions.cs</code>). The
           section carries <code>Enabled</code>, <code>RelyingPartyId</code>, <code>RelyingPartyName</code>, <code>Origins</code> and <code>DataSourceName</code>
-          (<code>PasskeySettings.cs:24-46</code>). While <code>Enabled</code> is true the validator names each missing key and
+          (<code>PasskeySettings.cs</code>). While <code>Enabled</code> is true the validator names each missing key and
           refuses an origin that is not absolute, an <code>http</code> origin whose host is not loopback (<code>localhost</code>,
           <code>*.localhost</code>, <code>127.0.0.1</code> and <code>[::1]</code> are), and an origin whose host is neither <code>RelyingPartyId</code>
           nor a subdomain of it
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Passkeys/PasskeySettingsValidator.cs:58-95</code>, <code>:101-119</code>;
-          the two host rules at <code>:35-41</code> and <code>:47-55</code>).</li>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Passkeys/PasskeySettingsValidator.cs</code>; the two host rules).</li>
           <li><strong>A startup tripwire catches the silent half-configuration.</strong> <code>Passkeys:Enabled</code> true with no
           <code>IPasskeyCeremony</code> registered fails startup naming the package and the call
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/CloudAdapterTripwire.cs:44</code>,
-          <code>:74-79</code>), the same check native push already had, because without it every passkey route would
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/CloudAdapterTripwire.cs</code>), the same check native push already had, because without it every passkey route would
           answer 404 and nothing would say why.</li>
           <li><strong>Credentials live in a gated, hard-deleted framework table.</strong> <code>PasskeyCredential</code> is flat
           bookkeeping beside <code>RefreshSession</code>: no audit stamps, no soft-delete flag, deleted outright
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/PasskeyCredential.cs:8-14</code>); the EF store removes
-          the row (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/EFPasskeyCredentialStore.cs:75-81</code>, <code>Remove</code> at <code>:79</code>).
-          Nothing in the row is secret (<code>PasskeyCredential.cs:15-18</code>). <code>PasskeyCredentials</code> is mapped only
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/PasskeyCredential.cs</code>); the EF store removes
+          the row (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/EFPasskeyCredentialStore.cs</code>, <code>Remove</code>).
+          Nothing in the row is secret (<code>PasskeyCredential.cs</code>). <code>PasskeyCredentials</code> is mapped only
           while <code>Passkeys:Enabled</code> is true and only on the source <code>Passkeys:DataSourceName</code> names, decided
           by the internal <code>PasskeyCredentialModelContributor</code>, an <code>IModelContributor</code> in the
           <code>AfterEntityPasses</code> phase
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/PasskeyCredentialModelBuilderExtensions.cs:72-85</code>,
-          <code>AppliesTo</code> at <code>:78-80</code>) that <code>AddInfrastructure</code> registers with <code>TryAddEnumerable</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:240-241</code>), the
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/PasskeyCredentialModelBuilderExtensions.cs</code>, <code>AppliesTo</code>) that <code>AddInfrastructure</code> registers with <code>TryAddEnumerable</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs</code>), the
           optional-table shape of <a href="148-model-contributors-for-optional-framework-tables.html">ADR-148</a>. With
           no <code>AddPasskeys</code> call the settings read as their disabled defaults, so no model changes.
           <code>DesignTimeDbContextOptions.EnablePasskeys</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Design/DesignTimeDbContextOptions.cs:129</code>)
-          adds the same contributor for <code>dotnet ef</code> (<code>DesignTimeDbContextHelper.cs:206</code>).</li>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Design/DesignTimeDbContextOptions.cs</code>)
+          adds the same contributor for <code>dotnet ef</code> (<code>DesignTimeDbContextHelper.cs</code>).</li>
           <li><strong>Challenges are single-use, five minutes, in the shared store.</strong> <code>PasskeyChallenges.IssueAsync</code>
           stores the issued options under a random 32-hex flow id for <code>Lifetime</code> (5 minutes), and
           <code>RedeemAsync</code> reads and burns the entry inside <code>lock:passkeys:challenge:{flowId}</code>, reading the
           shared store so a flow burned on one replica misses on every other
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Passkeys/PasskeyChallenges.cs:24</code>, <code>:38-47</code>,
-          <code>:56-83</code>), the OAuth exchange-code pattern (<a href="036-external-oauth-login.html">ADR-036</a>).</li>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Passkeys/PasskeyChallenges.cs</code>), the OAuth exchange-code pattern (<a href="036-external-oauth-login.html">ADR-036</a>).</li>
           <li><strong>The signature counter must advance.</strong> <code>PasskeyCredential.IsSignCountAcceptable</code> admits a counter
           above the stored one, or zero on both sides (an authenticator that does not count, which synced
           passkeys are); anything else is a cloned key and <code>RecordUse</code> refuses it
-          (<code>PasskeyCredential.cs:114-146</code>). <code>PasskeyService</code> applies the rule itself as well as through the
+          (<code>PasskeyCredential.cs</code>). <code>PasskeyService</code> applies the rule itself as well as through the
           library, so it does not depend on the library&#39;s own check
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Passkeys/PasskeyService.cs:264-271</code>).</li>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Passkeys/PasskeyService.cs</code>).</li>
           <li><strong>A passkey sign-in is a normal sign-in with <code>mfa=passkey</code>.</strong>
           <code>AuthenticationServiceBase.SignInWithPasskeyAsync</code> runs the app&#39;s login-candidate check and mints
           through <code>IssueTokensCoreAsync</code>, passing the method <code>AuthClaimTypes.MultiFactorMethodPasskey</code>
-          (<code>AuthenticationServiceBase.AlternateSignIn.cs:88-110</code>, candidate check <code>:102-106</code>, method and
-          mint <code>:108</code>;
-          <code>AuthClaimTypes.cs:72-77</code>), so the token pair, the refresh session and the sign-in history are
+          (<code>AuthenticationServiceBase.AlternateSignIn.cs</code>, candidate check, method and
+          mint; <code>AuthClaimTypes.cs</code>), so the token pair, the refresh session and the sign-in history are
           the ones every other sign-in produces. A passkey is possession plus the authenticator&#39;s own user
           verification, so it satisfies the second factor itself, which is why it skips the second-factor
-          challenge <code>IssueTokensAsync</code> would run (<code>AuthenticationServiceBase.AlternateSignIn.cs:80-86</code>). Failures answer one vague <code>AssertionFailed</code> to the caller and log the specific reason as a
-          Warning with no key material (<code>PasskeyService.cs:18-24</code>, <code>:277-281</code>).</li>
+          challenge <code>IssueTokensAsync</code> would run (<code>AuthenticationServiceBase.AlternateSignIn.cs</code>). Failures answer one vague <code>AssertionFailed</code> to the caller and log the specific reason as a
+          Warning with no key material (<code>PasskeyService.cs</code>).</li>
           <li><strong>Registration and deletion need a recent interactive sign-in, judged by <code>auth_time</code>.</strong> Every
           interactive sign-in that opens a session stamps <code>auth_time</code> (Unix seconds), and a refresh carries it UNCHANGED
-          (<code>AuthClaimTypes.cs:99-112</code>; carried at <code>AuthenticationServiceBase.Sessions.cs:74</code>, stamped at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/AuthSessionIssuer.cs:91-96</code>, and
-          written as a claim by <code>AccessTokenContext.cs:41-47</code> beside it; <a href="097-multi-device-refresh-sessions.html">ADR-097</a>).
+          (<code>AuthClaimTypes.cs</code>; carried at <code>AuthenticationServiceBase.Sessions.cs</code>, stamped at
+          <code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/AuthSessionIssuer.cs</code>, and
+          written as a claim by <code>AccessTokenContext.cs</code> beside it; <a href="097-multi-device-refresh-sessions.html">ADR-097</a>).
           <code>PasskeyStepUp.IsSatisfiedBy</code> admits a caller whose <code>auth_time</code> is at most <code>MaxSignInAge</code> (10
           minutes) old; a token with no <code>auth_time</code> never qualifies
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Passkeys/PasskeyStepUp.cs:6-36</code>, <code>MaxSignInAge</code> at <code>:23</code>,
-          <code>IsSatisfiedBy</code> at <code>:32-36</code>). Both registration actions check it
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Passkeys/PasskeysControllerBase.cs:81</code>,
-          <code>:132</code>), and so does deleting a passkey (<code>:225-228</code>), which answers 403 with the same
-          <code>Passkeys.StepUpRequired</code> code (<code>PasskeyErrors.cs:25</code>, <code>:73-74</code>): removing a way into the account
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Passkeys/PasskeyStepUp.cs</code>, <code>MaxSignInAge</code>, <code>IsSatisfiedBy</code>). Both registration actions check it
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Passkeys/PasskeysControllerBase.cs</code>), and so does deleting a passkey, which answers 403 with the same
+          <code>Passkeys.StepUpRequired</code> code (<code>PasskeyErrors.cs</code>): removing a way into the account
           is as sensitive as adding one, and a stolen or refreshed token alone must not strip the owner&#39;s
-          passkeys (<code>PasskeysControllerBase.cs:199-201</code>). Renaming is not gated (<code>:176-194</code>). The same rule
+          passkeys (<code>PasskeysControllerBase.cs</code>). Renaming is not gated. The same rule
           gates starting and confirming two-factor enrollment, since that also adds a way into the account
-          (<code>PasskeyStepUp.cs:7</code>, <code>:20-27</code>;
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/TwoFactor/TwoFactorControllerBase.cs:134</code>,
-          <code>:168</code>). This is stricter than &quot;a token under 10 minutes old, or one that carries <code>mfa</code>&quot;: both of
+          (<code>PasskeyStepUp.cs</code>; <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/TwoFactor/TwoFactorControllerBase.cs</code>). This is stricter than &quot;a token under 10 minutes old, or one that carries <code>mfa</code>&quot;: both of
           those ride every refresh (a refresh resets <code>iat</code> and carries <code>mfa</code> over), so either would let a
           stolen refresh token keep a session fresh enough to plant its own passkey indefinitely
-          (<code>PasskeyStepUp.cs:10-15</code>).</li>
+          (<code>PasskeyStepUp.cs</code>).</li>
           <li><strong>The controller base.</strong> <code>PasskeysControllerBase</code> (abstract; the app routes it at <code>auth/passkeys</code>)
           serves <code>register/options</code> and <code>register</code> for a signed-in caller, <code>GET</code>, <code>PATCH {id}</code> and
           <code>DELETE {id}</code>, and anonymous <code>signin/options</code> and <code>signin</code> on the <code>auth-ip</code> rate-limit policy with
-          discoverable credentials (<code>PasskeysControllerBase.cs:41</code>, <code>:62-64</code>, <code>:110-112</code>, <code>:144-145</code>,
-          <code>:170-171</code>, <code>:206-207</code>, <code>:237-240</code>, <code>:262-265</code>). Every action answers 404 while passkeys are
-          disabled (<code>:53-54</code>). The last passkey can be deleted only while the account still has a password or
+          discoverable credentials (<code>PasskeysControllerBase.cs</code>). Every action answers 404 while passkeys are
+          disabled. The last passkey can be deleted only while the account still has a password or
           an external login, under a per-account lock so two concurrent deletes cannot both see &quot;one more
-          remains&quot; (<code>PasskeyService.cs:153-179</code>; <code>PasskeyChallenges.cs:92-94</code>); the app answers the external
+          remains&quot; (<code>PasskeyService.cs</code>; <code>PasskeyChallenges.cs</code>); the app answers the external
           half by overriding <code>HasExternalLoginAsync</code>, which <code>HasSignInMethodBesidesPasskeysAsync</code> asks
-          (<code>AuthenticationServiceBase.AlternateSignIn.cs:118-130</code>; the virtual at <code>:141-142</code>, default false).</li>
+          (<code>AuthenticationServiceBase.AlternateSignIn.cs</code>; the virtual, default false).</li>
           <li><strong>One more token-issuing proxy path.</strong> <code>auth/passkeys/signin</code> joins the same-origin proxy&#39;s
           default token-issuing paths
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SameOriginApiProxySettings.cs:33</code>,
-          <a href="131-same-origin-api-proxy.html">ADR-131</a>).</li>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SameOriginApiProxySettings.cs</code>, <a href="131-same-origin-api-proxy.html">ADR-131</a>).</li>
           <li><strong>Web only.</strong> <code>IPasskeyCapability</code> defaults to <code>UnavailablePasskeyCapability</code>, so a MAUI head
           hides the passkey button and the add-passkey action; <code>AddBrowserDeviceCapabilities</code> swaps in the
           browser implementation over <code>passkeys.js</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:61</code>,
-          <code>:113</code>, <code>:129</code>). The login page offers passkeys only when <code>SignIn:OfferPasskeys</code> is true, the
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs</code>). The login page offers passkeys only when <code>SignIn:OfferPasskeys</code> is true, the
           capability is available and an <code>IPasskeyUIService</code> is registered
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/Login.razor.cs:202-205</code>),
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/Login.razor.cs</code>),
           and browser autofill asks for a challenge only where conditional mediation is available
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/wwwroot/passkeys.js:137-143</code>).</li>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/wwwroot/passkeys.js</code>).</li>
           <li><strong>Service accounts never sign in with a passkey.</strong> <code>SignInWithPasskeyAsync</code> treats an account
-          whose <code>IAuthUser.IsServiceAccount</code> is true as vanished (<code>AuthenticationServiceBase.AlternateSignIn.cs:94-100</code>;
-          <a href="140-machine-clients-oauth-client-credentials.html">ADR-140</a>).</li>
+          whose <code>IAuthUser.IsServiceAccount</code> is true as vanished (<code>AuthenticationServiceBase.AlternateSignIn.cs</code>; <a href="140-machine-clients-oauth-client-credentials.html">ADR-140</a>).</li>
           </ol>
           <h2 id="rationale">Rationale</h2>
           <ul>
@@ -459,14 +439,14 @@
           committed lock file restored in locked mode (decision 1), the package boundary and the fact that a host opts in by reference.</li>
           <li><strong>Passkeys are bound to the relying party id.</strong> A credential registered under one
           <code>Passkeys:RelyingPartyId</code> is never offered for another, so a later domain change orphans every
-          passkey (<code>PasskeySettings.cs:13-17</code>). The production domain has to be settled before the feature
+          passkey (<code>PasskeySettings.cs</code>). The production domain has to be settled before the feature
           is turned on.</li>
           <li><strong>One gated table migration where enabled,</strong> on the Identity database only.</li>
           <li><strong>Login protection does not meter passkey failures by account.</strong> Login protection is keyed by email,
           which a discoverable sign-in does not carry before the assertion, so failures are metered per IP by
-          the <code>auth-ip</code> policy and logged as Warnings instead (<code>PasskeyService.cs:19-24</code>).</li>
+          the <code>auth-ip</code> policy and logged as Warnings instead (<code>PasskeyService.cs</code>).</li>
           <li><strong>A token minted before the claim shipped cannot register or delete a passkey</strong> until its holder
-          signs in again, because it has no <code>auth_time</code> (<code>PasskeyStepUp.cs:14</code>).</li>
+          signs in again, because it has no <code>auth_time</code> (<code>PasskeyStepUp.cs</code>).</li>
           <li><strong>An app with external logins must override <code>HasExternalLoginAsync</code>,</strong> or the last-passkey rule
           ignores the external login and refuses a delete it could allow.</li>
           </ul>
@@ -494,159 +474,116 @@
           <li>A host opts in by referencing <code>MMCA.Common.Passkeys</code> from its Identity service, calling
           <code>AddPasskeys</code>, setting <code>Passkeys:Enabled</code>, <code>Passkeys:RelyingPartyId</code>,
           <code>Passkeys:RelyingPartyName</code> and <code>Passkeys:Origins</code> (the last three are required once enabled, or the
-          host fails at startup: <code>PasskeySettingsValidator.cs:67-87</code>), adding the <code>PasskeyCredentials</code>
+          host fails at startup: <code>PasskeySettingsValidator.cs</code>), adding the <code>PasskeyCredentials</code>
           migration with <code>EnablePasskeys</code>, routing a <code>PasskeysControllerBase</code> subclass, setting
-          <code>SignIn:OfferPasskeys</code> and placing <code>PasskeysPanel</code> on the profile page (<code>MMCA.Common/UPGRADING.md:1493-1510</code>).</li>
+          <code>SignIn:OfferPasskeys</code> and placing <code>PasskeysPanel</code> on the profile page (<code>MMCA.Common/UPGRADING.md</code>).</li>
           <li>MMCA.ADC is the first consumer to carry the code path, and carries it switched OFF in
           production. Its Identity service references
-          the package (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/MMCA.ADC.Identity.Service.csproj:34</code>)
-          and calls <code>AddPasskeys</code> (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:170-174</code>),
+          the package (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/MMCA.ADC.Identity.Service.csproj</code>)
+          and calls <code>AddPasskeys</code> (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs</code>),
           but its base <code>appsettings.json</code> sets <code>Passkeys:Enabled</code> false
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/appsettings.json:130-131</code>). Only the
-          service&#39;s <code>appsettings.Development.json</code> (<code>:33-34</code> of that file) and the AppHost
-          (<code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:489-490</code>) turn it on, and no file under
-          <code>MMCA.ADC/infra/</code> sets <code>Passkeys</code> or <code>SignIn:OfferPasskeys</code>, so in production every passkey route
-          answers 404 (<code>PasskeysControllerBase.cs:53-54</code>, <code>:71-73</code>). <code>SignIn:OfferPasskeys</code> is true only in
-          the web head&#39;s Development settings
-          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/appsettings.Development.json:13</code>) and through the
-          AppHost (<code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:492</code>). The base web-head settings
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/appsettings.json</code>). Only the service&#39;s
+          <code>appsettings.Development.json</code> and the AppHost (<code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs</code>) turn
+          it on, and no file under <code>MMCA.ADC/infra/</code> sets <code>Passkeys</code> or <code>SignIn:OfferPasskeys</code>, so in production every
+          passkey route answers 404 (<code>PasskeysControllerBase.cs</code>). <code>SignIn:OfferPasskeys</code> is true only in the web
+          head&#39;s Development settings (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/appsettings.Development.json</code>) and
+          through the AppHost (<code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs</code>). The base web-head settings
           state it as false so the client config always carries it
-          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/appsettings.json:48-54</code>), and the framework client-config
-          endpoint forwards the <code>SignIn</code> section to the browser with no ADC line
-          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:109-117</code>; <code>:121</code> on net11.0, <code>:123-127</code> on
-          the gated net10.0 line), so the framework login
-          page&#39;s passkey button and ADC&#39;s profile Passkeys card
-          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.UI/Pages/Users/Profile/Profile.razor:111</code>)
-          never render where it is false; the login button also needs an available passkey capability and a
-          registered passkey UI service (<code>Login.razor.cs:202-205</code>). The controller is a sealed <code>PasskeysControllerBase</code> subclass routed
-          at <code>auth/passkeys</code>
-          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.API/Controllers/Passkeys/PasskeysController.cs:19-21</code>).
-          The <code>AddPasskeyCredentials</code> migration creates the one <code>PasskeyCredentials</code> table with a unique
-          index on <code>CredentialId</code> and an index on <code>UserId</code>
-          (<code>MMCA.ADC/Source/Hosting/MMCA.ADC.Migrations.SqlServer.Identity/Migrations/20261112192534_AddPasskeyCredentials.cs:14-45</code>),
-          so once the migration runs the table exists, unused, while the switch is off (<code>Program.cs:170-173</code> of the Identity
-          service). ADC also overrides <code>HasExternalLoginAsync</code>. Turning passkeys on in production waits on a
-          decision about ADC&#39;s production domain, because a passkey is bound to the relying-party id
-          (<code>appsettings.json:126-127</code> of the Identity service; recorded in
-          <a href="../governance/adc-RemediationBacklog.html">the ADC backlog</a>). Store and Helpdesk leave it off.</li>
+          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/appsettings.json</code>), and the framework client-config endpoint
+          forwards the <code>SignIn</code> section to the browser with no ADC line
+          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs</code>; on net11.0 and on the gated net10.0 line), so the
+          framework login page&#39;s passkey button and ADC&#39;s profile Passkeys card
+          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.UI/Pages/Users/Profile/Profile.razor</code>) never render
+          where it is false; the login button also needs an available passkey capability and a registered passkey UI
+          service (<code>Login.razor.cs</code>). The controller is a sealed <code>PasskeysControllerBase</code> subclass routed at
+          <code>auth/passkeys</code>
+          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.API/Controllers/Passkeys/PasskeysController.cs</code>). The
+          <code>AddPasskeyCredentials</code> migration creates the one <code>PasskeyCredentials</code> table with a unique index on
+          <code>CredentialId</code> and an index on <code>UserId</code>
+          (<code>MMCA.ADC/Source/Hosting/MMCA.ADC.Migrations.SqlServer.Identity/Migrations/20261112192534_AddPasskeyCredentials.cs</code>),
+          so once the migration runs the table exists, unused, while the switch is off (<code>Program.cs</code> of the Identity
+          service). ADC also overrides <code>HasExternalLoginAsync</code>. Turning passkeys on in production waits on a decision
+          about ADC&#39;s production domain, because a passkey is bound to the relying-party id (<code>appsettings.json</code> of the
+          Identity service; recorded in <a href="../governance/adc-RemediationBacklog.html">the ADC backlog</a>). Store and
+          Helpdesk leave it off.</li>
           <li><code>MMCA.Common/FACTS.md</code> lists the new package.</li>
           </ul>
           <h2 id="revision-2026-11-23">Revision (2026-11-23)</h2>
           <p>Re-verified against current source. The package boundary, the gated hard-deleted table, the
           single-use challenges, the signature-counter rule, <code>mfa=passkey</code>, the <code>auth_time</code> step-up, the
-          controller base, web-only capability and ADC&#39;s switched-off adoption are unchanged. What moved is the
-          name of the issuance choke point, the Fido2 version and most anchors.</p>
+          controller base, web-only capability and ADC&#39;s switched-off adoption are unchanged. What moved is the name of
+          the issuance choke point and the Fido2 version.</p>
           <ol>
           <li><strong>The choke point is <code>IssueTokensCoreAsync</code>.</strong> <code>IssueTokensAsync</code> is now a protected wrapper that
           runs a second-factor challenge with no code before issuing
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:691-713</code>); the
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs</code>); the
           issuance itself is the private <code>IssueTokensCoreAsync</code>, which refuses a service account and calls
-          <code>AuthSessionIssuer.IssueAsync</code> (<code>AuthenticationServiceBase.cs:725-743</code>). The framework&#39;s own
-          sign-ins call it directly (<code>:281</code>, <code>:397</code>, <code>:585</code>), and so does <code>SignInWithPasskeyAsync</code>
-          (<code>:626</code>), so a passkey sign-in deliberately skips the second-factor challenge
-          (<code>:596-600</code>). Context, decision 7 and Rationale now name it.</li>
-          <li><strong>Fido2 is at 4.3.3</strong> (<code>MMCA.Common/Directory.Packages.props:153</code>). The entry is a bare CPM
-          version (a floor, <code>[4.3.3, )</code> in <code>MMCA.Common/Source/Core/MMCA.Common.Passkeys/packages.lock.json:7</code>),
+          <code>AuthSessionIssuer.IssueAsync</code> (<code>AuthenticationServiceBase.cs</code>). The framework&#39;s own
+          sign-ins call it directly, and so does <code>SignInWithPasskeyAsync</code>, so a passkey sign-in deliberately skips the second-factor challenge. Context, decision 7 and Rationale now name it.</li>
+          <li><strong>Fido2 is at 4.3.3</strong> (<code>MMCA.Common/Directory.Packages.props</code>). The entry is a bare CPM
+          version (a floor, <code>[4.3.3, )</code> in <code>MMCA.Common/Source/Core/MMCA.Common.Passkeys/packages.lock.json</code>),
           held to one version by the lock file and the CI <code>--locked-mode</code> restore
-          (<code>MMCA.Common/.github/workflows/ci.yml:146</code>); decision 1 and Trade-offs say so.</li>
+          (<code>MMCA.Common/.github/workflows/ci.yml</code>); decision 1 and Trade-offs say so.</li>
           <li><strong>The login gate names its third condition.</strong> <code>OffersPasskeys()</code> also requires a registered
-          <code>IPasskeyUIService</code> (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/Login.razor.cs:200-203</code>);
+          <code>IPasskeyUIService</code> (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/Login.razor.cs</code>);
           decision 11 now states it, as Consequences already did.</li>
           <li><strong>The web head forwards <code>SignIn</code> through the framework.</strong> ADC&#39;s web head has no line of its own for
           <code>OfferPasskeys</code>: the framework client-config endpoint forwards the host&#39;s <code>SignIn</code> section
-          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:117-124</code>; <code>:128</code> on net11.0, <code>:130-134</code> on
+          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs</code>; on net11.0, on
           net10.0), and the base
-          <code>appsettings.json</code> states it as false (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/appsettings.json:54</code>).</li>
-          <li>Anchors re-verified against current source: <code>AuthenticationServiceBase.cs:445-450</code> (mfa carried on
-          refresh), <code>:452-455</code> (auth_time carried), <code>:603-632</code> (<code>SignInWithPasskeyAsync</code>), <code>:609-615</code>
-          (service account as vanished), <code>:640-652</code> and <code>:654-664</code> (<code>HasExternalLoginAsync</code>);
-          <code>AuthClaimTypes.cs:98-111</code> (<code>AuthTime</code>); <code>ApplicationDbContext.cs:588-592</code>, <code>:1113-1118</code>;
-          <code>MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:60</code>, <code>:119</code>;
-          <code>Login.razor.cs:196-203</code>; <code>MMCA.Common/UPGRADING.md:544-560</code>;
-          <code>MMCA.ADC.Identity.Service.csproj:34</code>; the Identity service&#39;s <code>Program.cs:190-194</code>;
-          <code>MMCA.ADC.AppHost/Program.cs:483-484</code>, <code>:486</code>.</li>
+          <code>appsettings.json</code> states it as false (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/appsettings.json</code>).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
           <p>Re-verified against current source. The package boundary, the hard-deleted table, the single-use
           challenges, the signature-counter rule, <code>mfa=passkey</code> minted through <code>IssueTokensCoreAsync</code>, the
-          <code>auth_time</code> step-up, the controller base, web-only capability, Fido2 4.3.3 and ADC&#39;s switched-off
-          adoption are unchanged. What moved is where the table gate lives, the scope of the step-up rule and
-          most anchors.</p>
+          <code>auth_time</code> step-up, the controller base, web-only capability, Fido2 4.3.3 and ADC&#39;s switched-off adoption are
+          unchanged. What moved is where the table gate lives and the scope of the step-up rule.</p>
           <ol>
           <li><strong>The table gate is a model contributor.</strong> <code>ApplicationDbContext</code> no longer maps passkeys. The
           internal <code>PasskeyCredentialModelContributor</code> maps <code>PasskeyCredentials</code> only while
           <code>Passkeys:Enabled</code> is true and only on <code>Passkeys:DataSourceName</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/PasskeyCredentialModelBuilderExtensions.cs:72-85</code>,
-          <code>:78-80</code>), <code>AddInfrastructure</code> registers it
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:234-235</code>), and
-          <code>EnablePasskeys</code> adds it at design time (<code>DesignTimeDbContextHelper.cs:204</code>). Decision 4 now
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/PasskeyCredentialModelBuilderExtensions.cs</code>), <code>AddInfrastructure</code> registers it
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs</code>), and
+          <code>EnablePasskeys</code> adds it at design time (<code>DesignTimeDbContextHelper.cs</code>). Decision 4 now
           states it and links <a href="148-model-contributors-for-optional-framework-tables.html">ADR-148</a>.</li>
           <li><strong>The step-up rule also gates two-factor enrollment.</strong> <code>PasskeyStepUp.IsSatisfiedBy</code> is checked
           by <code>TwoFactorControllerBase</code> when starting and confirming enrollment
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/TwoFactor/TwoFactorControllerBase.cs:134</code>,
-          <code>:168</code>; <code>PasskeyStepUp.cs:7</code>, <code>:20-27</code>); decision 8 now says so.</li>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/TwoFactor/TwoFactorControllerBase.cs</code>; <code>PasskeyStepUp.cs</code>); decision 8 now says so.</li>
           <li><strong>The build gate&#39;s match is stated precisely.</strong> <code>EnforcePasskeysBoundary</code> matches a <code>fido2*</code>
           package id prefix and <code>NSec.Cryptography</code> and <code>libsodium</code> exactly, and exempts <code>*.Tests</code>
-          projects (<code>MMCA.Common/Source/Build/MMCA.Common.LayerEnforcement.targets:189</code>, <code>:193</code>,
-          <code>:197-200</code>); decision 1 now says so.</li>
-          <li>Anchors re-verified against current source: <code>AuthenticationServiceBase.cs:740-758</code> (core),
-          <code>:706-728</code> (wrapper), <code>:279</code>, <code>:395</code>, <code>:597</code>, <code>:639</code> (callers), <code>:616-645</code>
-          (<code>SignInWithPasskeyAsync</code>), <code>:622-628</code> (service account), <code>:609-613</code> (no challenge), <code>:443-448</code>
-          (mfa carried), <code>:450-453</code> (auth_time carried), <code>:653-665</code> and <code>:667-677</code>;
-          <code>AuthClaimTypes.cs:49-70</code>, <code>:72-77</code>, <code>:99-112</code>; <code>Directory.Packages.props:135</code> (comment
-          <code>:129-134</code>); <code>ci.yml:149</code>; <code>Fido2PasskeyCeremony.cs:20</code>;
-          <code>MMCA.Common.LayerEnforcement.targets:182-206</code>; <code>CloudAdapterTripwire.cs:43</code>, <code>:65-69</code>;
-          <code>EFPasskeyCredentialStore.cs:75-81</code>; <code>PasskeyStepUp.cs:6-36</code>;
-          <code>MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:61</code>, <code>:110</code>, <code>:126</code>;
-          <code>MMCA.Common/UPGRADING.md:912-928</code>; the Identity service&#39;s <code>Program.cs:170-174</code> and
-          <code>appsettings.json:126-127</code>, <code>:130-131</code>; <code>MMCA.ADC.AppHost/Program.cs:489-490</code>, <code>:492</code>;
-          <code>MMCA.ADC.UI.Web/Program.cs:108-116</code>, <code>:120</code>, <code>:122-126</code> and <code>appsettings.json:48-54</code>.</li>
+          projects (<code>MMCA.Common/Source/Build/MMCA.Common.LayerEnforcement.targets</code>); decision 1 now says so.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
           <p>Re-verified against current source. The package boundary, Fido2 4.3.3 held by the lock file and the
           CI <code>--locked-mode</code> restore, the startup tripwire, the gated hard-deleted table and its model
           contributor, <code>mfa=passkey</code> minted through <code>IssueTokensCoreAsync</code> with no second-factor challenge,
           the <code>auth_time</code> step-up, the service-account refusal, the last-passkey rule, web-only capability
-          and the login gate&#39;s three conditions are unchanged. What moved is where the
-          <code>AuthenticationServiceBase</code> members live (the class is now split into partial files by concern) and
-          the anchors around them.</p>
+          and the login gate&#39;s three conditions are unchanged. What moved is where the <code>AuthenticationServiceBase</code>
+          members live (the class is now split into partial files by concern).</p>
           <ol>
-          <li>Anchors re-verified against current source: <code>AuthenticationServiceBase.Sessions.cs:223-241</code>
-          (<code>IssueTokensCoreAsync</code>), <code>:189-211</code> (<code>IssueTokensAsync</code> wrapper), <code>:68</code> (mfa carried on
-          refresh), <code>:73</code> (auth_time carried); <code>AuthenticationServiceBase.Login.cs:151</code>,
-          <code>AuthenticationServiceBase.Registration.cs:116</code>, <code>AuthenticationServiceBase.AlternateSignIn.cs:69</code>,
-          <code>:111</code> (direct callers); <code>AuthenticationServiceBase.AlternateSignIn.cs:88-117</code>
-          (<code>SignInWithPasskeyAsync</code>), <code>:94-100</code> (service account as vanished), <code>:102-106</code> (candidate check),
-          <code>:108</code> (method), <code>:80-86</code> (no challenge), <code>:125-137</code> (<code>HasSignInMethodBesidesPasskeysAsync</code>),
-          <code>:148-149</code> (<code>HasExternalLoginAsync</code>, default false); <code>Directory.Packages.props:137</code> (comment
-          <code>:131-136</code>); <code>packages.lock.json:7-8</code>; <code>ci.yml:149</code>; <code>CloudAdapterTripwire.cs:44</code>, <code>:74-79</code>;
-          <code>MMCA.Common.Infrastructure/DependencyInjection.cs:240-241</code>;
-          <code>MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:61</code>, <code>:113</code>, <code>:129</code>;
-          <code>Login.razor.cs:202-205</code>; <code>MMCA.Common/UPGRADING.md:991-1007</code>.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
           <p>Re-verified against current source. The package boundary, the startup tripwire, the single-use
           challenges, the signature-counter rule, <code>mfa=passkey</code>, the registration and two-factor step-up, the
           last-passkey rule, the controller&#39;s routes and rate-limit policy, and ADC&#39;s switched-off adoption are
           unchanged. What moved is the scope of the step-up rule and what startup validation refuses, both
-          shipped in MMCA.Common v1.343.0 (<code>MMCA.Common/UPGRADING.md:58-91</code>).</p>
+          shipped in MMCA.Common v1.343.0 (<code>MMCA.Common/UPGRADING.md</code>).</p>
           <ol>
           <li><strong>Deleting a passkey needs a recent sign-in.</strong> <code>DeleteAsync</code> checks <code>PasskeyStepUp.IsSatisfiedBy</code>
           and answers 403 <code>Passkeys.StepUpRequired</code> otherwise
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Passkeys/PasskeysControllerBase.cs:225-228</code>;
-          <code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Passkeys/PasskeyErrors.cs:73-74</code>); renaming
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Passkeys/PasskeysControllerBase.cs</code>; <code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Passkeys/PasskeyErrors.cs</code>); renaming
           is not gated. The Decision summary, decision 8 and Trade-offs now say so.</li>
           <li><strong>Startup validation judges each origin.</strong> With passkeys enabled, the validator refuses an <code>http</code>
           origin on a host that is not loopback and an origin outside the relying party
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Passkeys/PasskeySettingsValidator.cs:110-118</code>); decision 2
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Passkeys/PasskeySettingsValidator.cs</code>); decision 2
           now states both.</li>
           <li><strong>The opt-in list names <code>Passkeys:RelyingPartyName</code>.</strong> It is required when enabled and has no
-          default (<code>PasskeySettingsValidator.cs:72-75</code>; <code>PasskeySettings.cs:33-34</code>), so Consequences now
+          default (<code>PasskeySettingsValidator.cs</code>; <code>PasskeySettings.cs</code>), so Consequences now
           lists it.</li>
-          <li>Anchors re-verified against current source: <code>PasskeysControllerBase.cs:206-207</code> (delete),
-          <code>:237-240</code> (<code>signin/options</code>), <code>:262-265</code> (<code>signin</code>), <code>:53-54</code> (the 404 gate);
-          <code>PasskeyStepUp.cs:6-36</code>; <code>TwoFactorControllerBase.cs:134</code>, <code>:168</code>;
-          <code>MMCA.Common/UPGRADING.md:1171-1187</code>.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="related">Related</h2>
           <p><a href="036-external-oauth-login.html">ADR-036</a> (the exchange-code burn the challenge store copies),

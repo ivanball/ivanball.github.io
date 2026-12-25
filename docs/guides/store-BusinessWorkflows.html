@@ -131,7 +131,7 @@
           <p><em>As of: 2026-12-24.</em></p>
           <p><strong>Authorization notation.</strong> Endpoints state a capability with <code>[HasPermission(...)]</code>, never a role
           name. Each module grants its whole capability set to the Admin role in compiled code
-          (<code>CatalogPermissionGrants.cs:31</code>, <code>SalesPermissionGrants.cs:31</code>, <code>IdentityPermissionGrants.cs:35</code>),
+          (<code>CatalogPermissionGrants.cs</code>, <code>SalesPermissionGrants.cs</code>, <code>IdentityPermissionGrants.cs</code>),
           so &quot;Admin&quot; in the tables below means &quot;a caller holding the named permission&quot;, which by default is
           an Admin. <code>[Authorize]</code> with no policy is the plain authenticated gate.</p>
           <h2 id="workflow-list-summary">Workflow List Summary</h2>
@@ -757,7 +757,7 @@
           <ol>
           <li>Validate registration input (email, password, first name, last name, optional address)</li>
           <li>Check email is not already registered</li>
-          <li>Hash password with PBKDF2-HMAC-SHA512 (210,000 iterations, per-user salt; <code>PasswordHasher.cs:34</code>)</li>
+          <li>Hash password with PBKDF2-HMAC-SHA512 (210,000 iterations, per-user salt; <code>PasswordHasher.cs</code>)</li>
           <li>Create User aggregate (IsActive=true, Role=&quot;Customer&quot;)</li>
           <li>Persist user: triggers <code>UserRegistered</code> domain event</li>
           <li><code>UserRegisteredHandler</code> creates the Customer profile and links it to the User</li>
@@ -773,8 +773,7 @@
           any other. Self-registration always creates the Customer role</li>
           <li>A Customer profile with the registering address already exists (typically created by an admin) -&gt;
           the account is deliberately left UNLINKED, because registration does not prove ownership of the
-          address; an admin links it through <code>PUT /users/{userId}/customer-link</code> (1.11,
-          <code>UserRegisteredHandler.cs:55-64</code>)</li>
+          address; an admin links it through <code>PUT /users/{userId}/customer-link</code> (1.11, <code>UserRegisteredHandler.cs</code>)</li>
           </ul>
           <p><strong>State Changes:</strong></p>
           <ul>
@@ -815,7 +814,7 @@
           new sign-in past that revokes the oldest</li>
           <li>Upgrade the stored hash when the hasher reports <code>NeedsRehash</code> (the <code>User</code> implements
           <code>IPasswordRehashableUser</code>); a rehash failure never fails a sign-in that already succeeded
-          (<code>AuthenticationServiceBase.Login.cs:157</code>, <code>:235</code>)</li>
+          (<code>AuthenticationServiceBase.Login.cs</code>)</li>
           <li>Return tokens</li>
           </ol>
           <p><strong>Decision Points:</strong></p>
@@ -923,7 +922,7 @@
     -&gt; User.ChangePassword() (raises no domain event)
     -&gt; revoke every live refresh session on the account
     -&gt; SaveChangesAsync()</code></pre>
-          <p><strong>Decision Points:</strong> Current password incorrect -&gt; Unauthorized (<code>ChangePasswordHandlerBase.cs:110-115</code>).
+          <p><strong>Decision Points:</strong> Current password incorrect -&gt; Unauthorized (<code>ChangePasswordHandlerBase.cs</code>).
           Repeated misses lock the change-password path out through the same exponential backoff as sign-in,
           on a per-account counter kept separate from the sign-in counter, so the endpoint is not an
           unthrottled password oracle for a session holder and a lockout here does not block sign-in.</p>
@@ -1129,7 +1128,7 @@
           <td>List users (paged)</td>
           <td><code>GET /admin/users/paged</code></td>
           <td><code>users:manage</code></td>
-          <td>Generic paged entity path over <code>UserDTO</code>, page size capped at 100 (<code>AdminUsersController.cs:45</code>, <code>:83</code>)</td>
+          <td>Generic paged entity path over <code>UserDTO</code>, page size capped at 100 (<code>AdminUsersController.cs</code>)</td>
           </tr>
           <tr>
           <td>Get user</td>
@@ -1207,11 +1206,11 @@
           <p>The user surface is the framework&#39;s <code>UsersAdminControllerBase</code> and the role surface is
           <code>RolesAdminControllerBase</code> (<a href="../adr/116-identity-completions-opt-in.html">ADR-116</a>,
           <a href="../adr/020-permission-based-authorization.html">ADR-020</a>). &quot;Locked&quot; maps onto the existing
-          <code>User.IsActive</code> flag (<code>UserAdministrationService.cs:55-59</code>), so it takes effect through the sign-in and
+          <code>User.IsActive</code> flag (<code>UserAdministrationService.cs</code>), so it takes effect through the sign-in and
           refresh gates in 1.2 and 1.3. The framework&#39;s <code>UserAdministrationServiceBase</code> makes it bite immediately:
-          it writes the soft-deleted user marker and revokes the sessions (<code>UserAdministrationServiceBase.cs:153-155</code>).
+          it writes the soft-deleted user marker and revokes the sessions (<code>UserAdministrationServiceBase.cs</code>).
           It also refuses, with 403, a lock, unlock or role change on the caller&#39;s own account or beyond the
-          permissions the caller holds (<code>UserAdministrationRules.cs:32-53</code>). If the marker cannot be written, the
+          permissions the caller holds (<code>UserAdministrationRules.cs</code>). If the marker cannot be written, the
           lock and the session revocation stand and the call answers 503
           (<code>UserAdministration.LockMarkerNotWritten</code>). Locking again succeeds without saving
           anything, and writes the marker and revokes the sessions once more, so the retry repairs it.</p>
@@ -1302,7 +1301,7 @@
           <h4 id="delete-category">Delete Category</h4>
           <p><strong>Entry Point:</strong> <code>DELETE /categories/{id}</code>, <code>catalog:categories:manage</code></p>
           <p>Soft delete (<code>IsDeleted=true</code>). Refused while products are assigned (<code>Category.HasProducts</code>) or child
-          categories hang beneath it (<code>Category.HasChildCategories</code>; <code>Category.cs:90-99</code>); the delete handler eager-loads both for the check.
+          categories hang beneath it (<code>Category.HasChildCategories</code>; <code>Category.cs</code>); the delete handler eager-loads both for the check.
           Raises <code>CategoryChanged</code> with the <code>Deleted</code> state and evicts the <code>catalog:categories</code> and
           <code>catalog:products</code> output-cache tags.</p>
           <h4 id="query-endpoints">Query Endpoints</h4>
@@ -1420,7 +1419,7 @@
           <tr>
           <td><code>GET /products/storefront</code></td>
           <td>AllowAnonymous</td>
-          <td>One page of the public shop: <code>search</code>, <code>categoryId</code>, <code>onSale</code>, <code>sort</code>, <code>pageNumber</code>, <code>pageSize</code> (default 12, capped at MaxPageSize); returns the paged products with category, variants and images plus the <code>X-Pagination</code> header (<code>ProductsController.cs:79-101</code>)</td>
+          <td>One page of the public shop: <code>search</code>, <code>categoryId</code>, <code>onSale</code>, <code>sort</code>, <code>pageNumber</code>, <code>pageSize</code> (default 12, capped at MaxPageSize); returns the paged products with category, variants and images plus the <code>X-Pagination</code> header (<code>ProductsController.cs</code>)</td>
           </tr>
           <tr>
           <td><code>GET /products/variant-lookup</code></td>
@@ -1435,7 +1434,7 @@
           <tr>
           <td><code>GET /products/export</code></td>
           <td><code>catalog:products:manage</code></td>
-          <td>CSV export (<code>ProductsController.cs:124-125</code>)</td>
+          <td>CSV export (<code>ProductsController.cs</code>)</td>
           </tr>
           </tbody></table></div>
           <p>The anonymous reads ride the <code>ProductsCache</code> output-cache policy, whose TTL is 60 seconds rather than
@@ -1445,14 +1444,14 @@
           <p><strong>Storefront page:</strong> <code>GetStorefrontProductsHandler</code> runs <code>StorefrontProductsSpecification</code>. The
           search matches the product name OR its description (a contains match, joined only when a term is
           given), the category and on-sale filters join only when asked for, and on-sale keeps a product with
-          at least one variant whose discount is in force now (<code>StorefrontProductsSpecification.cs:70-86</code>).
+          at least one variant whose discount is in force now (<code>StorefrontProductsSpecification.cs</code>).
           The six orderings are typed members of <code>StorefrontProductSort</code> rather than client-chosen column names
-          (<code>StorefrontProductSort.cs:13-32</code>): <code>NameAsc</code> (the default), <code>NameDesc</code>, <code>Newest</code>, <code>PriceAsc</code>,
+          (<code>StorefrontProductSort.cs</code>): <code>NameAsc</code> (the default), <code>NameDesc</code>, <code>Newest</code>, <code>PriceAsc</code>,
           <code>PriceDesc</code> and <code>TopRated</code>. The two price orderings sort by the lowest price any variant sells at
           right now, the effective price after a discount in force, restated as a translatable expression at
           the caller&#39;s clock, with a product that has no variants last in both directions; <code>TopRated</code> sorts
           by average rating and then review count; every ordering ends on name and id so a page boundary is
-          stable (<code>StorefrontProductsSpecification.cs:91-124</code>).</p>
+          stable (<code>StorefrontProductsSpecification.cs</code>).</p>
           <hr>
           <h3 id="23-product-variant-management">2.3 Product Variant Management</h3>
           <h4 id="add-product-variant">Add Product Variant</h4>
@@ -1474,7 +1473,7 @@
           (<code>GetProductById</code>); evicts the <code>catalog:products</code> and <code>catalog:categories</code> output-cache tags.</p>
           <p><strong>Cross-Module:</strong> SKU uniqueness checked via <code>IProductVariantService</code>, among variants that are not deleted. The <code>ProductVariantChanged</code>
           (<code>Added</code>) integration event goes out when the scheduled internal command runs, so consumers always
-          see the real variant id (<code>AddVariantHandler.cs:91-94</code>).</p>
+          see the real variant id (<code>AddVariantHandler.cs</code>).</p>
           <h4 id="change-variant-sku">Change Variant SKU</h4>
           <p><strong>Entry Point:</strong> <code>PUT /products/{id}/productvariants/{variantId}/sku</code>, <code>catalog:product-variants:manage</code>, mandatory <code>If-Match</code></p>
           <p>SKU uniqueness verified globally (excluding current variant). The body also carries the variant&#39;s row version, a second concurrency token beside the header. Raises the <code>ProductVariantChanged</code> integration event with the <code>Updated</code> state if changed.</p>
@@ -1701,7 +1700,7 @@ Catalog: OrderFulfilledHandler
           <li>Product variant doesn&#39;t exist -&gt; Validation error <code>ShoppingCart.InvalidProductVariant</code></li>
           <li>Quantity not positive -&gt; Validation error from the request validator (the domain invariant backs it up)</li>
           <li>The line would pass 10 units, counting what the cart already holds -&gt; Validation error
-          <code>ShoppingCartItem.Quantity.TooMany</code> (<code>AddItemCommandValidator.cs:37-50</code>, <code>CustomerOrderLimitsSettings.cs:23</code>)</li>
+          <code>ShoppingCartItem.Quantity.TooMany</code> (<code>AddItemCommandValidator.cs</code>, <code>CustomerOrderLimitsSettings.cs</code>)</li>
           <li>Cart checked out -&gt; auto-reactivated (all old items cleared)</li>
           <li>A concurrent add of the same variant, or a checkout that committed in between -&gt; one retry
           against a fresh read: the twin line&#39;s quantity grows, or the checked-out cart is reactivated; a
@@ -1709,13 +1708,13 @@ Catalog: OrderFulfilledHandler
           </ul>
           <h4 id="change-item-quantity">Change Item Quantity</h4>
           <p><strong>Entry Point:</strong> <code>PUT /shoppingcarts/{id}/shoppingcartitems/{variantId}/quantity</code></p>
-          <p>Validates cart is Active, item exists, quantity &gt; 0 and at most 10 (<code>ChangeItemQuantityCommandValidator.cs:28-36</code>). Raises <code>ShoppingCartItemChanged</code> with the <code>Updated</code> state, carrying the old and new quantity. Losing a race with a concurrent checkout is not retried here: it answers 409 (<code>ChangeItemQuantityHandler.cs:22-26</code>).</p>
+          <p>Validates cart is Active, item exists, quantity &gt; 0 and at most 10 (<code>ChangeItemQuantityCommandValidator.cs</code>). Raises <code>ShoppingCartItemChanged</code> with the <code>Updated</code> state, carrying the old and new quantity. Losing a race with a concurrent checkout is not retried here: it answers 409 (<code>ChangeItemQuantityHandler.cs</code>).</p>
           <h4 id="remove-item">Remove Item</h4>
           <p><strong>Entry Point:</strong> <code>DELETE /shoppingcarts/{id}/shoppingcartitems/{variantId}</code></p>
           <p>Validates cart is Active. Soft-deletes item. Raises <code>ShoppingCartItemChanged</code> with the <code>Deleted</code> state.</p>
           <h4 id="clear-cart">Clear Cart</h4>
           <p><strong>Entry Point:</strong> <code>PUT /shoppingcarts/{id}/clear</code></p>
-          <p>Validates cart is Active. Soft-deletes all items. Raises <code>ShoppingCartChanged</code> with the <code>Updated</code> state (<code>ShoppingCart.cs:129-143</code>).</p>
+          <p>Validates cart is Active. Soft-deletes all items. Raises <code>ShoppingCartChanged</code> with the <code>Updated</code> state (<code>ShoppingCart.cs</code>).</p>
           <h4 id="cart-query-endpoints">Cart Query Endpoints</h4>
           <div class="table-wrap"><table>
           <thead>
@@ -1766,8 +1765,8 @@ Catalog: OrderFulfilledHandler
           <code>OwnerOrAdminFilter</code>), <code>[Idempotent]</code>. The optional body is a
           <code>CheckoutDeliveryRequest</code> (shipping address, billing address, phone); an empty body <code>{}</code> still checks
           out, with no addresses and no shipping label, which is how the admin cart page checks a cart out on a
-          customer&#39;s behalf (<code>ShoppingCartsController.cs:264-281</code>). <code>CheckOutCommand</code> is <strong>deliberately NOT
-          <code>ITransactional</code></strong> (<code>CheckOutCommand.cs:12</code>): the handler opens its own transaction around the write
+          customer&#39;s behalf (<code>ShoppingCartsController.cs</code>). <code>CheckOutCommand</code> is <strong>deliberately NOT
+          <code>ITransactional</code></strong> (<code>CheckOutCommand.cs</code>): the handler opens its own transaction around the write
           phase only, so the cross-service reads never hold database locks.</p>
           <pre class="doc-pre" tabindex="0"><code class="">ShoppingCartsController.CheckOutAsync()
   -&gt; CheckOutCommandValidator (pipeline): delivery rules, at most 10 units per line, and at most
@@ -1817,9 +1816,9 @@ Catalog: OrderFulfilledHandler
           <li>Fetch current pricing from Catalog module, and reject variants that no longer exist; resolve the
           customer&#39;s display name (best effort: an unreachable Identity leaves it null)</li>
           <li>Quote the charges: shipping is a flat <code>Shipping:FlatRate</code> (5.99) waived once the merchandise
-          subtotal reaches <code>Shipping:FreeShippingThreshold</code> (50) (<code>ShippingSettings.cs:25</code>, <code>:29</code>); sales tax
+          subtotal reaches <code>Shipping:FreeShippingThreshold</code> (50) (<code>ShippingSettings.cs</code>); sales tax
           is calculated by Stripe Tax only when <code>Tax:Enabled</code> is on and a ship-to address is known, and is
-          zero otherwise (<code>TaxSettings.cs:18</code>, <code>OrderChargesCalculator.cs:59-81</code>)</li>
+          zero otherwise (<code>TaxSettings.cs</code>, <code>OrderChargesCalculator.cs</code>)</li>
           <li>Fail-fast inventory sufficiency check against the loaded snapshot</li>
           <li>Create Order aggregate with OrderLines. Each line freezes the effective price it is charged, the
           list price that price was struck from and the active promotion&#39;s label, so the order can say what
@@ -1828,25 +1827,25 @@ Catalog: OrderFulfilledHandler
           from the frozen pair on read and never stored
           (<a href="../adr/112-catalog-owned-effective-pricing.html">ADR-112</a>)</li>
           <li>Apply the quoted shipping and tax: <code>Order.Total = Subtotal + ShippingCost + TaxAmount</code>, the amount
-          the payment session asks for and a payment has to match (<code>Order.Checkout.cs:55-89</code>)</li>
+          the payment session asks for and a payment has to match (<code>Order.Checkout.cs</code>)</li>
           <li>Transition cart to CheckedOut status</li>
           <li>Commit the write phase in one explicit transaction: the order insert, the atomic inventory
           decrements, the cart transition, the shipping-label retry row and the payment-deadline row</li>
           <li>After the commit, request the shipping label; when that fails, the retry row issues it later
-          (<code>OrderPlacement.cs:63-68</code>)</li>
+          (<code>OrderPlacement.cs</code>)</li>
           </ol>
           <p><strong>Decision Points:</strong></p>
           <ul>
           <li>Cart empty -&gt; Validation error</li>
           <li>A cart line above 10 units -&gt; <code>ShoppingCartItem.Quantity.TooMany</code>; three open unpaid orders already
           -&gt; <code>Checkout.OpenOrders.TooMany</code> until one is paid, cancelled or expired
-          (<code>CheckOutCommandValidator.cs:42-54</code>, <code>CustomerOrderLimitsSettings.cs:23</code>, <code>:30</code>)</li>
+          (<code>CheckOutCommandValidator.cs</code>, <code>CustomerOrderLimitsSettings.cs</code>)</li>
           <li>Shipping address present but invalid -&gt; the Address invariant errors, before any pricing</li>
           <li>Product variant no longer exists in Catalog -&gt; <code>ProductVariant.NotFound</code>, naming the offending variant</li>
           <li>Bag changed between the quote and the order (the subtotals differ) -&gt; <code>Order.Charges.BagChanged</code>
-          Conflict, so the shopper reviews the bag (<code>OrderQuoteApplier.cs:25-31</code>)</li>
+          Conflict, so the shopper reviews the bag (<code>OrderQuoteApplier.cs</code>)</li>
           <li>Total below what the payment provider can charge (including a zero total) -&gt; refused before
-          anything is written (<code>OrderPlacement.cs:122</code>)</li>
+          anything is written (<code>OrderPlacement.cs</code>)</li>
           <li>Tax enabled and the tax calculation fails -&gt; the checkout stops rather than charging a guessed tax</li>
           <li>Insufficient inventory at snapshot time -&gt; Invariant error (fail-fast)</li>
           <li>Insufficient inventory at commit time -&gt; the conditional UPDATE matches no row, the transaction rolls back</li>
@@ -1854,7 +1853,7 @@ Catalog: OrderFulfilledHandler
           <li>Commit itself fails -&gt; surfaced as non-retriable <code>TransactionCommitAmbiguousException</code>
           (<a href="../adr/107-transaction-execution-contract.html">ADR-107</a>). The <code>[Idempotent]</code> filter stores only a
           2xx answer, so a client retry runs the checkout again: the caller has to check first whether the
-          order exists (<code>OrderPlacement.cs:23-28</code>)</li>
+          order exists (<code>OrderPlacement.cs</code>)</li>
           </ul>
           <p><strong>State Changes:</strong></p>
           <ul>
@@ -1862,7 +1861,7 @@ Catalog: OrderFulfilledHandler
           shipping and billing addresses, phone, <code>ShippingCost</code>, <code>TaxAmount</code>, <code>TaxCalculationId</code> and, when
           there is a ship-to, a <code>ShippingLabel</code></li>
           <li>Decrements <code>InventoryItem.AvailableQuantity</code> for each item</li>
-          <li><code>ShoppingCart.Status</code> -&gt; CheckedOut, with its items soft-deleted (<code>ShoppingCart.cs:103-123</code>)</li>
+          <li><code>ShoppingCart.Status</code> -&gt; CheckedOut, with its items soft-deleted (<code>ShoppingCart.cs</code>)</li>
           <li><code>Order.PaymentWindowStartedOn</code> stamped</li>
           <li>One <code>Sales.ExpireUnpaidOrder</code> internal-command row and, when there is a ship-to, one
           <code>Sales.CreateShippingLabel</code> row (3.3)</li>
@@ -1893,11 +1892,10 @@ Catalog: OrderFulfilledHandler
  MarkAsPaid (webhook, verify-payment, reconciliation sweep, a resumed checkout, or a manual payment
  that finds the Stripe session already paid) reaches Paid from PaymentInitiated only.</code></pre>
           <p>Each edge is the state class&#39;s <code>CanMark*</code> guard under <code>Sales.Domain/Orders/States/</code>
-          (<code>PaymentInitiatedState.cs:13-22</code>, <code>PaidState.cs:22</code>, <code>ShippedState.cs:26</code>).</p>
+          (<code>PaymentInitiatedState.cs</code>, <code>PaidState.cs</code>, <code>ShippedState.cs</code>).</p>
           <p><strong>Terminal States:</strong> Cancelled, Delivered</p>
           <p><strong>Payment holds:</strong> Ship, and Paid -&gt; Delivered, are refused while a dispute on the payment is open or
-          lost, or once the payment is fully refunded (<code>Order.Fulfilment.cs:41-43</code>, <code>:70-74</code>,
-          <code>OrderRules.cs:49-66</code>). Shipped -&gt; Delivered is never held, because it only records where the parcel is.</p>
+          lost, or once the payment is fully refunded (<code>Order.Fulfilment.cs</code>, <code>OrderRules.cs</code>). Shipped -&gt; Delivered is never held, because it only records where the parcel is.</p>
           <p>The Cancelled edges are taken by a customer or admin cancel, by the order&#39;s own payment deadline
           (<code>Sales.ExpireUnpaidOrder</code>, below) and by the reconciliation sweep; all three land in the same
           <code>OrderCancelled</code> compensation.</p>
@@ -1908,8 +1906,7 @@ Catalog: OrderFulfilledHandler
           appended LAST in <code>OrderStatus</code> even though it sits mid-lifecycle.</p>
           <h4 id="create-stripe-checkout-session">Create Stripe Checkout Session</h4>
           <p><strong>Entry Point:</strong> <code>POST /orders/{id}/checkout</code>, Authenticated (owner or admin, ownership validated in
-          the controller with a 404 for a non-owner and a 403 for a caller with no usable customer claim,
-          <code>OrdersController.cs:340-361</code>), <code>[Idempotent]</code>. A guest order reaches the same use case
+          the controller with a 404 for a non-owner and a 403 for a caller with no usable customer claim, <code>OrdersController.cs</code>), <code>[Idempotent]</code>. A guest order reaches the same use case
           through <code>POST /orders/guest/{id}/checkout</code> (3.5).</p>
           <pre class="doc-pre" tabindex="0"><code class="">OrdersController.CreateCheckoutSessionAsync()
   -&gt; CreateCheckoutSessionHandler   (CreateCheckoutSessionCommand: IHasTimeout, 45 s)
@@ -1940,17 +1937,16 @@ Catalog: OrderFulfilledHandler
           <p><strong>External Interaction:</strong> Stripe API: creates (or reads) the hosted checkout session. A
           PaymentInitiated order never re-runs <code>InitiatePayment</code>, because the webhook finds the order BY the
           stored session id and a second session would orphan the first one&#39;s confirmation
-          (<code>CreateCheckoutSessionHandler.cs:35-39</code>, <code>:108-114</code>, <code>:161</code>). The session&#39;s own expiry is counted from
-          its creation and clamped to 31 to 1440 minutes (<code>StripePaymentService.cs:122-126</code>).</p>
+          (<code>CreateCheckoutSessionHandler.cs</code>). The session&#39;s own expiry is counted from
+          its creation and clamped to 31 to 1440 minutes (<code>StripePaymentService.cs</code>).</p>
           <h4 id="stripe-payment-webhook">Stripe Payment Webhook</h4>
           <p><strong>Entry Point:</strong> <code>POST /payments/webhook</code>, AllowAnonymous, <code>[NonIdempotent]</code> (Stripe sends no
           <code>Idempotency-Key</code>; replay protection is the signature plus the order&#39;s own state),
           <code>[RequestSizeLimit(1_000_000)]</code>. <code>ProcessPaymentWebhookCommand</code> is
-          <strong>deliberately NOT <code>ITransactional</code></strong> (<code>ProcessPaymentWebhookCommand.cs:10</code>): each branch performs one
+          <strong>deliberately NOT <code>ITransactional</code></strong> (<code>ProcessPaymentWebhookCommand.cs</code>): each branch performs one
           atomic <code>SaveChangesAsync</code>, and the event handlers run post-commit with no transaction held. The Gateway
           exempts <code>/Payments</code> from its edge rate limiter; the Sales service meters it itself, 60 anonymous
-          requests per minute per client address as the service sees it (<code>RateLimiting:HubPathPrefixes</code> in the Sales <code>appsettings.json</code>,
-          <code>RateLimitingSettings.cs:98</code>).</p>
+          requests per minute per client address as the service sees it (<code>RateLimiting:HubPathPrefixes</code> in the Sales <code>appsettings.json</code>, <code>RateLimitingSettings.cs</code>).</p>
           <pre class="doc-pre" tabindex="0"><code class="">PaymentsController.HandleWebhookAsync()
   -&gt; read the raw body (signature verification needs the unmodified payload)
   -&gt; ProcessPaymentWebhookHandler
@@ -1982,20 +1978,17 @@ Catalog: OrderFulfilledHandler
       Other events: ignored (returns success)</code></pre>
           <p><strong>Idempotency:</strong> Already-transitioned orders return success without modification.</p>
           <p><strong>Controller behavior:</strong> Returns 400 only when the event was never ACCEPTED (no body, no signature
-          header, signature verification failed, no signing secret configured, or an unparseable payload;
-          <code>PaymentsController.cs:40-47</code>), logged at Critical so the misconfiguration surfaces before Stripe
-          disables the endpoint (at most one full line per error code per minute on each replica,
-          <code>WebhookRejectionLogGate.cs:30</code>). Every handled outcome past acceptance, including an unknown order, returns
+          header, signature verification failed, no signing secret configured, or an unparseable payload; <code>PaymentsController.cs</code>), logged at Critical so the misconfiguration surfaces before Stripe
+          disables the endpoint (at most one full line per error code per minute on each replica, <code>WebhookRejectionLogGate.cs</code>). Every handled outcome past acceptance, including an unknown order, returns
           200, because a retry would fail identically forever. A failed save still surfaces as an error status (409
-          for a database conflict), so Stripe redelivers, and two outcomes answer 503 for the same reason (<code>PaymentsController.cs:50-54</code>, <code>:139-144</code>):</p>
+          for a database conflict), so Stripe redelivers, and two outcomes answer 503 for the same reason (<code>PaymentsController.cs</code>):</p>
           <ul>
           <li><code>Order.PaymentEvent.SessionNotConfirmed</code>: the completed session could not be re-read from Stripe
-          (<code>ProcessPaymentWebhookHandler.cs:144-151</code>)</li>
+          (<code>ProcessPaymentWebhookHandler.cs</code>)</li>
           <li><code>Order.PaymentEvent.NotYetKnown</code>: a refund or dispute, less than an hour old, for a payment no order
-          carries yet (<code>ProcessPaymentWebhookHandler.cs:253-268</code>)</li>
+          carries yet (<code>ProcessPaymentWebhookHandler.cs</code>)</li>
           </ul>
-          <p><strong>Receipt email:</strong> <code>OrderPaidHandler</code> schedules <code>SendOrderPaidEmailInternalCommand</code> (ADR-114,
-          <code>OrderPaidHandler.cs:35-36</code>) rather than sending inline, so an SMTP outage retries instead of losing the
+          <p><strong>Receipt email:</strong> <code>OrderPaidHandler</code> schedules <code>SendOrderPaidEmailInternalCommand</code> (ADR-114, <code>OrderPaidHandler.cs</code>) rather than sending inline, so an SMTP outage retries instead of losing the
           receipt. The command handler re-reads the order and its lines and sends to the customer&#39;s Identity
           contact, or to the guest&#39;s <code>ContactEmail</code>. A discounted line prints a struck &quot;Was&quot; amount above the
           price charged with the label (HTML-encoded) beneath it, and the order gets a &quot;You saved&quot; total; each
@@ -2018,18 +2011,18 @@ Catalog: OrderFulfilledHandler
           <p>The order&#39;s status does not move. An open or lost dispute, and a full refund, hold the order from
           shipping and from being delivered straight from Paid; a won dispute releases the hold, a lost one keeps
           it. A partial refund holds nothing. Every method is idempotent, and a late &quot;opened&quot; event does not
-          reopen a closed dispute (<code>Order.Payment.cs:135-196</code>, <code>ProcessPaymentWebhookHandler.cs:198-268</code>). The
+          reopen a closed dispute (<code>Order.Payment.cs</code>, <code>ProcessPaymentWebhookHandler.cs</code>). The
           staff order grid and the order page show the dispute and refund as chips beside the status
           (<code>OrderPaymentHoldChips</code>; the guest order page does not), and the
           admin&#39;s ship and deliver buttons are disabled with the reason while a hold applies
-          (<code>OrderSummaryPanel.razor:175-209</code>).</p>
+          (<code>OrderSummaryPanel.razor</code>).</p>
           <h4 id="manual-admin-payment">Manual Admin Payment</h4>
           <p><strong>Entry Point:</strong> <code>PUT /orders/{id}/pay</code>, <code>sales:orders:manage</code>, mandatory <code>If-Match</code>, no body</p>
-          <p>Validates status allows manual payment (PendingPayment, PaymentInitiated, or PaymentFailed). A PaymentInitiated order&#39;s live Stripe session is retired first: if Stripe reports it already paid, the order is marked paid with the real payment intent, and if the session cannot be expired and Stripe does not report it paid or expired, the override is refused with <code>Order.Pay.SessionStillPayable</code> (<code>PayOrderHandler.cs:67-94</code>). Otherwise sets <code>StripePaymentIntentId = &quot;manual-admin-override&quot;</code>, status -&gt; Paid. Publishes <code>OrderPaid</code>. 204 on success, 412 on a stale token, 428 when the header is absent.</p>
+          <p>Validates status allows manual payment (PendingPayment, PaymentInitiated, or PaymentFailed). A PaymentInitiated order&#39;s live Stripe session is retired first: if Stripe reports it already paid, the order is marked paid with the real payment intent, and if the session cannot be expired and Stripe does not report it paid or expired, the override is refused with <code>Order.Pay.SessionStillPayable</code> (<code>PayOrderHandler.cs</code>). Otherwise sets <code>StripePaymentIntentId = &quot;manual-admin-override&quot;</code>, status -&gt; Paid. Publishes <code>OrderPaid</code>. 204 on success, 412 on a stale token, 428 when the header is absent.</p>
           <h4 id="verify-payment-webhook-backstop">Verify Payment (webhook backstop)</h4>
           <p><strong>Entry Point:</strong> <code>PUT /orders/{id}/verify-payment</code>, owner or Admin (ownership validated in the
           controller). <code>VerifyPaymentCommand</code> is <code>IFeatureGated</code> on <code>Sales.PaymentVerification</code>
-          (<code>SalesFeatures.cs:23</code>), a permanent kill switch over the live Stripe call, and <code>IHasTimeout</code> with a
+          (<code>SalesFeatures.cs</code>), a permanent kill switch over the live Stripe call, and <code>IHasTimeout</code> with a
           20-second budget.</p>
           <p>Polls Stripe directly for the order&#39;s checkout session instead of waiting on a webhook, for the case
           where webhook delivery failed or is delayed. If Stripe reports the session paid for exactly the order
@@ -2047,7 +2040,7 @@ Catalog: OrderFulfilledHandler
      (paid, cancelled, or PaymentInitiated, which the reconciliation sweep below resolves)
      -&gt; success (Debug log, nothing to do)
   -&gt; re-derive the due instant from Order.PaymentWindowStartedOn (not from the schedule time),
-     so an older deadline left behind by a re-arm runs as a no-op (Order.Cancellation.cs:94-113)
+     so an older deadline left behind by a re-arm runs as a no-op (Order.Cancellation.cs)
   -&gt; still unpaid and past the window -&gt; order.MarkAsCancelled(PaymentExpired) -&gt; raises OrderCancelled
        -&gt; OrderCancelledSagaHandler returns the stock checkout committed
        -&gt; OrderCancelledHandler schedules the &quot;your unpaid order expired&quot; email
@@ -2058,16 +2051,16 @@ Catalog: OrderFulfilledHandler
           written. Every 10 minutes, in batches of 50 and under a distributed lock, it reconciles
           <code>PaymentInitiated</code> orders against Stripe (paid -&gt; <code>MarkAsPaid</code>, expired -&gt; <code>MarkAsPaymentFailed</code>) and
           expires stranded <code>PendingPayment</code> and <code>PaymentFailed</code> orders with the same <code>PaymentExpired</code> reason
-          (<code>PaymentReconciliationService.cs:317</code>). It also cancels any order still unpaid past
+          (<code>PaymentReconciliationService.cs</code>). It also cancels any order still unpaid past
           <code>UnpaidOrderExpiry:MaxHoldMinutes</code> (240): a <code>PaymentInitiated</code> one has its Stripe session retired
           first; it is marked paid instead when that session turns out paid, and left for a later cycle while the
           payment is settling
-          (<code>PaymentReconciliationService.cs:371-381</code>, <code>:456-467</code>).</p>
+          (<code>PaymentReconciliationService.cs</code>).</p>
           <p><strong>Payment-failed path:</strong> <code>OrderPaymentFailedSagaHandler</code> schedules
           <code>SendOrderPaymentFailedEmailInternalCommand</code> (the &quot;you can retry&quot; notice) and re-arms the deadline
           from now, so a failed payment hands the customer the whole retry window again
-          (<code>OrderPaymentFailedSagaHandler.cs:35</code>, <code>:87-90</code>). The email is skipped when the order has left
-          <code>PaymentFailed</code> by the time it runs (<code>SendOrderPaymentFailedEmailInternalCommandHandler.cs:50-54</code>).</p>
+          (<code>OrderPaymentFailedSagaHandler.cs</code>). The email is skipped when the order has left
+          <code>PaymentFailed</code> by the time it runs (<code>SendOrderPaymentFailedEmailInternalCommandHandler.cs</code>).</p>
           <h4 id="ship-order">Ship Order</h4>
           <p><strong>Entry Point:</strong> <code>PUT /orders/{id}/ship</code>, <code>sales:orders:manage</code>, mandatory <code>If-Match</code></p>
           <p>The three fulfilment transitions (ship, shipment, deliver) live on <code>OrderFulfillmentController</code>,
@@ -2103,7 +2096,7 @@ Catalog: OrderFulfilledHandler
           <p><strong>Entry Point:</strong> <code>PUT /orders/{id}/shipment</code>, <code>sales:orders:manage</code>, mandatory <code>If-Match</code></p>
           <p>Same request body as <code>ship</code>, because the shipment is a value object and a correction replaces it whole
           rather than patching a field, except the original ship date, which is kept
-          (<code>UpdateShipmentHandler.cs:40</code>). Allowed from Shipped only; the status does not move, and <code>OrderShipped</code>
+          (<code>UpdateShipmentHandler.cs</code>). Allowed from Shipped only; the status does not move, and <code>OrderShipped</code>
           is raised again on purpose so a customer who was told the wrong tracking number gets the right one
           (the notification is a re-send, not a duplicate). Kept as a separate endpoint from <code>ship</code> deliberately:
           <code>ship</code> must refuse an already-shipped order and this one must refuse an order that never shipped, so
@@ -2115,14 +2108,14 @@ Catalog: OrderFulfilledHandler
           <code>OrderFulfilled</code> integration event carrying the delivered line snapshot, which Catalog turns into the
           verified-purchase entitlements behind product reviews (Section 2.5). A guest order raises
           <code>OrderDelivered</code> only, since it has no account to hold an entitlement
-          (<code>Order.Fulfilment.cs:33-56</code>); its <code>OrderFulfilled</code> is raised if it is later claimed (3.5). The snapshot travels on the event because the
+          (<code>Order.Fulfilment.cs</code>); its <code>OrderFulfilled</code> is raised if it is later claimed (3.5). The snapshot travels on the event because the
           consumer lives in another service and cannot query back (<a href="../adr/006-database-per-service.html">ADR-006</a>),
           which is also why callers load <code>OrderLines</code> with the aggregate.</p>
           <p><strong>Delivery email:</strong> <code>OrderDeliveredHandler</code> schedules <code>SendOrderDeliveredEmailInternalCommand</code>
           (ADR-114, order id only) after the commit; a scheduling failure is logged, not thrown, because the
-          order is already Delivered (<code>OrderDeliveredHandler.cs:25-43</code>). The handler tells the order&#39;s
+          order is already Delivered (<code>OrderDeliveredHandler.cs</code>). The handler tells the order&#39;s
           recipient (the customer through <code>ICustomerService</code>, or a guest&#39;s <code>ContactEmail</code>, <code>OrderRecipient</code>)
-          that the order arrived (<code>SendOrderDeliveredEmailInternalCommandHandler.cs:43-58</code>).</p>
+          that the order arrived (<code>SendOrderDeliveredEmailInternalCommandHandler.cs</code>).</p>
           <p>The admin order grid searches tracking numbers: the filter name <code>ShipmentTrackingNumber</code> maps to the
           scalar column the owned shipment flattens onto, so it is one server-side CONTAINS rather than a client
           scan.</p>
@@ -2155,12 +2148,11 @@ Catalog: OrderFulfilledHandler
       -&gt; Requested: &quot;Order Cancelled&quot;; PaymentExpired: &quot;Your unpaid order expired&quot;</code></pre>
           <p><strong>Cancellation email:</strong> every cancellation path raises the same <code>OrderCancelled</code>, which carries an
           <code>OrderCancellationReason</code>: <code>Requested</code> for a customer, guest or admin cancel, <code>PaymentExpired</code> for
-          the payment deadline and the reconciliation sweep (<code>OrderCancellationReason.cs:13-23</code>,
-          <code>Order.Cancellation.cs:25-36</code>). The reason rides the event and the internal command row only; no column stores it.
+          the payment deadline and the reconciliation sweep (<code>OrderCancellationReason.cs</code>, <code>Order.Cancellation.cs</code>). The reason rides the event and the internal command row only; no column stores it.
           <code>OrderCancelledHandler</code> schedules the notice beside the inventory saga, neither depending on the
-          other (<code>OrderCancelledHandler.cs:24-50</code>), and the send picks the wording from the reason, so an
+          other (<code>OrderCancelledHandler.cs</code>), and the send picks the wording from the reason, so an
           order the shopper never cancelled is described as an expired unpaid order whose items were released
-          (<code>SendOrderCancelledEmailInternalCommandHandler.cs:54-78</code>).</p>
+          (<code>SendOrderCancelledEmailInternalCommandHandler.cs</code>).</p>
           <p><strong>Inventory Impact:</strong> All reserved inventory is restored on cancellation, by a <strong>compensating handler
           that runs after</strong> the cancellation transaction, not inside it (<a href="../adr/054-saga-compensation-and-reconciliation.html">ADR-054</a>).
           <code>Order.InventoryRestored</code> is the idempotency marker, committed in the same transaction as the
@@ -2186,8 +2178,8 @@ Catalog: OrderFulfilledHandler
           </thead>
           <tbody><tr>
           <td><code>Sales.CreateShippingLabel</code></td>
-          <td>Checkout and guest checkout, due 5 minutes later (<code>PlacedOrderFinalizer.cs:48</code>)</td>
-          <td>Issues the label when the attempt right after the commit did not; nothing to do when the order has a label, has no ship-to or is cancelled. A provider failure fails the row, which is retried (<code>ShippingLabelIssuer.cs:29-47</code>)</td>
+          <td>Checkout and guest checkout, due 5 minutes later (<code>PlacedOrderFinalizer.cs</code>)</td>
+          <td>Issues the label when the attempt right after the commit did not; nothing to do when the order has a label, has no ship-to or is cancelled. A provider failure fails the row, which is retried (<code>ShippingLabelIssuer.cs</code>)</td>
           </tr>
           <tr>
           <td><code>Sales.ExpireUnpaidOrder</code></td>
@@ -2226,14 +2218,14 @@ Catalog: OrderFulfilledHandler
           </tr>
           </tbody></table></div>
           <p>Every order email goes to the address <code>OrderRecipient</code> resolves: the customer&#39;s through
-          <code>ICustomerService</code>, or a guest order&#39;s <code>ContactEmail</code> (<code>OrderRecipient.cs:23-40</code>).</p>
+          <code>ICustomerService</code>, or a guest order&#39;s <code>ContactEmail</code> (<code>OrderRecipient.cs</code>).</p>
           <h4 id="read-sales-audit-history">Read Sales Audit History</h4>
           <p><strong>Entry Point:</strong> <code>GET /admin/sales/audithistory/{entity}/{key}</code>, <code>audit:view</code></p>
           <p>Returns one page of the recorded field changes of one <code>Order</code>, <code>ShoppingCart</code> or <code>InventoryItem</code>,
           newest first by default; any other entity name is refused (<code>AuditHistoryController.cs</code>). Each change is
           recorded in the same transaction as the write it describes and kept for 90 days
           (<code>AuditTrail:RetentionDays</code> in the Sales <code>appsettings.json</code>). The order page shows it to a viewer who
-          holds the permission (<code>OrderDetail.razor:118-126</code>).</p>
+          holds the permission (<code>OrderDetail.razor</code>).</p>
           <h4 id="order-query-endpoints">Order Query Endpoints</h4>
           <div class="table-wrap"><table>
           <thead>
@@ -2288,7 +2280,7 @@ Catalog: OrderFulfilledHandler
           <td>Create</td>
           <td><code>POST /inventoryitems</code></td>
           <td><code>sales:inventory:manage</code>, <code>[Idempotent]</code></td>
-          <td>Starts a variant&#39;s stock record, 201. 409 <code>Inventory.AlreadyExists</code> when a live record exists, a soft-deleted one is restored with the given quantity, 400 for a variant Catalog does not know (<code>CreateInventoryItemHandler.cs:57-115</code>)</td>
+          <td>Starts a variant&#39;s stock record, 201. 409 <code>Inventory.AlreadyExists</code> when a live record exists, a soft-deleted one is restored with the given quantity, 400 for a variant Catalog does not know (<code>CreateInventoryItemHandler.cs</code>)</td>
           </tr>
           <tr>
           <td>Increase</td>
@@ -2312,7 +2304,7 @@ Catalog: OrderFulfilledHandler
           <td>Bulk set</td>
           <td><code>PUT /inventoryitems/bulk-setinventory</code></td>
           <td><code>sales:inventory:manage</code></td>
-          <td>Sets up to 500 existing records in one save. Each entry carries its own <code>rowVersion</code> (400 when missing), a repeated variant id is also 400, a variant with no live record answers 404, and one stale entry fails the whole batch with 409; returns a <code>BulkSetInventoryResultDTO</code> with the number updated (<code>BulkSetInventoryHandler.cs:38-120</code>, <code>BulkSetInventoryRequestValidator.cs:22-49</code>)</td>
+          <td>Sets up to 500 existing records in one save. Each entry carries its own <code>rowVersion</code> (400 when missing), a repeated variant id is also 400, a variant with no live record answers 404, and one stale entry fails the whole batch with 409; returns a <code>BulkSetInventoryResultDTO</code> with the number updated (<code>BulkSetInventoryHandler.cs</code>, <code>BulkSetInventoryRequestValidator.cs</code>)</td>
           </tr>
           <tr>
           <td>List</td>
@@ -2347,10 +2339,10 @@ Catalog: OrderFulfilledHandler
           </tbody></table></div>
           <p>All mutation operations validate that the product variant exists through <code>IProductVariantService</code>
           (<code>ExistsAsync</code> per item, <code>GetExistingIdsAsync</code> for the bulk set). <code>IncreaseInventory</code> and
-          <code>DecreaseInventory</code> both route through <code>SetInventory</code> (<code>InventoryItem.cs:167</code>, <code>:179</code>, <code>:192</code>). A
+          <code>DecreaseInventory</code> both route through <code>SetInventory</code> (<code>InventoryItem.cs</code>). A
           quantity change raises no domain event: <code>InventoryItemChanged</code> marks only that a record was created,
-          deleted or restored (<code>InventoryItemChanged.cs:6-10</code>). A new variant needs no manual step: Sales creates its
-          zero-stock record when <code>ProductVariantChanged</code> arrives (<code>ProductVariantChangedHandler.cs:94</code>).</p>
+          deleted or restored (<code>InventoryItemChanged.cs</code>). A new variant needs no manual step: Sales creates its
+          zero-stock record when <code>ProductVariantChanged</code> arrives (<code>ProductVariantChangedHandler.cs</code>).</p>
           <p>The whole controller is <code>[HasPermission(SalesPermissions.InventoryManage)]</code>; there is no anonymous
           inventory read.</p>
           <hr>
@@ -2360,7 +2352,7 @@ Catalog: OrderFulfilledHandler
           access token is the guest&#39;s only credential for it. Every action but the claim and the erasure is anonymous; the token
           travels in the <code>GuestOrderHeaders.AccessToken</code> request header, and every refusal (wrong token, a
           customer&#39;s order, an order already claimed, an order that does not exist) answers the same NotFound,
-          so the endpoints cannot be used to learn which order numbers exist (<code>GetGuestOrderHandler.cs:32</code>).</p>
+          so the endpoints cannot be used to learn which order numbers exist (<code>GetGuestOrderHandler.cs</code>).</p>
           <div class="table-wrap"><table>
           <thead>
           <tr>
@@ -2398,19 +2390,19 @@ Catalog: OrderFulfilledHandler
           <td>Cancel guest order</td>
           <td><code>POST /orders/guest/{id}/cancel</code></td>
           <td>AllowAnonymous + access token, mandatory <code>If-Match</code>, <code>[NonIdempotent]</code></td>
-          <td><code>GuestCancelOrderCommand</code> checks the token, then applies the same rules as a customer&#39;s cancel (<code>OrderCancellation</code>, 3.3); 204, and every refusal (a stale token and a status that can no longer be cancelled included) answers 404, except a race lost at the save, which is 412. A missing <code>If-Match</code> is 428 and a malformed one 400 (<code>GuestOrdersController.cs:172-198</code>)</td>
+          <td><code>GuestCancelOrderCommand</code> checks the token, then applies the same rules as a customer&#39;s cancel (<code>OrderCancellation</code>, 3.3); 204, and every refusal (a stale token and a status that can no longer be cancelled included) answers 404, except a race lost at the save, which is 412. A missing <code>If-Match</code> is 428 and a malformed one 400 (<code>GuestOrdersController.cs</code>)</td>
           </tr>
           <tr>
           <td>Request a new link</td>
           <td><code>POST /orders/guest/lookup</code></td>
           <td>AllowAnonymous, <code>[Idempotent]</code>, <code>auth-ip</code> rate limit</td>
-          <td>Order number and checkout email; 202 with no body whether or not an order matched, 400 only for malformed input (<code>GuestOrdersController.cs:210-228</code>)</td>
+          <td>Order number and checkout email; 202 with no body whether or not an order matched, 400 only for malformed input (<code>GuestOrdersController.cs</code>)</td>
           </tr>
           <tr>
           <td>Erase guest orders</td>
           <td><code>POST /orders/guest/anonymize</code></td>
           <td><code>users:manage</code>, <code>[NonIdempotent]</code></td>
-          <td>Clears the name, contact email, phone and both addresses of every unclaimed guest order placed with one email, and returns the number cleared (<code>GuestOrderErasureController.cs:40-57</code>)</td>
+          <td>Clears the name, contact email, phone and both addresses of every unclaimed guest order placed with one email, and returns the number cleared (<code>GuestOrderErasureController.cs</code>)</td>
           </tr>
           </tbody></table></div>
           <p><strong>Place guest order:</strong></p>
@@ -2437,26 +2429,25 @@ Catalog: OrderFulfilledHandler
     -&gt; Return order + token</code></pre>
           <p>The lines come from the shopper&#39;s device cart (<code>GuestCheckoutRequest.Lines</code>), not from a server cart.
           The plaintext token exists only in the first checkout response and in the order-received email (an
-          <code>[Idempotent]</code> replay of the request carries no token, <code>GuestCheckoutCreatedResult.cs:32-43</code>): the order
-          stores <code>GuestAccessTokenHash</code>, an upper-hex SHA-256 compared in constant time (<code>Order.GuestAccess.cs:26-41</code>), so
+          <code>[Idempotent]</code> replay of the request carries no token, <code>GuestCheckoutCreatedResult.cs</code>): the order
+          stores <code>GuestAccessTokenHash</code>, an upper-hex SHA-256 compared in constant time (<code>Order.GuestAccess.cs</code>), so
           a database read cannot open anyone&#39;s order. That is also why the email is sent inline rather than as
-          an internal command, whose row would put the plaintext back at rest (<code>GuestOrderPlacedNotifier.cs:18-22</code>).
+          an internal command, whose row would put the plaintext back at rest (<code>GuestOrderPlacedNotifier.cs</code>).
           The token sits in the URL FRAGMENT, which the browser never sends to a server, so it stays out of
           request logs and Referer headers.</p>
-          <p><strong>Limits:</strong> the validator&#39;s caps are <code>GuestCheckOutCommandValidator.cs:33</code> and <code>:68-92</code>, with the open-order
-          limit in <code>CheckoutRedirectSettings.cs:45</code>. At most 3 guest emails an hour (order-received and new-link
-          together) go to one address (<code>CheckoutRedirectSettings.cs:53</code>); past that the order is still placed, and
+          <p><strong>Limits:</strong> the validator&#39;s caps are <code>GuestCheckOutCommandValidator.cs</code>, with the open-order
+          limit in <code>CheckoutRedirectSettings.cs</code>. At most 3 guest emails an hour (order-received and new-link
+          together) go to one address (<code>CheckoutRedirectSettings.cs</code>); past that the order is still placed, and
           the email is skipped. The limit is not enforced while its counter store is unavailable.</p>
           <p><strong>Claim:</strong> <code>ClaimGuestOrderHandler</code> checks the token against the stored hash and the account&#39;s email
-          against the order&#39;s contact email (<code>ClaimGuestOrderHandler.cs:39-43</code>), then
+          against the order&#39;s contact email (<code>ClaimGuestOrderHandler.cs</code>), then
           <code>Order.ClaimForCustomer(customerId)</code> sets <code>CustomerId</code>, clears <code>GuestAccessTokenHash</code> (the account,
           not the link, is the credential from then on) and raises <code>OrderChanged</code> (<code>Updated</code>). Claiming an order
           that was already delivered also raises <code>OrderFulfilled</code>, so its review entitlements are written then
-          (<code>Order.GuestAccess.cs:105-125</code>). The guest order page offers the claim to a signed-in shopper, and
+          (<code>Order.GuestAccess.cs</code>). The guest order page offers the claim to a signed-in shopper, and
           right after registering from the order&#39;s own details.</p>
           <p><strong>Cancel:</strong> the guest order page offers Cancel while the order is unpaid (PendingPayment,
-          PaymentInitiated or PaymentFailed) and no successful Stripe return is being confirmed, after a confirmation (<code>GuestOrderDetail.razor.cs:72-76</code>,
-          <code>GuestOrderDetail.Lifecycle.razor.cs:156-198</code>). The handler loads the order, checks the token, then
+          PaymentInitiated or PaymentFailed) and no successful Stripe return is being confirmed, after a confirmation (<code>GuestOrderDetail.razor.cs</code>, <code>GuestOrderDetail.Lifecycle.razor.cs</code>). The handler loads the order, checks the token, then
           applies the customer&#39;s cancel rules: the live Stripe session is retired, the
           cancellation saga returns the stock, and the cancellation email goes to <code>ContactEmail</code> (3.3).</p>
           <p><strong>Request a new link (find my order):</strong></p>
@@ -2476,27 +2467,26 @@ Catalog: OrderFulfilledHandler
     -&gt; THEN SaveChangesAsync: only after a successful send is the new hash saved</code></pre>
           <p>The handler answers the same success whatever it found, so the endpoint cannot be used to learn which
           orders exist or who placed them, and the link only ever goes to the address already on the order
-          (<code>RequestGuestOrderLinkHandler.cs:17-22</code>, <code>:38-64</code>). The internal command carries the order id only:
+          (<code>RequestGuestOrderLinkHandler.cs</code>). The internal command carries the order id only:
           the token is minted inside the handler, so no row ever holds a plaintext token. The send runs before
           the save, so a transport fault fails the row with nothing saved and the link the guest already holds
           keeps working; a save conflict after the send fails the row too, and the retry mints and sends a
-          fresh token (<code>SendGuestOrderLinkInternalCommandHandler.cs:19-32</code>, <code>:67-98</code>). Saving the new hash
-          retires every earlier link (<code>Order.GuestAccess.cs:66-86</code>). Both guest emails build the link the same way
-          (<code>GuestOrderLinks.cs:19-37</code>).</p>
+          fresh token (<code>SendGuestOrderLinkInternalCommandHandler.cs</code>). Saving the new hash
+          retires every earlier link (<code>Order.GuestAccess.cs</code>). Both guest emails build the link the same way
+          (<code>GuestOrderLinks.cs</code>).</p>
           <p><strong>Erase guest orders:</strong> <code>AnonymizeGuestOrdersHandler</code> answers an erasure request for someone who bought
           without an account. It finds every unclaimed guest order with the email, soft-deleted ones included, and
           clears the personal fields; the order, its lines and its totals stay. A repeat finds nothing left and
-          returns zero (<code>AnonymizeGuestOrdersHandler.cs:35-63</code>). No page calls it: an operator uses the API.</p>
+          returns zero (<code>AnonymizeGuestOrdersHandler.cs</code>). No page calls it: an operator uses the API.</p>
           <p><strong>The device bag through guest checkout:</strong> placing a guest order does not empty the browser bag.
-          Checkout remembers the order id and the lines it was placed with (<code>Checkout.razor.cs:315-318</code>,
-          <code>GuestCartStore.cs:104-111</code>); once the guest order page sees the order paid, or the Stripe success
+          Checkout remembers the order id and the lines it was placed with (<code>Checkout.razor.cs</code>, <code>GuestCartStore.cs</code>); once the guest order page sees the order paid, or the Stripe success
           return lands on an order that is neither Cancelled nor PaymentFailed, exactly those quantities are
           subtracted from the bag, clamped at zero, so anything added since survives
-          (<code>GuestOrderDetail.Lifecycle.razor.cs:129-149</code>, <code>GuestCartStore.cs:128-150</code>). A shopper who abandons
+          (<code>GuestOrderDetail.Lifecycle.razor.cs</code>, <code>GuestCartStore.cs</code>). A shopper who abandons
           the Stripe page comes back to the bag they left. The sign-in merge settles the same memory first
-          (4.1, <code>CartStateService.cs:644-675</code>).</p>
+          (4.1, <code>CartStateService.cs</code>).</p>
           <p><strong>Downstream differences for a guest order:</strong> the payment, shipping, payment-failed, delivered and
-          cancelled emails go to <code>ContactEmail</code> (<code>OrderRecipient.cs:23-40</code>), the payment confirmation points the
+          cancelled emails go to <code>ContactEmail</code> (<code>OrderRecipient.cs</code>), the payment confirmation points the
           guest at the earlier order-received email rather than repeating the link, and delivery raises no
           <code>OrderFulfilled</code>, so a guest purchase earns no review entitlement until the order is claimed, before or
           after delivery.</p>
@@ -2514,22 +2504,21 @@ Catalog: OrderFulfilledHandler
           <tbody><tr>
           <td>Quote a bag</td>
           <td><code>POST /orders/quote</code></td>
-          <td>AllowAnonymous, <code>[NonIdempotent]</code>, <code>quote-ip</code> rate limit (120 a minute per client address as the service sees it, <code>QuoteRateLimiting.cs:30-36</code>)</td>
+          <td>AllowAnonymous, <code>[NonIdempotent]</code>, <code>quote-ip</code> rate limit (120 a minute per client address as the service sees it, <code>QuoteRateLimiting.cs</code>)</td>
           <td>Up to 50 lines plus an optional ship-to; returns <code>OrderQuoteDTO</code> (subtotal, shipping, tax or null, total, free-shipping threshold, amount to free shipping). Writes and reserves nothing</td>
           </tr>
           <tr>
           <td>Best sellers</td>
           <td><code>GET /orders/best-sellers?count=8</code></td>
           <td>AllowAnonymous, the same <code>quote-ip</code> limit</td>
-          <td>Variant ids and unit counts only, most units first; <code>count</code> 1 to 24; output-cached for 5 minutes (<code>BestSellersController.cs:38-42</code>)</td>
+          <td>Variant ids and unit counts only, most units first; <code>count</code> 1 to 24; output-cached for 5 minutes (<code>BestSellersController.cs</code>)</td>
           </tr>
           </tbody></table></div>
           <p><code>GetOrderQuoteHandler</code> prices the bag through the same <code>CheckOutPreflight</code> and
           <code>OrderChargesCalculator</code> checkout uses, so the figures the cart drawer and checkout page show are the
           ones charged; tax is asked for only when an address comes with the request, because each calculation
           is a call to the tax provider. <code>GetBestSellingVariantsHandler</code> counts units on orders that were
-          actually paid for (Paid, Shipped or Delivered) in the last 90 days (<code>GetBestSellingVariantsHandler.cs:23</code>,
-          <code>:38-41</code>); the storefront home page resolves the variants to products through the catalog.</p>
+          actually paid for (Paid, Shipped or Delivered) in the last 90 days (<code>GetBestSellingVariantsHandler.cs</code>); the storefront home page resolves the variants to products through the catalog.</p>
           <hr>
           <h2 id="4-ui-workflows">4. UI Workflows</h2>
           <h3 id="41-customer-shopping-experience-ui-side">4.1 Customer Shopping Experience (UI-Side)</h3>
@@ -2544,15 +2533,13 @@ Catalog: OrderFulfilledHandler
           row fed by <code>GET /orders/best-sellers</code> (3.6), the gifts feature and the shopping perks. Tiles resolve
           to real catalog categories by name, and a category that does not exist yet or has no products
           hides its tile. The Special Offers banner opens <code>/catalog?sale=true</code> and renders only while the
-          storefront query with <code>onSale</code> returns at least one product (<code>StoreHome.razor:63-69</code>,
-          <code>StoreHome.razor.cs:93-102</code>)</li>
+          storefront query with <code>onSale</code> returns at least one product (<code>StoreHome.razor</code>, <code>StoreHome.razor.cs</code>)</li>
           <li>Info pages <code>/shipping</code>, <code>/returns</code>, <code>/contact</code>, <code>/privacy</code>, <code>/terms</code> (one <code>StoreInfo</code> page) and
           <code>/about</code>, written as the store&#39;s live copy; the contact page&#39;s support email line renders only when
-          the support email setting is set (<code>StoreInfo.razor:26-29</code>)</li>
+          the support email setting is set (<code>StoreInfo.razor</code>)</li>
           <li>The Store footer on every page links the shop, find my order (<code>/orders/find</code>) and the five
-          information pages (<code>StoreFooterLinks.razor:13-19</code>)</li>
-          <li>The shop search sits in the app bar for every visitor (a public app bar component,
-          <code>CatalogUIModule.cs:32</code>) and sends the term to <code>/catalog?q=</code></li>
+          information pages (<code>StoreFooterLinks.razor</code>)</li>
+          <li>The shop search sits in the app bar for every visitor (a public app bar component, <code>CatalogUIModule.cs</code>) and sends the term to <code>/catalog?q=</code></li>
           </ul>
           <h4 id="cart-drawer-sole-cart-interface">Cart Drawer (Sole Cart Interface)</h4>
           <p>The CartDrawer is the only cart UI: there is no dedicated cart page. It is a 380px right-side temporary drawer accessible from any page via the bag icon in the top app bar.</p>
@@ -2561,8 +2548,8 @@ Catalog: OrderFulfilledHandler
           <li>View cart items with photo, product name, variant (size), unit price and line total</li>
           <li>Quantity +/- controls per item (when cart is Active)</li>
           <li>Remove individual items (when cart is Active) at once, with an Undo in the toast that puts the
-          same variant back at the same quantity (<code>CartDrawer.razor.cs:173-239</code>)</li>
-          <li>Clear all items, after a confirmation (<code>CartDrawer.razor.cs:241-254</code>)</li>
+          same variant back at the same quantity (<code>CartDrawer.razor.cs</code>)</li>
+          <li>Clear all items, after a confirmation (<code>CartDrawer.razor.cs</code>)</li>
           <li>Subtotal plus a free-shipping line (&quot;X away from free shipping&quot; or &quot;You get free shipping&quot;) from the
           server quote (<code>POST /orders/quote</code>)</li>
           <li>Checkout &amp; Pay, which navigates to <code>/checkout</code></li>
@@ -2582,14 +2569,14 @@ Catalog: OrderFulfilledHandler
           placed as is settled first: its lines are subtracted when the order is paid, shipped or delivered,
           or can no longer be read (claimed into an account, or its link replaced); the order is forgotten and
           the bag kept whole when it was cancelled; and both stay while it is unpaid
-          (<code>CartStateService.cs:583-675</code>). The bag icon (<code>CartButton</code>) is a public app bar component, so the
-          same button serves a signed-out shopper and a customer (<code>SalesUIModule.cs:37</code>).</p>
+          (<code>CartStateService.cs</code>). The bag icon (<code>CartButton</code>) is a public app bar component, so the
+          same button serves a signed-out shopper and a customer (<code>SalesUIModule.cs</code>).</p>
           <h4 id="checkout-page">Checkout Page</h4>
           <ul>
           <li><code>/checkout</code>: every shopper confirms the ship-to address (US-only: state list, ZIP or ZIP+4; the
           form stores &quot;United States&quot; unless the saved profile address carries another country text) plus an optional phone. No billing address is asked for: the order
           bills to where it ships, and the card&#39;s billing details are taken on Stripe&#39;s page
-          (<code>Checkout.razor.cs:217-222</code>); the summary shows the quote, with sales tax once the address is complete</li>
+          (<code>Checkout.razor.cs</code>); the summary shows the quote, with sales tax once the address is complete</li>
           <li>A signed-in customer&#39;s saved profile address pre-fills the form; the cart becomes the order through
           <code>PUT /shoppingcarts/{id}/checkout</code>, then the Stripe session opens</li>
           <li>A signed-out shopper can sign in (returning to <code>/checkout</code>), or continue as a guest
@@ -2606,16 +2593,16 @@ Catalog: OrderFulfilledHandler
           </ul>
           <h4 id="catalog-browse--product-detail">Catalog Browse &amp; Product Detail</h4>
           <ul>
-          <li><code>/catalog</code>, Product grid on <code>GET /products/storefront</code> (2.2) with a search over name and description (<code>?q=</code>), a category filter (<code>?category=</code>), an On sale toggle (<code>?sale=true</code>), and six sorts (name A to Z and Z to A, newest, price low to high and high to low by the lowest effective variant price, top rated; <code>?sort=</code>), all kept in the URL; a filtered search with no result offers Clear filters and up to four best sellers (<code>CatalogBrowse.Filters.razor.cs:18</code>, <code>:76-85</code>, <code>:110-134</code>); quick &quot;Add to Cart&quot; per variant (a single-variant product adds directly, a multi-variant product opens a variant menu; shown to signed-out shoppers too), and a star rating with review count on each card that has reviews (read off the product&#39;s denormalized <code>RatingSummary</code>, so a grid costs no per-card aggregate query)</li>
-          <li><code>/catalog/{id}</code>, Product detail with breadcrumbs ending in the product&#39;s category and then the product&#39;s own name (<code>CatalogProductDetail.razor.cs:85-100</code>), the product name as heading, variant (size) buttons, one price, a quantity selector, &quot;Add to Cart&quot;, &quot;Buy Now&quot; (adds the variant and opens <code>/checkout</code>), info sections (materials, care, shipping, returns) and a reviews section (anchor <code>#reviews</code>) listing published reviews with the review editor for an eligible signed-in customer</li>
+          <li><code>/catalog</code>, Product grid on <code>GET /products/storefront</code> (2.2) with a search over name and description (<code>?q=</code>), a category filter (<code>?category=</code>), an On sale toggle (<code>?sale=true</code>), and six sorts (name A to Z and Z to A, newest, price low to high and high to low by the lowest effective variant price, top rated; <code>?sort=</code>), all kept in the URL; a filtered search with no result offers Clear filters and up to four best sellers (<code>CatalogBrowse.Filters.razor.cs</code>); quick &quot;Add to Cart&quot; per variant (a single-variant product adds directly, a multi-variant product opens a variant menu; shown to signed-out shoppers too), and a star rating with review count on each card that has reviews (read off the product&#39;s denormalized <code>RatingSummary</code>, so a grid costs no per-card aggregate query)</li>
+          <li><code>/catalog/{id}</code>, Product detail with breadcrumbs ending in the product&#39;s category and then the product&#39;s own name (<code>CatalogProductDetail.razor.cs</code>), the product name as heading, variant (size) buttons, one price, a quantity selector, &quot;Add to Cart&quot;, &quot;Buy Now&quot; (adds the variant and opens <code>/checkout</code>), info sections (materials, care, shipping, returns) and a reviews section (anchor <code>#reviews</code>) listing published reviews with the review editor for an eligible signed-in customer</li>
           <li>A discounted variant reads as a sale on both pages: the card shows a sale badge and an effective-price range, the product page shows the selected size&#39;s effective price beside the struck-through list price, and the pair carries a &quot;Was X, now Y&quot; sentence for assistive tech. The numbers are server-resolved, so a browser clock never decides whether a promotion is running</li>
           </ul>
           <h4 id="order-management">Order Management</h4>
           <ul>
-          <li><code>/orders</code>, for a customer a list of order cards (order number, status chip, date placed, item count and total, each opening the order) with a search box and Show more paging; for an admin a MudDataGrid (a card list on a phone) listing orders with ID, customer, total, status chips (Shipped included), item count, where the search box also matches tracking numbers. The page picks the view by role (<code>OrderList.razor:25-36</code>, <code>OrderList.razor.cs:77-86</code>, <code>CustomerOrderList.razor:32-90</code>). The profile page links to it (&quot;My orders&quot;, <code>Profile.razor:18-21</code>)</li>
-          <li><code>/orders/{id}</code>, Two-column layout: order summary (status, date placed, total, payment/shipping/delivery actions, and the carrier, tracking number and tracking link once the order ships) + order lines. Once the Stripe return confirms payment, a thank-you block above the summary restates the order number and date, says where the receipt went and what happens next (<code>OrderDetail.razor:90-95</code>, <code>OrderConfirmation.razor:8-23</code>). A customer&#39;s Cancel asks for confirmation first (<code>OrderSummaryPanel.razor.cs:195-203</code>). The delivery panel shows the shipping label to an admin only. The admin ship and correct-tracking actions open one <code>ShipOrderDialog</code>, which serves both endpoints; a disputed or fully refunded payment shows as a chip beside the status and disables ship and deliver with the reason (3.3). A viewer holding <code>audit:view</code> also gets the order&#39;s change history</li>
-          <li><code>/orders/guest/{id}</code>, the guest order page opened from the private link (token in the <code>#t=</code> fragment): order number and items with photos, addresses, status, date, tracking and the full totals, pay now (or a short wait while a Stripe return is confirmed), a thank-you block once paid, Cancel order while unpaid (after a confirmation, <code>POST /orders/guest/{id}/cancel</code>), and, while the order is unclaimed, a panel that adds THIS order to an account (<code>POST /orders/guest/{id}/claim</code>): in one step for a signed-in shopper, or after registering with the order&#39;s own details. A link that does not open the order offers find my order (<code>GuestOrderDetail.razor:28-38</code>, <code>:50-70</code>, <code>:94-98</code>)</li>
-          <li><code>/orders/find</code>, find my order: the order number and the checkout email; the page always shows the same &quot;check your email&quot; confirmation, because <code>POST /orders/guest/lookup</code> answers 202 whatever it matched (3.5, <code>FindGuestOrder.razor.cs:43-80</code>)</li>
+          <li><code>/orders</code>, for a customer a list of order cards (order number, status chip, date placed, item count and total, each opening the order) with a search box and Show more paging; for an admin a MudDataGrid (a card list on a phone) listing orders with ID, customer, total, status chips (Shipped included), item count, where the search box also matches tracking numbers. The page picks the view by role (<code>OrderList.razor</code>, <code>OrderList.razor.cs</code>, <code>CustomerOrderList.razor</code>). The profile page links to it (&quot;My orders&quot;, <code>Profile.razor</code>)</li>
+          <li><code>/orders/{id}</code>, Two-column layout: order summary (status, date placed, total, payment/shipping/delivery actions, and the carrier, tracking number and tracking link once the order ships) + order lines. Once the Stripe return confirms payment, a thank-you block above the summary restates the order number and date, says where the receipt went and what happens next (<code>OrderDetail.razor</code>, <code>OrderConfirmation.razor</code>). A customer&#39;s Cancel asks for confirmation first (<code>OrderSummaryPanel.razor.cs</code>). The delivery panel shows the shipping label to an admin only. The admin ship and correct-tracking actions open one <code>ShipOrderDialog</code>, which serves both endpoints; a disputed or fully refunded payment shows as a chip beside the status and disables ship and deliver with the reason (3.3). A viewer holding <code>audit:view</code> also gets the order&#39;s change history</li>
+          <li><code>/orders/guest/{id}</code>, the guest order page opened from the private link (token in the <code>#t=</code> fragment): order number and items with photos, addresses, status, date, tracking and the full totals, pay now (or a short wait while a Stripe return is confirmed), a thank-you block once paid, Cancel order while unpaid (after a confirmation, <code>POST /orders/guest/{id}/cancel</code>), and, while the order is unclaimed, a panel that adds THIS order to an account (<code>POST /orders/guest/{id}/claim</code>): in one step for a signed-in shopper, or after registering with the order&#39;s own details. A link that does not open the order offers find my order (<code>GuestOrderDetail.razor</code>)</li>
+          <li><code>/orders/find</code>, find my order: the order number and the checkout email; the page always shows the same &quot;check your email&quot; confirmation, because <code>POST /orders/guest/lookup</code> answers 202 whatever it matched (3.5, <code>FindGuestOrder.razor.cs</code>)</li>
           <li>A discounted order line reads the same way the storefront does: the struck list price beside the price charged, a chip carrying the promotion label, and a &quot;Was X, now Y&quot; sentence for assistive tech since the two bare numbers are hidden from it. The order adds a &quot;you saved&quot; row when its total savings are above zero. Every number is the one frozen at checkout, so an order page never re-prices against a promotion that has since ended</li>
           </ul>
           <h3 id="42-admin-ui-workflows">4.2 Admin UI Workflows</h3>
@@ -2755,7 +2742,7 @@ Catalog: OrderFulfilledHandler
           <tr>
           <td>Profile</td>
           <td><code>/profile</code></td>
-          <td>&quot;My orders&quot; link, edit name and address (the state is a picker over the US postal regions by USPS code, the same list checkout uses, <code>Profile.razor:74-80</code>), change password, &quot;Manage devices&quot; link to the session list, and the &quot;Your data&quot; card (data-subject rights, 1.9). An account with no customer profile sees a notice in place of the name and address, and keeps the password card</td>
+          <td>&quot;My orders&quot; link, edit name and address (the state is a picker over the US postal regions by USPS code, the same list checkout uses, <code>Profile.razor</code>), change password, &quot;Manage devices&quot; link to the session list, and the &quot;Your data&quot; card (data-subject rights, 1.9). An account with no customer profile sees a notice in place of the name and address, and keeps the password card</td>
           </tr>
           <tr>
           <td>Two-factor</td>
@@ -2799,8 +2786,8 @@ Catalog: OrderFulfilledHandler
           <ul>
           <li>For every visitor, signed in or not (the modules&#39; <code>PublicAppBarComponentTypes</code>, rendered by the
           framework, also in the mobile quick-actions row): the shop search
-          (<code>StoreSearchBox</code>, <code>CatalogUIModule.cs:32</code>) and the shopping bag icon with badge opening the
-          CartDrawer (<code>CartButton</code>, <code>SalesUIModule.cs:37</code>), which reads the device cart for a signed-out
+          (<code>StoreSearchBox</code>, <code>CatalogUIModule.cs</code>) and the shopping bag icon with badge opening the
+          CartDrawer (<code>CartButton</code>, <code>SalesUIModule.cs</code>), which reads the device cart for a signed-out
           shopper and the server cart for a customer</li>
           <li>Language switcher and light/dark theme toggle (every visitor)</li>
           <li>User name display (authenticated)</li>
@@ -2877,7 +2864,7 @@ Catalog: OrderFulfilledHandler
           projects, which <code>Replace</code> any in-process implementation, with a Polly retry and circuit-breaker
           pipeline. Only the Identity client can send a service token: a call with no user token to forward (the
           order-email internal commands) carries the HS256 token that Identity&#39;s <code>InternalCaller</code> policy accepts
-          (<code>MMCA.Store.Identity.Contracts/DependencyInjection.cs:43-45</code>).</p>
+          (<code>MMCA.Store.Identity.Contracts/DependencyInjection.cs</code>).</p>
           <p>Both export edges are <strong>best-effort</strong>: an unreachable peer degrades that one section rather than
           failing the export, so neither carries a startup wait.</p>
           <p>Asynchronously, four integration events cross the boundary through the outbox and the broker. Each is
@@ -2909,11 +2896,11 @@ Catalog: OrderFulfilledHandler
           <tr>
           <td><code>Identity.CustomerErased.v1</code></td>
           <td>Identity -&gt; Sales and Catalog</td>
-          <td>Sales clears the customer name, contact email, phone and both addresses on the customer&#39;s orders (<code>Orders/DomainEventHandlers/CustomerErasedHandler.cs:50-70</code>); Catalog anonymizes the customer&#39;s reviews, keeping the ratings</td>
+          <td>Sales clears the customer name, contact email, phone and both addresses on the customer&#39;s orders (<code>Orders/DomainEventHandlers/CustomerErasedHandler.cs</code>); Catalog anonymizes the customer&#39;s reviews, keeping the ratings</td>
           </tr>
           </tbody></table></div>
           <p><strong>Module dependency:</strong> <code>SalesModule</code> declares <code>Dependencies =&gt; [&quot;Catalog&quot;, &quot;Identity&quot;]</code> with
-          <code>RequiresDependencies = true</code> (<code>SalesModule.cs:31</code>, <code>:38</code>), so in a combined host both peers register and
+          <code>RequiresDependencies = true</code> (<code>SalesModule.cs</code>), so in a combined host both peers register and
           seed first. A disabled module registers nothing, so a host that disables Catalog or Identity has to name
           it in <code>Modules:Sales:RemoteDependencies</code>, or it refuses to start, and has to register its gRPC client.</p>
           <hr>
@@ -2929,17 +2916,17 @@ Catalog: OrderFulfilledHandler
           <tbody><tr>
           <td><strong>Stripe</strong></td>
           <td>Payment processing</td>
-          <td><code>StripePaymentService</code>: creates and reads hosted checkout sessions (merchandise, shipping and tax as separate lines, payer email pre-filled), expires sessions on cancel, parses and verifies webhooks (checkout, payment failure, refund and dispute events); <code>StripeWebhookRegistrationService</code> registers the endpoint for those six event types (<code>StripeWebhookRegistrationService.cs:83-91</code>)</td>
+          <td><code>StripePaymentService</code>: creates and reads hosted checkout sessions (merchandise, shipping and tax as separate lines, payer email pre-filled), expires sessions on cancel, parses and verifies webhooks (checkout, payment failure, refund and dispute events); <code>StripeWebhookRegistrationService</code> registers the endpoint for those six event types (<code>StripeWebhookRegistrationService.cs</code>)</td>
           </tr>
           <tr>
           <td><strong>Stripe Tax</strong></td>
           <td>Sales tax</td>
-          <td><code>StripeTaxCalculator</code> (<code>ITaxCalculator</code>): tax on the merchandise and shipping from the ship-to address, tax-exclusive prices; not called while <code>Tax:Enabled</code> is off, which is the default (<code>StripeTaxCalculator.cs:14-21</code>)</td>
+          <td><code>StripeTaxCalculator</code> (<code>ITaxCalculator</code>): tax on the merchandise and shipping from the ship-to address, tax-exclusive prices; not called while <code>Tax:Enabled</code> is off, which is the default (<code>StripeTaxCalculator.cs</code>)</td>
           </tr>
           <tr>
           <td><strong>Shipping label provider</strong></td>
           <td>Label at order placement</td>
-          <td><code>MockShippingLabelProvider</code> (<code>IShippingLabelProvider</code>): an invented <code>CASA-{order}-{random}</code> label number and a <code>MOCK...</code> tracking number, no network call (<code>MockShippingLabelProvider.cs:11-13</code>)</td>
+          <td><code>MockShippingLabelProvider</code> (<code>IShippingLabelProvider</code>): an invented <code>CASA-{order}-{random}</code> label number and a <code>MOCK...</code> tracking number, no network call (<code>MockShippingLabelProvider.cs</code>)</td>
           </tr>
           <tr>
           <td><strong>SQL Server</strong></td>
@@ -2989,7 +2976,7 @@ Catalog: OrderFulfilledHandler
           </tr>
           <tr>
           <td><strong>Idempotency</strong></td>
-          <td><code>[Idempotent]</code> attribute -&gt; <code>IdempotencyFilter</code> stores a successful (2xx) response by <code>Idempotency-Key</code> header for 24h with per-key locking (<code>IdempotencyFilter.cs:84</code>); <code>[NonIdempotent(&quot;reason&quot;)]</code> marks the deliberate exceptions</td>
+          <td><code>[Idempotent]</code> attribute -&gt; <code>IdempotencyFilter</code> stores a successful (2xx) response by <code>Idempotency-Key</code> header for 24h with per-key locking (<code>IdempotencyFilter.cs</code>); <code>[NonIdempotent(&quot;reason&quot;)]</code> marks the deliberate exceptions</td>
           <td>Create (POST) endpoints, cart checkout, guest checkout and payment, the guest link request, forgot/reset password, email confirmation; not login, register, refresh, revoke, the two-factor actions, the webhook, the quote, the guest claim, cancel and erasure, or user lock/unlock</td>
           </tr>
           <tr>
@@ -3009,12 +2996,12 @@ Catalog: OrderFulfilledHandler
           </tr>
           <tr>
           <td><strong>Rate Limiting</strong></td>
-          <td>Service-side global limiter: 300 req/min per authenticated user, fixed window (<code>RateLimitingSettings.cs:28</code>), with its anonymous window switched off on the deployed services (<code>RateLimiting:AnonymousPermitLimit</code> is 0) because the Gateway meters that traffic; <code>auth-ip</code> policy 30 req/min per client address as the service sees it (<code>RateLimitingSettings.cs:35</code>) on register, login, password reset, email confirmation, guest checkout and the guest link request; <code>quote-ip</code> policy 120 req/min, keyed the same way, on the quote and best sellers; Gateway edge limiter 120 req/min per IP with <code>/Payments</code> bypassed (Gateway <code>appsettings.json:16-20</code>)</td>
+          <td>Service-side global limiter: 300 req/min per authenticated user, fixed window (<code>RateLimitingSettings.cs</code>), with its anonymous window switched off on the deployed services (<code>RateLimiting:AnonymousPermitLimit</code> is 0) because the Gateway meters that traffic; <code>auth-ip</code> policy 30 req/min per client address as the service sees it (<code>RateLimitingSettings.cs</code>) on register, login, password reset, email confirmation, guest checkout and the guest link request; <code>quote-ip</code> policy 120 req/min, keyed the same way, on the quote and best sellers; Gateway edge limiter 120 req/min per IP with <code>/Payments</code> bypassed (Gateway <code>appsettings.json</code>)</td>
           <td>All API endpoints</td>
           </tr>
           <tr>
           <td><strong>Exception Handling</strong></td>
-          <td>Registered handler chain: OperationCanceled -&gt; DbUpdate -&gt; Validation -&gt; UnavailableDependency -&gt; Global (<code>MMCA.Common.API/DependencyInjection.cs:171-174</code>; the gRPC package puts its handler in front of the catch-all, <code>MMCA.Common.Grpc/DependencyInjection.cs:250-275</code>)</td>
+          <td>Registered handler chain: OperationCanceled -&gt; DbUpdate -&gt; Validation -&gt; UnavailableDependency -&gt; Global (<code>MMCA.Common.API/DependencyInjection.cs</code>; the gRPC package puts its handler in front of the catch-all, <code>MMCA.Common.Grpc/DependencyInjection.cs</code>)</td>
           <td>Maps errors to HTTP status codes</td>
           </tr>
           <tr>
@@ -3084,7 +3071,7 @@ Catalog: OrderFulfilledHandler
           </thead>
           <tbody><tr>
           <td><strong>No refund workflow</strong></td>
-          <td>Order can be cancelled only before payment completes (PendingPayment/PaymentInitiated/PaymentFailed), and nothing in Store issues a refund: one made at Stripe is recorded on the order and a full one holds fulfilment (3.3). A second charge on an already-paid order is only logged (<code>OrderPaymentRecorder.cs:43-52</code>)</td>
+          <td>Order can be cancelled only before payment completes (PendingPayment/PaymentInitiated/PaymentFailed), and nothing in Store issues a refund: one made at Stripe is recorded on the order and a full one holds fulfilment (3.3). A second charge on an already-paid order is only logged (<code>OrderPaymentRecorder.cs</code>)</td>
           <td>Decide whether an admin should be able to issue a refund from the order page</td>
           </tr>
           <tr>
@@ -3099,7 +3086,7 @@ Catalog: OrderFulfilledHandler
           </tr>
           <tr>
           <td><strong>No full-text search</strong></td>
-          <td>The storefront search is a contains match over the product name or description (<code>StorefrontProductsSpecification.cs:70-74</code>); there is no full-text, fuzzy or ranked search</td>
+          <td>The storefront search is a contains match over the product name or description (<code>StorefrontProductsSpecification.cs</code>); there is no full-text, fuzzy or ranked search</td>
           <td>Consider full-text search for larger catalogs</td>
           </tr>
           <tr>

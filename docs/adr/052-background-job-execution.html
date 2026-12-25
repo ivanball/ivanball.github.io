@@ -418,36 +418,33 @@
           <ol>
           <li><strong>Two call sites enqueue from an <code>IDomainEventHandler</code>.</strong>
           <code>LivePollVoteChangedHandler</code> implements <code>IDomainEventHandler&lt;LivePollVoteChanged&gt;</code>
-          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/LivePolls/DomainEventHandlers/LivePollVoteChangedHandler.cs:41</code>)
-          and enqueues the <code>poll.results-changed</code> broadcast at <code>:79</code>;
+          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/LivePolls/DomainEventHandlers/LivePollVoteChangedHandler.cs</code>)
+          and enqueues the <code>poll.results-changed</code> broadcast;
           <code>SessionQuestionUpvoteChangedHandler</code> implements
           <code>IDomainEventHandler&lt;SessionQuestionUpvoteChanged&gt;</code>
-          (<code>.../SessionQuestions/DomainEventHandlers/SessionQuestionUpvoteChangedHandler.cs:42</code>) and
-          enqueues the upvote-count broadcast at <code>:80</code>. Both are singletons that open their own scope
-          (<code>:53</code> and <code>:54</code> respectively) and wrap the work in <code>BestEffort.ExecuteAsync</code> (<code>:51</code>, <code>:52</code>).</li>
-          <li><strong>Four call sites enqueue from the command handler, on the line after the save.</strong> There is no
-          domain event in between. (<strong>Superseded by the Revision (2026-08-31)</strong>: three of these four
-          handlers hold no save of their own today, and their anchors below have moved. The text is left in
-          place as the record of what was true when written.)<ul>
+          (<code>.../SessionQuestions/DomainEventHandlers/SessionQuestionUpvoteChangedHandler.cs</code>) and
+          enqueues the upvote-count broadcast. Both are singletons that open their own scope
+          and wrap the work in <code>BestEffort.ExecuteAsync</code>.</li>
+          <li><strong>Four call sites enqueue from the command handler, on the line after the save.</strong> There is no domain event
+          in between. (<strong>Superseded by the Revision (2026-08-31)</strong>: three of these four handlers hold no save of
+          their own today. The text is left in place as the record of what was true when written.)<ul>
           <li><code>CloseLivePollHandler</code> awaits <code>unitOfWork.SaveChangesAsync</code> at
-          <code>.../LivePolls/UseCases/Close/CloseLivePollHandler.cs:70</code>, logs at <code>:72</code> and calls
-          <code>EnqueueClosed(poll)</code> at <code>:74</code>; the queue write itself is at <code>:95</code>.</li>
-          <li><code>OpenLivePollHandler</code> saves at <code>.../LivePolls/UseCases/Open/OpenLivePollHandler.cs:85</code> and
-          calls <code>EnqueueOpened(poll)</code> at <code>:89</code>, queue write at <code>:110</code>.</li>
+          <code>.../LivePolls/UseCases/Close/CloseLivePollHandler.cs</code>, logs and calls
+          <code>EnqueueClosed(poll)</code>.</li>
+          <li><code>OpenLivePollHandler</code> saves at <code>.../LivePolls/UseCases/Open/OpenLivePollHandler.cs</code> and
+          calls <code>EnqueueOpened(poll)</code>.</li>
           <li><code>SubmitQuestionHandler</code> saves at
-          <code>.../SessionQuestions/UseCases/Submit/SubmitQuestionHandler.cs:103</code> and awaits
-          <code>EnqueueSubmittedAsync(question)</code> at <code>:107</code>; that helper is a <code>BestEffort.ExecuteAsync</code> body
-          (<code>:130-131</code>) with one queue write per branch (<code>:142</code> approved, <code>:157</code> pending-count).</li>
+          <code>.../SessionQuestions/UseCases/Submit/SubmitQuestionHandler.cs</code> and awaits
+          <code>EnqueueSubmittedAsync(question)</code>; that helper is a <code>BestEffort.ExecuteAsync</code> body with one queue write per branch (approved, pending-count).</li>
           <li><code>ModerateQuestionHandler</code> saves at
-          <code>.../SessionQuestions/UseCases/Moderate/ModerateQuestionHandler.cs:80</code> and awaits
-          <code>EnqueueModeratedAsync(...)</code> at <code>:84</code>, queue writes at <code>:138</code> and <code>:152</code>.</li>
+          <code>.../SessionQuestions/UseCases/Moderate/ModerateQuestionHandler.cs</code> and awaits
+          <code>EnqueueModeratedAsync(...)</code>, queue writes.</li>
           </ul>
           </li>
           <li><strong>The safety property still holds for those four, because they are not transactional commands.</strong>
           <code>TransactionalCommandDecorator</code> wraps only commands implementing the <code>ITransactional</code> marker and
           passes everything else straight through
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/TransactionalCommandDecorator.cs:28-29</code>,
-          marker at <code>.../UseCases/Markers/ITransactional.cs:6</code>). No Engagement command implements it, so for these
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/TransactionalCommandDecorator.cs</code>, marker at <code>.../UseCases/Markers/ITransactional.cs</code>). No Engagement command implements it, so for these
           handlers <code>SaveChangesAsync</code> is the commit and an enqueue below it is genuinely post-commit. The
           difference from shape 1 is where the ordering lives: in the command handler&#39;s statement order
           rather than in the ADR-003 deferral, so it is a rule a future edit to those handlers has to keep
@@ -459,43 +456,39 @@
           the write is durable.</strong> What changed is who keeps the ordering for shape 2. Three of the four
           command-handler call sites named above contain no <code>SaveChangesAsync</code> of their own: they are
           <code>MutateEntityHandlerBase</code> subclasses
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Crud/MutateEntityHandlerBase.cs:320</code>, over the
-          shared <code>MutateEntityHandlerCore</code> at <code>:52</code>), and the base saves once for every subclass.</p>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Crud/MutateEntityHandlerBase.cs</code>, over the
+          shared <code>MutateEntityHandlerCore</code>), and the base saves once for every subclass.</p>
           <ol>
           <li><strong>The save is one line in the shared base, not one per handler.</strong>
           <code>MutateEntityHandlerCore.MutateCoreAsync</code> awaits <code>attemptUnitOfWork.SaveChangesAsync</code> at
-          <code>MutateEntityHandlerBase.cs:303</code>, calls <code>LogMutated</code> at <code>:305</code>, then awaits the <code>OnMutatedAsync</code>
-          post-save hook at <code>:306</code>. The enqueue is the body of that hook, so &quot;enqueue below the save&quot; is
+          <code>MutateEntityHandlerBase.cs</code>, calls <code>LogMutated</code>, then awaits the <code>OnMutatedAsync</code>
+          post-save hook. The enqueue is the body of that hook, so &quot;enqueue below the save&quot; is
           structural rather than remembered: a subclass has no way to express the other order.<ul>
           <li><code>CloseLivePollHandler</code> declares the base at
-          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/LivePolls/UseCases/Close/CloseLivePollHandler.cs:24</code>,
-          overrides <code>LogMutated</code> at <code>:64-65</code> and calls <code>EnqueueClosed(poll)</code> from <code>OnMutatedAsync</code> at
-          <code>:73</code>; the queue write is at <code>:94-95</code>.</li>
+          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/LivePolls/UseCases/Close/CloseLivePollHandler.cs</code>,
+          overrides <code>LogMutated</code> and calls <code>EnqueueClosed(poll)</code> from <code>OnMutatedAsync</code>.</li>
           <li><code>OpenLivePollHandler</code> declares it at
-          <code>.../LivePolls/UseCases/Open/OpenLivePollHandler.cs:26</code>, overrides <code>LogMutated</code> at <code>:79-80</code> and
-          calls <code>EnqueueOpened(poll)</code> at <code>:88</code>; the queue write is at <code>:109-110</code>.</li>
+          <code>.../LivePolls/UseCases/Open/OpenLivePollHandler.cs</code>, overrides <code>LogMutated</code> and
+          calls <code>EnqueueOpened(poll)</code>.</li>
           <li><code>ModerateQuestionHandler</code> declares it at
-          <code>.../SessionQuestions/UseCases/Moderate/ModerateQuestionHandler.cs:28</code>, overrides <code>LogMutated</code>
-          at <code>:81-82</code>, and forwards to <code>EnqueueModeratedAsync(question, command.Action, _wasPending)</code> as
-          the expression body of <code>OnMutatedAsync</code> at <code>:89</code>; that helper wraps its work in
-          <code>BestEffort.ExecuteAsync</code> (<code>:138</code>) with one queue write per branch (<code>:140</code> the moderation event,
-          <code>:154</code> the pending count).</li>
+          <code>.../SessionQuestions/UseCases/Moderate/ModerateQuestionHandler.cs</code>, overrides <code>LogMutated</code>, and forwards to <code>EnqueueModeratedAsync(question, command.Action, _wasPending)</code> as
+          the expression body of <code>OnMutatedAsync</code>; that helper wraps its work in
+          <code>BestEffort.ExecuteAsync</code> with one queue write per branch (the moderation event, the pending count).</li>
           </ul>
           </li>
           <li><strong>One call site still writes the ordering by hand.</strong> <code>SubmitQuestionHandler</code> implements
           <code>ICommandHandler&lt;SubmitQuestionCommand, Result&lt;SessionQuestionDTO&gt;&gt;</code> directly
-          (<code>.../SessionQuestions/UseCases/Submit/SubmitQuestionHandler.cs:31</code>), so it owns its own
-          sequence: it awaits <code>unitOfWork.SaveChangesAsync</code> at <code>:103</code>, logs at <code>:105</code>, and awaits
-          <code>EnqueueSubmittedAsync(question)</code> at <code>:107</code>, whose <code>BestEffort.ExecuteAsync</code> body (<code>:130-131</code>)
-          writes the queue at <code>:142</code> (approved) and <code>:157</code> (pending count). This is the one handler where an
+          (<code>.../SessionQuestions/UseCases/Submit/SubmitQuestionHandler.cs</code>), so it owns its own
+          sequence: it awaits <code>unitOfWork.SaveChangesAsync</code>, logs, and awaits
+          <code>EnqueueSubmittedAsync(question)</code>, whose <code>BestEffort.ExecuteAsync</code> body
+          writes the queue (approved and pending count). This is the one handler where an
           edit that lifted the enqueue above the save would break the property with nothing to catch it.
           (<strong>Superseded by the Revision (2026-09-19)</strong>: the save named here is no longer a statement in
           <code>HandleAsync</code>. The text is left in place as the record of what was true when written.)</li>
           <li><strong>Point 3 above is narrowed, not withdrawn.</strong> Its premise still holds:
           <code>TransactionalCommandDecorator</code> wraps only commands implementing <code>ITransactional</code> and passes
           everything else straight through
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/TransactionalCommandDecorator.cs:28-29</code>,
-          marker at <code>.../UseCases/Markers/ITransactional.cs:6</code>), and no Engagement command implements it, so
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/TransactionalCommandDecorator.cs</code>, marker at <code>.../UseCases/Markers/ITransactional.cs</code>), and no Engagement command implements it, so
           <code>SaveChangesAsync</code> is the commit for all four sites. What no longer holds is its closing sentence:
           for the three base-class handlers a pipeline does keep the ordering, and the rule a future edit
           has to keep by hand lives in <code>SubmitQuestionHandler</code> alone.</li>
@@ -510,23 +503,21 @@
           <ol>
           <li><strong><code>SubmitQuestionHandler</code> no longer saves inline in <code>HandleAsync</code>.</strong> It takes <code>IDistributedLock</code>
           as a constructor parameter
-          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/SessionQuestions/UseCases/Submit/SubmitQuestionHandler.cs:34</code>,
-          interface at <code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/IDistributedLock.cs:30</code>)
-          and calls <code>CreateUnderClaimAsync</code> at <code>:91</code>. That helper (<code>:142</code>) acquires the claim with
-          <code>TryAcquireAsync</code> at <code>:148</code> on the key built by <code>ClaimKey</code> at <code>:107</code>, answers a refused claim with
-          the same cap error as a refused count (<code>:151-154</code>), counts the open questions at <code>:159</code>, creates
-          and adds the question at <code>:172</code> and <code>:182</code>, and awaits <code>unitOfWork.SaveChangesAsync</code> at <code>:184</code>.</li>
-          <li><strong>The ordering is still written by hand, one level up.</strong> <code>HandleAsync</code> logs at <code>:97</code> and awaits
-          <code>EnqueueSubmittedAsync(question)</code> at <code>:99</code>, below the <code>CreateUnderClaimAsync</code> call that now
-          contains the save; the enqueue helper&#39;s <code>BestEffort.ExecuteAsync</code> body (<code>:205-206</code>) writes the queue at
-          <code>:217-218</code> (approved) and <code>:232-233</code> (pending count). Point 2 of the Revision (2026-08-31) holds
+          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/SessionQuestions/UseCases/Submit/SubmitQuestionHandler.cs</code>, interface at <code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/IDistributedLock.cs</code>)
+          and calls <code>CreateUnderClaimAsync</code>. That helper acquires the claim with
+          <code>TryAcquireAsync</code> on the key built by <code>ClaimKey</code>, answers a refused claim with
+          the same cap error as a refused count, counts the open questions, creates
+          and adds the question, and awaits <code>unitOfWork.SaveChangesAsync</code>.</li>
+          <li><strong>The ordering is still written by hand, one level up.</strong> <code>HandleAsync</code> logs and awaits
+          <code>EnqueueSubmittedAsync(question)</code>, below the <code>CreateUnderClaimAsync</code> call that now
+          contains the save; the enqueue helper&#39;s <code>BestEffort.ExecuteAsync</code> body writes the queue (approved and pending count). Point 2 of the Revision (2026-08-31) holds
           in substance: this is still the one site where the property lives in statement order rather than
           in a base class, and the statement the enqueue has to stay below is now the helper call.</li>
           <li><strong>The claim is scoped so the post-commit rule survives it.</strong> It is taken after the gRPC
           live-window lookup, so no lock is held across a cross-service call, and it is released when the
-          helper&#39;s handle is disposed, before anything is enqueued (<code>:126-132</code> state both), with a
-          30-second time to live (<code>:50</code>) as the crash backstop. With no Redis configured the lock falls
-          back to its in-process implementation, so exclusion is per replica again (<code>:134-140</code>), which is
+          helper&#39;s handle is disposed, before anything is enqueued (state both), with a
+          30-second time to live as the crash backstop. With no Redis configured the lock falls
+          back to its in-process implementation, so exclusion is per replica again, which is
           the same honest limit the &quot;dedup is per replica&quot; trade-off above states for in-process dedup.</li>
           </ol>
           <h2 id="revision-2026-10-21">Revision (2026-10-21)</h2>
@@ -537,91 +528,49 @@
           <ol>
           <li><strong>The drain no longer uses <code>ReadAllAsync</code>.</strong> <code>LiveChannelPublishProcessor.ExecuteAsync</code> loops
           <code>WaitToReadAsync</code> plus <code>TryRead</code>, checking the stopping token before every dequeue
-          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Infrastructure/Live/LiveChannelPublishProcessor.cs:89-97</code>),
-          and still catches shutdown cancellation apart from failure (<code>:100</code>). A <code>StopAsync</code> override
-          (<code>:53-82</code>) completes the queue and cancels the worker, which aborts and loses the in-flight
-          publish (<code>:62-66</code>); only if the worker has returned within <code>ShutdownDrainBudget</code> (5 seconds,
-          <code>:50</code>) does it drain the remaining items (<code>:72</code>), and it logs the count it abandons (<code>:77-80</code>). The per-item
-          scope is at <code>:130</code>. The Decision bullet now states this.</li>
+          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Infrastructure/Live/LiveChannelPublishProcessor.cs</code>),
+          and still catches shutdown cancellation apart from failure. A <code>StopAsync</code> override completes the queue and cancels the worker, which aborts and loses the in-flight
+          publish; only if the worker has returned within <code>ShutdownDrainBudget</code> (5 seconds) does it drain the remaining items, and it logs the count it abandons. The Decision bullet now states this.</li>
           <li><strong>The producer API is <code>void Enqueue</code>, not <code>TryEnqueue</code>.</strong> <code>LiveChannelPublishQueue.Enqueue</code>
           discards the <code>TryWrite</code> result
-          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/Live/LiveChannelPublishQueue.cs:56-60</code>);
-          <code>Complete</code> (<code>:66</code>) closes the writer at shutdown, and the channel is <code>DropOldest</code> with
-          <code>SingleReader</code> (<code>:36-37</code>). The Rationale bullet now states this.</li>
+          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/Live/LiveChannelPublishQueue.cs</code>);
+          <code>Complete</code> closes the writer at shutdown, and the channel is <code>DropOldest</code> with
+          <code>SingleReader</code>. The Rationale bullet now states this.</li>
           <li><strong>The session-scoring queue and drain no longer exist.</strong> Neither <code>SessionScoringQueue</code> nor
           <code>SessionScoringProcessor</code> appears under <code>MMCA.ADC/Source</code>, and no channel there uses
           <code>BoundedChannelFullMode.Wait</code>. Scoring runs as a durable internal command (ADR-114), as the
           Status states. The scoring handler takes a distributed claim per event and skips a run another
           replica holds
-          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/DecisionSupport/ScoreEventSessions/ScoreEventSessionsInternalCommandHandler.cs:84</code>,
-          log message at <code>:132</code>), so the Decision and Rationale no longer state <code>Wait</code>, in-queue dedup or
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/DecisionSupport/ScoreEventSessions/ScoreEventSessionsInternalCommandHandler.cs</code>, log message), so the Decision and Rationale no longer state <code>Wait</code>, in-queue dedup or
           a 409 refusal as live policy.</li>
           <li><strong>A second instance of the pattern exists, with a third full mode.</strong> <code>BookmarkCacheEvictionSignal</code>
           is a bounded channel of capacity one with <code>DropWrite</code> and <code>SingleReader</code>
-          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/UserSessionBookmarks/Services/BookmarkCacheEvictionSignal.cs:27-33</code>),
+          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/UserSessionBookmarks/Services/BookmarkCacheEvictionSignal.cs</code>),
           registered as a singleton
-          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/DependencyInjection.cs:58</code>)
+          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/DependencyInjection.cs</code>)
           and drained by the hosted <code>BookmarkCacheEvictionProcessor</code>
-          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Infrastructure/Caching/BookmarkCacheEvictionProcessor.cs:35</code>,
-          <code>WaitToReadAsync</code> plus <code>TryRead</code> at <code>:56-60</code>; <code>AddHostedService</code> at
-          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Infrastructure/DependencyInjection.cs:24</code>).
+          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Infrastructure/Caching/BookmarkCacheEvictionProcessor.cs</code>, <code>WaitToReadAsync</code> plus <code>TryRead</code>; <code>AddHostedService</code> at
+          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Infrastructure/DependencyInjection.cs</code>).
           The Decision now names two implementations and the coalescing full mode, and the <code>TryWrite</code>
           note is qualified by <code>Complete</code>, after which a live-channel write is refused
-          (<code>LiveChannelPublishQueue.cs:51-54</code>, <code>:66</code>).</li>
+          (<code>LiveChannelPublishQueue.cs</code>).</li>
           <li><strong><code>SubmitQuestionHandler</code> now waits briefly for the claim.</strong> <code>TryAcquireAsync</code> receives
-          <code>ClaimWait</code> (2 seconds,
-          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/SessionQuestions/UseCases/Submit/SubmitQuestionHandler.cs:58</code>)
+          <code>ClaimWait</code> (2 seconds, <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/SessionQuestions/UseCases/Submit/SubmitQuestionHandler.cs</code>)
           and only then refuses. The substance of the Revision (2026-09-19) holds: the save is inside the
           claim helper and the enqueue follows it.</li>
           <li><strong><code>MutateEntityHandlerCore</code> has a no-op path.</strong> When the mutation reports <code>SaveSkipped</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Crud/MutateEntityHandlerBase.cs:310</code>),
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Crud/MutateEntityHandlerBase.cs</code>),
           neither the save nor the post-save hooks run; otherwise save-then-hook ordering is still
           structural.</li>
-          <li>Anchors re-verified against current source (the dated revisions above keep their original
-          anchors as written):<ul>
-          <li><code>TransactionalCommandDecorator.cs</code>: passthrough check at <code>:30</code>.</li>
-          <li><code>MutateEntityHandlerBase.cs</code>: <code>MutateEntityHandlerCore</code> at <code>:52</code>, <code>SaveChangesAsync</code> at <code>:322</code>,
-          <code>LogMutated</code> at <code>:324</code>, <code>OnMutatedAsync</code> at <code>:325</code>, <code>MutateEntityHandlerBase</code> at <code>:339</code> (DTO
-          variant at <code>:362</code>).</li>
-          <li><code>SubmitQuestionHandler.cs</code>: class at <code>:32</code>, <code>IDistributedLock</code> parameter at <code>:35</code>,
-          <code>ICommandHandler</code> base at <code>:39</code>, <code>ClaimTimeToLive</code> at <code>:50</code>, <code>CreateUnderClaimAsync</code> call at
-          <code>:97</code> and definition at <code>:148</code>, log at <code>:103</code>, <code>EnqueueSubmittedAsync</code> call at <code>:105</code>,
-          <code>ClaimKey</code> at <code>:113</code>, <code>TryAcquireAsync</code> at <code>:154</code>, <code>SaveChangesAsync</code> at <code>:190</code>, <code>BestEffort</code>
-          body at <code>:211-212</code>, queue writes at <code>:223</code> and <code>:238</code>.</li>
-          <li><code>SessionQuestionUpvoteChangedHandler.cs</code>: <code>IDomainEventHandler</code> at <code>:44</code>, <code>BestEffort</code> at
-          <code>:54</code>, scope at <code>:56</code>, enqueue at <code>:87</code>.</li>
-          </ul>
-          </li>
+          <li>The code references in this ADR were re-checked against the source. (The dated revisions above keep their
+          original anchors as written.)</li>
           </ol>
           <h2 id="revision-2026-10-26">Revision (2026-10-26)</h2>
-          <p>Re-verified against current source. <strong>Nothing in the decision, the post-commit rule or the
-          ephemeral half moved:</strong> <code>SubmitQuestionHandler</code> still saves inside the claim helper and enqueues
-          below that call, and <code>OpenLivePollHandler</code> still enqueues from the <code>OnMutatedAsync</code> post-save hook
-          of <code>MutateEntityHandlerBase</code>. Only line anchors moved: the <code>SubmitQuestionHandler</code> body after the
-          <code>ClaimWait</code> field sits a uniform four lines higher than item 7 of the Revision (2026-10-21) records,
-          and <code>OpenLivePollHandler</code> sits one line higher than the Revision (2026-08-31) records. The dated
-          revisions above keep their anchors as written.</p>
+          <p>Re-verified against current source. <strong>Nothing in the decision, the post-commit rule or the ephemeral half
+          moved:</strong> <code>SubmitQuestionHandler</code> still saves inside the claim helper and enqueues below that call, and
+          <code>OpenLivePollHandler</code> still enqueues from the <code>OnMutatedAsync</code> post-save hook of <code>MutateEntityHandlerBase</code>.</p>
           <ol>
-          <li>Anchors re-verified against current source:<ul>
-          <li><code>SubmitQuestionHandler.cs</code>
-          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/SessionQuestions/UseCases/Submit/SubmitQuestionHandler.cs</code>):
-          class at <code>:32</code>, <code>IDistributedLock</code> parameter at <code>:35</code>, <code>ICommandHandler</code> base at <code>:39</code>,
-          <code>ClaimTimeToLive</code> at <code>:50</code>, <code>ClaimWait</code> at <code>:58</code>, <code>CreateUnderClaimAsync</code> call at <code>:95</code> and
-          definition at <code>:144</code>, <code>LogQuestionSubmitted</code> at <code>:99</code>, <code>EnqueueSubmittedAsync</code> call at <code>:101</code>,
-          <code>ClaimKey</code> at <code>:109</code>, <code>TryAcquireAsync</code> at <code>:150</code>, <code>SaveChangesAsync</code> at <code>:186</code>,
-          <code>EnqueueSubmittedAsync</code> and its <code>BestEffort.ExecuteAsync</code> body at <code>:207-208</code>, queue writes at
-          <code>:219</code> (approved) and <code>:234</code> (pending count).</li>
-          <li><code>OpenLivePollHandler.cs</code>
-          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/LivePolls/UseCases/Open/OpenLivePollHandler.cs</code>):
-          <code>MutateEntityHandlerBase</code> at <code>:26</code>, <code>LogMutated</code> override at <code>:78</code>, <code>EnqueueOpened(poll)</code> call
-          at <code>:87</code>, queue write at <code>:108</code>.</li>
-          <li><code>MutateEntityHandlerBase.cs</code>: <code>MutateEntityHandlerCore</code> at <code>:52</code>, <code>SaveSkipped</code> check at
-          <code>:310</code>, <code>SaveChangesAsync</code> at <code>:322</code>, <code>LogMutated</code> at <code>:324</code>, <code>OnMutatedAsync</code> at <code>:325</code>,
-          <code>MutateEntityHandlerBase</code> at <code>:339</code> (DTO variant at <code>:362</code>), unchanged.</li>
-          <li><code>SessionQuestionUpvoteChangedHandler.cs</code>: <code>IDomainEventHandler</code> at <code>:44</code>, <code>BestEffort</code> at
-          <code>:54</code>, enqueue at <code>:87</code>, unchanged.</li>
-          </ul>
-          </li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-28">Revision (2026-10-28)</h2>
           <p>Re-verified against current source. <strong>The Decision, the Rationale and the post-commit rule are
@@ -639,143 +588,94 @@
           <code>SessionScoringQueue</code>, <code>SessionScoringProcessor</code> nor any <code>BoundedChannelFullMode.Wait</code> channel
           exists under <code>MMCA.ADC/Source</code>. Session scoring is a durable internal command (ADR-114),
           <code>Conference.ScoreEventSessions.v1</code>
-          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/DecisionSupport/ScoreEventSessions/ScoreEventSessionsInternalCommand.cs:37-39</code>),
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/DecisionSupport/ScoreEventSessions/ScoreEventSessionsInternalCommand.cs</code>),
           so it survives a restart without the outbox. Its handler takes a distributed claim per event with
           <code>TryAcquireAsync</code>
-          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/DecisionSupport/ScoreEventSessions/ScoreEventSessionsInternalCommandHandler.cs:84</code>)
-          and skips a run whose claim is already held (<code>:89</code>, message at <code>:131-132</code>). The claim is
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/DecisionSupport/ScoreEventSessions/ScoreEventSessionsInternalCommandHandler.cs</code>)
+          and skips a run whose claim is already held. The claim is
           cross-replica only when an <code>IConnectionMultiplexer</code> is registered; without Redis
           <code>IDistributedLock</code> falls back to the process-local <code>InProcessDistributedLock</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Caching.cs:104-117</code>),
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Caching.cs</code>),
           the same limit item 3 of the Revision (2026-09-19) records. The claim also excludes only passes
           running at the same time: a duplicate queued behind a running pass still executes, and is cheap
           only because it skips every session scored since the command&#39;s <code>RequestedAtUtc</code>
-          (<code>ScoreEventSessionsInternalCommandHandler.cs:37-40</code>, <code>:93</code>). No channel drain of this ADR
+          (<code>ScoreEventSessionsInternalCommandHandler.cs</code>). No channel drain of this ADR
           serializes scoring any more, but on each replica Common&#39;s <code>InternalCommandProcessor</code> runs a
           claimed batch one row at a time
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandProcessor.cs:198-212</code>),
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandProcessor.cs</code>),
           so a minutes-long pass still delays the internal commands behind it. The full modes in use for
           this pattern are <code>DropOldest</code> (live channel) and <code>DropWrite</code> (bookmark eviction signal), and the
           live ephemeral-queue decision is <a href="121-ephemeral-in-process-work-queue.html">ADR-121</a>. The
           cross-reference to the &quot;dedup is per replica&quot; trade-off in item 3 of the Revision (2026-09-19)
           stays as written, as the record of what was true then.</li>
-          <li>Anchors re-verified against current source:<ul>
-          <li><code>ScoreEventSessionsInternalCommandHandler.cs</code>: class at <code>:47</code>, <code>TryAcquireAsync</code> at <code>:84</code>,
-          <code>LogRunSkippedNotClaimed</code> call at <code>:89</code> and declaration at <code>:131-132</code>; the two anchors the
-          Revision (2026-10-21) recorded (<code>:84</code>, log message at <code>:132</code>) are unchanged.</li>
-          </ul>
-          </li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-11-23">Revision (2026-11-23)</h2>
-          <p>Re-verified against current source. <strong>The Decision, the Rationale, the post-commit rule and the
-          ephemeral half are unchanged</strong>, and so are the facts the Revision (2026-10-28) records: scoring is
-          a durable internal command under a per-event claim, the lock falls back to a process-local
-          implementation without Redis, and <code>InternalCommandProcessor</code> runs a claimed batch sequentially. One
-          choice of that revision is reversed: it left the Trade-offs bullets in place unmarked, and they now
-          sit under a marking pointer. Otherwise only line anchors moved. The dated revisions above keep
-          their anchors as written.</p>
+          <p>Re-verified against current source. <strong>The Decision, the Rationale, the post-commit rule and the ephemeral half
+          are unchanged</strong>, and so are the facts the Revision (2026-10-28) records: scoring is a durable internal command
+          under a per-event claim, the lock falls back to a process-local implementation without Redis, and
+          <code>InternalCommandProcessor</code> runs a claimed batch sequentially. One choice of that revision is reversed: it left
+          the Trade-offs bullets in place unmarked, and they now sit under a marking pointer.</p>
           <ol>
           <li><strong>Trade-offs now opens with a pointer, reversing the &quot;unmarked&quot; choice of the Revision
           (2026-10-28).</strong> Its scoring statements and the <code>DropOldest</code>-versus-<code>Wait</code> comparison still read
           as live policy, while scoring is a durable internal command
-          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/DecisionSupport/ScoreEventSessions/ScoreEventSessionsInternalCommand.cs:35</code>)
-          whose handler takes a per-event distributed claim (<code>ScoreEventSessionsInternalCommandHandler.cs:86</code>),
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/DecisionSupport/ScoreEventSessions/ScoreEventSessionsInternalCommand.cs</code>)
+          whose handler takes a per-event distributed claim (<code>ScoreEventSessionsInternalCommandHandler.cs</code>),
           and no <code>BoundedChannelFullMode.Wait</code> channel remains under <code>MMCA.ADC/Source</code>: the full modes in
           use are <code>DropOldest</code>
-          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/Live/LiveChannelPublishQueue.cs:36</code>)
+          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/Live/LiveChannelPublishQueue.cs</code>)
           and <code>DropWrite</code>
-          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/UserSessionBookmarks/Services/BookmarkCacheEvictionSignal.cs:30</code>).
+          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/UserSessionBookmarks/Services/BookmarkCacheEvictionSignal.cs</code>).
           The section opens with a short note marking those statements as the pre-supersede design and
           pointing to ADR-114 and ADR-121; the bullets themselves are left as written. The parenthetical
           &quot;(the Trade-offs text itself is left unmarked, as history)&quot; in the 2026-10-28 Status sentence
           records that revision&#39;s choice and no longer describes the file.</li>
-          <li>Anchors re-verified against current source:<ul>
-          <li><code>OpenLivePollHandler.cs</code>
-          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/LivePolls/UseCases/Open/OpenLivePollHandler.cs</code>):
-          <code>MutateEntityHandlerBase</code> at <code>:27</code>, <code>LogMutated</code> override at <code>:79-80</code>, <code>OnMutatedAsync</code> at
-          <code>:83</code>, <code>EnqueueOpened(poll)</code> call at <code>:88</code>, queue write at <code>:109-110</code>. These match the Revision
-          (2026-08-31) again except the base line, so the &quot;one line higher&quot; note in the Revision
-          (2026-10-26) no longer holds.</li>
-          <li>Engagement registrations: <code>LiveChannelPublishQueue</code> and its interface at <code>:59-60</code> and
-          <code>TryAddSingleton&lt;BookmarkCacheEvictionSignal&gt;()</code> at <code>:64</code>
-          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/DependencyInjection.cs</code>);
-          <code>AddHostedService&lt;LiveChannelPublishProcessor&gt;</code> at <code>:26</code> and
-          <code>AddHostedService&lt;BookmarkCacheEvictionProcessor&gt;</code> at <code>:27</code>
-          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Infrastructure/DependencyInjection.cs</code>).</li>
-          <li><code>ScoreEventSessionsInternalCommandHandler.cs</code>: idempotence remarks at <code>:37-43</code>, class at <code>:49</code>,
-          <code>TryAcquireAsync</code> at <code>:86</code>, skip check at <code>:89</code> with the <code>LogRunSkippedNotClaimed</code> call at <code>:91</code>,
-          <code>runner.RunAsync</code> with <code>command.RequestedAtUtc</code> at <code>:95</code>, log message and declaration at
-          <code>:133-134</code>. The two anchors the Revision (2026-10-21) recorded (<code>:84</code>, <code>:132</code>) are now <code>:86</code>
-          and <code>:133</code>.</li>
-          <li><code>ScoreEventSessionsInternalCommand.cs</code>: <code>[InternalCommandName(&quot;Conference.ScoreEventSessions.v1&quot;)]</code>
-          at <code>:35</code>.</li>
-          <li><code>DependencyInjection.Caching.cs</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Caching.cs</code>):
-          <code>TryAddSingleton&lt;IDistributedLock&gt;</code> at <code>:109-123</code>, the <code>IConnectionMultiplexer</code> check and Redis
-          branch at <code>:111-118</code>, the <code>InProcessDistributedLock</code> fallback at <code>:120-122</code>.</li>
-          <li><code>InternalCommandProcessor.cs</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandProcessor.cs</code>):
-          the per-row loop over the claimed batch at <code>:209-223</code>, <code>RenewClaimAsync</code> at <code>:215</code> and
-          <code>ExecuteClaimedAsync</code> at <code>:221</code>, each awaited in turn.</li>
-          </ul>
-          </li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
-          <p>Re-verified against current source. <strong>The post-commit rule, the host-owned drain and the
-          expensive half (a durable internal command under a per-event claim) are unchanged.</strong> What moved is
-          the ephemeral half: the live-channel queue coalesces tallies per key and states that it promises no
-          delivery order, so the Decision bullet, the implementations paragraph, the ordering bullet of the
-          Rationale and the serialization trade-off now say so. The dated revisions above keep their text and anchors as written.</p>
+          <p>Re-verified against current source. <strong>The post-commit rule, the host-owned drain and the expensive half (a
+          durable internal command under a per-event claim) are unchanged.</strong> What moved is the ephemeral half: the
+          live-channel queue coalesces tallies per key and states that it promises no delivery order, so the Decision
+          bullet, the implementations paragraph, the ordering bullet of the Rationale and the serialization trade-off
+          now say so. The dated revisions above keep their text as written.</p>
           <ol>
           <li><strong>The live-channel queue coalesces tallies per key.</strong> A work item carrying a <code>CoalesceKey</code> takes
           one slot per key in <code>_latestByKey</code>
-          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/Live/LiveChannelPublishQueue.cs:43</code>);
+          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/Live/LiveChannelPublishQueue.cs</code>);
           <code>Enqueue</code> replaces the pending tally when the newer one has a higher or equal <code>CoalesceOrder</code>
-          and adds nothing to the channel (<code>:98-106</code>); only the first tally for a key is written into the
-          channel as its slot (<code>:108-111</code>), and the drain turns each dequeued slot into the newest tally
-          through <code>Resolve</code> (<code>:126</code>, called from
-          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Infrastructure/Live/LiveChannelPublishProcessor.cs:128</code>).
+          and adds nothing to the channel; only the first tally for a key is written into the
+          channel as its slot, and the drain turns each dequeued slot into the newest tally
+          through <code>Resolve</code> (called from
+          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Infrastructure/Live/LiveChannelPublishProcessor.cs</code>).
           Structural broadcasts (<code>poll.opened</code>, <code>poll.closed</code>, and the <code>question.*</code> moderation and
-          pending-count signals, <code>:16-17</code>) carry no key and are never superseded; the
+          pending-count signals) carry no key and are never superseded; the
           <code>question.upvote-changed</code> tally is keyed by <code>QuestionUpvoteKey</code>
-          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/SessionQuestions/DomainEventHandlers/SessionQuestionUpvoteChangedHandler.cs:92</code>). The channel is still bounded (<code>Capacity</code> 1024, <code>:35</code>) with
-          <code>BoundedChannelFullMode.DropOldest</code> and <code>SingleReader</code> (<code>:60-61</code>), now described as the last
-          resort when the drain itself is stuck (<code>:18-20</code>); a dropped slot frees its key in
-          <code>OnItemDropped</code> (<code>:143-151</code>). The Decision bullet and the implementations paragraph now state
+          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/SessionQuestions/DomainEventHandlers/SessionQuestionUpvoteChangedHandler.cs</code>). The channel is still bounded (<code>Capacity</code> 1024) with
+          <code>BoundedChannelFullMode.DropOldest</code> and <code>SingleReader</code>, now described as the last
+          resort when the drain itself is stuck; a dropped slot frees its key in
+          <code>OnItemDropped</code>. The Decision bullet and the implementations paragraph now state
           this.</li>
-          <li><strong>No delivery order is promised.</strong> The queue&#39;s own summary (<code>LiveChannelPublishQueue.cs:23-27</code>)
+          <li><strong>No delivery order is promised.</strong> The queue&#39;s own summary (<code>LiveChannelPublishQueue.cs</code>)
           states that the drain is FIFO over one replica&#39;s queue only: handlers enqueue after their own
           commits in no fixed order and every Engagement replica has its own queue, so the client drops a
           stale tally by its <code>TalliedAtTicks</code> marker. The registration comment
-          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/DependencyInjection.cs:52-53</code>)
+          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/DependencyInjection.cs</code>)
           states only that no delivery order is promised and that clients drop a stale tally by its
           monotonic marker. The Rationale bullet that said a single reader gives the live channel
           per-session ordering for free is replaced, and the serialization trade-off no longer warns that
           a wider reader loses ordering.</li>
           <li><strong>Only the unkeyed write discards the <code>TryWrite</code> result.</strong> Item 2 of the Revision (2026-10-21)
-          says <code>Enqueue</code> discards it; today that holds for an item without a coalesce key (<code>:92</code>), while
-          the keyed path checks it and frees the slot when the write is refused after <code>Complete</code>
-          (<code>:111-116</code>). <code>Enqueue</code> still returns <code>void</code> (<code>:86</code>), so a caller has no return value from which
+          says <code>Enqueue</code> discards it; today that holds for an item without a coalesce key, while
+          the keyed path checks it and frees the slot when the write is refused after <code>Complete</code>. <code>Enqueue</code> still returns <code>void</code>, so a caller has no return value from which
           to learn of a drop, which is what the Decision&#39;s <code>TryWrite</code> note implies for the producer.</li>
           <li><strong>&quot;Unchanged&quot; in the supersede sentence of the Status reads as ownership, not behavior.</strong> The
           ephemeral half still lives in <a href="121-ephemeral-in-process-work-queue.html">ADR-121</a>, but its
           behavior changed as items 1 and 2 record; ADR-121 records both (its &quot;Tallies are coalesced,
           latest wins&quot; Decision bullet and its &quot;Coalescing, not ordering&quot; Rationale bullet). That earlier
           Status sentence is left as written, as the Status rules require; this revision is the record.</li>
-          <li>Anchors re-verified against current source:<ul>
-          <li><code>LiveChannelPublishQueue.cs</code>: <code>Capacity</code> at <code>:35</code>, <code>Channel.CreateBounded</code> at <code>:57</code>,
-          <code>FullMode = BoundedChannelFullMode.DropOldest</code> at <code>:60</code>, <code>SingleReader</code> at <code>:61</code>, <code>Enqueue</code> at
-          <code>:86</code> with its completion remarks at <code>:80-85</code>, the unkeyed <code>TryWrite</code> at <code>:92</code>, the keyed
-          <code>TryWrite</code> at <code>:111</code>, <code>Resolve</code> at <code>:126</code>, <code>Complete</code> at <code>:141</code>, <code>OnItemDropped</code> at <code>:143</code>.</li>
-          <li>Engagement registrations
-          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/DependencyInjection.cs</code>):
-          <code>TryAddSingleton&lt;LiveChannelPublishQueue&gt;()</code> at <code>:55</code> and the interface forwarding to the same
-          instance at <code>:56</code>, <code>TryAddSingleton&lt;BookmarkCacheEvictionSignal&gt;()</code> at <code>:75</code>;
-          <code>AddHostedService&lt;LiveChannelPublishProcessor&gt;</code> at <code>:26</code> and
-          <code>AddHostedService&lt;BookmarkCacheEvictionProcessor&gt;</code> at <code>:27</code> of the Infrastructure
-          <code>DependencyInjection.cs</code>, unchanged.</li>
-          </ul>
-          </li>
+          <li>The code references in this ADR were re-checked against the source. The Engagement queue and eviction-signal
+          registrations and the two hosted services are unchanged.</li>
           </ol>
           
         <div class="doc-foot btn-row">

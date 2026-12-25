@@ -25,22 +25,15 @@ Use explicit, per-entity DTO mappers registered by MMCA.Common's own assembly sc
 ## Revision (2026-10-21)
 Re-verified against current source. The decision (explicit per-entity mappers, no runtime convention or reflection mapper) is unchanged; the mapper count moved and one mapper is not Mapperly-generated.
 
-1. ADC now has 23 `*DTOMapper` classes, up from 22. The new one, `UserListDTOMapper` (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/DTOs/UserListDTOMapper.cs:14`), is a hand-written `sealed class` implementing `IEntityDTOMapper<User, UserListDTO, UserIdentifierType>` with no `[Mapper]` attribute; its `MapToDTO` (`:17`) projects the roster row field by field and its `MapToDTOs` (`:34`) re-declares the one-line projection. The other 22 ADC mappers carry `[Mapper]` (one class per file; `EventDTOMapper`'s second match is a `[MapperIgnoreTarget]` at `EventDTOMapper.cs:51`, not a second class).
-2. Store is unchanged at 13 `*DTOMapper` classes, all carrying `[Mapper]`. Total: 36 DTO mappers (23 ADC, 13 Store). The Decision, Rationale and Trade-offs now name the hand-written exception, and the Decision names both Mapperly mappers that wrap a private generated `MapToDTOGenerated` behind a hand-written public `MapToDTO`: `SpeakerDTOMapper` (`SpeakerDTOMapper.cs:43`, wrapping `:59`) and `EventDTOMapper` (`EventDTOMapper.cs:31`, wrapping `:52`). No Store mapper uses that shape.
-3. Anchors re-verified against current source: the hand-written class declaration at `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/DTOs/UserListDTOMapper.cs:14`, and the `[Mapper]` attribute lines of the two wrapper mappers at `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/DTOs/EventDTOMapper.cs:14` and `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Speakers/DTOs/SpeakerDTOMapper.cs:16` (their class declarations follow at `:15` and `:17`).
+1. ADC now has 23 `*DTOMapper` classes, up from 22. The new one, `UserListDTOMapper` (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/DTOs/UserListDTOMapper.cs`), is a hand-written `sealed class` implementing `IEntityDTOMapper<User, UserListDTO, UserIdentifierType>` with no `[Mapper]` attribute; its `MapToDTO` projects the roster row field by field and its `MapToDTOs` re-declares the one-line projection. The other 22 ADC mappers carry `[Mapper]` (one class per file; `EventDTOMapper`'s second match is a `[MapperIgnoreTarget]` at `EventDTOMapper.cs`, not a second class).
+2. Store is unchanged at 13 `*DTOMapper` classes, all carrying `[Mapper]`. Total: 36 DTO mappers (23 ADC, 13 Store). The Decision, Rationale and Trade-offs now name the hand-written exception, and the Decision names both Mapperly mappers that wrap a private generated `MapToDTOGenerated` behind a hand-written public `MapToDTO`: `SpeakerDTOMapper` (`SpeakerDTOMapper.cs`, wrapping) and `EventDTOMapper` (`EventDTOMapper.cs`, wrapping). No Store mapper uses that shape.
+3. The code references in this ADR were re-checked against the source.
 
 ## Revision (2026-10-28)
-Re-verified against current source. The decision, the mapper count (36: 23 ADC, 13 Store) and the
-wrapper shape are unchanged; only the `SpeakerDTOMapper` line anchors cited in the 2026-10-21
-revision moved; the public static `CanSeeEmail` read rule now precedes `MapToDTO` in that file.
+Re-verified against current source. The decision, the mapper count (36: 23 ADC, 13 Store) and the wrapper
+shape are unchanged. In `SpeakerDTOMapper`, the public static `CanSeeEmail` read rule now precedes `MapToDTO`.
 
-1. Anchors re-verified against current source: `SpeakerDTOMapper`'s hand-written public `MapToDTO`
-   at `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Speakers/DTOs/SpeakerDTOMapper.cs:45`,
-   wrapping the private generated `MapToDTOGenerated` at `:62`, with the redaction at `:52` (it
-   nulls `Email` and `LinkedUserId` unless `CanSeeEmail`, `:38`, admits the caller as Organizer).
-   `EventDTOMapper`'s public `MapToDTO` stays at
-   `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/DTOs/EventDTOMapper.cs:31`,
-   wrapping `:52`. The `[Mapper]` lines stay at `SpeakerDTOMapper.cs:16` and `EventDTOMapper.cs:14`.
+1. The code references in this ADR were re-checked against the source.
 
 ## Revision (2026-12-06)
 Re-verified against current source. The decision (explicit per-entity mappers, no runtime
@@ -49,31 +42,25 @@ unchanged; the mapper count moved and the registration mechanism is the framewor
 Scrutor.
 
 1. ADC now has 21 `*DTOMapper` classes, down from 23: 20 carry a line-start `[Mapper]` and
-   `UserListDTOMapper` (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/DTOs/UserListDTOMapper.cs:14`)
+   `UserListDTOMapper` (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/DTOs/UserListDTOMapper.cs`)
    is still the one hand-written class. Store is unchanged at 13, all Mapperly. Total: 34 DTO
    mappers (21 ADC, 13 Store). The Status and Trade-offs carry the new figures; the counts in the
    2026-10-21 and 2026-10-28 revisions stay as recorded then.
 2. Mappers are registered by
    `services.AddAssignableTypes(moduleAssembly, typeof(IEntityDTOMapper<,,>), ScanRegistration.SelfWithInterfaces, ServiceLifetime.Scoped)`
-   at `MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.ModuleScanning.cs:60`,
-   and `IEntityRequestMapper<,,>` the same way at `:67`. `AddAssignableTypes` is the framework's
-   own helper (`MMCA.Common/Source/Build/DependencyInjection/ServiceCollectionDecoration.cs:59`). No
+   at `MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.ModuleScanning.cs`,
+   and `IEntityRequestMapper<,,>` the same way. `AddAssignableTypes` is the framework's
+   own helper (`MMCA.Common/Source/Build/DependencyInjection/ServiceCollectionDecoration.cs`). No
    ADC or Store project references Scrutor; the only `PackageReference` to it is the test project
-   `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/MMCA.Common.Application.Tests.csproj:14`
-   (pinned at `MMCA.Common/Directory.Packages.props:94`). The Decision now says so.
-3. Anchors re-verified against current source: `UserListDTOMapper.cs:14` (class), `:17`
-   (`MapToDTO`) and `:34` (`MapToDTOs`); the wrapper mappers' class declarations at
-   `EventDTOMapper.cs:15` and `SpeakerDTOMapper.cs:17`.
+   `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/MMCA.Common.Application.Tests.csproj`
+   (pinned at `MMCA.Common/Directory.Packages.props`). The Decision now says so.
+3. The code references in this ADR were re-checked against the source.
 
 ## Revision (2026-12-08)
 Re-verified against current source. The decision, the mapper count (34: 21 ADC, 13 Store), the
 registration through `AddAssignableTypes` and the test-only Scrutor reference are unchanged; only
 the Scrutor version pin cited in the 2026-12-06 revision moved.
 
-1. Anchors re-verified against current source: the Scrutor `PackageVersion` (7.0.0) now sits at
-   `MMCA.Common/Directory.Packages.props:96` (the 2026-12-06 revision's `:94` stays as recorded
-   then). The mapper registrations stay at
-   `MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.ModuleScanning.cs:60`
-   (`IEntityDTOMapper<,,>`) and `:67` (`IEntityRequestMapper<,,>`), and the only Scrutor
-   `PackageReference` stays at
-   `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/MMCA.Common.Application.Tests.csproj:14`.
+1. The code references in this ADR were re-checked against the source. The Scrutor `PackageVersion` is 7.0.0,
+   and the only Scrutor `PackageReference` stays at
+   `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/MMCA.Common.Application.Tests.csproj`.

@@ -269,8 +269,8 @@
           Decision 7 and the trade-offs now place the MAUI <code>Platforms/</code> IDE0130 exception in the shared
           analyzer baseline of all four repos (five exclusions, not six), Decisions 1 and 2 add the Conference
           <code>Shared/Caching/</code> and <code>API/Mcp/</code> folders and the second <code>API/Authorization/</code> file, anchors refreshed
-          after the v1.315.0 release. Revised 2026-12-06: anchors refreshed after the MMCA.Common
-          scorecard&#39;s section 5 row moved to line 70. Revised 2026-12-08: Decision 5 now counts a partial
+          after the v1.315.0 release. Revised 2026-12-06: code references re-checked after the MMCA.Common
+          scorecard changed. Revised 2026-12-08: Decision 5 now counts a partial
           <code>Type.Part.cs</code> with the <code>Type.cs</code> beside it, walks <code>Resources/</code> and skips <code>Platforms/</code> only beneath a
           MAUI head, Decision 1 adds the Conference <code>Application/Participants/</code> folder, and anchors were
           refreshed after the v1.340.0 release moved the folder-width rule and base under <code>Layout/</code>. Revised 2026-12-18:
@@ -279,17 +279,17 @@
           <h2 id="context">Context</h2>
           <p>The rubric&#39;s section 5 asks that &quot;code is organized by feature/capability, so a change touches one
           cohesive slice&quot;, with features &quot;grouped by use case ..., not by horizontal technical folders&quot;
-          (<code>Website/docs-src/governance/ArchitectureEvaluationCriteria.md:211</code>, <code>:214</code>). ADR-015
+          (<code>Website/docs-src/governance/ArchitectureEvaluationCriteria.md</code>). ADR-015
           already gates the <em>contents</em> of a slice: <code>SliceCohesionTestsBase</code>
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Cqrs/SliceCohesionTestsBase.cs</code>)
           fails a build when a handler is stranded from its command or query contract.</p>
           <p>Nothing gated the <em>shape of the tree</em> until 2026-09-02, when a folder-width fitness function and a
-          repo-wide reorganization shipped together (<code>MMCA.Common/CHANGELOG.md:4312-4315</code>, <code>:4345-4349</code>). That
-          reorganization, and a second pass the next day (<code>:4253-4259</code>), were both marked <strong>Breaking</strong>, because in
+          repo-wide reorganization shipped together (<code>MMCA.Common/CHANGELOG.md</code>). That
+          reorganization, and a second pass the next day, were both marked <strong>Breaking</strong>, because in
           this workspace namespaces follow folders: moving a file renames a namespace, and a namespace is
           public API on a package family released in lockstep (ADR-016). Two consecutive MMCA.Common
           releases (v1.183.0 and v1.184.0) were therefore layout releases, and they are what forced
-          <code>UPGRADING.md</code> into existence (<code>MMCA.Common/CHANGELOG.md:4300-4301</code>).</p>
+          <code>UPGRADING.md</code> into existence (<code>MMCA.Common/CHANGELOG.md</code>).</p>
           <p>The convention itself is written down only in the workspace <code>CLAUDE.md</code> and in the rubric text
           above. The bill it produces (public namespace renames, a scripted consumer sweep, an UPGRADING
           protocol, and doc citations that rot underneath it) is recorded nowhere as a decision. This record
@@ -324,7 +324,7 @@
           exception: beside <code>Persistence/</code>, its first level also carries aggregate names for external
           adapters, <code>Events/Sessionize/</code> and <code>Sessions/Scoring/</code>. MMCA.ADC&#39;s own <code>CLAUDE.md</code> states that
           shape as the rule for the repo, &quot;external adapters sitting under their aggregate&quot;
-          (<code>MMCA.ADC/AGENTS.md:113</code>, which <code>MMCA.ADC/CLAUDE.md</code> imports).</p>
+          (<code>MMCA.ADC/AGENTS.md</code>, which <code>MMCA.ADC/CLAUDE.md</code> imports).</p>
           </li>
           <li><p><strong>The aggregate carries the same plural name in every project of the module.</strong> <code>Speakers</code> appears
           in the Conference module&#39;s Domain, Application, Shared, <code>UI/Pages</code>, <code>UI/Services</code>,
@@ -333,119 +333,107 @@
           </li>
           <li><p><strong>No folder holds more than twelve direct code files.</strong> <code>FolderWidthTestsBase.MaxDirectFiles</code>
           defaults to 12
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/Layout/FolderWidthTestsBase.cs:23</code>,
-          test method at <code>:31-33</code>) and the rule body is
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/Layout/FolderWidthTestsBase.cs</code>, test method) and the rule body is
           <code>ArchitectureRules.FoldersStayNarrow(repoRoot, maxDirectFiles, exemptFolderSuffixes)</code>
-          (<code>Rules/Governance/Layout/ArchitectureRules.FolderWidth.cs:39</code>), whose failure message tells the
-          author to &quot;split it by feature or aggregate&quot; (<code>:73-75</code>). It walks the filesystem rather than IL,
-          &quot;because the defect is a layout one&quot; (<code>:9-11</code>), over both the <code>Source/</code> and <code>Tests/</code> trees
-          (<code>:47</code>).</p>
+          (<code>Rules/Governance/Layout/ArchitectureRules.FolderWidth.cs</code>), whose failure message tells the
+          author to &quot;split it by feature or aggregate&quot;. It walks the filesystem rather than IL,
+          &quot;because the defect is a layout one&quot;, over both the <code>Source/</code> and <code>Tests/</code> trees.</p>
           </li>
-          <li><p><strong>The counting rules are part of the decision.</strong> Only files directly in a folder count
-          (<code>:116-123</code>). A <code>.razor</code> component counts once and its co-located <code>X.razor.cs</code> counts with it
-          (<code>:131-154</code>, the pairing at <code>:143-148</code>); likewise a partial <code>Type.Part.cs</code> counts with the
-          <code>Type.cs</code> beside it, so splitting a long type into partial files never widens its folder
-          (<code>:150-153</code>, stated at <code>:15-17</code>); a <code>.resx</code> never counts, since only <code>.razor</code> and <code>.cs</code> files are
-          code units (<code>:133-141</code>); generated files (<code>*.g.cs</code>, <code>*.generated.cs</code>, <code>*.Designer.cs</code>) never
-          count (<code>:138</code>, <code>:156-160</code>). Whole trees whose shape nobody chose are skipped by path segment:
-          <code>bin</code>, <code>obj</code>, <code>Migrations</code>, <code>node_modules</code>, <code>wwwroot</code> and <code>.git</code> (<code>:83-87</code>). A <code>Platforms</code> tree
-          is skipped only directly beneath a project folder whose <code>.csproj</code> sets <code>&lt;UseMaui&gt;true&lt;/UseMaui&gt;</code>
-          (<code>:94-106</code>); anywhere else it is walked, and so is a <code>Resources</code> folder, whose <code>.resx</code> files never
-          count while the hand-written code beside them does (<code>:28-30</code>).</p>
+          <li><p><strong>The counting rules are part of the decision.</strong> Only files directly in a folder count. A <code>.razor</code> component counts once and its co-located <code>X.razor.cs</code> counts with it; likewise a partial <code>Type.Part.cs</code> counts with the
+          <code>Type.cs</code> beside it, so splitting a long type into partial files never widens its folder; a <code>.resx</code> never counts, since only <code>.razor</code> and <code>.cs</code> files are
+          code units; generated files (<code>*.g.cs</code>, <code>*.generated.cs</code>, <code>*.Designer.cs</code>) never
+          count. Whole trees whose shape nobody chose are skipped by path segment:
+          <code>bin</code>, <code>obj</code>, <code>Migrations</code>, <code>node_modules</code>, <code>wwwroot</code> and <code>.git</code>. A <code>Platforms</code> tree
+          is skipped only directly beneath a project folder whose <code>.csproj</code> sets <code>&lt;UseMaui&gt;true&lt;/UseMaui&gt;</code>; anywhere else it is walked, and so is a <code>Resources</code> folder, whose <code>.resx</code> files never
+          count while the hand-written code beside them does.</p>
           </li>
           <li><p><strong>All four repos run the gate, and every exemption is code.</strong> <code>FolderWidthTests</code> subclasses the
           base in MMCA.Common
-          (<code>Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/Layout/FolderWidthTests.cs:16</code>),
-          MMCA.ADC (<code>Tests/Architecture/MMCA.ADC.Architecture.Tests/Governance/Layout/FolderWidthTests.cs:10</code>),
+          (<code>Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/Layout/FolderWidthTests.cs</code>),
+          MMCA.ADC (<code>Tests/Architecture/MMCA.ADC.Architecture.Tests/Governance/Layout/FolderWidthTests.cs</code>),
           MMCA.Store
-          (<code>Tests/Architecture/MMCA.Store.Architecture.Tests/Governance/Layout/FolderWidthTests.cs:9</code>) and
-          MMCA.Helpdesk (<code>Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Layout/FolderWidthTests.cs:8</code>), each
+          (<code>Tests/Architecture/MMCA.Store.Architecture.Tests/Governance/Layout/FolderWidthTests.cs</code>) and
+          MMCA.Helpdesk (<code>Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Layout/FolderWidthTests.cs</code>), each
           supplying only its <code>RepoRoot</code>. Only MMCA.Common overrides <code>ExemptFolderSuffixes</code>, with three
           one-concept folders: <code>MMCA.Common.Application/UseCases/Decorators</code>, its test twin, and
-          <code>MMCA.Common.Domain/Interfaces</code> (<code>FolderWidthTests.cs:26-31</code>). ADC, Store and Helpdesk run
-          against the empty default (<code>FolderWidthTestsBase.cs:29</code>). The base is public API and is baselined
-          under the ADR-015 gate (<code>Testing.Architecture/PublicAPI.Shipped.txt:180-182</code>, <code>:530</code>,
-          <code>:865-866</code>).</p>
+          <code>MMCA.Common.Domain/Interfaces</code> (<code>FolderWidthTests.cs</code>). ADC, Store and Helpdesk run
+          against the empty default (<code>FolderWidthTestsBase.cs</code>). The base is public API and is baselined
+          under the ADR-015 gate (<code>Testing.Architecture/PublicAPI.Shipped.txt</code>).</p>
           </li>
           <li><p><strong>Namespaces follow folders, so a folder move is a compile error until every namespace moves with
           it.</strong> The shared analyzer baseline sets <code>dotnet_style_namespace_match_folder = true:warning</code>
-          (<code>MMCA.Common/.editorconfig:91</code>) and <code>TreatWarningsAsErrors</code> is on repo-wide
-          (<code>MMCA.Common/Directory.Build.props:19</code>), so IDE0130 fails the build. The exceptions are named per
-          path: four in MMCA.Common below its <code>REPO-SPECIFIC DELTAS</code> marker (<code>.editorconfig:798</code>, with
-          the reasons at <code>:818-824</code>), three of them the flat public surfaces consumers subclass
-          (<code>Testing.Architecture/Bases/</code> at <code>:825-826</code>, <code>Testing.Architecture/Rules/</code> at <code>:828-829</code>,
-          <code>Testing.UI/Infrastructure/</code> at <code>:831-832</code>), and the fourth a test fake that carries a
+          (<code>MMCA.Common/.editorconfig</code>) and <code>TreatWarningsAsErrors</code> is on repo-wide
+          (<code>MMCA.Common/Directory.Build.props</code>), so IDE0130 fails the build. The exceptions are named per
+          path: four in MMCA.Common below its <code>REPO-SPECIFIC DELTAS</code> marker (<code>.editorconfig</code>, with
+          the reasons), three of them the flat public surfaces consumers subclass
+          (<code>Testing.Architecture/Bases/</code>, <code>Testing.Architecture/Rules/</code>, <code>Testing.UI/Infrastructure/</code>), and the fourth a test fake that carries a
           consumer-shaped namespace because the convention under test keys on namespace shape
-          (<code>Tests/Presentation/MMCA.Common.API.Tests/Fakes/</code> at <code>:834-835</code>), plus one in the shared
+          (<code>Tests/Presentation/MMCA.Common.API.Tests/Fakes/</code>), plus one in the shared
           baseline above the marker for the MAUI head&#39;s per-TFM <code>Platforms/</code> bootstrap files
-          (<code>[Source/Hosts/UI/*/Platforms/**.cs]</code>, <code>.editorconfig:790-795</code>, byte-identical in MMCA.Common,
-          MMCA.ADC, MMCA.Store and MMCA.Helpdesk). ADC, Store and Helpdesk carry no repo-specific IDE0130
+          (<code>[Source/Hosts/UI/*/Platforms/**.cs]</code>, <code>.editorconfig</code>, byte-identical in MMCA.Common, MMCA.ADC, MMCA.Store and MMCA.Helpdesk). ADC, Store and Helpdesk carry no repo-specific IDE0130
           delta.</p>
           </li>
           <li><p><strong>A folder inside a module project is never named <code>Domain</code>, <code>Application</code>, <code>Infrastructure</code>,
           <code>API</code> or <code>UI</code>.</strong> <code>ModuleNameConventions.GetModuleName</code> derives the owning module from the
           namespace, taking the segment before the first layer segment
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Conventions/ModuleNameConventions.cs:38-51</code>):
-          <code>Domain</code> matches at any index from 1 up (<code>:41-43</code>); for the other four the first of them found
-          counts only when it sits at index 3 or later, and otherwise the result is null (<code>:17</code>, <code>:48-50</code>). A <code>Domain</code> sub-folder therefore shifts the derived module in any project
-          other than Domain, because <code>Domain</code> wins wherever it appears (<code>:41-45</code>). The other four take the
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Conventions/ModuleNameConventions.cs</code>):
+          <code>Domain</code> matches at any index from 1 up; for the other four the first of them found
+          counts only when it sits at index 3 or later, and otherwise the result is null. A <code>Domain</code> sub-folder therefore shifts the derived module in any project
+          other than Domain, because <code>Domain</code> wins wherever it appears. The other four take the
           first match, so under a project whose own layer segment already sits at index 3 (for example
           <code>MMCA.ADC.Conference.Application</code>) they still yield <code>Conference</code>, and they shift the module only
-          in a project whose layer is not in that list, such as Shared (<code>:17</code>, <code>:48-50</code>). That name is load-bearing: it is the SQL Server schema
-          (<code>Infrastructure/Persistence/DataSources/Engines/SQLServerDataSourceEngine.cs:101</code>), the
-          PostgreSQL schema (<code>PostgreSQLDataSourceEngine.cs:100</code>), the Cosmos container
-          (<code>CosmosDataSourceEngine.cs:110</code>), each engine reached from
-          <code>Infrastructure/Persistence/Configuration/EntityTypeConfiguration/EntityTypeConfiguration.cs:78</code>,
+          in a project whose layer is not in that list, such as Shared. That name is load-bearing: it is the SQL Server schema
+          (<code>Infrastructure/Persistence/DataSources/Engines/SQLServerDataSourceEngine.cs</code>), the
+          PostgreSQL schema (<code>PostgreSQLDataSourceEngine.cs</code>), the Cosmos container
+          (<code>CosmosDataSourceEngine.cs</code>), each engine reached from
+          <code>Infrastructure/Persistence/Configuration/EntityTypeConfiguration/EntityTypeConfiguration.cs</code>,
           the logical data-source name for unit-of-work routing
-          (<code>Infrastructure/Persistence/DataSources/EntityDataSourceRegistry.cs:169</code>), all four through the
-          internal <code>Infrastructure/Persistence/NamespaceConventions.cs:22-23</code> wrapper, and the module tag on
-          every CQRS log line (<code>Application/UseCases/Decorators/LoggingCommandDecorator.cs:107</code>,
-          <code>LoggingQueryDecorator.cs:100</code>). The derivation is locked by
+          (<code>Infrastructure/Persistence/DataSources/EntityDataSourceRegistry.cs</code>), all four through the
+          internal <code>Infrastructure/Persistence/NamespaceConventions.cs</code> wrapper, and the module tag on
+          every CQRS log line (<code>Application/UseCases/Decorators/LoggingCommandDecorator.cs</code>, <code>LoggingQueryDecorator.cs</code>). The derivation is locked by
           <code>Tests/Core/MMCA.Common.Shared.Tests/Conventions/ModuleNameConventionsTests.cs</code>. This half of the
           convention is enforced by review only: no fitness rule checks folder names.</p>
           </li>
           <li><p><strong>The move is scripted, not hand-edited.</strong> <code>Tools/Scripts/move-namespace.ps1</code> rewrites namespaces
           and usings repo-wide and across the consumers, and <code>Tools/Scripts/auto-add-usings.py</code> plus
           <code>Tools/Scripts/fix-build-usings.py</code> settle the usings the compiler then reports. The framework&#39;s
-          own changelog names the script as the consumer sweep (<code>MMCA.Common/CHANGELOG.md:4257</code>,
-          <code>:4314</code>).</p>
+          own changelog names the script as the consumer sweep (<code>MMCA.Common/CHANGELOG.md</code>).</p>
           </li>
           <li><p><strong>A layout change ships as a breaking minor release with an old-to-new map.</strong> v1.183.0 dissolved
           <code>MMCA.Common.Infrastructure.Services</code> and <code>.Settings</code> into the features they implement and split
-          the UI capability, service and component grab-bags (<code>CHANGELOG.md:4319-4337</code>), and added the
-          folder-width rule (<code>:4345-4349</code>). v1.184.0 split the eight remaining flat public namespaces
-          (<code>:4253-4259</code>, <code>:4263-4294</code>) and added <code>UPGRADING.md</code> (<code>:4300-4301</code>). There is no dual-namespace grace
+          the UI capability, service and component grab-bags (<code>CHANGELOG.md</code>), and added the
+          folder-width rule. v1.184.0 split the eight remaining flat public namespaces and added <code>UPGRADING.md</code>. There is no dual-namespace grace
           release and no <code>[Obsolete]</code> shim, because C# cannot forward a type across namespaces inside one
-          assembly (<code>MMCA.Common/UPGRADING.md:10-12</code>); the first-party consumers are swept in the same
-          release (<code>UPGRADING.md:32-33</code>).</p>
+          assembly (<code>MMCA.Common/UPGRADING.md</code>); the first-party consumers are swept in the same
+          release (<code>UPGRADING.md</code>).</p>
           </li>
           <li><p><strong>No hand-written source file holds more than 400 lines, and the list of exceptions only
           shrinks.</strong> The folder cap bounds how many files sit together; this sibling rule bounds how long
           each one is. <code>SourceFileLengthTestsBase.MaxLines</code> defaults to 400
-          (<code>Bases/Governance/Layout/SourceFileLengthTestsBase.cs:20</code>, test method at <code>:28-31</code>) and the rule
+          (<code>Bases/Governance/Layout/SourceFileLengthTestsBase.cs</code>, test method) and the rule
           body is <code>ArchitectureRules.SourceFilesStayShort(repoRoot, maxLines, baseline)</code>
-          (<code>Rules/Governance/Layout/ArchitectureRules.SourceFileLength.cs:34</code>), which counts every line of
-          the file (<code>:138</code>) and tells the author to split a long type into <code>Type.Concern.cs</code> partials or
-          collaborators (<code>:69-71</code>). Those partials count as one unit with their <code>Type.cs</code> under Decision 5,
+          (<code>Rules/Governance/Layout/ArchitectureRules.SourceFileLength.cs</code>), which counts every line of
+          the file and tells the author to split a long type into <code>Type.Concern.cs</code> partials or
+          collaborators. Those partials count as one unit with their <code>Type.cs</code> under Decision 5,
           so splitting that way does not widen the folder.</p>
           <ul>
-          <li><strong>Scope.</strong> Every <code>.cs</code> file under <code>Source/</code> (<code>:122</code>, <code>:129</code>), except the skipped path segments
-          and generated-file suffixes of Decision 5 (<code>:133</code>). <code>Tests/</code> is not capped, because &quot;a long test
-          class is many independent facts&quot; (<code>:17-18</code>), and a MAUI <code>Platforms</code> tree gets no skip here.</li>
+          <li><strong>Scope.</strong> Every <code>.cs</code> file under <code>Source/</code>, except the skipped path segments
+          and generated-file suffixes of Decision 5. <code>Tests/</code> is not capped, because &quot;a long test
+          class is many independent facts&quot;, and a MAUI <code>Platforms</code> tree gets no skip here.</li>
           <li><strong>Baseline.</strong> A repo lists its existing offenders in a text file, one
-          <code>&lt;lines&gt; &lt;repo-relative path&gt;</code> entry per line (<code>:74-82</code>), named by <code>BaselinePath</code>, which
-          defaults to null, meaning no exceptions (<code>SourceFileLengthTestsBase.cs:26</code>). The test fails on
+          <code>&lt;lines&gt; &lt;repo-relative path&gt;</code> entry per line, named by <code>BaselinePath</code>, which
+          defaults to null, meaning no exceptions (<code>SourceFileLengthTestsBase.cs</code>). The test fails on
           an over-cap file with no entry, on a listed file that grows past its recorded length
-          (<code>ArchitectureRules.SourceFileLength.cs:43-53</code>), and on an entry whose file is gone or back
-          within the cap (<code>:55-65</code>).</li>
+          (<code>ArchitectureRules.SourceFileLength.cs</code>), and on an entry whose file is gone or back
+          within the cap.</li>
           <li><strong>Adoption.</strong> All four repos subclass the base: MMCA.Common
-          (<code>Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/Layout/SourceFileLengthTests.cs:11</code>),
+          (<code>Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/Layout/SourceFileLengthTests.cs</code>),
           MMCA.ADC
-          (<code>Tests/Architecture/MMCA.ADC.Architecture.Tests/Governance/Layout/SourceFileLengthTests.cs:9</code>)
+          (<code>Tests/Architecture/MMCA.ADC.Architecture.Tests/Governance/Layout/SourceFileLengthTests.cs</code>)
           and MMCA.Store
-          (<code>Tests/Architecture/MMCA.Store.Architecture.Tests/Governance/Layout/SourceFileLengthTests.cs:9</code>)
+          (<code>Tests/Architecture/MMCA.Store.Architecture.Tests/Governance/Layout/SourceFileLengthTests.cs</code>)
           each with a <code>source-file-length-baseline.txt</code> beside the class, and MMCA.Helpdesk
-          (<code>Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Layout/SourceFileLengthTests.cs:8</code>) with
+          (<code>Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Layout/SourceFileLengthTests.cs</code>) with
           none, so there any file over the cap fails. No repo overrides <code>MaxLines</code>.</li>
           </ul>
           </li>
@@ -455,11 +443,11 @@
           <li><strong>A wide folder has stopped naming a feature.</strong> The rule&#39;s own statement of intent is that a
           folder &quot;that accumulates dozens of direct code files has stopped naming a feature and started
           naming a technical bucket, which is exactly the horizontal layout vertical slicing exists to
-          avoid&quot; (<code>ArchitectureRules.FolderWidth.cs:6-9</code>). A count is a cheap proxy that a reviewer will not
+          avoid&quot; (<code>ArchitectureRules.FolderWidth.cs</code>). A count is a cheap proxy that a reviewer will not
           forget to apply.</li>
           <li><strong>Filesystem checks are cheap and exact.</strong> The rule reads directories instead of reflecting over
-          assemblies (<code>:9-11</code>), so it costs nothing at test time and reports a repo-relative path an author
-          can act on (<code>:57</code>, <code>:66</code>).</li>
+          assemblies, so it costs nothing at test time and reports a repo-relative path an author
+          can act on.</li>
           <li><strong>Written once, inherited four times.</strong> The base plus per-repo subclass shape is the ADR-015
           pattern, so the cap, the counting rules and the skip list move for every repo in one framework
           release.</li>
@@ -467,7 +455,7 @@
           under <code>TreatWarningsAsErrors</code>, &quot;the folder names the feature&quot; would be a review convention that
           decays silently. With it, the compiler holds the tree and the namespace in agreement.</li>
           <li><strong>Exemptions belong in code.</strong> A deliberately flat folder is listed as a string in the repo&#39;s own
-          subclass with a documented reason (<code>FolderWidthTests.cs:20-31</code>), so the exception is reviewable in
+          subclass with a documented reason (<code>FolderWidthTests.cs</code>), so the exception is reviewable in
           a diff rather than being an unwritten habit.</li>
           </ul>
           <h2 id="trade-offs">Trade-offs</h2>
@@ -475,7 +463,7 @@
           <li><strong>Layout changes are public API breaks on a lockstep package family.</strong> Because the namespace is
           the folder, a reorganization is a breaking release for every consumer (ADR-016), with no
           deprecation window: the old namespaces stop existing in the release that introduces the new ones
-          (<code>UPGRADING.md:10-12</code>). Two consecutive framework releases, v1.183.0 and v1.184.0, were exactly
+          (<code>UPGRADING.md</code>). Two consecutive framework releases, v1.183.0 and v1.184.0, were exactly
           that.</li>
           <li><strong>Documentation citations rot underneath the moves, and they did.</strong> The 2026-09-03 ADR audit
           classified 56 of its 84 needs-edit records as citation-only drift, almost all of it a folder segment
@@ -483,8 +471,8 @@
           <code>Services/Api/</code>, <code>Startup/Pipeline/</code>) that the cited path no longer carried. The MMCA.Common
           scorecard&#39;s section 5 row was one of those and was repaired: it cites the post-move
           <code>Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Cqrs/ArchitectureRules.Slices.cs</code>
-          (<code>governance/common-ArchitectureScorecard.md:69</code>). The same row shows the rot recurring: its
-          <code>Governance/FolderWidthTests.cs:16</code> citation went stale again when v1.340.0 moved the file under
+          (<code>governance/common-ArchitectureScorecard.md</code>). The same row shows the rot recurring: its
+          <code>Governance/FolderWidthTests.cs</code> citation went stale again when v1.340.0 moved the file under
           <code>Governance/Layout/</code>. Every one of those is a path-only break with
           the behavior unchanged, which is precisely what makes it easy to miss, and repairing them is a
           pass of its own, separate from the move that caused them.</li>
@@ -493,148 +481,106 @@
           A repo can satisfy the twelve-file cap with twelve technical buckets, and Decision point 8 is
           carried by review.</li>
           <li><strong>The cap is a round number and the exemption match is loose.</strong> Twelve is a <code>virtual</code> default with
-          no derivation (<code>FolderWidthTestsBase.cs:23</code>), and an exemption matches by
-          <code>relativeFolder.EndsWith(suffix)</code> (<code>ArchitectureRules.FolderWidth.cs:110</code>), so a short suffix
+          no derivation (<code>FolderWidthTestsBase.cs</code>), and an exemption matches by
+          <code>relativeFolder.EndsWith(suffix)</code> (<code>ArchitectureRules.FolderWidth.cs</code>), so a short suffix
           can exempt more folders than its author intended. The 400-line cap is also a <code>virtual</code> default
-          (<code>SourceFileLengthTestsBase.cs:20</code>), but its number has a recorded origin: it extends the
-          <code>*.razor.cs</code> code-behind cap to every source file (<code>ArchitectureRules.SourceFileLength.cs:11-12</code>),
+          (<code>SourceFileLengthTestsBase.cs</code>), but its number has a recorded origin: it extends the
+          <code>*.razor.cs</code> code-behind cap to every source file (<code>ArchitectureRules.SourceFileLength.cs</code>),
           and that cap was set above every conforming page and below the known oversized dashboards
-          (<code>Bases/Ui/UIArchitectureConventionTestsBase.cs:18-22</code>).</li>
+          (<code>Bases/Ui/UIArchitectureConventionTestsBase.cs</code>).</li>
           <li><strong>The length baseline is held partly by review.</strong> The test compares each file with the number
           written in the baseline, so it cannot see an edit that adds an entry or raises a number. &quot;Never add
           an entry or raise a number&quot; is an instruction in the baseline file&#39;s header
-          (<code>Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/Layout/source-file-length-baseline.txt:3</code>),
+          (<code>Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/Layout/source-file-length-baseline.txt</code>),
           and a listed file that shrinks but stays over the cap may grow back to its recorded length.</li>
           <li><strong>The skip list hides real trees.</strong> <code>wwwroot</code> is skipped outright by segment
-          (<code>ArchitectureRules.FolderWidth.cs:83-87</code>), so an asset folder can grow without bound even when
+          (<code>ArchitectureRules.FolderWidth.cs</code>), so an asset folder can grow without bound even when
           its shape is authored rather than generated.</li>
           <li><strong>Namespace-follows-folder is not universal.</strong> Five documented IDE0130 exclusions (the four
-          MMCA.Common-specific ones at <code>MMCA.Common/.editorconfig:825-835</code>, plus the MAUI <code>Platforms/</code>
-          rule at <code>:794-795</code> of the shared baseline every repo carries) mean that in those trees a folder
+          MMCA.Common-specific ones at <code>MMCA.Common/.editorconfig</code>, plus the MAUI <code>Platforms/</code>
+          rule of the shared baseline every repo carries) mean that in those trees a folder
           move renames nothing, so the property a reader relies on holds almost everywhere rather than
           everywhere.</li>
           </ul>
           <h2 id="revision-2026-10-01">Revision (2026-10-01)</h2>
-          <p>No decision or rationale changed. Citations were re-anchored: the rubric section 5 text
-          (<code>ArchitectureEvaluationCriteria.md:211</code>, <code>:214</code>), the v1.183.0 and v1.184.0 changelog entries
-          (<code>MMCA.Common/CHANGELOG.md:1588-1691</code>), <code>UPGRADING.md:10-12</code> and <code>:32-33</code>, the module-name consumers
-          (<code>EntityTypeConfiguration.cs:86</code>, <code>:107</code>; <code>LoggingCommandDecorator.cs:95</code>;
-          <code>LoggingQueryDecorator.cs:89</code>), the MMCA.Common scorecard section 5 row
-          (<code>common-ArchitectureScorecard.md:69</code>), and MMCA.ADC&#39;s rule text, which now lives in
-          <code>MMCA.ADC/AGENTS.md:99</code>. The folder-width public API entries have been promoted to
-          <code>Testing.Architecture/PublicAPI.Shipped.txt:120-122</code>, <code>:336</code>, <code>:436</code>, <code>:531-532</code>. The Context
-          sentence about &quot;the last three releases&quot; was a point-in-time statement and now names the two
-          consecutive layout releases, v1.183.0 and v1.184.0.</p>
+          <p>No decision or rationale changed. MMCA.ADC&#39;s rule text now lives in <code>MMCA.ADC/AGENTS.md</code>. The folder-width
+          public API entries have been promoted to <code>Testing.Architecture/PublicAPI.Shipped.txt</code>. The Context sentence
+          about &quot;the last three releases&quot; was a point-in-time statement and now names the two consecutive layout
+          releases, v1.183.0 and v1.184.0.</p>
           <h2 id="revision-2026-10-06">Revision (2026-10-06)</h2>
           <ul>
           <li>Decision 8: the module name now reaches the database through the per-engine data-source engines
-          (<code>SQLServerDataSourceEngine.cs:101</code>, <code>PostgreSQLDataSourceEngine.cs:100</code>,
-          <code>CosmosDataSourceEngine.cs:95</code>, dispatched from <code>EntityTypeConfiguration.cs:77</code>), so the
-          PostgreSQL schema is a fourth consumer of the <code>NamespaceConventions.cs:20-21</code> wrapper. Behavior is
+          (<code>SQLServerDataSourceEngine.cs</code>, <code>PostgreSQLDataSourceEngine.cs</code>, <code>CosmosDataSourceEngine.cs</code>, dispatched from <code>EntityTypeConfiguration.cs</code>), so the
+          PostgreSQL schema is a fourth consumer of the <code>NamespaceConventions.cs</code> wrapper. Behavior is
           unchanged.</li>
           <li>Trade-offs: dropped the clause saying the scorecard section 5 row does not mention the
-          folder-width gate; that row now cites <code>FolderWidthTests.cs:18</code> and <code>MMCA.Common.slnx:59</code>
-          (<code>common-ArchitectureScorecard.md:69</code>).</li>
-          <li>The 2026-10-01 revision&#39;s changelog, PublicAPI and <code>EntityTypeConfiguration.cs</code> anchors had moved:
-          the v1.184.0 and v1.183.0 entries now span <code>MMCA.Common/CHANGELOG.md:1923-2026</code>, and the
-          <code>FolderWidthTestsBase</code> baseline is six entries at <code>PublicAPI.Shipped.txt:127-129</code>, <code>:363</code>,
-          <code>:584-585</code>.</li>
+          folder-width gate; that row now cites <code>FolderWidthTests.cs</code> and <code>MMCA.Common.slnx</code>
+          (<code>common-ArchitectureScorecard.md</code>).</li>
+          <li>The <code>FolderWidthTestsBase</code> baseline is six entries in <code>PublicAPI.Shipped.txt</code>.</li>
           <li>Anchors re-verified against current source (MMCA.Common v1.232.0).</li>
           </ul>
           <h2 id="revision-2026-10-07">Revision (2026-10-07)</h2>
-          <p>Re-verified against current source. The twelve-file cap, the counting rules, the three Common
-          exemptions, the six Common IDE0130 exceptions and the scripted move are unchanged; one Decision
-          sentence overstated the code, one trade-off no longer held, and the changelog, <code>.editorconfig</code>,
-          <code>FolderWidthTests</code> and AGENTS.md anchors moved.</p>
+          <p>Re-verified against current source. The twelve-file cap, the counting rules, the three Common exemptions, the
+          six Common IDE0130 exceptions and the scripted move are unchanged; one Decision sentence overstated the code
+          and one trade-off no longer held.</p>
           <ol>
           <li>Decision 8: narrowed &quot;a sub-folder carrying one of those names shifts the derived module&quot;. A
           <code>Domain</code> sub-folder shifts it in any non-Domain project because <code>Domain</code> wins
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Conventions/ModuleNameConventions.cs:41-45</code>); the
-          other four take the first match (<code>:48-50</code>), so they shift it only in a project whose layer is not
-          in <code>NonDomainLayerSegments</code> (<code>:17</code>), such as Shared.</li>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Conventions/ModuleNameConventions.cs</code>); the
+          other four take the first match, so they shift it only in a project whose layer is not
+          in <code>NonDomainLayerSegments</code>, such as Shared.</li>
           <li>Trade-offs: dropped the bullet saying the MMCA.Common <code>FolderWidthTests</code> class summary describes
           the pre-v1.184.0 exemption set. The summary names exactly the three live exemptions
-          (<code>Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/FolderWidthTests.cs:10-12</code>),
-          matching the list at <code>:28-30</code>.</li>
-          <li>Anchors re-verified against current source: Common <code>FolderWidthTests.cs:16</code> (class), <code>:26-31</code>
-          (override), <code>:20-31</code> (override with its summary); <code>FolderWidthTestsBase.cs:29</code>;
-          <code>MMCA.ADC/AGENTS.md:100</code>; <code>MMCA.Common/.editorconfig:860-868</code>, <code>:869</code>, <code>:872</code>, <code>:875</code>, <code>:878</code>,
-          <code>:881</code>, <code>:884</code>, range <code>:869-885</code>; the v1.184.0 and v1.183.0 entries now span
-          <code>MMCA.Common/CHANGELOG.md:1948-2051</code> (v1.184.0 Breaking <code>:1950-1956</code>, splits <code>:1960-1991</code>,
-          UPGRADING.md <code>:1997-1998</code>; v1.183.0 Breaking <code>:2009-2012</code>, dissolutions <code>:2016-2034</code>,
-          folder-width rule <code>:2042-2046</code>), with the script named at <code>:1953-1955</code> and <code>:2010-2012</code>
-          (MMCA.Common v1.233.0, <code>CHANGELOG.md:7</code>).</li>
+          (<code>Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/FolderWidthTests.cs</code>),
+          matching the list.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-21">Revision (2026-10-21)</h2>
-          <p>Re-verified against current source. The twelve-file cap, the counting rules, the three Common
-          exemptions, the six Common IDE0130 exceptions, the Store IDE0130 exception and the scripted move are
-          unchanged; one Decision folder inventory was incomplete, and the changelog, PublicAPI and ADC
-          <code>.editorconfig</code> anchors moved.</p>
+          <p>Re-verified against current source. The twelve-file cap, the counting rules, the three Common exemptions, the
+          six Common IDE0130 exceptions, the Store IDE0130 exception and the scripted move are unchanged; one Decision
+          folder inventory was incomplete.</p>
           <ol>
           <li>Decision 1: ADC Conference&#39;s <code>.Application/</code> and <code>.Shared/</code> both carry an <code>Exports</code> folder with
           no Domain twin (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Exports/</code>,
           <code>MMCA.ADC.Conference.Shared/Exports/</code>), so it joins the list of layer-only folders beside
           <code>Common</code>, <code>Users</code>, <code>Authorization</code> and <code>Rooms</code>. The nine Domain aggregate folders still recur in
           both layers, and the rule (an aggregate names a folder in every layer that has code for it) holds.</li>
-          <li>Anchors re-verified against current source: the <code>FolderWidthTestsBase</code> baseline is still six
-          entries at <code>Testing.Architecture/PublicAPI.Shipped.txt:128-130</code>, <code>:373</code>, <code>:605-606</code>; the ADC MAUI
-          <code>Platforms/</code> IDE0130 exception is <code>MMCA.ADC/.editorconfig:848-858</code> (section header and severity
-          at <code>:857-858</code>); <code>MMCA.Store/.editorconfig:837-846</code> and <code>:845-846</code> and
-          <code>MMCA.Common/.editorconfig:860-868</code>, <code>:869-885</code> hold; the v1.184.0 and v1.183.0 entries now span
-          <code>MMCA.Common/CHANGELOG.md:2267-2370</code> (v1.184.0 Breaking <code>:2269-2275</code>, splits <code>:2279-2310</code>,
-          UPGRADING.md <code>:2316-2317</code>; v1.183.0 Breaking <code>:2328-2331</code>, dissolutions <code>:2335-2353</code>,
-          folder-width rule <code>:2361-2365</code>), with the script named at <code>:2272-2274</code> and <code>:2329-2331</code>
-          (MMCA.Common v1.250.0, <code>CHANGELOG.md:7</code>).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-26">Revision (2026-10-26)</h2>
-          <p>Re-verified against current source. The twelve-file cap, the counting rules, the three Common
-          exemptions, the ADC and Store IDE0130 exceptions and the scripted move are unchanged; the MMCA.Common
-          IDE0130 exception list shrank, and the changelog, PublicAPI and Common <code>.editorconfig</code> anchors moved.</p>
+          <p>Re-verified against current source. The twelve-file cap, the counting rules, the three Common exemptions, the
+          ADC and Store IDE0130 exceptions and the scripted move are unchanged; the MMCA.Common IDE0130 exception list
+          shrank.</p>
           <ol>
           <li>Decision 7: MMCA.Common now carries four IDE0130 exceptions, not six. The two Aspire extension
           folder exceptions are gone; the remaining four are <code>Testing.Architecture/Bases/</code>
-          (<code>MMCA.Common/.editorconfig:867-868</code>), <code>Testing.Architecture/Rules/</code> (<code>:870-871</code>),
-          <code>Testing.UI/Infrastructure/</code> (<code>:873-874</code>) and <code>Tests/Presentation/MMCA.Common.API.Tests/Fakes/</code>
-          (<code>:876-877</code>), with their reasons at <code>:860-866</code>, so the test fake is now the fourth exception.</li>
+          (<code>MMCA.Common/.editorconfig</code>), <code>Testing.Architecture/Rules/</code>,
+          <code>Testing.UI/Infrastructure/</code> and <code>Tests/Presentation/MMCA.Common.API.Tests/Fakes/</code>, with their reasons, so the test fake is now the fourth exception.</li>
           <li>Trade-offs: the documented IDE0130 exclusions number six, not eight: four in Common
-          (<code>MMCA.Common/.editorconfig:867-877</code>) plus one each in ADC (<code>MMCA.ADC/.editorconfig:857-858</code>)
-          and Store (<code>MMCA.Store/.editorconfig:845-846</code>), both of which hold.</li>
-          <li>Anchors re-verified against current source: the <code>FolderWidthTestsBase</code> baseline is still six
-          entries, now at <code>Testing.Architecture/PublicAPI.Shipped.txt:132-134</code>, <code>:378</code>, <code>:615-616</code>; the
-          v1.184.0 and v1.183.0 entries now span <code>MMCA.Common/CHANGELOG.md:2482-2585</code> (v1.184.0 Breaking
-          <code>:2484-2490</code>, splits <code>:2494-2525</code>, UPGRADING.md <code>:2531-2532</code>; v1.183.0 Breaking <code>:2543-2546</code>,
-          dissolutions <code>:2550-2568</code>, folder-width rule <code>:2576-2580</code>), with the script named at
-          <code>:2487-2489</code> and <code>:2544-2546</code> (MMCA.Common v1.261.0, <code>CHANGELOG.md:7</code>).</li>
+          (<code>MMCA.Common/.editorconfig</code>) plus one each in ADC (<code>MMCA.ADC/.editorconfig</code>)
+          and Store (<code>MMCA.Store/.editorconfig</code>), both of which hold.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-28">Revision (2026-10-28)</h2>
-          <p>Re-verified against current source. The twelve-file cap, the counting rules, the three Common
-          exemptions, the IDE0130 exceptions and the scripted move are unchanged; one Decision folder
-          inventory was incomplete, and the changelog, PublicAPI and AGENTS.md anchors moved.</p>
+          <p>Re-verified against current source. The twelve-file cap, the counting rules, the three Common exemptions, the
+          IDE0130 exceptions and the scripted move are unchanged; one Decision folder inventory was incomplete.</p>
           <ol>
           <li>Decision 2: the UI and API first levels also carry module-wide technical folders with no
           aggregate beneath them, <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/wwwroot/</code>,
           <code>MMCA.ADC.Conference.API/Authorization/</code> (one extension file) and
           <code>MMCA.ADC.Conference.API/Resources/</code> (the module&#39;s error resources). Infrastructure&#39;s first
           level is exactly <code>Events/</code>, <code>Persistence/</code> and <code>Sessions/</code>, and the rule holds.</li>
-          <li>Anchors re-verified against current source: MMCA.ADC&#39;s rule text is <code>MMCA.ADC/AGENTS.md:101</code>;
-          the <code>FolderWidthTestsBase</code> baseline is still six entries, now at
-          <code>Testing.Architecture/PublicAPI.Shipped.txt:131-133</code>, <code>:377</code>, <code>:614-615</code>; the v1.184.0 and
-          v1.183.0 entries now span <code>MMCA.Common/CHANGELOG.md:2525-2628</code> (v1.184.0 Breaking <code>:2527-2533</code>,
-          splits <code>:2537-2568</code>, UPGRADING.md <code>:2574-2575</code>; v1.183.0 Breaking <code>:2586-2589</code>, dissolutions
-          <code>:2593-2611</code>, folder-width rule <code>:2619-2623</code>), with the script named at <code>:2530-2532</code> and
-          <code>:2588-2589</code> (MMCA.Common v1.265.1, <code>CHANGELOG.md:7</code>).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-11-23">Revision (2026-11-23)</h2>
-          <p>Re-verified against current source. The twelve-file cap, the counting rules, the three Common
-          exemptions, the four Common-specific IDE0130 exceptions, the module-name derivation and the
-          scripted move are unchanged; the IDE0130 count misattributed the MAUI exception, two Decision folder
-          inventories were incomplete, and the changelog, PublicAPI, <code>.editorconfig</code>, <code>Directory.Build.props</code>
-          and AGENTS.md anchors moved.</p>
+          <p>Re-verified against current source. The twelve-file cap, the counting rules, the three Common exemptions, the
+          four Common-specific IDE0130 exceptions, the module-name derivation and the scripted move are unchanged; the
+          IDE0130 count misattributed the MAUI exception and two Decision folder inventories were incomplete.</p>
           <ol>
           <li>Decision 7 and the trade-offs: the MAUI <code>Platforms/</code> IDE0130 exception
           (<code>[Source/Hosts/UI/*/Platforms/**.cs]</code>) is not an ADC and Store delta. It sits in the shared
-          analyzer baseline above the <code>REPO-SPECIFIC DELTAS</code> marker, at <code>.editorconfig:789-794</code> with the
-          marker at <code>:797</code>, identically in MMCA.Common, MMCA.ADC, MMCA.Store and MMCA.Helpdesk, and ADC
+          analyzer baseline above the <code>REPO-SPECIFIC DELTAS</code> marker, at <code>.editorconfig</code> with the
+          marker, identically in MMCA.Common, MMCA.ADC, MMCA.Store and MMCA.Helpdesk, and ADC
           and Store carry no repo-specific IDE0130 delta. The documented exclusions therefore number five
           (four Common-specific plus one shared), not six.</li>
           <li>Decision 1: ADC Conference&#39;s <code>.Shared/</code> also carries a <code>Caching/</code> folder with no Domain twin
@@ -644,29 +590,18 @@
           <li>Decision 2: the API first level is <code>Authorization/</code>, <code>Controllers/</code>, <code>Mcp/</code> and <code>Resources/</code>.
           <code>MMCA.ADC.Conference.API/Mcp/</code> (<code>ConferenceMcpReader.cs</code>, <code>ConferenceMcpResults.cs</code>,
           <code>ConferenceMcpTools.cs</code>) was unlisted, and <code>API/Authorization/</code> now holds two static classes,
-          <code>CurrentUserServiceExtensions</code> (<code>CurrentUserServiceExtensions.cs:10</code>) and <code>PublicReadScope</code>
-          (<code>PublicReadScope.cs:18</code>), not one extension file. UI and Infrastructure first levels hold.</li>
-          <li>Anchors re-verified against current source: <code>TreatWarningsAsErrors</code> is
-          <code>MMCA.Common/Directory.Build.props:19</code>; the Common IDE0130 exceptions are
-          <code>MMCA.Common/.editorconfig:816-822</code> (reasons), <code>:823-824</code>, <code>:826-827</code>, <code>:829-830</code>, <code>:832-833</code>,
-          range <code>:823-833</code>; the <code>FolderWidthTestsBase</code> baseline is still six entries, now at
-          <code>Testing.Architecture/PublicAPI.Shipped.txt:139-141</code>, <code>:427</code>, <code>:703-704</code>; the engine dispatch is
-          <code>EntityTypeConfiguration.cs:78</code>; the command module tag is <code>LoggingCommandDecorator.cs:96</code>;
-          MMCA.ADC&#39;s rule text is <code>MMCA.ADC/AGENTS.md:113</code>; the v1.184.0 and v1.183.0 entries now sit at
-          <code>MMCA.Common/CHANGELOG.md:3462</code> and <code>:3521</code> (v1.184.0 Breaking <code>:3464-3470</code>, splits
-          <code>:3472-3507</code>, UPGRADING.md <code>:3511-3512</code>; v1.183.0 Breaking <code>:3523-3526</code>, dissolutions
-          <code>:3530-3548</code>, folder-width rule <code>:3556-3560</code>), with the script named at <code>:3467-3468</code> and
-          <code>:3525-3526</code> (MMCA.Common v1.315.0, <code>CHANGELOG.md:7</code>).</li>
+          <code>CurrentUserServiceExtensions</code> (<code>CurrentUserServiceExtensions.cs</code>) and <code>PublicReadScope</code>
+          (<code>PublicReadScope.cs</code>), not one extension file. UI and Infrastructure first levels hold.</li>
+          <li>The code references in this ADR were re-checked against the source. The <code>FolderWidthTestsBase</code> baseline is
+          still six entries.</li>
           </ol>
           <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
-          <p>Re-verified against current source. No decision, rationale or trade-off changed; only the MMCA.Common
-          scorecard anchor in the trade-offs moved.</p>
+          <p>Re-verified against current source. No decision, rationale or trade-off changed.</p>
           <ol>
-          <li>Anchors re-verified against current source: the MMCA.Common scorecard&#39;s section 5 (Vertical
-          Slice Architecture) row is now <code>governance/common-ArchitectureScorecard.md:70</code>, and it still cites
-          the post-move
+          <li>The MMCA.Common scorecard&#39;s section 5 (Vertical Slice Architecture) row, in
+          <code>governance/common-ArchitectureScorecard.md</code>, still cites the post-move
           <code>Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Cqrs/ArchitectureRules.Slices.cs</code> and
-          <code>FolderWidthTests.cs:16</code>.</li>
+          <code>FolderWidthTests.cs</code>.</li>
           </ol>
           <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
           <p>Re-verified against current source. The twelve-file cap, the razor, resx and generated-file counting
@@ -677,12 +612,10 @@
           <ol>
           <li>Decision 5: a partial <code>Type.Part.cs</code> now counts with the <code>Type.cs</code> beside it, so splitting a long
           type into partial files never widens its folder
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Governance/Layout/ArchitectureRules.FolderWidth.cs:150-153</code>,
-          stated at <code>:15-17</code>; <code>MMCA.Common/CHANGELOG.md:22</code>, the v1.340.0 entry at <code>:14</code>).</li>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Governance/Layout/ArchitectureRules.FolderWidth.cs</code>, stated; <code>MMCA.Common/CHANGELOG.md</code>, the v1.340.0 entry).</li>
           <li>Decision 5 and the trade-offs: the segment skip list is <code>bin</code>, <code>obj</code>, <code>Migrations</code>,
-          <code>node_modules</code>, <code>wwwroot</code> and <code>.git</code> (<code>ArchitectureRules.FolderWidth.cs:83-87</code>). <code>Platforms</code> is
-          skipped only directly beneath a project whose <code>.csproj</code> sets <code>&lt;UseMaui&gt;true&lt;/UseMaui&gt;</code>
-          (<code>:94-106</code>), and <code>Resources</code> is walked (<code>:28-30</code>), so the trade-off bullet now names only
+          <code>node_modules</code>, <code>wwwroot</code> and <code>.git</code> (<code>ArchitectureRules.FolderWidth.cs</code>). <code>Platforms</code> is
+          skipped only directly beneath a project whose <code>.csproj</code> sets <code>&lt;UseMaui&gt;true&lt;/UseMaui&gt;</code>, and <code>Resources</code> is walked, so the trade-off bullet now names only
           <code>wwwroot</code>.</li>
           <li>Decision 1: ADC Conference&#39;s <code>.Application/</code> also carries <code>Participants/</code> with no Domain or
           Shared twin (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Participants/</code>),
@@ -690,54 +623,28 @@
           Domain aggregate folders and the Shared extras hold.</li>
           <li>Decision 8: the non-Domain wording now matches the code, which takes the first of <code>Application</code>,
           <code>Infrastructure</code>, <code>API</code> or <code>UI</code> at any index and returns null when it sits below index 3
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Conventions/ModuleNameConventions.cs:48-50</code>); it does
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Conventions/ModuleNameConventions.cs</code>); it does
           not search on for a later match. The outcome for <code>MMCA.{App}.{Module}.{Layer}</code> namespaces is
           unchanged.</li>
-          <li>Trade-offs: the MMCA.Common scorecard&#39;s section 5 row is line 69, not 70, and its
-          <code>FolderWidthTests.cs:16</code> citation still names the pre-v1.340.0 <code>Governance/</code> path
-          (<code>governance/common-ArchitectureScorecard.md:69</code>).</li>
-          <li>Anchors re-verified against current source: <code>FolderWidthTestsBase</code> is
-          <code>Bases/Governance/Layout/FolderWidthTestsBase.cs:23</code>, <code>:29</code>, <code>:31-33</code>; the rule is
-          <code>Rules/Governance/Layout/ArchitectureRules.FolderWidth.cs:39</code> (message <code>:73-75</code>, <code>Source</code>/<code>Tests</code>
-          <code>:47</code>, relative path <code>:57</code>, offender line <code>:66</code>, direct-only count <code>:116-123</code>, code-unit test
-          <code>:131-154</code>, razor pairing <code>:143-148</code>, non-code <code>:133-141</code>, generated <code>:138</code>, <code>:156-160</code>, exemption
-          match <code>:110</code>); the subclasses are <code>Governance/Layout/FolderWidthTests.cs</code> in MMCA.Common (<code>:16</code>,
-          override <code>:26-31</code>), MMCA.ADC (<code>:10</code>) and MMCA.Store (<code>:9</code>), and <code>Layout/FolderWidthTests.cs:8</code> in
-          MMCA.Helpdesk; the baseline is six entries at <code>Testing.Architecture/PublicAPI.Shipped.txt:173-175</code>,
-          <code>:514</code>, <code>:838-839</code>; <code>.editorconfig:91</code> (identical in all four repos), marker <code>:798</code>, reasons
-          <code>:818-824</code>, exceptions <code>:825-826</code>, <code>:828-829</code>, <code>:831-832</code>, <code>:834-835</code>, MAUI <code>:790-795</code> (the first
-          797 lines byte-identical across the four repos); <code>CosmosDataSourceEngine.cs:110</code>,
-          <code>EntityDataSourceRegistry.cs:169</code>, <code>NamespaceConventions.cs:22-23</code>,
-          <code>LoggingCommandDecorator.cs:107</code>, <code>LoggingQueryDecorator.cs:100</code>, and the dispatch at
-          <code>Persistence/Configuration/EntityTypeConfiguration/EntityTypeConfiguration.cs:78</code>; the v1.184.0
-          and v1.183.0 entries now sit at <code>MMCA.Common/CHANGELOG.md:4143</code> and <code>:4202</code> (v1.184.0 Breaking
-          <code>:4145-4151</code>, splits <code>:4153-4188</code>, UPGRADING.md <code>:4192-4193</code>; v1.183.0 Breaking <code>:4204-4207</code>,
-          dissolutions <code>:4211-4229</code>, folder-width rule <code>:4237-4241</code>), with the script named at <code>:4149</code> and
-          <code>:4206</code> (MMCA.Common v1.341.0, <code>CHANGELOG.md:7</code>).</li>
+          <li>Trade-offs: in the MMCA.Common scorecard&#39;s section 5 row, the <code>FolderWidthTests.cs</code> citation still names
+          the pre-v1.340.0 <code>Governance/</code> path (<code>governance/common-ArchitectureScorecard.md</code>).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
-          <p>Re-verified against current source. The folder inventories, the twelve-file cap and its counting
-          rules, the three Common exemptions, the five IDE0130 exclusions, the module-name derivation and the
-          scripted move are unchanged; the Decision gained the source-file length cap, and the changelog and
-          PublicAPI anchors moved.</p>
+          <p>Re-verified against current source. The folder inventories, the twelve-file cap and its counting rules, the
+          three Common exemptions, the five IDE0130 exclusions, the module-name derivation and the scripted move are
+          unchanged; the Decision gained the source-file length cap.</p>
           <ol>
           <li>Decision 11 (new) and the Decision summary: a hand-written <code>.cs</code> file under <code>Source/</code> holds at
           most 400 lines
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/Layout/SourceFileLengthTestsBase.cs:20</code>,
-          rule at <code>Rules/Governance/Layout/ArchitectureRules.SourceFileLength.cs:34</code>), shipped in v1.340.0
-          (<code>MMCA.Common/CHANGELOG.md:126</code>). Files already over the cap sit in a per-repo
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/Layout/SourceFileLengthTestsBase.cs</code>, rule at <code>Rules/Governance/Layout/ArchitectureRules.SourceFileLength.cs</code>), shipped in v1.340.0
+          (<code>MMCA.Common/CHANGELOG.md</code>). Files already over the cap sit in a per-repo
           <code>source-file-length-baseline.txt</code>: 47 entries in MMCA.Common, 14 in MMCA.ADC and 7 in MMCA.Store
           at this date, and no baseline in MMCA.Helpdesk.</li>
           <li>Trade-offs: unlike the twelve-file default, the 400-line one has a recorded origin, the
-          <code>*.razor.cs</code> code-behind cap (<code>ArchitectureRules.SourceFileLength.cs:11-12</code>,
-          <code>Bases/Ui/UIArchitectureConventionTestsBase.cs:18-22</code>), and adding or raising a baseline entry is
+          <code>*.razor.cs</code> code-behind cap (<code>ArchitectureRules.SourceFileLength.cs</code>, <code>Bases/Ui/UIArchitectureConventionTestsBase.cs</code>), and adding or raising a baseline entry is
           caught by review, not by the test.</li>
-          <li>Anchors re-verified against current source: the <code>FolderWidthTestsBase</code> baseline is still six
-          entries, now at <code>Testing.Architecture/PublicAPI.Shipped.txt:180-182</code>, <code>:530</code>, <code>:865-866</code>; the
-          v1.184.0 and v1.183.0 entries now sit at <code>MMCA.Common/CHANGELOG.md:4251</code> and <code>:4310</code> (v1.184.0
-          Breaking <code>:4253-4259</code>, splits <code>:4263-4294</code>, UPGRADING.md <code>:4300-4301</code>; v1.183.0 Breaking
-          <code>:4312-4315</code>, dissolutions <code>:4319-4337</code>, folder-width rule <code>:4345-4349</code>), with the script named
-          at <code>:4257</code> and <code>:4314</code> (MMCA.Common v1.346.0, <code>CHANGELOG.md:7</code>).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="related">Related</h2>
           <p><a href="015-architecture-fitness-functions.html">ADR-015</a> (the fitness-function tier this rule joins, and the

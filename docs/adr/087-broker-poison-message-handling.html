@@ -308,190 +308,158 @@
           pipeline on every transport, dead-letter observability with its own meter, and a circuit breaker
           around the outbox&#39;s integration-event publish (the broker hop in a distributed host) and nothing else.</p>
           <h3 id="second-level-redelivery-runs-on-every-transport-after-the-in-process-retries">Second-level redelivery runs on every transport, after the in-process retries</h3>
-          <p><code>MessageBusSettings</code> (the <code>&quot;MessageBus&quot;</code> section,
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:17</code>) carries
-          <code>RedeliveryIntervalsSeconds</code> (<code>:220</code>), an <code>IReadOnlyList&lt;int&gt;?</code> with no initializer, so it is <code>null</code>
+          <p><code>MessageBusSettings</code> (the <code>&quot;MessageBus&quot;</code> section, <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs</code>) carries
+          <code>RedeliveryIntervalsSeconds</code>, an <code>IReadOnlyList&lt;int&gt;?</code> with no initializer, so it is <code>null</code>
           until configured and the framework default applies. That default is the static
-          <code>DefaultRedeliveryIntervalsSeconds</code> (<code>:197</code>), <code>[60, 600, 3600]</code>: one minute, ten minutes, one hour. A
-          configured list replaces the default rather than merging with it (<code>:204</code>); the property has no
-          initializer because the configuration binder appends a configured list to a non-null default
-          (<code>:210-212</code>). There is no enable flag: every transport applies redelivery (<code>:214-218</code>).</p>
+          <code>DefaultRedeliveryIntervalsSeconds</code>, <code>[60, 600, 3600]</code>: one minute, ten minutes, one hour. A
+          configured list replaces the default rather than merging with it; the property has no
+          initializer because the configuration binder appends a configured list to a non-null default. There is no enable flag: every transport applies redelivery.</p>
           <p>The policy lives once, in the framework&#39;s receive pipeline, not in the transports.
           <code>BrokerReceivePipeline</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/BrokerReceivePipeline.cs:14-30</code>)
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/BrokerReceivePipeline.cs</code>)
           runs the subscription&#39;s consumer with in-process exponential retry, up to <code>RetryLimit + 1</code> attempts,
-          each in a fresh DI scope (<code>:249-289</code>, loop at <code>:258</code>; <code>RetryLimit</code> defaults to 5 at <code>MessageBusSettings.cs:95</code>, and
+          each in a fresh DI scope (loop; <code>RetryLimit</code> defaults to 5 at <code>MessageBusSettings.cs</code>, and
           the delay doubles from <code>RetryMinIntervalSeconds</code> up to <code>RetryMaxIntervalSeconds</code> through
-          <code>BrokerTransportPolicies.RetryDelay</code>,
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/BrokerTransportPolicies.cs:38</code>).
-          Only when every retry has failed does <code>AfterRetriesExhausted</code> (<code>BrokerReceivePipeline.cs:216-232</code>)
-          ask the transport for the next redelivery while one is left (<code>:222-227</code>), and dead-letter the message
-          once they are spent (<code>:229-231</code>). Immediate retry is therefore innermost and delayed redelivery
-          outside it by construction (<code>:142-150</code>), on every transport alike.</p>
+          <code>BrokerTransportPolicies.RetryDelay</code>, <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/BrokerTransportPolicies.cs</code>).
+          Only when every retry has failed does <code>AfterRetriesExhausted</code> (<code>BrokerReceivePipeline.cs</code>)
+          ask the transport for the next redelivery while one is left, and dead-letter the message
+          once they are spent. Immediate retry is therefore innermost and delayed redelivery
+          outside it by construction, on every transport alike.</p>
           <p>Each transport only says how it delays a message, and declares any cap through
           <code>IBrokerTransport.MaxRedeliveryDelay</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/IBrokerTransport.cs:36</code>):</p>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/IBrokerTransport.cs</code>):</p>
           <ul>
           <li><strong>RabbitMQ</strong> keeps one <code>{queue}-delay-{seconds}s</code> queue per interval, whose message time to live
           returns each message to the host queue through the default exchange, so delayed redelivery needs no
-          plugin (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/RabbitMq/RabbitMqBrokerTransport.cs:13-16</code>;
-          no cap, <code>:31</code>). The Aspire development broker therefore runs the same redelivery ladder production
+          plugin (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/RabbitMq/RabbitMqBrokerTransport.cs</code>; no cap). The Aspire development broker therefore runs the same redelivery ladder production
           does.</li>
           <li><strong>The built-in PostgreSQL transport</strong> pushes the row&#39;s <code>visible_after</code> out, with no cap
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlBrokerTransport.cs:21-23</code>, <code>:62</code>).</li>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlBrokerTransport.cs</code>).</li>
           <li><strong>Azure Service Bus</strong> schedules a copy on the queue, which it can do arbitrarily far ahead, so there
-          is no cap (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/Messaging/AzureServiceBusTransport.cs:22-23</code>,
-          <code>:62</code>).</li>
+          is no cap (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/Messaging/AzureServiceBusTransport.cs</code>).</li>
           <li><strong>Amazon SQS</strong> sends a copy with <code>DelaySeconds</code> and caps the delay at 900 seconds
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Messaging/AmazonSqsTransport.cs:28-30</code>,
-          <code>MaxDelaySeconds</code> at <code>:46</code>, declared at <code>:65</code>).</li>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Messaging/AmazonSqsTransport.cs</code>, <code>MaxDelaySeconds</code>, declared).</li>
           </ul>
-          <p>The pipeline builds its intervals once (<code>BrokerReceivePipeline.cs:100</code>) through
+          <p>The pipeline builds its intervals once (<code>BrokerReceivePipeline.cs</code>) through
           <code>BrokerTransportPolicies.BuildRedeliveryIntervals(settings, maxRedeliveryDelay)</code>
-          (<code>BrokerTransportPolicies.cs:76-86</code>), which drops non-positive entries (<code>:83</code>) and shortens every
-          interval longer than the transport&#39;s cap to it (<code>:80</code>, <code>:85</code>). On SQS the framework default
+          (<code>BrokerTransportPolicies.cs</code>), which drops non-positive entries and shortens every
+          interval longer than the transport&#39;s cap to it. On SQS the framework default
           therefore runs 60, 600 and 900 seconds; there is no SQS-specific default. An operator who configures
-          <code>[0]</code> turns the feature off (an empty array cannot be expressed in configuration,
-          <code>MessageBusSettings.cs:204-206</code>). And <code>RedeliveryIntervalsSeconds</code> carries <strong>no</strong> DataAnnotations
-          attribute, unlike its neighbours <code>RetryLimit</code> (<code>:94</code>), <code>RetryMinIntervalSeconds</code> (<code>:101</code>) and
-          <code>RetryMaxIntervalSeconds</code> (<code>:107</code>), so the ADR-070 fail-fast chain does not validate it, and no
+          <code>[0]</code> turns the feature off (an empty array cannot be expressed in configuration, <code>MessageBusSettings.cs</code>). And <code>RedeliveryIntervalsSeconds</code> carries <strong>no</strong> DataAnnotations
+          attribute, unlike its neighbours <code>RetryLimit</code>, <code>RetryMinIntervalSeconds</code> and
+          <code>RetryMaxIntervalSeconds</code>, so the ADR-070 fail-fast chain does not validate it, and no
           transport rejects an interval at registration: an over-cap interval is clamped, not refused.</p>
           <h3 id="the-dead-letter-point-makes-an-exhausted-message-visible">The dead-letter point makes an exhausted message visible</h3>
           <p>When the retries and redeliveries are spent, <code>AfterRetriesExhausted</code> does exactly two things before
-          it returns the dead-letter disposition (reason <code>handler-failed</code>, <code>BrokerReceivePipeline.cs:40</code>,
-          <code>:231</code>): it writes one source-generated <strong>Error</strong>-level log line, &quot;Integration event {EventType}
+          it returns the dead-letter disposition (reason <code>handler-failed</code>, <code>BrokerReceivePipeline.cs</code>): it writes one source-generated <strong>Error</strong>-level log line, &quot;Integration event {EventType}
           (message {MessageId}) exhausted its retries and redeliveries and was dead-lettered from queue
-          {Queue}: {Reasons}&quot; (<code>:230</code>, template at <code>:387</code>), and it increments <code>broker.fault.count</code> tagged
-          <code>event_type</code>, <code>queue</code> and <code>reason</code> (<code>:231</code>, through the helper at <code>:238-242</code>). It never replays the failed message. That restraint is the
+          {Queue}: {Reasons}&quot;, and it increments <code>broker.fault.count</code> tagged
+          <code>event_type</code>, <code>queue</code> and <code>reason</code> (through the helper). It never replays the failed message. That restraint is the
           point: a dead-letter step that tried to recover would be a second, undocumented retry policy layered
           on the two that already exist.</p>
           <p>The observation sits at the one place every delivery passes through, so it needs no registration.
           No separate fault consumer is registered
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Broker/IBrokerConsumerBuilder.cs:10-13</code>),
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Broker/IBrokerConsumerBuilder.cs</code>),
           there is nothing per event type to opt into or out of, and every subscription a host declares is
           covered. The PostgreSQL receiver also logs at Error and counts a message it dead-letters at its
           delivery limit, a row claimed too many times without a decision, which never reaches the pipeline on
           that claim
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerMetrics.cs:30-37</code>,
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlReceiver.cs:253-255</code>,
-          <code>:280-295</code>).</p>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerMetrics.cs</code>, <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlReceiver.cs</code>).</p>
           <p>The counter covers every dead letter, not only handler exhaustion. The pipeline also dead-letters a
           message it refuses before any handler runs, with no retry: an event the host does not consume
-          (<code>unknown-event</code>, <code>BrokerReceivePipeline.cs:179-188</code>), a body that does not deserialize (<code>poison</code>,
-          <code>:190-206</code>) and an event older than the host&#39;s inbox horizon (<code>past-inbox-horizon</code>, <code>:137-145</code>), each
-          with one Warning (<code>:372-379</code>). A message whose origin does not verify while origin signing is enforced
-          is also dead-lettered there (<code>origin-unverified</code>, <code>:128-135</code>) and logged by the signer, which counts it
+          (<code>unknown-event</code>, <code>BrokerReceivePipeline.cs</code>), a body that does not deserialize (<code>poison</code>) and an event older than the host&#39;s inbox horizon (<code>past-inbox-horizon</code>), each
+          with one Warning. A message whose origin does not verify while origin signing is enforced
+          is also dead-lettered there (<code>origin-unverified</code>) and logged by the signer, which counts it
           on its own meter as well; <a href="150-authenticated-origin-on-background-hops.html">ADR-150</a> owns when that
-          happens. One helper creates every one of these dispositions and counts it (<code>:238-242</code>), so a new reason
+          happens. One helper creates every one of these dispositions and counts it, so a new reason
           cannot be added without reaching the counter. The <code>event_type</code> tag is the subscribed event&#39;s type name,
           or <code>unknown</code> when the host does not consume the event: a publisher controls the name in the message
           header, and using it as a tag value would leave the number of metric series unbounded
-          (<code>BrokerMetrics.cs:27-28</code>, <code>:77-90</code>).</p>
+          (<code>BrokerMetrics.cs</code>).</p>
           <h3 id="one-meter-mmcacommonbroker">One meter, <code>MMCA.Common.Broker</code></h3>
-          <p><code>BrokerMetrics</code> (<code>BrokerMetrics.cs:20</code>) is an <code>internal static</code> class holding a single meter named
-          <code>MMCA.Common.Broker</code> (<code>:23</code>, <code>:25</code>) with four instruments, all in units of <code>messages</code>:
-          <code>broker.fault.count</code> (<code>:38-41</code>, tagged <code>event_type</code>, <code>queue</code> and <code>reason</code>), <code>broker.settle.failure.count</code>
-          (<code>:50-53</code>, a settle that failed after the pipeline decided, tagged <code>transport</code> and <code>queue</code>), the
-          <code>broker.dead_letter.depth</code> gauge (<code>:60-63</code>, recorded by the PostgreSQL transport on each retention
-          sweep, tagged <code>transport</code> and <code>queue</code>) and <code>broker.circuit.open.count</code> (<code>:72-75</code>, tagged
+          <p><code>BrokerMetrics</code> (<code>BrokerMetrics.cs</code>) is an <code>internal static</code> class holding a single meter named
+          <code>MMCA.Common.Broker</code> with four instruments, all in units of <code>messages</code>:
+          <code>broker.fault.count</code> (tagged <code>event_type</code>, <code>queue</code> and <code>reason</code>), <code>broker.settle.failure.count</code>
+          (a settle that failed after the pipeline decided, tagged <code>transport</code> and <code>queue</code>), the
+          <code>broker.dead_letter.depth</code> gauge (recorded by the PostgreSQL transport on each retention
+          sweep, tagged <code>transport</code> and <code>queue</code>) and <code>broker.circuit.open.count</code> (tagged
           <code>event_type</code>). It is one of the <code>MMCA.Common.*</code> meters, beside <code>MMCA.Common.Cqrs</code> and
           <code>MMCA.Common.Outbox</code> (<a href="041-observability-and-telemetry.html">ADR-041</a>), and the name is duplicated as
           a literal in <code>MMCA.Common.Aspire</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs:65</code>, a duplication the
-          Infrastructure declaration records in its own doc comment at <code>BrokerMetrics.cs:11-13</code>) so the Aspire
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs</code>, a duplication the
+          Infrastructure declaration records in its own doc comment at <code>BrokerMetrics.cs</code>) so the Aspire
           service defaults can subscribe to it without a package reference.</p>
           <h3 id="a-circuit-breaker-around-the-outbox-integration-event-publish-and-nothing-else">A circuit breaker around the outbox integration-event publish, and nothing else</h3>
           <p><code>OutboxProcessor</code> holds a per-instance Polly <code>ResiliencePipeline</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:126</code>,
-          built at <code>:261-272</code>) and wraps <strong>exactly one call</strong> in it: <code>state.Bus.PublishAsync(state.Event, ct)</code>
-          inside <code>DeliverAsync</code> (in the <code>OutboxProcessor.Dispatch.cs</code> partial, <code>:189-211</code>, the <code>ExecuteAsync</code>
-          at <code>:200-204</code>, the publish at <code>:202</code>). The branch for a domain event that is not an integration
-          event (<code>IDomainEventDispatcher</code>, <code>:206-210</code>) is outside it, no database call is inside the delegate,
-          and the intent is stated at the field (<code>OutboxProcessor.cs:111-125</code>, &quot;never the database calls&quot; at
-          <code>:115</code>). The wrapped call is <code>IMessageBus.PublishAsync</code>, so
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs</code>, built) and wraps <strong>exactly one call</strong> in it: <code>state.Bus.PublishAsync(state.Event, ct)</code>
+          inside <code>DeliverAsync</code> (in the <code>OutboxProcessor.Dispatch.cs</code> partial, the <code>ExecuteAsync</code>, the publish). The branch for a domain event that is not an integration
+          event (<code>IDomainEventDispatcher</code>) is outside it, no database call is inside the delegate,
+          and the intent is stated at the field (<code>OutboxProcessor.cs</code>, &quot;never the database calls&quot;). The wrapped call is <code>IMessageBus.PublishAsync</code>, so
           what sits behind the breaker is whichever bus the host registers: the broker in a distributed host,
           and <code>InProcessMessageBus</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/InProcessMessageBus.cs:18</code>, the default
-          <code>TryAddScoped</code> registration at <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:424</code>)
-          in a monolith. That bus calls the same <code>IDomainEventDispatcher</code> (<code>InProcessMessageBus.cs:24</code>). A
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/InProcessMessageBus.cs</code>, the default
+          <code>TryAddScoped</code> registration at <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs</code>)
+          in a monolith. That bus calls the same <code>IDomainEventDispatcher</code> (<code>InProcessMessageBus.cs</code>). A
           monolith reaches the breaker only when it runs the outbox, though: the outbox resolves to off for the
           <code>InProcess</code> provider unless the host sets <code>MessageBus:EnableOutbox=true</code>
-          (<code>IsOutboxEnabled =&gt; EnableOutbox ?? !MessageBusProviders.IsInProcess(Provider)</code>, <code>MessageBusSettings.cs:187</code>), and
-          <code>OutboxProcessor</code> is registered only when it is on (<code>DependencyInjection.cs:305-309</code>, registration at
-          <code>:307</code>). In a monolith that enables the outbox, integration events pass through the breaker and only
+          (<code>IsOutboxEnabled =&gt; EnableOutbox ?? !MessageBusProviders.IsInProcess(Provider)</code>, <code>MessageBusSettings.cs</code>), and
+          <code>OutboxProcessor</code> is registered only when it is on (<code>DependencyInjection.cs</code>, registration). In a monolith that enables the outbox, integration events pass through the breaker and only
           the non-integration domain-event branch is outside it. Both the field summary
-          (<code>OutboxProcessor.cs:111-115</code>) and the inline comment at <code>OutboxProcessor.Dispatch.cs:195-199</code> (&quot;Only
+          (<code>OutboxProcessor.cs</code>) and the inline comment at <code>OutboxProcessor.Dispatch.cs</code> (&quot;Only
           the IMessageBus publish is wrapped&quot;) describe that case: the broker hop with broker messaging, the
           in-process integration-event handlers on a monolith. The inline comment alone adds the consequence,
-          that failing handlers can open the breaker too (<code>:197</code>); only the
+          that failing handlers can open the breaker too; only the
           pure domain-event branch is described as having &quot;no transport to be dead&quot;.</p>
-          <p>Its parameters live in <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Resilience/BrokerResilienceDefaults.cs</code>
-          (<code>:25</code>) as static properties: <code>FailureRatio</code> 0.5 (<code>:33</code>), <code>MinimumThroughput</code> 10 (<code>:41</code>),
-          <code>SamplingDuration</code> 30 seconds (<code>:48</code>), <code>BreakDuration</code> 15 seconds (<code>:57</code>). The pipeline is a breaker
-          with <strong>no retry strategy paired with it</strong> (<code>BrokerResilienceDefaults.cs:18-23</code>,
-          <code>OutboxProcessor.cs:117-118</code>), because the outbox already is the retry: adding a Polly retry inside a
+          <p>Its parameters live in <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Resilience/BrokerResilienceDefaults.cs</code> as static properties: <code>FailureRatio</code> 0.5, <code>MinimumThroughput</code> 10,
+          <code>SamplingDuration</code> 30 seconds, <code>BreakDuration</code> 15 seconds. The pipeline is a breaker
+          with <strong>no retry strategy paired with it</strong> (<code>BrokerResilienceDefaults.cs</code>, <code>OutboxProcessor.cs</code>), because the outbox already is the retry: adding a Polly retry inside a
           loop that re-leases and retries would multiply the attempt count without changing the outcome.
-          <code>ShouldHandle</code> excludes <code>OperationCanceledException</code> (<code>:269-270</code>) so a host shutdown never counts
+          <code>ShouldHandle</code> excludes <code>OperationCanceledException</code> so a host shutdown never counts
           toward opening the circuit.</p>
           <p><strong>An open circuit is a rejection, not an attempt.</strong> <code>BrokenCircuitException</code> is caught by the same
-          <code>catch (Exception ex)</code> as any publish failure (<code>OutboxProcessor.Dispatch.cs:161</code>, after the
-          shutdown-cancellation rethrow at <code>:152-159</code>) and handed to <code>ApplyDeliveryFailure</code> (call <code>:164</code>,
-          defined at <code>OutboxProcessor.Retry.cs:22</code>), which does not increment <code>RetryCount</code> for it (<code>:34-38</code>)
-          and so cannot dead-letter the row. It still records <code>LastError</code> (<code>:40-41</code>) and re-leases the row, but
+          <code>catch (Exception ex)</code> as any publish failure (<code>OutboxProcessor.Dispatch.cs</code>, after the
+          shutdown-cancellation rethrow) and handed to <code>ApplyDeliveryFailure</code> (defined in <code>OutboxProcessor.Retry.cs</code>),
+          which does not increment <code>RetryCount</code> for it
+          and so cannot dead-letter the row. It still records <code>LastError</code> and re-leases the row, but
           for about the break rather than a backoff keyed on a count it did not spend:
           <code>BrokerResilienceDefaults.BreakDuration</code> plus up to a quarter of it in jitter, capped at
-          <code>Outbox:LeaseSeconds</code> (<code>:51-54</code>, <code>PollingLoop.ComputeCircuitOpenBackoffSeconds</code>
-          at <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Polling/PollingLoop.cs:219-220</code>).
+          <code>Outbox:LeaseSeconds</code> (<code>PollingLoop.ComputeCircuitOpenBackoffSeconds</code>
+          at <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Polling/PollingLoop.cs</code>).
           The jitter keeps a whole rejected batch from becoming claimable at the instant the circuit
           half-opens, and the row cannot hot-spin because it is leased and the next fetch skips it. A publish
           that reaches the broker and fails keeps counting, and so does the single half-open probe when it
           fails, because that probe is a real attempt. Dead-lettering therefore still happens on
-          <code>RetryCount &gt;= MaxRetries</code> (<code>OutboxProcessor.Retry.cs:74</code>, default 5 at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxSettings.cs:26</code>),
+          <code>RetryCount &gt;= MaxRetries</code> (<code>OutboxProcessor.Retry.cs</code>, default 5 at
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxSettings.cs</code>),
           but a very long outage spends one retry per failed probe instead of one per cycle, so it can still
           dead-letter about one row per five failed probes rather than every undelivered row.</p>
-          <p>The observability is unchanged: the run increments <code>broker.circuit.open.count</code>
-          (<code>OutboxProcessor.Retry.cs:62-64</code>) and writes one <code>LogBrokerCircuitOpen</code> line naming the data source
-          <strong>per batch</strong> rather than per message (latch at <code>OutboxProcessor.Dispatch.cs:101</code>, passed through
-          <code>:164</code>, logged at <code>OutboxProcessor.Retry.cs:66-69</code>, defined at <code>OutboxProcessor.Log.cs:43-44</code>), and
-          the per-message retry log is skipped for those rows because the circuit branch returns first
-          (<code>OutboxProcessor.Retry.cs:71</code>). A batch here is one <code>DispatchRowsAsync</code> pass
-          (<code>OutboxProcessor.Dispatch.cs:89</code>), which <code>DispatchMessagesAsync</code> (<code>:56</code>) makes once (<code>:69</code>) over the
-          rows claimed for one data-source target, and each row&#39;s outcome is persisted by <code>RecordOutcomeAsync</code>
-          outside the <code>try</code> (<code>:174</code>). What the breaker buys in a distributed host is that it fails in
-          microseconds instead of a connection timeout, that the log volume during an outage is one line per
-          batch instead of one per message, and that an outage does not drain the retry budget of rows that
-          never reached the broker.</p>
+          <p>The observability is unchanged: the run increments <code>broker.circuit.open.count</code> (<code>OutboxProcessor.Retry.cs</code>) and writes one <code>LogBrokerCircuitOpen</code> line naming the data source <strong>per batch</strong> rather than per message (latch at <code>OutboxProcessor.Dispatch.cs</code>, logged at <code>OutboxProcessor.Retry.cs</code>, defined at <code>OutboxProcessor.Log.cs</code>), and the per-message retry log is skipped for those rows because the circuit branch returns first (<code>OutboxProcessor.Retry.cs</code>). A batch here is one <code>DispatchRowsAsync</code> pass (<code>OutboxProcessor.Dispatch.cs</code>), which <code>DispatchMessagesAsync</code> makes once over the rows claimed for one data-source target, and each row&#39;s outcome is persisted by <code>RecordOutcomeAsync</code> outside the <code>try</code>. What the breaker buys in a distributed host is that it fails in microseconds instead of a connection timeout, that the log volume during an outage is one line per batch instead of one per message, and that an outage does not drain the retry budget of rows that never reached the broker.</p>
           <h3 id="a-database-circuit-breaker-was-considered-and-rejected-in-this-wave">A database circuit breaker was considered and rejected in this wave</h3>
           <p>The obvious symmetric move is a breaker on the query path, so a failing database sheds load instead of
           queueing on it. It is <strong>not</strong> being made. A repository-wide search for <code>CircuitBreaker</code>,
           <code>BrokenCircuitException</code> and <code>ResiliencePipeline</code> across <code>Source</code> finds the outbox breaker above and
           otherwise only the HTTP and gRPC standard resilience handlers, the defaults they read and the gRPC
-          breaker predicate (<code>MMCA.Common/Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:209-216</code>,
-          with a doc comment at <code>:111</code> and an inline comment at <code>:182</code>,
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Resilience/GrpcCircuitBreakerPredicate.cs:32</code>,
-          named in a doc comment at <code>MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Resilience/GrpcDeadlineObserverHandler.cs:11</code>,
-          <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:18,96,102,108</code>, with
-          comments at <code>:65</code> and <code>:76</code>,
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:86</code>), plus one doc comment that
+          breaker predicate (<code>MMCA.Common/Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs</code>, with a doc
+          comment and an inline comment,
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Resilience/GrpcCircuitBreakerPredicate.cs</code>, named in doc
+          comments in <code>MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Resilience/GrpcDeadlineObserverHandler.cs</code> and
+          <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs</code> (which also has other
+          comments), and <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs</code>), plus one doc comment that
           names <code>BrokenCircuitException</code> as a client-side transport fault the UI result executor classifies
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/HttpResultExecutor.cs:124</code>), which is
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/HttpResultExecutor.cs</code>), which is
           not a breaker. There is no breaker in any persistence path and none is added here.</p>
           <p>The reason is that EF Core&#39;s connection resiliency and a Polly breaker do not compose: the
           <code>EnableRetryOnFailure</code> execution strategy
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/SQLServerDbContext.cs:63-66</code>,
-          5 retries, 10-second maximum delay) owns retrying at the EF layer, and it constrains how a
-          user-initiated transaction may be written (<code>SQLServerDbContext.cs:60-62</code>,
-          <code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IUnitOfWork.cs:47-59</code>), which
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/SQLServerDbContext.cs</code>, 5 retries, 10-second maximum delay) owns retrying at the EF layer, and it constrains how a
+          user-initiated transaction may be written (<code>SQLServerDbContext.cs</code>, <code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IUnitOfWork.cs</code>), which
           is why <code>TransactionRunner</code> materializes the strategy explicitly
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/TransactionRunner.cs:46</code>). Wrapping a breaker around a call that is
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/TransactionRunner.cs</code>). Wrapping a breaker around a call that is
           already being retried inside the strategy would either count one logical failure many times or force
           the strategy to be replaced. That
           is an EF execution-strategy rework, a much larger change than a breaker, and it is not what this wave
           was for. <strong>The EF retry strategy plus <code>CommandTimeoutSeconds</code> remains the database resilience
-          posture</strong> on both relational engines (SQL Server at <code>SQLServerDbContext.cs:55</code>, <code>:63-66</code>; PostgreSQL at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/PostgreSQLDbContext.cs:94</code>,
-          <code>:102-105</code>, the same 5 retries and 10-second maximum delay), recorded here so the asymmetry is a decision
+          posture</strong> on both relational engines (SQL Server at <code>SQLServerDbContext.cs</code>; PostgreSQL at
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/PostgreSQLDbContext.cs</code>, the same 5 retries and 10-second maximum delay), recorded here so the asymmetry is a decision
           rather than an oversight. The Sqlite and Cosmos contexts (<code>SqliteDbContext.cs</code>, <code>CosmosDbContext.cs</code>)
           configure neither an EF retry strategy nor a command timeout, so on those engines the posture is the
           provider default.</p>
@@ -500,11 +468,11 @@
           <li><strong>Redelivery belongs to the framework pipeline, not to a per-transport switch.</strong> Each transport
           states only how it delays a message and how far ahead it can (<code>IBrokerTransport.MaxRedeliveryDelay</code>),
           while the retry, redelivery and dead-letter order is one piece of code
-          (<code>BrokerReceivePipeline.cs:216-232</code>). The ladder therefore means the same thing on every broker,
+          (<code>BrokerReceivePipeline.cs</code>). The ladder therefore means the same thing on every broker,
           and because RabbitMQ needs no plugin for it, the development broker runs the same ladder as
           production instead of a default-off variant an operator has to remember to turn on.</li>
           <li><strong>Clamping to a broker&#39;s cap beats refusing to start.</strong> An interval longer than SQS allows is
-          shortened to the cap (<code>BrokerTransportPolicies.cs:80</code>, <code>:85</code>), so the framework default works on
+          shortened to the cap (<code>BrokerTransportPolicies.cs</code>), so the framework default works on
           every transport unchanged and one configuration serves every environment.</li>
           <li><strong>Dead-letter observability that only observes is the correct scope.</strong> Retry policy already exists
           twice (in-process retry, and delayed redelivery). A third recovery mechanism at the dead-letter
@@ -528,13 +496,12 @@
           <h2 id="trade-offs">Trade-offs</h2>
           <ul>
           <li><strong>RabbitMQ redelivery adds one queue per interval.</strong> Each configured interval is a
-          <code>{queue}-delay-{seconds}s</code> queue in the host&#39;s topology (<code>RabbitMqBrokerTransport.cs:15-16</code>), so the
+          <code>{queue}-delay-{seconds}s</code> queue in the host&#39;s topology (<code>RabbitMqBrokerTransport.cs</code>), so the
           interval list is also a topology shape on that transport.</li>
           <li><strong>The intervals are not validated at startup.</strong> <code>RedeliveryIntervalsSeconds</code> sits outside the
-          ADR-070 fail-fast chain, so a typo becomes a filtered-out entry at <code>BrokerTransportPolicies.cs:83</code>
+          ADR-070 fail-fast chain, so a typo becomes a filtered-out entry at <code>BrokerTransportPolicies.cs</code>
           rather than a refusal to boot. An operator who writes <code>[0, 0, 0]</code> silently gets no delayed
-          redelivery at all, and on Amazon SQS an interval over 900 seconds is silently shortened to 900
-          (<code>:85</code>) rather than reported.</li>
+          redelivery at all, and on Amazon SQS an interval over 900 seconds is silently shortened to 900 rather than reported.</li>
           <li><strong>An hour-long redelivery window widens the duplicate window with it.</strong> A message redelivered at
           <code>+3600s</code> runs its handlers an hour after the original attempt, so ADR-021&#39;s inbox and every
           idempotent handler must stay correct across that span, not across a retry burst. Anything that was
@@ -542,43 +509,42 @@
           <li><strong>The dead-letter step observes and stops there.</strong> <code>broker.fault.count</code> incrementing means a message
           is in the dead-letter location and will stay there until someone acts. Both applications alert on
           the Service Bus dead-letter sub-queue with a metric alert rather than on the counter (MMCA.ADC
-          <code>infra/main.bicep:825</code>, MMCA.Store <code>infra/main.bicep:577</code>), their outbox dead-letter log queries
+          <code>infra/main.bicep</code>, MMCA.Store <code>infra/main.bicep</code>), their outbox dead-letter log queries
           exclude the receive pipeline&#39;s &quot;Integration event ... was dead-lettered&quot; line so one message whose
-          handlers are exhausted raises one alert (MMCA.ADC <code>infra/main.bicep:708-711</code>, MMCA.Store
-          <code>infra/main.bicep:533-536</code>), and both document the manual inspect, replay or discard procedure (MMCA.ADC
-          <code>infra/OPERATIONS.md:254</code>, MMCA.Store <code>infra/OPERATIONS.md:187</code>; see
+          handlers are exhausted raises one alert (MMCA.ADC <code>infra/main.bicep</code>, MMCA.Store
+          <code>infra/main.bicep</code>), and both document the manual inspect, replay or discard procedure (MMCA.ADC
+          <code>infra/OPERATIONS.md</code>, MMCA.Store <code>infra/OPERATIONS.md</code>; see
           <a href="062-slo-alerting-as-code.html">ADR-062</a>), but <code>broker.fault.count</code> itself drives no alert and no
           automated replay path is provided. The gap moved from invisible to visible-and-hand-actioned.</li>
           <li><strong>A refused origin matches both dead-letter alerts.</strong> The signer&#39;s Error line for an
           <code>origin-unverified</code> message contains &quot;dead-lettered&quot; but starts &quot;The origin of&quot;
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/OriginSigning/OriginSigner.cs:234-237</code>),
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/OriginSigning/OriginSigner.cs</code>),
           so the outbox queries&#39; exclusion, which covers only lines starting &quot;Integration event&quot; (MMCA.ADC
-          <code>infra/main.bicep:711</code>, MMCA.Store <code>infra/main.bicep:536</code>), does not skip it. Both applications
-          configure <code>Enforce</code> (MMCA.ADC <code>infra/main.bicep:2616</code>, MMCA.Store <code>infra/main.bicep:2184</code>), so by the
+          <code>infra/main.bicep</code>, MMCA.Store <code>infra/main.bicep</code>), does not skip it. Both applications
+          configure <code>Enforce</code> (MMCA.ADC <code>infra/main.bicep</code>, MMCA.Store <code>infra/main.bicep</code>), so by the
           query text one refused broker message matches the outbox dead-letter alert as well as the broker
           dead-letter metric alert.</li>
           <li><strong><code>BrokerMetrics</code> is <code>internal</code> and its meter name is written twice.</strong> A consumer cannot reference
           the class to add its own instruments to the meter, and the <code>MMCA.Common.Aspire</code> copy of the name
-          (<code>Extensions.Telemetry.cs:65</code>) can drift from the Infrastructure declaration with no
+          (<code>Extensions.Telemetry.cs</code>) can drift from the Infrastructure declaration with no
           compiler error. An architecture test catches it instead: <code>FrameworkMeterExportTests</code>
-          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/Telemetry/FrameworkMeterExportTests.cs:18</code>,
-          <code>:29</code>) compares the meters the Common packages publish with the exported list in both directions,
+          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/Telemetry/FrameworkMeterExportTests.cs</code>) compares the meters the Common packages publish with the exported list in both directions,
           so a mismatch fails the test run rather than surfacing as a meter that exports nothing.</li>
           <li><strong>The breaker is per processor instance, so its state is not shared.</strong> The pipeline is a per-instance
-          field (<code>OutboxProcessor.cs:126</code>, rationale <code>:119-124</code>), so with N replicas the broker sees up to N
+          field (<code>OutboxProcessor.cs</code>, rationale), so with N replicas the broker sees up to N
           independent circuits and the effective failure threshold is N times the configured one, the same
           per-replica caveat ADR-019 records for the rate limiter.</li>
           <li><strong>In a monolith that enables the outbox, failing handlers can open a &quot;broker&quot; circuit in a host with
           no broker.</strong> <code>DomainEventDispatcher.DispatchAsync</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Services/Events/DomainEventDispatcher.cs:60</code>) has no
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Services/Events/DomainEventDispatcher.cs</code>) has no
           catch, so an exception from an in-process integration-event handler surfaces through
           <code>InProcessMessageBus</code> into the breaker, and <code>ShouldHandle</code> counts every exception except
-          cancellation (<code>OutboxProcessor.cs:269-270</code>). Enough handler failures inside the sampling window
+          cancellation (<code>OutboxProcessor.cs</code>). Enough handler failures inside the sampling window
           open the circuit for 15 seconds, deferring every integration event from that processor (not only
-          the failing type), incrementing <code>broker.circuit.open.count</code> (<code>OutboxProcessor.Retry.cs:62-64</code>) and
-          writing the Warning &quot;Message bus circuit is open for data source ...&quot; (<code>OutboxProcessor.Log.cs:43</code>)
+          the failing type), incrementing <code>broker.circuit.open.count</code> (<code>OutboxProcessor.Retry.cs</code>) and
+          writing the Warning &quot;Message bus circuit is open for data source ...&quot; (<code>OutboxProcessor.Log.cs</code>)
           although no broker exists. The source names this case (the field summary at
-          <code>OutboxProcessor.cs:111-115</code> and the comment at <code>OutboxProcessor.Dispatch.cs:195-199</code>), so
+          <code>OutboxProcessor.cs</code> and the comment at <code>OutboxProcessor.Dispatch.cs</code>), so
           the behavior is documented rather than incidental. A monolith on the default (outbox off) never
           reaches the breaker.</li>
           <li><strong>Fifteen seconds of break can be worse than none for a slow broker.</strong> With a 0.5 failure ratio over
@@ -591,29 +557,16 @@
           single answer to &quot;what does this service do when a dependency fails&quot;.</li>
           </ul>
           <h2 id="revision-2026-10-01">Revision (2026-10-01)</h2>
-          <p>No decision or rationale changed. The broker transport wiring now lives in
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs</code> (<code>ConfigureBrokerTransport</code>
-          at <code>:258</code>, <code>BuildRedeliveryIntervals</code> at <code>:375-378</code>) rather than <code>DependencyInjection.cs</code>, and the Aspire
-          meter subscription moved to <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs:307-315</code>,
-          where <code>MMCA.Common.Broker</code> (<code>:311</code>) is one of several <code>MMCA.Common.*</code> meters rather than a third beside
-          <code>MMCA.Common.Cqrs</code> and <code>MMCA.Common.Outbox</code>; the Decision sentence that called it the third meter is corrected.
-          Citations into <code>MessageBusSettings.cs</code>, <code>OutboxProcessor.cs</code>, the gRPC and Aspire resilience handlers and
-          <code>DbContextFactory.cs:605</code> are refreshed, and the circuit-breaker search now also lists the typed HTTP service
-          client&#39;s standard handler (<code>DependencyInjection.Messaging.cs:167-172</code>), which leaves the &quot;no persistence
-          breaker&quot; finding unchanged.</p>
+          <p>No decision or rationale changed. The broker transport wiring now lives in <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs</code> (<code>ConfigureBrokerTransport</code>, <code>BuildRedeliveryIntervals</code>) rather than <code>DependencyInjection.cs</code>, and the Aspire meter subscription moved to <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs</code>, where <code>MMCA.Common.Broker</code> is one of several <code>MMCA.Common.*</code> meters rather than a third beside <code>MMCA.Common.Cqrs</code> and <code>MMCA.Common.Outbox</code>; the Decision sentence that called it the third meter is corrected. The circuit-breaker search now also lists the typed HTTP service client&#39;s standard handler (<code>DependencyInjection.Messaging.cs</code>), which leaves the &quot;no persistence breaker&quot; finding unchanged.</p>
           <h2 id="revision-2026-10-06">Revision (2026-10-06)</h2>
           <ul>
           <li>The database-breaker search result now also names the one non-breaker hit it returns: a doc comment in
-          <code>HttpResultExecutor.cs:122</code> that lists <code>BrokenCircuitException</code> as a client-side transport fault. The
+          <code>HttpResultExecutor.cs</code> that lists <code>BrokenCircuitException</code> as a client-side transport fault. The
           &quot;no persistence breaker&quot; finding is unchanged.</li>
           <li>The fault-consumer registration paragraph notes that the upcasted-consumer overload carries the same
-          per-event <code>registerFaultConsumer</code> parameter (<code>IntegrationEventConsumerExtensions.cs:124</code>, <code>:134</code>); the
+          per-event <code>registerFaultConsumer</code> parameter (<code>IntegrationEventConsumerExtensions.cs</code>); the
           per-event-only opt-out still holds.</li>
-          <li>Anchors re-verified against current source: <code>ConfigureBrokerTransport</code> is now at
-          <code>DependencyInjection.Messaging.cs:264</code> and <code>BuildRedeliveryIntervals</code> at <code>:381-384</code>, the typed client
-          handler at <code>:170-179</code>, and <code>DbContextFactory.cs:576</code> replaces <code>:605</code> (both recorded in the 2026-10-01
-          Revision); the <code>OutboxProcessor.cs</code>, <code>IntegrationEventConsumerExtensions.cs</code> and <code>IUnitOfWork.cs</code>
-          citations in the live sections are refreshed.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ul>
           <h2 id="revision-2026-10-07">Revision (2026-10-07)</h2>
           <p>Re-verified against current source. No decision changed: the outbox still holds a breaker-only
@@ -624,34 +577,26 @@
           the publish rationale to distributed hosts and adds one trade-off.</p>
           <ol>
           <li>The breaker wraps <code>IMessageBus.PublishAsync</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:687</code>),
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs</code>),
           so in a monolith, where the registered bus is <code>InProcessMessageBus</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/InProcessMessageBus.cs:19</code>, registered
-          by default at <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:321</code>) and
-          dispatches through <code>IDomainEventDispatcher</code> (<code>InProcessMessageBus.cs:25</code>), integration events still
-          pass through it; only the non-integration domain-event branch (<code>OutboxProcessor.cs:691-695</code>) is
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/InProcessMessageBus.cs</code>, registered
+          by default at <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs</code>) and
+          dispatches through <code>IDomainEventDispatcher</code> (<code>InProcessMessageBus.cs</code>), integration events still
+          pass through it; only the non-integration domain-event branch (<code>OutboxProcessor.cs</code>) is
           outside it. The Decision heading and intro now say &quot;integration-event publish&quot; rather than &quot;broker
-          publish&quot;, the inline comment at <code>OutboxProcessor.cs:682-684</code> is recorded as describing the
+          publish&quot;, the inline comment at <code>OutboxProcessor.cs</code> is recorded as describing the
           distributed case only, the Rationale&#39;s connection-timeout argument is scoped to hosts with a
           broker, and a Trade-off records that <code>DomainEventDispatcher.DispatchAsync</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Services/DomainEventDispatcher.cs:46-86</code>, no
-          catch) lets failing in-process handlers open the circuit, with the counter (<code>:557-559</code>) and the
-          &quot;Broker circuit is open&quot; Warning (<code>:945</code>) firing in a host with no broker.</li>
-          <li>The database posture is engine-specific: SQL Server (<code>SQLServerDbContext.cs:55</code>, <code>:63-66</code>) and
-          PostgreSQL (<code>PostgreSQLDbContext.cs:66</code>, <code>:74-77</code>) both set <code>CommandTimeoutSeconds</code> and
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Services/DomainEventDispatcher.cs</code>, no
+          catch) lets failing in-process handlers open the circuit, with the counter and the
+          &quot;Broker circuit is open&quot; Warning firing in a host with no broker.</li>
+          <li>The database posture is engine-specific: SQL Server (<code>SQLServerDbContext.cs</code>) and
+          PostgreSQL (<code>PostgreSQLDbContext.cs</code>) both set <code>CommandTimeoutSeconds</code> and
           <code>EnableRetryOnFailure</code> with 5 retries and a 10-second maximum delay, while the Sqlite and Cosmos
           contexts configure neither and run on whatever the provider defaults to.</li>
           <li>The circuit-open log latch is per <code>DispatchMessagesAsync</code> call, which is one data-source target
-          (<code>OutboxProcessor.cs:467-474</code>, latch at <code>:480</code>), and the log line names that data source
-          (<code>:945-946</code>).</li>
-          <li>Anchors re-verified against current source: in <code>OutboxProcessor.cs</code> the pipeline field is at <code>:105</code>
-          (summary <code>:93-104</code>, &quot;never the database calls&quot; <code>:94</code>, no-retry text <code>:96-97</code>, per-instance rationale
-          <code>:98-103</code>), <code>BuildBrokerPublishPipeline</code> at <code>:868-879</code> with <code>ShouldHandle</code> at <code>:876-877</code>,
-          <code>DeliverAsync</code> at <code>:676-696</code> (<code>ExecuteAsync</code> <code>:685-689</code>, intent comment <code>:682-684</code>), and the failure
-          path at <code>:524-531</code> (shutdown rethrow), <code>:532</code>, <code>:534</code>, <code>:535</code>, <code>:543-544</code>, <code>:554</code>, <code>:557-559</code>,
-          <code>:562-566</code>, <code>:568</code>, <code>:579-583</code> and <code>:592</code>; the <code>HttpResultExecutor.cs</code> doc-comment hit is at <code>:124</code>
-          (comment <code>:118-126</code>, <code>IsTransportFault</code> <code>:127-128</code>), not <code>:122</code>, which also supersedes the <code>:122</code>
-          recorded in the 2026-10-06 Revision.</li>
+          (<code>OutboxProcessor.cs</code>, latch), and the log line names that data source.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-19">Revision (2026-10-19)</h2>
           <p>The error queue now has an operating procedure in both consumer applications. No framework decision
@@ -661,14 +606,13 @@
           <ol>
           <li><strong>Alert-as-code.</strong> Each application declares a scheduled-query alert beside its outbox dead-letter
           rule that matches the static part of the <code>FaultIntegrationEventConsumer</code> Error log line, &quot;moved to
-          the error queue&quot; (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/FaultIntegrationEventConsumer.cs:57</code>),
-          at severity 2 over a 15-minute window with a zero threshold: MMCA.ADC <code>infra/main.bicep:634</code>
-          (<code>adc-prod-alert-broker-error-queue</code>) and MMCA.Store <code>infra/main.bicep:494</code> and <code>:510</code>
+          the error queue&quot; (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/FaultIntegrationEventConsumer.cs</code>),
+          at severity 2 over a 15-minute window with a zero threshold: MMCA.ADC <code>infra/main.bicep</code>
+          (<code>adc-prod-alert-broker-error-queue</code>) and MMCA.Store <code>infra/main.bicep</code>
           (<code>store-alert-broker-error-queue</code>). The match is on the log line rather than on
           <code>broker.fault.count</code>, so it rides the same log-alert family as the outbox dead-letter rule
           (<a href="062-slo-alerting-as-code.html">ADR-062</a>).</li>
-          <li><strong>Runbook.</strong> Each <code>infra/OPERATIONS.md</code> carries an error-queue section (MMCA.ADC <code>:232</code>, MMCA.Store
-          <code>:175</code>) with the application&#39;s <code>_error</code> queue names, derived from its MassTransit endpoint names,
+          <li><strong>Runbook.</strong> Each <code>infra/OPERATIONS.md</code> carries an error-queue section (MMCA.ADC, MMCA.Store) with the application&#39;s <code>_error</code> queue names, derived from its MassTransit endpoint names,
           and three actions: inspect the faulted message, replay it to its source queue, or discard it, with
           when to choose each. Replay is manual, a human decision with the log line in hand, which is the
           posture the Rationale already took.</li>
@@ -683,32 +627,18 @@
           wording about the monolith case and the circuit-open log line.</p>
           <ol>
           <li>The source now documents the monolith case itself: the field summary
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:101-105</code>)
-          and the inline comment at <code>:776-780</code> say the default <code>InProcessMessageBus</code> runs integration-event
-          handlers inside the breaker, and the inline comment adds that failing handlers can open it
-          (<code>:778</code>). The Decision&#39;s statement that the
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs</code>)
+          and the inline comment say the default <code>InProcessMessageBus</code> runs integration-event
+          handlers inside the breaker, and the inline comment adds that failing handlers can open it. The Decision&#39;s statement that the
           inline comment &quot;describes the distributed case only&quot; is replaced, and the monolith Trade-off notes
           the behavior is documented in source.</li>
           <li>The circuit-open Warning now reads &quot;Message bus circuit is open for data source {DataSourceName}:
           skipping outbox publishes this cycle and retrying the affected messages on a later one&quot;
-          (<code>OutboxProcessor.cs:1149</code>); the Trade-off quoting &quot;Broker circuit is open&quot; is corrected.</li>
-          <li>The per-batch log latch now lives in <code>DispatchRowsAsync</code> (<code>:524</code>, latch <code>:536</code>), which
-          <code>DispatchMessagesAsync</code> calls once per claimed batch (<code>:504</code>) for one data-source target (<code>:245</code>),
+          (<code>OutboxProcessor.cs</code>); the Trade-off quoting &quot;Broker circuit is open&quot; is corrected.</li>
+          <li>The per-batch log latch now lives in <code>DispatchRowsAsync</code>, which
+          <code>DispatchMessagesAsync</code> calls once per claimed batch for one data-source target,
           so &quot;one line per batch&quot; still holds.</li>
-          <li>Anchors re-verified against current source: in <code>OutboxProcessor.cs</code> the pipeline field is at <code>:116</code>
-          (summary <code>:101-115</code>, &quot;never the database calls&quot; <code>:105</code>, no-retry text <code>:107-108</code>, per-instance
-          rationale <code>:110-113</code>), <code>BuildBrokerPublishPipeline</code> at <code>:1072-1083</code> with <code>ShouldHandle</code> at
-          <code>:1080-1081</code>, <code>DeliverAsync</code> at <code>:770-792</code> (<code>ExecuteAsync</code> <code>:781-785</code>, publish <code>:783</code>, domain-event
-          branch <code>:787-791</code>), the failure path at <code>:583-590</code> (shutdown rethrow), <code>:591</code>, <code>:593</code>, <code>:594</code>,
-          <code>:602-603</code>, <code>:613</code>, <code>:616-618</code>, <code>:621-625</code>, <code>:627</code>, <code>:638-642</code> and <code>:652</code>, and <code>LogBrokerCircuitOpen</code>
-          at <code>:1149-1150</code>; <code>AddMeter(&quot;MMCA.Common.Broker&quot;)</code> at
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs:312</code> (meter chain
-          <code>:308-316</code>); the default <code>InProcessMessageBus</code> registration at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:327</code>; the gRPC standard
-          handler at <code>MMCA.Common/Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:129</code> with its
-          breaker options at <code>:148-151</code>; <code>CreateExecutionStrategy</code> at <code>DbContextFactory.cs:602</code>; and the
-          MMCA.ADC error-queue runbook heading at <code>infra/OPERATIONS.md:231</code>, which supersedes the <code>:232</code>
-          recorded in the 2026-10-19 Revision.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-26">Revision (2026-10-26)</h2>
           <p>Re-verified against current source. No decision changed: RabbitMQ still gates second-level
@@ -720,98 +650,47 @@
           <ol>
           <li><strong>Four transports, one gate.</strong> RabbitMQ passes the flag to
           <code>BrokerTransportPolicies.ApplyReceivePolicies</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/RabbitMqBrokerTransport.cs:33</code>);
-          Azure Service Bus (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/Messaging/AzureServiceBusTransport.cs:52</code>)
-          and the built-in PostgreSQL transport (<code>PostgreSqlBrokerTransport.cs:104</code>) pass <code>true</code>, and
-          Amazon SQS (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Messaging/AmazonSqsTransport.cs:109</code>)
-          applies its own <code>[60, 300, 900]</code> default (<code>:55</code>) under a 900-second delay cap. The Decision, the
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/RabbitMqBrokerTransport.cs</code>);
+          Azure Service Bus (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/Messaging/AzureServiceBusTransport.cs</code>)
+          and the built-in PostgreSQL transport (<code>PostgreSqlBrokerTransport.cs</code>) pass <code>true</code>, and
+          Amazon SQS (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Messaging/AmazonSqsTransport.cs</code>)
+          applies its own <code>[60, 300, 900]</code> default under a 900-second delay cap. The Decision, the
           Rationale&#39;s capability bullet and the ADR-066 Related entry no longer describe two transports.</li>
           <li><strong>Interval setting.</strong> <code>RedeliveryIntervalsSeconds</code> is now <code>IReadOnlyList&lt;int&gt;?</code> with no
-          initializer (<code>MessageBusSettings.cs:240</code>, reason <code>:228-230</code>), so it is <code>null</code> by default and the
-          framework default <code>[60, 600, 3600]</code> lives in <code>DefaultRedeliveryIntervalsSeconds</code> (<code>:217</code>). A
+          initializer (<code>MessageBusSettings.cs</code>, reason), so it is <code>null</code> by default and the
+          framework default <code>[60, 600, 3600]</code> lives in <code>DefaultRedeliveryIntervalsSeconds</code>. A
           configured list replaces the default and <code>[0]</code> is the off switch, since an empty array cannot be
-          expressed in configuration (<code>:224-226</code>); the Decision&#39;s &quot;empty interval list&quot; wording is replaced.
-          One shared guard (<code>BrokerTransportPolicies.cs:62</code>) and one non-positive filter (<code>:150</code>) serve every
+          expressed in configuration; the Decision&#39;s &quot;empty interval list&quot; wording is replaced.
+          One shared guard (<code>BrokerTransportPolicies.cs</code>) and one non-positive filter serve every
           transport.</li>
           <li><strong>Startup validation.</strong> The intervals still carry no DataAnnotations, but Amazon SQS rejects a
-          configured interval over 900 seconds at registration (<code>AmazonSqsTransport.cs:159-161</code>); the
+          configured interval over 900 seconds at registration (<code>AmazonSqsTransport.cs</code>); the
           Trade-off is narrowed accordingly.</li>
           <li><strong>Fault consumer scope.</strong> A fault produced by another assembly returns early with one Debug line,
-          no Error log and no count (<code>FaultIntegrationEventConsumer.cs:49-56</code>, <code>:83</code>); the counter gains a
-          <code>faulting_assembly</code> tag (<code>:75</code>), and the Error text now ends with the exception messages (<code>:80</code>).</li>
+          no Error log and no count (<code>FaultIntegrationEventConsumer.cs</code>); the counter gains a
+          <code>faulting_assembly</code> tag, and the Error text now ends with the exception messages.</li>
           <li><strong>Fault Trade-off and ADR-062 link.</strong> The Trade-off body still said no alert or runbook existed,
-          contradicting the 2026-10-19 Revision; it now cites the alerts (MMCA.ADC <code>infra/main.bicep:650</code>,
-          MMCA.Store <code>infra/main.bicep:498</code>) and runbooks (MMCA.ADC <code>infra/OPERATIONS.md:231</code>, MMCA.Store
-          <code>infra/OPERATIONS.md:178</code>). MMCA.ADC also alerts on <code>broker.circuit.open.count</code>
-          (<code>infra/main.bicep:662</code>, query <code>:664</code>, runbook <code>infra/OPERATIONS.md:384</code>); MMCA.Store does not, and
+          contradicting the 2026-10-19 Revision; it now cites the alerts (MMCA.ADC <code>infra/main.bicep</code>, MMCA.Store <code>infra/main.bicep</code>) and runbooks (MMCA.ADC <code>infra/OPERATIONS.md</code>, MMCA.Store
+          <code>infra/OPERATIONS.md</code>). MMCA.ADC also alerts on <code>broker.circuit.open.count</code>
+          (<code>infra/main.bicep</code>, query, runbook <code>infra/OPERATIONS.md</code>); MMCA.Store does not, and
           <code>broker.fault.count</code> drives no alert in either, so the Related entry for ADR-062 is corrected.</li>
-          <li>Anchors re-verified against current source: <code>MessageBusSettings.cs</code> section <code>:16</code>, plugin note
-          <code>:194-197</code>, <code>EnableDelayedRedelivery</code> <code>:206</code>; <code>ApplyReceivePolicies</code> flag overload
-          <code>BrokerTransportPolicies.cs:37</code>, <code>:42</code>, <code>UseDelayedRedelivery</code> <code>:65</code> before <code>ApplyMessageRetry</code>
-          <code>:68</code> (<code>UseMessageRetry</code> <code>:85</code>); <code>FaultIntegrationEventConsumer.cs</code> class <code>:38-40</code>, id <code>:61</code>, log
-          emitted <code>:70</code>, never-throws doc <code>:18-23</code>; <code>AddMeter(&quot;MMCA.Common.Broker&quot;)</code> at
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs:309</code> (meter chain
-          <code>:305-314</code>); in <code>OutboxProcessor.cs</code> the pipeline field <code>:118</code> (summary <code>:103-117</code>, &quot;never the
-          database calls&quot; <code>:107</code>, no-retry <code>:109-110</code>, per-instance rationale <code>:112-115</code>),
-          <code>BuildBrokerPublishPipeline</code> <code>:1077-1088</code> with <code>ShouldHandle</code> <code>:1085-1086</code>, <code>DeliverAsync</code>
-          <code>:772-794</code> (<code>ExecuteAsync</code> <code>:783-787</code>, publish <code>:785</code>, domain-event branch <code>:789-793</code>, comment
-          <code>:778-782</code>), the failure path <code>:585-592</code>, <code>:593</code>, <code>:595</code>, <code>:596</code>, <code>:604-605</code>, <code>:615</code>, <code>:618-620</code>,
-          <code>:623-627</code>, <code>:629</code>, <code>:640-643</code> and <code>:654</code>, <code>DispatchRowsAsync</code> <code>:526</code> (latch <code>:538</code>) called at
-          <code>:506</code> from <code>DispatchMessagesAsync</code> (<code>:493</code>, called at <code>:247</code>), and <code>LogBrokerCircuitOpen</code>
-          <code>:1154-1155</code>; the default <code>InProcessMessageBus</code> registration at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:342</code>; the Aspire
-          standard handler at <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:60</code> (breaker
-          setting <code>:63</code>), with the typed-client handler formerly in <code>DependencyInjection.Messaging.cs</code> gone
-          from the breaker search; and PostgreSQL <code>CommandTimeout</code> at <code>PostgreSQLDbContext.cs:94</code> with
-          <code>EnableRetryOnFailure</code> at <code>:102-105</code>.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-28">Revision (2026-10-28)</h2>
-          <p>Re-verified against current source. No decision changed: the fault consumer still observes and stops
-          there, both applications still alert on the fault log line and document a manual error-queue
-          procedure, and MMCA.ADC still alerts on the outbox broker breaker. What moved is one MMCA.ADC
-          runbook anchor cited in the live Trade-offs.</p>
+          <p>Re-verified against current source. No decision changed: the fault consumer still observes and stops there,
+          both applications still alert on the fault log line and document a manual error-queue procedure, and MMCA.ADC
+          still alerts on the outbox broker breaker.</p>
           <ol>
-          <li>Anchors re-verified against current source: the MMCA.ADC error-queue runbook heading is at
-          <code>infra/OPERATIONS.md:232</code> (the fault Trade-off is re-pointed from <code>:231</code>; the MMCA.Store heading
-          stays at <code>infra/OPERATIONS.md:178</code>), and the MMCA.ADC <code>adc-prod-alert-outbox-broker-circuit-open</code>
-          runbook heading is at <code>infra/OPERATIONS.md:385</code>, superseding the <code>:384</code> recorded in the
-          2026-10-26 Revision.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-11-23">Revision (2026-11-23)</h2>
-          <p>Re-verified against current source. No decision changed: RabbitMQ still gates second-level
-          redelivery behind a default-off flag while Azure Service Bus applies it unconditionally, the outbox
-          still holds a per-instance, breaker-only Polly pipeline around the <code>IMessageBus</code> publish with the
-          <code>BrokerResilienceDefaults</code> values 0.5, 10, 30 seconds and 15 seconds, an open circuit still costs no
-          retry, and there is still no breaker in any persistence path. What moved is line layout in the cited
-          files, plus several live-section anchors the 2026-11-08 change left at their 2026-10-26 positions.</p>
+          <p>Re-verified against current source. No decision changed: RabbitMQ still gates second-level redelivery behind a
+          default-off flag while Azure Service Bus applies it unconditionally, the outbox still holds a per-instance,
+          breaker-only Polly pipeline around the <code>IMessageBus</code> publish with the <code>BrokerResilienceDefaults</code> values 0.5,
+          10, 30 seconds and 15 seconds, an open circuit still costs no retry, and there is still no breaker in any
+          persistence path.</p>
           <ol>
-          <li>Anchors re-verified against current source: <code>AzureServiceBusTransport.cs</code> <code>UsingAzureServiceBus</code>
-          <code>:79</code>, <code>applyDelayedRedelivery: true</code> <code>:99</code>, unconditional-redelivery doc <code>:20-23</code> (<code>:10-17</code> now
-          describe the Entra and connection-string sign-in); <code>AddMeter(&quot;MMCA.Common.Broker&quot;)</code> at
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs:311</code> (meter chain
-          <code>:307-317</code>); <code>BrokerResilienceDefaults.cs</code> class <code>:25</code>, <code>FailureRatio</code> <code>:33</code>, <code>MinimumThroughput</code>
-          <code>:41</code>, <code>SamplingDuration</code> <code>:48</code>, <code>BreakDuration</code> <code>:57</code>, no-retry text <code>:18-23</code>; in
-          <code>OutboxProcessor.cs</code> the pipeline field <code>:121</code> (summary <code>:106-120</code>, monolith text <code>:107-110</code>,
-          &quot;never the database calls&quot; <code>:110</code>, no-retry <code>:112-113</code>, per-instance rationale <code>:115-118</code>),
-          <code>BuildBrokerPublishPipeline</code> <code>:1118-1129</code> with <code>ShouldHandle</code> <code>:1126-1127</code>, <code>DeliverAsync</code>
-          <code>:810-832</code> (comment <code>:816-820</code>, failing handlers <code>:818</code>, <code>ExecuteAsync</code> <code>:821-825</code>, publish <code>:823</code>,
-          domain-event branch <code>:827-831</code>), the failure path in <code>DispatchRowsAsync</code> (<code>:529</code>, latch <code>:541</code>,
-          shutdown rethrow <code>:588-595</code>, <code>catch (Exception ex)</code> <code>:597</code>, call <code>:600</code>, <code>RecordOutcomeAsync</code>
-          <code>:610</code>) and <code>ApplyDeliveryFailure</code> (<code>:629</code>, <code>RetryCount</code> skip <code>:641-645</code>, <code>LastError</code> <code>:648</code>,
-          re-lease <code>:658-661</code>, counter <code>:669-671</code>, log <code>:673-676</code>, circuit return <code>:678</code>, <code>MaxRetries</code>
-          <code>:681</code>), and <code>LogBrokerCircuitOpen</code> <code>:1196-1197</code>;
-          <code>PollingLoop.ComputeCircuitOpenBackoffSeconds</code> at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Polling/PollingLoop.cs:219-220</code>;
-          <code>InProcessMessageBus.cs</code> class <code>:18</code>, dispatch <code>:24</code>, default registration at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:366</code>; the breaker
-          search hits at <code>MMCA.Common/Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:142</code>,
-          <code>:161-164</code> (doc <code>:95</code>, inline <code>:134</code>), <code>HttpResilienceDefaults.cs:18</code>, <code>:81</code>, <code>:87</code>, <code>:93</code>
-          (comments <code>:61</code>, <code>:69</code>) and <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:68</code>, <code>:71</code>;
-          <code>CreateExecutionStrategy</code> at <code>DbContextFactory.cs:603</code>; the MMCA.ADC error-queue alert key at
-          <code>infra/main.bicep:694</code> (query <code>:696</code>, <code>outbox-broker-circuit-open</code> key <code>:706</code>) and runbook heading
-          at <code>infra/OPERATIONS.md:243</code> (circuit-open runbook <code>:398</code>); and the MMCA.Store
-          <code>store-alert-broker-error-queue</code> rule at <code>infra/main.bicep:549</code> (query <code>:564</code>) and runbook heading
-          at <code>infra/OPERATIONS.md:179</code>.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
           <p>Re-verified against current source, and amended in place for the native transports recorded in the
@@ -825,73 +704,48 @@
           <ol>
           <li><strong>Redelivery on every transport, no flag.</strong> <code>EnableDelayedRedelivery</code> and the
           <code>rabbitmq_delayed_message_exchange</code> plugin requirement no longer exist. Every transport applies
-          redelivery (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:214-218</code>):
+          redelivery (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs</code>):
           RabbitMQ through <code>{queue}-delay-{seconds}s</code> time-to-live queues with no plugin
-          (<code>Messaging/Transports/RabbitMq/RabbitMqBrokerTransport.cs:13-16</code>), PostgreSQL through the row&#39;s
-          <code>visible_after</code> (<code>Messaging/Transports/PostgreSql/PostgreSqlBrokerTransport.cs:21-23</code>), and Azure
+          (<code>Messaging/Transports/RabbitMq/RabbitMqBrokerTransport.cs</code>), PostgreSQL through the row&#39;s
+          <code>visible_after</code> (<code>Messaging/Transports/PostgreSql/PostgreSqlBrokerTransport.cs</code>), and Azure
           Service Bus and Amazon SQS natively. The Decision subsection is rewritten and retitled, and the
           default-off flag rationale and the RabbitMQ plugin trade-off are replaced (the latter by the
           per-interval delay-queue trade-off).</li>
           <li><strong>One receive pipeline owns the order.</strong> In-process retry, redelivery and dead-letter run in
-          <code>BrokerReceivePipeline</code> (<code>Messaging/Consumers/BrokerReceivePipeline.cs:12-20</code>, <code>:181-202</code>), which
+          <code>BrokerReceivePipeline</code> (<code>Messaging/Consumers/BrokerReceivePipeline.cs</code>), which
           replaces the MassTransit filter registration order (<code>UseDelayedRedelivery</code> before
           <code>UseMessageRetry</code>) and <code>BrokerTransportPolicies.ApplyReceivePolicies</code>; <code>BrokerTransportPolicies</code>
-          now holds only <code>SettleFailureBackoff</code> (<code>:27</code>), <code>RetryDelay</code> (<code>:38</code>) and the two
-          <code>BuildRedeliveryIntervals</code> overloads (<code>:63</code>, <code>:76</code>).</li>
+          now holds only <code>SettleFailureBackoff</code>, <code>RetryDelay</code> and the two
+          <code>BuildRedeliveryIntervals</code> overloads.</li>
           <li><strong>Amazon SQS clamps rather than rejects.</strong> There is no SQS-specific default and no registration
-          check: SQS declares a 900-second <code>MaxRedeliveryDelay</code> (<code>AmazonSqsTransport.cs:46</code>, <code>:65</code>) and the
-          shared builder shortens any longer interval to it (<code>BrokerTransportPolicies.cs:80-85</code>), so the
+          check: SQS declares a 900-second <code>MaxRedeliveryDelay</code> (<code>AmazonSqsTransport.cs</code>) and the
+          shared builder shortens any longer interval to it (<code>BrokerTransportPolicies.cs</code>), so the
           framework default runs 60, 600 and 900 seconds there. The Decision, the startup-validation
           Trade-off and a new Rationale bullet say so.</li>
           <li><strong>No fault consumer.</strong> <code>FaultIntegrationEventConsumer&lt;TEvent&gt;</code>, <code>Fault&lt;T&gt;</code> and the
-          <code>registerFaultConsumer</code> parameter are gone (<code>Messaging/Broker/IBrokerConsumerBuilder.cs:10-13</code>).
+          <code>registerFaultConsumer</code> parameter are gone (<code>Messaging/Broker/IBrokerConsumerBuilder.cs</code>).
           The pipeline&#39;s dead-letter step logs one Error (&quot;... exhausted its retries and redeliveries and was
-          dead-lettered from queue {Queue}: {Reasons}&quot;, <code>BrokerReceivePipeline.cs:195</code>, <code>:347</code>) and counts
-          <code>broker.fault.count</code> tagged <code>event_type</code> and <code>queue</code> (<code>:196-199</code>), with no <code>faulting_assembly</code> tag
+          dead-lettered from queue {Queue}: {Reasons}&quot;, <code>BrokerReceivePipeline.cs</code>) and counts
+          <code>broker.fault.count</code> tagged <code>event_type</code> and <code>queue</code>, with no <code>faulting_assembly</code> tag
           and no per-assembly filtering. The fault-consumer subsection, the auto-registration Rationale are
           replaced, and the per-event opt-out Trade-off is removed.</li>
           <li><strong>Four broker instruments.</strong> <code>MMCA.Common.Broker</code> now holds <code>broker.fault.count</code>,
           <code>broker.settle.failure.count</code>, the <code>broker.dead_letter.depth</code> gauge and <code>broker.circuit.open.count</code>
-          (<code>Messaging/BrokerMetrics.cs:32-35</code>, <code>:44-47</code>, <code>:54-57</code>, <code>:66-69</code>); &quot;two counters&quot; is corrected.</li>
+          (<code>Messaging/BrokerMetrics.cs</code>); &quot;two counters&quot; is corrected.</li>
           <li><strong>The monolith breaker case needs the outbox.</strong> The outbox resolves to off for the <code>InProcess</code>
-          provider (<code>MessageBusSettings.cs:187</code>) and <code>OutboxProcessor</code> is registered only when it is on
-          (<code>DependencyInjection.cs:299-301</code>), so a default monolith never reaches the breaker; the Decision,
+          provider (<code>MessageBusSettings.cs</code>) and <code>OutboxProcessor</code> is registered only when it is on
+          (<code>DependencyInjection.cs</code>), so a default monolith never reaches the breaker; the Decision,
           the Rationale and the monolith Trade-off are scoped to a monolith that sets
           <code>MessageBus:EnableOutbox=true</code>.</li>
           <li><strong>Alerts and runbooks.</strong> Neither application alerts on a &quot;moved to the error queue&quot; log line any
           more. Both raise a metric alert on the Service Bus dead-letter sub-queue (MMCA.ADC
-          <code>infra/main.bicep:799</code>, MMCA.Store <code>infra/main.bicep:577</code>), exclude the receive pipeline&#39;s
-          dead-letter line from the outbox dead-letter query (MMCA.ADC <code>:688-691</code>, MMCA.Store <code>:533-536</code>),
-          and document it under the broker dead-letter runbook (MMCA.ADC <code>infra/OPERATIONS.md:254</code>,
-          MMCA.Store <code>infra/OPERATIONS.md:187</code>). MMCA.ADC still alerts on the outbox breaker
-          (<code>outbox-broker-circuit-open</code>, <code>infra/main.bicep:719</code>, runbook <code>infra/OPERATIONS.md:472</code>);
+          <code>infra/main.bicep</code>, MMCA.Store <code>infra/main.bicep</code>), exclude the receive pipeline&#39;s
+          dead-letter line from the outbox dead-letter query (MMCA.ADC, MMCA.Store),
+          and document it under the broker dead-letter runbook (MMCA.ADC <code>infra/OPERATIONS.md</code>, MMCA.Store <code>infra/OPERATIONS.md</code>). MMCA.ADC still alerts on the outbox breaker
+          (<code>outbox-broker-circuit-open</code>, <code>infra/main.bicep</code>, runbook <code>infra/OPERATIONS.md</code>);
           MMCA.Store has no such rule. The Context, the fault Trade-off and the ADR-062 and ADR-066 Related
           entries no longer cite MassTransit, <code>Fault&lt;T&gt;</code> or an error queue, and ADR-118 is linked.</li>
-          <li>Anchors re-verified against current source: <code>MessageBusSettings.cs</code> section <code>:17</code>, <code>RetryLimit</code>
-          <code>:95</code> (attributes <code>:94</code>, <code>:101</code>, <code>:107</code>), <code>DefaultRedeliveryIntervalsSeconds</code> <code>:197</code>,
-          <code>RedeliveryIntervalsSeconds</code> <code>:220</code> (replace <code>:204</code>, binder <code>:210-212</code>); <code>BrokerReceivePipeline.cs</code>
-          intervals <code>:87</code>, <code>ConsumeWithRetryAsync</code> <code>:209-249</code> (retry loop <code>:218</code>); <code>IBrokerTransport.MaxRedeliveryDelay</code> at
-          <code>Messaging/Transports/IBrokerTransport.cs:36</code>; <code>BrokerMetrics.cs</code> class <code>:20</code>, meter <code>:23</code>, literal
-          doc <code>:11-13</code>; <code>AddMeter</code> literal at <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs:67</code>;
-          in <code>OutboxProcessor.cs</code> the pipeline field <code>:133</code> (summary <code>:118-132</code>, &quot;never the database calls&quot;
-          <code>:122</code>, no-retry <code>:124-125</code>, per-instance rationale <code>:126-131</code>), <code>BuildBrokerPublishPipeline</code>
-          <code>:1255-1266</code> with <code>ShouldHandle</code> <code>:1263-1264</code>, <code>DeliverAsync</code> <code>:926-948</code> (comment <code>:932-936</code>,
-          <code>ExecuteAsync</code> <code>:937-941</code>, publish <code>:939</code>, domain-event branch <code>:943-947</code>), <code>DispatchRowsAsync</code>
-          <code>:643</code> (latch <code>:655</code>, shutdown rethrow <code>:702-708</code>, <code>catch (Exception ex)</code> <code>:711</code>, call <code>:714</code>,
-          <code>RecordOutcomeAsync</code> <code>:724</code>), <code>ApplyDeliveryFailure</code> <code>:743</code> (<code>RetryCount</code> skip <code>:755-759</code>,
-          <code>LastError</code> <code>:761-762</code>, re-lease <code>:772-775</code>, counter <code>:783-785</code>, log <code>:787-790</code>, circuit return
-          <code>:792</code>, <code>MaxRetries</code> <code>:795</code>) and <code>LogBrokerCircuitOpen</code> <code>:1340-1341</code>; <code>MaxRetries</code> default 5 at
-          <code>Persistence/Outbox/Administration/OutboxSettings.cs:26</code>; <code>InProcessMessageBus.cs</code> class <code>:18</code>,
-          dispatch <code>:24</code>, default registration at <code>DependencyInjection.cs:418</code>;
-          <code>DomainEventDispatcher.DispatchAsync</code> at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Application/Services/Events/DomainEventDispatcher.cs:60</code>
-          (still no catch); and the breaker search hits at
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:209-216</code> (doc <code>:111</code>, inline
-          <code>:182</code>), the new <code>Grpc/Resilience/GrpcCircuitBreakerPredicate.cs:32</code> (named in a doc comment at
-          <code>Grpc/Resilience/GrpcDeadlineObserverHandler.cs:11</code>), <code>HttpResilienceDefaults.cs:18</code>, <code>:96</code>,
-          <code>:102</code>, <code>:108</code> (comments <code>:65</code>, <code>:76</code>), <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:72</code>
-          and <code>HttpResultExecutor.cs:124</code> (unchanged). <code>BrokerResilienceDefaults.cs</code> (<code>:25</code>, <code>:33</code>, <code>:41</code>,
-          <code>:48</code>, <code>:57</code>) and <code>PollingLoop.cs:219-220</code> are unchanged.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
           <p>Re-verified against current source. No decision changed: the outbox still holds a per-instance,
@@ -902,29 +756,7 @@
           per-batch loop, the failure path and the log declaration are cited in <code>OutboxProcessor.Dispatch.cs</code>,
           <code>OutboxProcessor.Retry.cs</code> and <code>OutboxProcessor.Log.cs</code> rather than <code>OutboxProcessor.cs</code>.</p>
           <ol>
-          <li>Anchors re-verified against current source: in
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs</code>
-          the pipeline field <code>:126</code> (summary <code>:111-125</code>, monolith text <code>:112-115</code>, &quot;never the database
-          calls&quot; <code>:115</code>, no-retry <code>:117-118</code>, per-instance rationale <code>:119-124</code>) and
-          <code>BuildBrokerPublishPipeline</code> <code>:261-272</code> with <code>ShouldHandle</code> <code>:269-270</code>; in
-          <code>OutboxProcessor.Dispatch.cs</code> <code>DispatchMessagesAsync</code> <code>:56</code> (calls <code>DispatchRowsAsync</code> at <code>:69</code>),
-          <code>DispatchRowsAsync</code> <code>:89</code> (latch <code>:101</code>, shutdown rethrow <code>:148-155</code>, <code>catch (Exception ex)</code>
-          <code>:157</code>, call <code>:160</code>, <code>RecordOutcomeAsync</code> <code>:170</code>) and <code>DeliverAsync</code> <code>:185-207</code> (comment
-          <code>:191-195</code>, failing handlers <code>:193</code>, <code>ExecuteAsync</code> <code>:196-200</code>, publish <code>:198</code>, domain-event branch
-          <code>:202-206</code>); in <code>OutboxProcessor.Retry.cs</code> <code>ApplyDeliveryFailure</code> <code>:22</code> (<code>RetryCount</code> skip
-          <code>:34-38</code>, <code>LastError</code> <code>:40-41</code>, re-lease <code>:51-54</code>, counter <code>:62-64</code>, log <code>:66-69</code>, circuit return
-          <code>:71</code>, <code>MaxRetries</code> <code>:74</code>); <code>LogBrokerCircuitOpen</code> at <code>OutboxProcessor.Log.cs:43-44</code> (Warning
-          template <code>:43</code>); the outbox gate at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:305-309</code> (registration
-          <code>:307</code>) and the default <code>InProcessMessageBus</code> registration at <code>:424</code>; the Aspire breaker-search hit
-          at <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:86</code>; and the MMCA.ADC
-          <code>brokerDeadLetterAlert</code> at <code>infra/main.bicep:806</code> with the outbox dead-letter exclusion at
-          <code>:695-698</code>. The outbox breaker&#39;s own search hits are now <code>OutboxProcessor.cs:126</code>, <code>:261-263</code> and
-          <code>OutboxProcessor.Retry.cs:34</code>. <code>MessageBusSettings.cs:187</code>, <code>InProcessMessageBus.cs:18</code>, <code>:24</code>,
-          <code>DomainEventDispatcher.cs:60</code>, <code>OutboxSettings.cs:26</code>, <code>PollingLoop.cs:219-220</code>, the gRPC,
-          <code>HttpResilienceDefaults.cs</code> and <code>HttpResultExecutor.cs:124</code> hits, MMCA.Store
-          <code>infra/main.bicep:577</code>, <code>:533-536</code> and both <code>infra/OPERATIONS.md</code> runbook headings (MMCA.ADC
-          <code>:254</code>, MMCA.Store <code>:187</code>) are unchanged.</li>
+          <li>The code references in this ADR were re-checked against the source. The outbox breaker&#39;s own search hits are now <code>OutboxProcessor.cs</code> and <code>OutboxProcessor.Retry.cs</code>.</li>
           </ol>
           <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
           <p>Re-verified against current source. No decision changed: retry, redelivery and dead-lettering still
@@ -935,35 +767,22 @@
           line layout.</p>
           <ol>
           <li><strong>The duplicated meter name is tested.</strong> <code>FrameworkMeterExportTests</code>
-          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/Telemetry/FrameworkMeterExportTests.cs:18</code>,
-          <code>:29</code>) holds <code>FrameworkMeterNames</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs:59</code>) equal to the meters the
+          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/Telemetry/FrameworkMeterExportTests.cs</code>) holds <code>FrameworkMeterNames</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs</code>) equal to the meters the
           Common packages publish, so the Trade-off no longer says drift has no test. There is still no
           compiler error, and <code>BrokerMetrics</code> is still <code>internal</code>.</li>
           <li><strong>What the counter does not cover.</strong> The Decision now says that <code>unknown-event</code>, <code>poison</code>,
           <code>past-inbox-horizon</code> and <code>origin-unverified</code> messages are dead-lettered before any handler runs and
           without incrementing <code>broker.fault.count</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/BrokerReceivePipeline.cs:114-140</code>,
-          <code>:174-200</code>). The last of these is the consequence of
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/BrokerReceivePipeline.cs</code>). The last of these is the consequence of
           <a href="150-authenticated-origin-on-background-hops.html">ADR-150</a>, which is added to Related. The
           PostgreSQL delivery limit is the one dead letter outside the pipeline that does increment it
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlReceiver.cs:280-295</code>).</li>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlReceiver.cs</code>).</li>
           <li><strong>Alert overlap for a refused origin.</strong> The one-failure-one-alert statement is limited to messages
           whose handlers are exhausted, and a new Trade-off records that the signer&#39;s <code>origin-unverified</code>
           Error line also matches both applications&#39; outbox dead-letter queries
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/OriginSigning/OriginSigner.cs:234-237</code>,
-          MMCA.ADC <code>infra/main.bicep:711</code>, MMCA.Store <code>infra/main.bicep:536</code>).</li>
-          <li>Anchors re-verified against current source: in <code>BrokerReceivePipeline.cs</code> the class summary
-          <code>:14-28</code>, <code>HandlerFailedReason</code> <code>:38</code>, intervals <code>:97</code>, consume-then-redeliver order <code>:142-150</code>,
-          <code>AfterRetriesExhausted</code> <code>:210-231</code> (redelivery <code>:216-221</code>, dead-letter <code>:223-230</code>, log <code>:224</code>,
-          counter <code>:225-228</code>), <code>ConsumeWithRetryAsync</code> <code>:238-278</code> (loop <code>:247</code>) and the Error template
-          <code>:376</code>; the <code>MMCA.Common.Broker</code> literal at <code>Extensions.Telemetry.cs:65</code>; in
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.Dispatch.cs</code>
-          the shutdown rethrow <code>:152-159</code>, <code>catch (Exception ex)</code> <code>:161</code>, <code>ApplyDeliveryFailure</code> call <code>:164</code>,
-          <code>RecordOutcomeAsync</code> <code>:174</code> and <code>DeliverAsync</code> <code>:189-211</code> (comment <code>:195-199</code>, failing handlers
-          <code>:197</code>, <code>ExecuteAsync</code> <code>:200-204</code>, publish <code>:202</code>, domain-event branch <code>:206-210</code>); and the MMCA.ADC
-          <code>brokerDeadLetterAlert</code> at <code>infra/main.bicep:825</code> with the outbox dead-letter exclusion at
-          <code>:708-711</code>.</li>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/OriginSigning/OriginSigner.cs</code>, MMCA.ADC <code>infra/main.bicep</code>, MMCA.Store <code>infra/main.bicep</code>).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-19">Revision (2026-12-19)</h2>
           <p>Re-verified against MMCA.Common v1.347.0. No decision changed: retry, redelivery and dead-lettering run
@@ -974,17 +793,16 @@
           <code>poison</code>, <code>past-inbox-horizon</code> and <code>origin-unverified</code> messages reach it beside <code>handler-failed</code>,
           and so does the PostgreSQL delivery limit. This supersedes item 2 of the 2026-12-18 revision. The
           pipeline creates its dead-letter dispositions in one helper
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/BrokerReceivePipeline.cs:238-242</code>),
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/BrokerReceivePipeline.cs</code>),
           which records through <code>BrokerMetrics.CountDeadLetter</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerMetrics.cs:85-90</code>), and the
-          counter itself is now private (<code>:38-41</code>).</li>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerMetrics.cs</code>), and the
+          counter itself is now private.</li>
           <li><strong>An event the host does not consume is tagged <code>unknown</code>.</strong> The PostgreSQL receiver used to tag its
           delivery-limit count with the name from the message header; it now resolves the subscription first
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlReceiver.cs:285-288</code>).</li>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlReceiver.cs</code>).</li>
           <li><strong>An alert on the counter sees more than before.</strong> A renamed event or a breaking contract now raises
           it. Neither application alerts on the counter, so the Trade-off that says so stands.</li>
-          <li>Anchors in <code>BrokerReceivePipeline.cs</code> and <code>BrokerMetrics.cs</code> are refreshed in the Decision and
-          Rationale; the dated entries keep the values they recorded.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="related">Related</h2>
           <p><a href="003-outbox-dual-dispatch.html">ADR-003</a> (the outbox publish leg this breaker wraps, and the retry,

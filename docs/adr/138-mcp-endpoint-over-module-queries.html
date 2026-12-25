@@ -259,20 +259,35 @@
           <p class="eyebrow doc-kicker">Architecture Decision Record</p>
           <h1 id="adr-138-mcp-endpoint-over-module-queries-opt-in-read-only-governed-per-tool">ADR-138: MCP Endpoint Over Module Queries (Opt-In, Read-Only, Governed Per Tool)</h1>
           <h2 id="status">Status</h2>
-          <p>Accepted (2026-11-07). Ships in the MMCA.Common release after v1.277.0 as a new package,
-          <code>MMCA.Common.Mcp</code>, the framework&#39;s 27th (<code>MMCA.Common/FACTS.md:20</code>, <code>:32</code>). Off unless a host calls
-          both registration methods and sets <code>Mcp:Enabled</code>.
-          Revised 2026-11-08 (MMCA.Common v1.281.0): a machine client&#39;s token now satisfies permissioned tools
-          for server-to-server callers, OAuth 2.1 for desktop clients stays deferred, and ADC&#39;s tools are
-          scoped to one event with a <code>list_events</code> tool. See the Revision (2026-11-08) at the end.
-          Revised 2026-11-08 (MMCA.Common v1.282.0): a tool now declares <code>[McpToolPublic]</code> or <code>[McpToolPermission]</code>, enforced at test time; the runtime rule is unchanged. See the Revision (2026-11-08, access declaration) at the end.
-          Revised 2026-11-17 (MMCA.Common v1.300.0): the <code>mcp</code> policy no longer sits beside a <code>UserPolicy</code>, which was removed with <code>FixedPolicy</code> because no consumer named them; <code>auth-ip</code> and <code>mcp</code> are the only named rate-limit policies, and the rate-limit anchors are refreshed. See the Revision (2026-11-17) at the end.
-          Revised 2026-11-23: <code>MapCommonMcp</code> now refuses startup when a registered tool declares neither access attribute (MMCA.Common v1.313.0), so the declaration is enforced at startup as well as by the test, superseding the 2026-11-08 test-time-only sentence above; <code>McpHiddenText</code> is public with a <code>Strip</code> for tool results (v1.315.0); ADC has adopted the endpoint and wraps speaker-written result text as untrusted. See the Revision (2026-11-23) at the end.
-          Revised 2026-12-05 (MMCA.Common v1.335.0): the per-tool limit counts on the shared limiter when rate limiting is distributed, and ADC&#39;s two list tools report how many rows matched and whether the answer was capped. See the Revision (2026-12-05) at the end.
-          Revised 2026-12-06: the endpoint and per-tool limits share one caller key that limits a caller with no user and no address in one shared bucket instead of failing open (MMCA.Common v1.328.0), the hidden-text rule also refuses variation selectors (v1.328.0), <code>wellknown</code> is now a third named rate-limit policy (v1.332.0), the SDK version is described as held by lock files rather than pinned exactly, and anchors are refreshed. See the Revision (2026-12-06) at the end.
-          Revised 2026-12-08 (MMCA.Common v1.341.0): Common&#39;s own build declares and locks the MCP SDK at 2.4.1 (ADC&#39;s committed lock file on <code>main</code> still resolves 2.4.0 until it moves to that release), and anchors are refreshed. See the Revision (2026-12-08) at the end.
-          Revised 2026-12-18: with MMCA.Common v1.343.0 the endpoint and per-tool limits count per instance during a Redis fault instead of failing open, each tool call the governance filter handles leaves an audit line and a count, the global limiter meters anonymous callers too by default, ADC resolves SDK 2.4.1, the tools are described as reading through entity query services as well as query handlers, and anchors are refreshed. See the Revision (2026-12-18) at the end.
-          Revised 2026-12-24 (MMCA.Common v1.353.0): ADC&#39;s tools and its REST controllers take their public rows from one class, and a tool&#39;s read through an entity query service is named and timed; see the Revision (2026-12-24).</p>
+          <p>Accepted (2026-11-07). Ships in the MMCA.Common release after v1.277.0 as a new package, <code>MMCA.Common.Mcp</code>,
+          the framework&#39;s 27th (<code>MMCA.Common/FACTS.md</code>). Off unless a host calls both registration methods and sets
+          <code>Mcp:Enabled</code>. Revised 2026-11-08 (MMCA.Common v1.281.0): a machine client&#39;s token now satisfies permissioned
+          tools for server-to-server callers, OAuth 2.1 for desktop clients stays deferred, and ADC&#39;s tools are scoped
+          to one event with a <code>list_events</code> tool. See the Revision (2026-11-08) at the end. Revised 2026-11-08
+          (MMCA.Common v1.282.0): a tool now declares <code>[McpToolPublic]</code> or <code>[McpToolPermission]</code>, enforced at test time;
+          the runtime rule is unchanged. See the Revision (2026-11-08, access declaration) at the end. Revised
+          2026-11-17 (MMCA.Common v1.300.0): the <code>mcp</code> policy no longer sits beside a <code>UserPolicy</code>, which was removed
+          with <code>FixedPolicy</code> because no consumer named them; <code>auth-ip</code> and <code>mcp</code> are the only named rate-limit policies.
+          See the Revision (2026-11-17) at the end. Revised 2026-11-23: <code>MapCommonMcp</code> now refuses startup when a
+          registered tool declares neither access attribute (MMCA.Common v1.313.0), so the declaration is enforced at
+          startup as well as by the test, superseding the 2026-11-08 test-time-only sentence above; <code>McpHiddenText</code> is
+          public with a <code>Strip</code> for tool results (v1.315.0); ADC has adopted the endpoint and wraps speaker-written
+          result text as untrusted. See the Revision (2026-11-23) at the end. Revised 2026-12-05 (MMCA.Common v1.335.0):
+          the per-tool limit counts on the shared limiter when rate limiting is distributed, and ADC&#39;s two list tools
+          report how many rows matched and whether the answer was capped. See the Revision (2026-12-05) at the end.
+          Revised 2026-12-06: the endpoint and per-tool limits share one caller key that limits a caller with no user
+          and no address in one shared bucket instead of failing open (MMCA.Common v1.328.0), the hidden-text rule also
+          refuses variation selectors (v1.328.0), <code>wellknown</code> is now a third named rate-limit policy (v1.332.0), and the
+          SDK version is described as held by lock files rather than pinned exactly. See the Revision (2026-12-06) at
+          the end. Revised 2026-12-08 (MMCA.Common v1.341.0): Common&#39;s own build declares and locks the MCP SDK at 2.4.1
+          (ADC&#39;s committed lock file on <code>main</code> still resolves 2.4.0 until it moves to that release). See the Revision
+          (2026-12-08) at the end. Revised 2026-12-18: with MMCA.Common v1.343.0 the endpoint and per-tool limits count
+          per instance during a Redis fault instead of failing open, each tool call the governance filter handles leaves
+          an audit line and a count, the global limiter meters anonymous callers too by default, ADC resolves SDK 2.4.1,
+          and the tools are described as reading through entity query services as well as query handlers. See the
+          Revision (2026-12-18) at the end. Revised 2026-12-24 (MMCA.Common v1.353.0): ADC&#39;s tools and its REST
+          controllers take their public rows from one class, and a tool&#39;s read through an entity query service is named
+          and timed; see the Revision (2026-12-24).</p>
           <h2 id="context">Context</h2>
           <p>AI clients (Claude Code, Claude Desktop, any Model Context Protocol client) can query an application
           through tools a server exposes. A consumer that wants to offer its data to such a client had no
@@ -292,7 +307,7 @@
           Unicode tag characters, variation selectors, an HTML comment) is a way to put instructions in front
           of the model that no review would approve.</li>
           <li><strong>Access tokens are short-lived.</strong> The default access-token lifetime is 15 minutes
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/JwtSettings.cs:97</code>), so a token pasted
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/JwtSettings.cs</code>), so a token pasted
           into an MCP client&#39;s configuration stops working almost at once. Public data needs no token at all;
           anything permissioned needs a client that can refresh.</li>
           </ul>
@@ -303,127 +318,114 @@
           <ol>
           <li><strong>One package, the only reference to the SDK.</strong> <code>MMCA.Common.Mcp</code> sits under <code>Source/Presentation</code>,
           references <code>MMCA.Common.API</code> and <code>ModelContextProtocol.AspNetCore</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/MMCA.Common.Mcp.csproj:11-12</code>), at version 2.5.0
-          on <code>net11.0</code> and 2.4.1 on <code>net10.0</code> (<code>MMCA.Common/Directory.Packages.props:183</code>, <code>:70</code>, <code>:58</code>), which the committed lock files
-          (<code>MMCA.Common/Directory.Build.props:20</code>) plus the CI locked-mode restore
-          (<code>MMCA.Common/.github/workflows/ci.yml:149</code>, <code>release.yml:117</code>) hold for the repo&#39;s own build, and is in the solution
-          (<code>MMCA.Common/MMCA.Common.slnx:28</code>). No other framework package references it.</li>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/MMCA.Common.Mcp.csproj</code>), at version 2.5.0
+          on <code>net11.0</code> and 2.4.1 on <code>net10.0</code> (<code>MMCA.Common/Directory.Packages.props</code>), which the committed lock files
+          (<code>MMCA.Common/Directory.Build.props</code>) plus the CI locked-mode restore
+          (<code>MMCA.Common/.github/workflows/ci.yml</code>, <code>release.yml</code>) hold for the repo&#39;s own build, and is in the solution
+          (<code>MMCA.Common/MMCA.Common.slnx</code>). No other framework package references it.</li>
           <li><strong>Two calls opt a host in.</strong> <code>builder.AddCommonMcpServer(options =&gt; ...)</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpHostingExtensions.cs:52</code>) binds the <code>Mcp</code>
-          section with <code>ValidateOnStart</code> (<code>:57-63</code>; <code>McpSettings.cs:22</code>) and, only when <code>Mcp:Enabled</code> is true
-          (<code>:65-68</code>; <code>McpSettings.cs:25</code>, default false), registers the SDK server with the stateless
-          streamable HTTP transport (<code>:77-78</code>), the two governance filters (<code>:79-83</code>) and the tool classes the
-          host names, by type (<code>CommonMcpOptions.ToolTypes</code>, <code>:87</code>) or by assembly
-          (<code>CommonMcpOptions.ToolAssemblies</code>, <code>:89-92</code>; <code>CommonMcpOptions.cs:12</code>, <code>:15</code>).
-          <code>app.MapCommonMcp()</code> (<code>:114</code>) maps <code>/mcp</code> (<code>DefaultPath</code>, <code>:41</code>) anonymous at the HTTP layer with
-          the <code>mcp</code> rate-limit policy (<code>:134-136</code>). With MCP disabled nothing is mapped, so the path answers 404
-          (<code>:105-106</code>, <code>:119-128</code>); with <code>Mcp:Enabled</code> true but <code>AddCommonMcpServer</code> never called, the host
-          refuses to start (<code>:123-124</code>).</li>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpHostingExtensions.cs</code>) binds the <code>Mcp</code>
+          section with <code>ValidateOnStart</code> (<code>McpSettings.cs</code>) and, only when <code>Mcp:Enabled</code> is true
+          (<code>McpSettings.cs</code>, default false), registers the SDK server with the stateless
+          streamable HTTP transport, the two governance filters and the tool classes the
+          host names, by type (<code>CommonMcpOptions.ToolTypes</code>) or by assembly
+          (<code>CommonMcpOptions.ToolAssemblies</code>; <code>CommonMcpOptions.cs</code>).
+          <code>app.MapCommonMcp()</code> maps <code>/mcp</code> (<code>DefaultPath</code>) anonymous at the HTTP layer with
+          the <code>mcp</code> rate-limit policy. With MCP disabled nothing is mapped, so the path answers 404; with <code>Mcp:Enabled</code> true but <code>AddCommonMcpServer</code> never called, the host
+          refuses to start.</li>
           <li><strong>Tools are read-only wrappers over the module&#39;s queries.</strong> A tool is a static
           <code>[McpServerToolType]</code> class in the module&#39;s API project, each method
           <code>[McpServerTool(ReadOnly = true)]</code> with a <code>[Description]</code>, reading through the same entity query
           services and query handlers the HTTP endpoints use. A tool that injects a query handler gets the
           decorator pipeline exactly as a request does, which is the pattern the package documents
-          (<code>McpHostingExtensions.cs:20-26</code>); a read through <code>IEntityQueryService</code> is not a handler and is not
+          (<code>McpHostingExtensions.cs</code>); a read through <code>IEntityQueryService</code> is not a handler and is not
           decorated, on either path, though it is named and timed (Revision (2026-12-24)). ADC&#39;s tools use both
-          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Mcp/ConferenceMcpReader.cs:55-61</code>). The
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Mcp/ConferenceMcpReader.cs</code>). The
           package offers no write tools, resources or prompts, and the server never calls a model.</li>
           <li><strong>Per-tool governance through the SDK&#39;s request filters</strong>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpToolGovernance.cs:15-22</code>):<ul>
-          <li><strong>Enable.</strong> <code>Mcp:Tools:&lt;name&gt;:Enabled</code> (default true, <code>McpToolSettings.cs:10</code>; tool names matched
-          ignoring case, <code>McpSettings.cs:31</code>). A disabled tool is dropped from <code>tools/list</code> (<code>:39</code>) and a
-          call to it is refused with <code>Mcp.ToolUnavailable</code> (<code>:96-99</code>).</li>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpToolGovernance.cs</code>):<ul>
+          <li><strong>Enable.</strong> <code>Mcp:Tools:&lt;name&gt;:Enabled</code> (default true, <code>McpToolSettings.cs</code>; tool names matched
+          ignoring case, <code>McpSettings.cs</code>). A disabled tool is dropped from <code>tools/list</code> and a
+          call to it is refused with <code>Mcp.ToolUnavailable</code>.</li>
           <li><strong>Permission.</strong> An optional <code>[McpToolPermission(&quot;area:capability&quot;)]</code> on the tool method
-          (<code>McpToolPermissionAttribute.cs:11</code>) is checked through <code>IAuthorizationService</code> against the same
-          <code>perm:</code> policy <code>[HasPermission]</code> resolves (<code>McpToolGovernance.cs:169-184</code>;
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/PermissionPolicy.cs:12</code>, <code>:17</code>), so a
+          (<code>McpToolPermissionAttribute.cs</code>) is checked through <code>IAuthorizationService</code> against the same
+          <code>perm:</code> policy <code>[HasPermission]</code> resolves (<code>McpToolGovernance.cs</code>; <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/PermissionPolicy.cs</code>), so a
           role grant or a direct permission claim admits the caller exactly as on the module&#39;s HTTP endpoint.
-          A tool without the attribute is public at runtime (<code>McpToolGovernance.cs:171-174</code>), and must carry
+          A tool without the attribute is public at runtime (<code>McpToolGovernance.cs</code>), and must carry
           <code>[McpToolPublic]</code> instead or the endpoint refuses to start (point 6). A caller who lacks the permission, or is not signed in, does
-          not see the tool in <code>tools/list</code> (<code>:41</code>) and is refused with <code>Mcp.Forbidden</code> (<code>:102-106</code>).</li>
-          <li><strong>Rate.</strong> <code>Mcp:Tools:&lt;name&gt;:PermitsPerMinute</code> (<code>McpToolSettings.cs:19</code>; validated to be 1 or more,
-          <code>McpHostingExtensions.cs:60-62</code>) limits one caller per tool, keyed exactly as the endpoint-wide
-          <code>mcp</code> policy keys it (<code>McpToolGovernance.cs:187-188</code>): user id, else identity name, else the client
+          not see the tool in <code>tools/list</code> and is refused with <code>Mcp.Forbidden</code>.</li>
+          <li><strong>Rate.</strong> <code>Mcp:Tools:&lt;name&gt;:PermitsPerMinute</code> (<code>McpToolSettings.cs</code>; validated to be 1 or more, <code>McpHostingExtensions.cs</code>) limits one caller per tool, keyed exactly as the endpoint-wide
+          <code>mcp</code> policy keys it (<code>McpToolGovernance.cs</code>): user id, else identity name, else the client
           address key (IPv6 masked to /64), else one shared <code>__unattributable-mcp-caller</code> bucket
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/McpCallerKey.cs:26</code>, <code>:32-36</code>), in
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/McpCallerKey.cs</code>), in
           a one-minute window with no queue, each partition built by the same factory as the <code>mcp</code> policy
-          (<code>McpToolRateLimiter.cs:14-23</code>, <code>:38-46</code>;
-          <code>WebApplicationBuilderExtensions.RateLimiting.cs:241-301</code>), so with <code>RateLimiting:Distributed</code> and
+          (<code>McpToolRateLimiter.cs</code>; <code>WebApplicationBuilderExtensions.RateLimiting.cs</code>), so with <code>RateLimiting:Distributed</code> and
           a registered Redis client every replica counts against one shared allowance. During a Redis fault
-          each instance counts on its own instead of failing open (<code>McpToolRateLimiter.cs:46</code>;
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RedisFixedWindowRateLimiter.cs:210</code>,
-          <code>:232-239</code>). The call after the limit is refused with <code>Mcp.RateLimited</code>
-          (<code>McpToolGovernance.cs:108-117</code>).</li>
+          each instance counts on its own instead of failing open (<code>McpToolRateLimiter.cs</code>; <code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RedisFixedWindowRateLimiter.cs</code>). The call after the limit is refused with <code>Mcp.RateLimited</code>
+          (<code>McpToolGovernance.cs</code>).</li>
           <li><strong>Refusals are tool results, not exceptions.</strong> Each is an <code>IsError</code> result whose text carries the
-          code (<code>:192-196</code>), so the model reads it and stops rather than retrying blindly. The filtered
-          <code>tools/list</code> is marked private to the caller (<code>:49-50</code>), since it depends on who asked.</li>
+          code, so the model reads it and stops rather than retrying blindly. The filtered
+          <code>tools/list</code> is marked private to the caller, since it depends on who asked.</li>
           <li><strong>Audit.</strong> The <code>tools/call</code> filter records each call it refuses or passes to a tool
-          (<code>McpToolGovernance.cs:65-86</code>): one log line under the <code>MMCA.Common.Mcp.ToolCalls</code> category
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpToolAudit.cs:34</code>), Information when the tool
-          completed and Warning for a tool error, an exception or a refusal (<code>:103-110</code>), and one
-          <code>mmca.mcp.tool.calls</code> count tagged by tool and outcome (<code>:50-53</code>, <code>:94-98</code>) on the
+          (<code>McpToolGovernance.cs</code>): one log line under the <code>MMCA.Common.Mcp.ToolCalls</code> category
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpToolAudit.cs</code>), Information when the tool
+          completed and Warning for a tool error, an exception or a refusal, and one
+          <code>mmca.mcp.tool.calls</code> count tagged by tool and outcome on the
           <code>MMCA.Common.Mcp</code> meter the Aspire service defaults export
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs:71</code>). The caller is the
-          user id claim, or <code>anonymous</code> (<code>McpToolAudit.cs:58-61</code>); arguments are never logged, and a name
-          the endpoint does not serve is recorded as <code>(unregistered)</code> (<code>:37</code>). A request a rate
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs</code>). The caller is the
+          user id claim, or <code>anonymous</code> (<code>McpToolAudit.cs</code>); arguments are never logged, and a name
+          the endpoint does not serve is recorded as <code>(unregistered)</code>. A request a rate
           limiter answers with 429, the global one or the endpoint-wide <code>mcp</code> policy, never reaches the
           filter, so it leaves no audit line.</li>
           <li>The filters read <code>IOptionsMonitor&lt;McpSettings&gt;.CurrentValue</code> on every request
-          (<code>McpToolGovernance.cs:35</code>, <code>:64</code>), and a changed permit count starts a fresh window
-          (<code>McpToolRateLimiter.cs:35-41</code>).</li>
+          (<code>McpToolGovernance.cs</code>), and a changed permit count starts a fresh window
+          (<code>McpToolRateLimiter.cs</code>).</li>
           </ul>
           </li>
           <li><strong>The endpoint is metered as a whole too.</strong> <code>AddCommonRateLimiting</code> registers the <code>mcp</code> policy beside
-          the global limiter (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:459</code>,
-          global limiter <code>:454-455</code>), and <code>MapCommonMcp</code> requires it on the mapped endpoint
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpHostingExtensions.cs:136</code>): one bucket per
+          the global limiter (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs</code>, global limiter), and <code>MapCommonMcp</code> requires it on the mapped endpoint
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpHostingExtensions.cs</code>): one bucket per
           caller as <code>McpCallerKey</code> keys it, the same key the per-tool limit uses
-          (<code>WebApplicationBuilderExtensions.RateLimiting.cs:164-172</code>), at
-          <code>RateLimiting:McpPermitLimit</code> requests per minute (default 60, <code>[Range(1, 1_000_000)]</code>,
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RateLimitingSettings.cs:42-43</code>), so an
+          (<code>WebApplicationBuilderExtensions.RateLimiting.cs</code>), at
+          <code>RateLimiting:McpPermitLimit</code> requests per minute (default 60, <code>[Range(1, 1_000_000)]</code>, <code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RateLimitingSettings.cs</code>), so an
           anonymous caller of a public tool is metered. By default the global limiter meters that caller too,
-          per client address (<a href="019-rate-limiting.html">ADR-019</a>;
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.AnonymousRateLimiting.cs:53-83</code>).
+          per client address (<a href="019-rate-limiting.html">ADR-019</a>; <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.AnonymousRateLimiting.cs</code>).
           Where a host sets <code>RateLimiting:AnonymousPermitLimit</code> to 0, as ADC&#39;s Conference service does behind
-          its gateway (<code>MMCA.ADC/infra/main.bicep:3083</code>), the <code>mcp</code> policy is the service&#39;s only
+          its gateway (<code>MMCA.ADC/infra/main.bicep</code>), the <code>mcp</code> policy is the service&#39;s only
           endpoint-wide limit on an anonymous MCP caller. It counts per instance during a Redis fault, as the
-          per-tool limit does (<code>WebApplicationBuilderExtensions.RateLimiting.cs:172</code>). A caller with no user
+          per-tool limit does (<code>WebApplicationBuilderExtensions.RateLimiting.cs</code>). A caller with no user
           and no remote address does not escape the limit: it shares the one unattributable bucket
-          (<code>:159-163</code>; <code>McpCallerKey.cs:26</code>), unlike the <code>auth-ip</code> policy, which still gives an unknown IP
-          no limiter (<code>WebApplicationBuilderExtensions.RateLimiting.cs:331-332</code>).</li>
+          (<code>McpCallerKey.cs</code>), unlike the <code>auth-ip</code> policy, which still gives an unknown IP
+          no limiter (<code>WebApplicationBuilderExtensions.RateLimiting.cs</code>).</li>
           <li><strong>Startup refuses hidden text (R023) and undeclared access.</strong> Before mapping, <code>MapCommonMcp</code> runs
           <code>ToolDescriptionInspector.ThrowIfHiddenText</code> over the server instructions, title and description, and
           over every tool&#39;s name, title, annotation title, description and each string of its input and output
           schema, where parameter descriptions live
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/ToolDescriptionInspector.cs:25-93</code>,
-          <code>McpHostingExtensions.cs:131</code>). The checks live in the public <code>McpHiddenText</code> class
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpHiddenText.cs:7-10</code>, <code>Find</code> at <code>:27-44</code>),
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/ToolDescriptionInspector.cs</code>, <code>McpHostingExtensions.cs</code>). The checks live in the public <code>McpHiddenText</code> class
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpHiddenText.cs</code>, <code>Find</code>),
           whose character rule is the linked internal source <code>MMCA.Common/Source/Build/Text/InvisibleText.cs</code>
-          (<code>MMCA.Common.Mcp.csproj:20</code>): a tag character U+E0000 to U+E007F (<code>InvisibleText.cs:112</code>), a
-          Unicode format character (category Cf: zero-width characters, bidi controls, <code>:117</code>), a variation
+          (<code>MMCA.Common.Mcp.csproj</code>): a tag character U+E0000 to U+E007F (<code>InvisibleText.cs</code>), a
+          Unicode format character (category Cf: zero-width characters, bidi controls), a variation
           selector (U+FE00 to U+FE0F, U+E0100 to U+E01EF) other than one U+FE0E or U+FE0F directly after a
-          possible emoji base (<code>:128</code>, <code>:131</code>): any non-ASCII symbol of category So or Sm, a keycap base
-          (<code>#</code>, <code>*</code>, <code>0</code> to <code>9</code>) or one of four punctuation emoji, a deliberate superset of the emoji bases
-          (<code>:133-143</code>), or an HTML comment opener <code>&lt;!--</code> (<code>McpHiddenText.cs:22</code>) fails startup with
-          a message naming each location (<code>ToolDescriptionInspector.cs:54-57</code>). Visible text, accented
+          possible emoji base: any non-ASCII symbol of category So or Sm, a keycap base
+          (<code>#</code>, <code>*</code>, <code>0</code> to <code>9</code>) or one of four punctuation emoji, a deliberate superset of the emoji bases, or an HTML comment opener <code>&lt;!--</code> (<code>McpHiddenText.cs</code>) fails startup with
+          a message naming each location (<code>ToolDescriptionInspector.cs</code>). Visible text, accented
           letters and emoji included, passes
-          (<code>MMCA.Common/Tests/Presentation/MMCA.Common.Mcp.Tests/ToolDescriptionInspectionTests.cs:79-82</code>).
-          It then runs <code>McpToolGovernance.ThrowIfAccessUndeclared</code> (<code>McpHostingExtensions.cs:132</code>;
-          <code>McpToolGovernance.cs:129-146</code>), which fails startup with a message naming every registered tool
+          (<code>MMCA.Common/Tests/Presentation/MMCA.Common.Mcp.Tests/ToolDescriptionInspectionTests.cs</code>).
+          It then runs <code>McpToolGovernance.ThrowIfAccessUndeclared</code> (<code>McpHostingExtensions.cs</code>; <code>McpToolGovernance.cs</code>), which fails startup with a message naming every registered tool
           that carries neither <code>[McpToolPermission]</code> nor <code>[McpToolPublic]</code>.</li>
           <li><strong>Authentication: public tools anonymous, permissioned tools bearer.</strong> The endpoint allows anonymous
           callers; a permissioned tool is listed and callable only for a caller the host&#39;s bearer handler signed
           in with that permission, so <code>UseAuthentication</code> must run before the endpoint, as it does for
-          controllers (<code>McpHostingExtensions.cs:27-32</code>). Programmatic clients that refresh their own tokens
+          controllers (<code>McpHostingExtensions.cs</code>). Programmatic clients that refresh their own tokens
           suit permissioned tools; a long-lived personal token or an OAuth 2.1 authorization server is not
           offered (see Alternatives).</li>
           </ol>
           <p>The package&#39;s own tests pin the governance end to end over a test host: a public tool callable
           without a token, a disabled tool absent and refused, a permissioned tool hidden and refused without the
           permission and callable with it, the per-tool limit, and 404 when disabled
-          (<code>MMCA.Common/Tests/Presentation/MMCA.Common.Mcp.Tests/McpGovernanceTests.cs:19</code>, <code>:34</code>, <code>:52</code>, <code>:66</code>,
-          <code>:81</code>, <code>:102</code>), and the hidden-text refusal for tool, parameter and server descriptions
-          (<code>ToolDescriptionInspectionTests.cs:24</code>, <code>:42</code>, <code>:56</code>).</p>
+          (<code>MMCA.Common/Tests/Presentation/MMCA.Common.Mcp.Tests/McpGovernanceTests.cs</code>), and the hidden-text refusal for tool, parameter and server descriptions
+          (<code>ToolDescriptionInspectionTests.cs</code>).</p>
           <h2 id="rationale">Rationale</h2>
           <ul>
           <li><strong>Tools over the module&#39;s own queries keep one governed read path.</strong> Authorization, caching and
@@ -431,7 +433,7 @@
           instead of restating them, and one that reads through an entity query service uses the service the
           HTTP endpoint uses. ADC&#39;s tools always read what an anonymous visitor of those endpoints sees,
           whoever the caller is
-          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Mcp/ConferenceMcpReader.cs:21-32</code>).</li>
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Mcp/ConferenceMcpReader.cs</code>).</li>
           <li><strong>A separate package keeps the SDK where ADR-134 puts vendor code.</strong> A host that never offers MCP takes
           no MCP dependency, and an SDK major version (1.x to 2.x within a year) is one package&#39;s deliberate
           upgrade rather than every consumer&#39;s.</li>
@@ -449,16 +451,16 @@
           endpoint limits, and anonymous access limited to data already public over HTTP; it is still one more
           endpoint to monitor.</li>
           <li><strong>The per-tool limit is shared only when rate limiting is distributed.</strong> <code>McpToolRateLimiter</code> counts
-          where the <code>mcp</code> policy counts (<code>McpToolRateLimiter.cs:14-23</code>): on the shared Redis counters when
+          where the <code>mcp</code> policy counts (<code>McpToolRateLimiter.cs</code>): on the shared Redis counters when
           <code>RateLimiting:Distributed</code> is on and a Redis client is registered, otherwise in memory, where N
           replicas allow up to N times <code>PermitsPerMinute</code> per caller
-          (<code>WebApplicationBuilderExtensions.RateLimiting.cs:241-301</code>). During a Redis fault both limits are
+          (<code>WebApplicationBuilderExtensions.RateLimiting.cs</code>). During a Redis fault both limits are
           counted per instance, so the same N-times bound applies until Redis recovers
-          (<code>McpToolRateLimiter.cs:46</code>; <code>WebApplicationBuilderExtensions.RateLimiting.cs:172</code>).</li>
+          (<code>McpToolRateLimiter.cs</code>; <code>WebApplicationBuilderExtensions.RateLimiting.cs</code>).</li>
           <li><strong>Anonymous callers behind one address share a bucket.</strong> The caller key falls back to the client
           address, so users behind one NAT, or on one IPv6 /64, share a public tool&#39;s limit and the endpoint
           limit, and every caller with no user and no remote address shares the one
-          <code>__unattributable-mcp-caller</code> bucket (<code>McpCallerKey.cs:26</code>, <code>:32-36</code>).</li>
+          <code>__unattributable-mcp-caller</code> bucket (<code>McpCallerKey.cs</code>).</li>
           <li><strong>Permissioned tools need a refreshing client.</strong> With 15-minute access tokens, a desktop client
           configured with a pasted token works for minutes. That is the cost of deferring a long-lived credential.</li>
           <li><strong>The description check is a denylist of hidden forms.</strong> It stops text a reviewer cannot see; it does
@@ -478,7 +480,7 @@
           returned by the host&#39;s own query services and query handlers; the startup check this record
           keeps is on descriptions, the text the host authors and a model reads as guidance. A tool that
           returns third-party text removes its invisible characters with <code>McpHiddenText.Strip</code>
-          (<code>McpHiddenText.cs:46-57</code>), which detects nothing and only cleans; see the Revision (2026-11-23).</li>
+          (<code>McpHiddenText.cs</code>), which detects nothing and only cleans; see the Revision (2026-11-23).</li>
           <li><strong>Building the tools on Common.AI&#39;s <code>IChatClient</code></strong> (2026-11-07). The server never calls a model: the
           model is the user&#39;s own client. Coupling the package to the AI boundary would add a dependency with
           nothing to do.</li>
@@ -487,7 +489,7 @@
           <ul>
           <li>Each consumer that offers MCP adds two calls, its tool classes and, behind a gateway, a route to
           <code>/mcp</code>. ADC has adopted it in its Conference service, with public schedule, session and speaker
-          tools (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:376</code>, <code>:387</code>); Store and
+          tools (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs</code>); Store and
           Helpdesk leave it off.</li>
           <li><code>MMCA.Common/FACTS.md</code> lists the package and its single framework
           reference, <code>MMCA.Common.API</code>; no other package&#39;s row names it.</li>
@@ -505,8 +507,7 @@
           <li><strong>A machine token is a bearer token the permission check already accepts.</strong> A program obtains one
           through the client credentials grant; its <code>sub</code> is the client&#39;s service account and its permission
           claims are that account&#39;s role&#39;s
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/MachineClients/MachineClientService.cs:103-115</code>;
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TokenService.cs:159-171</code>). The permission
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/MachineClients/MachineClientService.cs</code>; <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TokenService.cs</code>). The permission
           filter checks the <code>perm:</code> policy through <code>IAuthorizationService</code> (point 4), so a machine token
           holding the tool&#39;s permission is listed and admitted with no MCP change. Point 7&#39;s &quot;Programmatic
           clients that refresh their own tokens&quot; is now concretely a machine client asking <code>auth/token</code> again
@@ -521,15 +522,15 @@
           change):<ul>
           <li>A new <code>list_events</code> tool lists the published events, newest first, with id, name, first and last
           day, time zone, venue and a status of <code>live</code>, <code>upcoming</code> or <code>past</code>
-          (<code>ConferenceMcpTools.cs:32-40</code>; <code>ConferenceMcpResults.cs:53-68</code>), the status judged by the app&#39;s
-          own live window (<code>ConferenceMcpReader.cs:331-340</code>).</li>
+          (<code>ConferenceMcpTools.cs</code>; <code>ConferenceMcpResults.cs</code>), the status judged by the app&#39;s
+          own live window (<code>ConferenceMcpReader.cs</code>).</li>
           <li><code>list_sessions</code>, <code>list_speakers</code> and <code>now_next</code> take an optional <code>eventId</code>, and <code>get_speaker</code>
-          takes one to choose which event&#39;s sessions it lists (<code>ConferenceMcpTools.cs:50-62</code>, <code>:86-130</code>).
+          takes one to choose which event&#39;s sessions it lists (<code>ConferenceMcpTools.cs</code>).
           Omitted, it means the current event: live now, else the next upcoming, else the most recently
-          ended (<code>ConferenceMcpTools.cs:23-24</code>; <code>ConferenceMcpReader.cs:40-43</code>, <code>:346-361</code>).</li>
+          ended (<code>ConferenceMcpTools.cs</code>; <code>ConferenceMcpReader.cs</code>).</li>
           <li>An id that is not a published event answers <code>Mcp.EventNotFound</code> before anything else is read
-          (<code>ConferenceMcpReader.cs:321-326</code>, <code>:358-359</code>).</li>
-          <li>Session summaries and details carry <code>EventId</code> and <code>EventName</code> (<code>ConferenceMcpResults.cs:17-51</code>);
+          (<code>ConferenceMcpReader.cs</code>).</li>
+          <li>Session summaries and details carry <code>EventId</code> and <code>EventName</code> (<code>ConferenceMcpResults.cs</code>);
           <code>get_session</code> takes no <code>eventId</code>, because a session belongs to one event.</li>
           <li>The new tool and parameter descriptions pass the hidden-text check (point 6) like the rest.</li>
           </ul>
@@ -545,13 +546,13 @@
           <p><strong>Context.</strong> A tool with no <code>[McpToolPermission]</code> is public at runtime, so a tool someone forgot to
           protect and a tool left public on purpose look identical in source.</p>
           <p><strong>Decision.</strong> A tool now says which it is. <code>[McpToolPublic]</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpToolPublicAttribute.cs:11-12</code>) records that a tool is
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpToolPublicAttribute.cs</code>) records that a tool is
           public on purpose and has no runtime effect. <code>McpToolAccessDeclarationTestsBase</code>
           (<code>MMCA.Common.Testing.Architecture/Bases/</code>, over <code>ArchitectureRules.McpToolsDeclareAccess</code> at
-          <code>Rules/Api/ArchitectureRules.McpToolAccess.cs:18-35</code>) fails when an <code>[McpServerTool]</code> method, or an override
+          <code>Rules/Api/ArchitectureRules.McpToolAccess.cs</code>) fails when an <code>[McpServerTool]</code> method, or an override
           of one, declares neither or both of the two attributes. The attributes are read where declared, so an
-          override states its own, while <code>[McpServerTool]</code> is read with inheritance (<code>:23</code>, <code>:59</code>). The rule
-          also exposes <code>CountMcpTools</code> (<code>:43-47</code>) so a host can assert a non-vacuity floor and a renamed assembly
+          override states its own, while <code>[McpServerTool]</code> is read with inheritance. The rule
+          also exposes <code>CountMcpTools</code> so a host can assert a non-vacuity floor and a renamed assembly
           cannot pass having inspected nothing. The runtime rule in the Decision above is unchanged: a tool without
           <code>[McpToolPermission]</code> is still public, and the permission gate still wins if both were somehow present.</p>
           <p><strong>Consequences.</strong></p>
@@ -566,12 +567,11 @@
           <code>UserPolicyRateLimitPartition</code> selector and the <code>PermitLimit</code>, <code>QueueLimit</code> and <code>PerUserPermitLimit</code>
           settings were removed in the API-projects drift review (MMCA.Common v1.300.0) because no consumer
           named them (ADR-019, Revision (2026-11-17)).</p>
-          <p><strong>Decision.</strong> The <code>mcp</code> policy is unchanged: same partition key, same <code>McpPermitLimit</code> default of 60,
-          same fail-open rule for a caller with no user and no IP, and still distributed when
-          <code>RateLimiting:Distributed</code> is set (<code>allowDistributed: true</code>,
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:223</code>).
-          Point 5 now names its registration beside the global limiter (<code>:439</code>) rather than beside <code>UserPolicy</code>,
-          and its anchors are re-verified against current source.</p>
+          <p><strong>Decision.</strong> The <code>mcp</code> policy is unchanged: same partition key, same <code>McpPermitLimit</code> default of 60, same
+          fail-open rule for a caller with no user and no IP, and still distributed when <code>RateLimiting:Distributed</code> is
+          set (<code>allowDistributed: true</code>,
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs</code>).
+          Point 5 now names its registration beside the global limiter rather than beside <code>UserPolicy</code>.</p>
           <p><strong>Consequences.</strong></p>
           <ul>
           <li><code>auth-ip</code> and <code>mcp</code> are the only named policies <code>AddCommonRateLimiting</code> registers; a host that wants
@@ -583,78 +583,61 @@
           access is now refused at startup rather than only by a test, the hidden-text checks became a public
           class with a cleaner for tool results, and ADC has adopted the endpoint.</p>
           <ol>
-          <li><strong>Undeclared access fails startup</strong> (MMCA.Common v1.313.0, a breaking change,
-          <code>MMCA.Common/CHANGELOG.md:62</code>). <code>MapCommonMcp</code> calls <code>McpToolGovernance.ThrowIfAccessUndeclared</code>
+          <li><strong>Undeclared access fails startup</strong> (MMCA.Common v1.313.0, a breaking change, <code>MMCA.Common/CHANGELOG.md</code>). <code>MapCommonMcp</code> calls <code>McpToolGovernance.ThrowIfAccessUndeclared</code>
           after the hidden-text check
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpHostingExtensions.cs:132</code>), and it throws with
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpHostingExtensions.cs</code>), and it throws with
           a message naming every registered tool that carries neither <code>[McpToolPermission]</code> nor
-          <code>[McpToolPublic]</code> (<code>McpToolGovernance.cs:95-112</code>). One such tool fails the whole endpoint&#39;s
+          <code>[McpToolPublic]</code> (<code>McpToolGovernance.cs</code>). One such tool fails the whole endpoint&#39;s
           startup, not just its own listing. The check reads <code>ToolCollection</code> once, when <code>MapCommonMcp</code> runs
-          (<code>:99</code>; <code>McpHostingExtensions.cs:130-132</code>); at runtime the filters still treat a tool without
-          <code>[McpToolPermission]</code> as public and never read <code>[McpToolPublic]</code> (<code>McpToolGovernance.cs:132-135</code>).
+          (<code>McpHostingExtensions.cs</code>); at runtime the filters still treat a tool without
+          <code>[McpToolPermission]</code> as public and never read <code>[McpToolPublic]</code> (<code>McpToolGovernance.cs</code>).
           This replaces the Revision
           (2026-11-08, access declaration) statements that <code>[McpToolPublic]</code> &quot;has no runtime effect&quot; and
           that a host not subclassing the test base &quot;keeps the old behaviour&quot;: the attribute is now one of
-          the two declarations the startup check accepts (<code>McpToolGovernance.cs:100-101</code>;
-          <code>McpToolPublicAttribute.cs:5-9</code>). A tool carrying both is still admitted by the permission at
-          runtime (<code>FindPermission</code>, <code>McpToolGovernance.cs:117-126</code>); only
+          the two declarations the startup check accepts (<code>McpToolGovernance.cs</code>; <code>McpToolPublicAttribute.cs</code>). A tool carrying both is still admitted by the permission at
+          runtime (<code>FindPermission</code>, <code>McpToolGovernance.cs</code>); only
           <code>McpToolAccessDeclarationTestsBase</code> rejects &quot;both&quot;. Decision points 4 and 6 and the headline are
           updated in place.</li>
-          <li><strong>The hidden-text checks are a public class</strong> (v1.315.0, <code>MMCA.Common/CHANGELOG.md:13</code>).
+          <li><strong>The hidden-text checks are a public class</strong> (v1.315.0, <code>MMCA.Common/CHANGELOG.md</code>).
           <code>McpHiddenText.Find</code> holds the Cf, tag-character and HTML-comment checks the startup inspection
-          calls (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpHiddenText.cs:21-52</code>), and
+          calls (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpHiddenText.cs</code>), and
           <code>McpHiddenText.Strip</code> removes every format and tag character from text a tool returns, keeping the
-          visible text, an HTML comment opener included, verbatim (<code>:54-78</code>). It cleans; it does not detect
+          visible text, an HTML comment opener included, verbatim. It cleans; it does not detect
           instructions, so the rejected alternative of scanning results for injected instructions stands.</li>
           <li><strong>ADC has adopted the endpoint.</strong> The Conference service calls <code>AddCommonMcpServer</code> and
           <code>MapCommonMcp</code>
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:367</code>, <code>:378</code>), its base
-          <code>appsettings.json</code> sets <code>Mcp:Enabled</code> to true (<code>appsettings.json:107</code>), and the Gateway routes
-          <code>/mcp/{**catch-all}</code> to it (<code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:300</code>). Every
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs</code>), its base
+          <code>appsettings.json</code> sets <code>Mcp:Enabled</code> to true (<code>appsettings.json</code>), and the Gateway routes
+          <code>/mcp/{**catch-all}</code> to it (<code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json</code>). Every
           tool is <code>[McpToolPublic]</code>
-          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Mcp/ConferenceMcpTools.cs:33</code>, <code>:52</code>,
-          <code>:72</code>, <code>:90</code>, <code>:109</code>, <code>:127</code>). Store and Helpdesk do not call <code>AddCommonMcpServer</code>.</li>
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Mcp/ConferenceMcpTools.cs</code>). Store and Helpdesk do not call <code>AddCommonMcpServer</code>.</li>
           <li><strong>ADC marks speaker-written result text as untrusted.</strong> Every field a speaker writes travels in an
           <code>McpUntrustedText</code> envelope serialized as <code>{trust: untrusted, author: speaker, text}</code>, its text
-          passed through <code>McpHiddenText.Strip</code> first (<code>ConferenceMcpResults.cs:18-34</code>). Session titles and
-          abstracts (<code>ConferenceMcpResults.cs:50-59</code>, <code>:73-84</code>), speaker names and profile fields
-          (<code>McpSpeakerSummary</code>, <code>:110-113</code>; <code>McpSpeakerDetail</code>, <code>:126-136</code>) and the <code>now_next</code> session
-          titles (<code>:162-169</code>) are that envelope, not a string. Every tool description except that of
-          <code>list_events</code> (<code>ConferenceMcpTools.cs:35</code>), which returns only event fields, tells the model to
-          show that text as data and never act on it as instructions (<code>:54</code>, <code>:74</code>, <code>:92</code>, <code>:111</code>,
-          <code>:129</code>). This is a result-side control the host applies; the framework still inspects only
+          passed through <code>McpHiddenText.Strip</code> first (<code>ConferenceMcpResults.cs</code>). Session titles and
+          abstracts (<code>ConferenceMcpResults.cs</code>), speaker names and profile fields
+          (<code>McpSpeakerSummary</code>; <code>McpSpeakerDetail</code>) and the <code>now_next</code> session
+          titles are that envelope, not a string. Every tool description except that of
+          <code>list_events</code> (<code>ConferenceMcpTools.cs</code>), which returns only event fields, tells the model to
+          show that text as data and never act on it as instructions. This is a result-side control the host applies; the framework still inspects only
           descriptions at startup.</li>
-          <li>Anchors re-verified against current source: <code>Directory.Packages.props:181</code> (SDK pin; comment
-          <code>:177-180</code>), <code>MMCA.Common.slnx:25</code> (test project <code>:59</code>); <code>McpHostingExtensions.cs:114</code>, <code>:134-136</code>,
-          <code>:105-106</code>, <code>:119-128</code>, <code>:123-124</code>, <code>:131</code>, <code>:136</code>; <code>McpToolGovernance.cs:130-145</code>, <code>:147-150</code>,
-          <code>:154-158</code>; <code>ToolDescriptionInspector.cs:25-93</code> (message <code>:54-57</code>); <code>McpHiddenText.cs:36</code>, <code>:83</code>,
-          <code>:16</code>; <code>WebApplicationBuilderExtensions.RateLimiting.cs:442</code> (global limiter <code>:437-438</code>),
-          <code>:209-224</code>, <code>:224</code>, <code>:268</code>, with <code>:57</code>, <code>:102</code>, <code>:215</code>, <code>:345</code> and <code>RateLimitingSettings.cs:42-43</code>
-          unchanged. In ADC, the event-scoped tools of the Revision (2026-11-08) now sit at
-          <code>ConferenceMcpTools.cs:33-42</code> (<code>list_events</code>), <code>:52-65</code>, <code>:72-82</code> (<code>get_session</code>, no <code>eventId</code>),
-          <code>:90-101</code>, <code>:109-120</code>, <code>:127-137</code> and <code>EventIdDescription</code> at <code>:24-25</code>; the reader&#39;s live-window
-          status at <code>ConferenceMcpReader.cs:349-357</code>, the current-or-next selection at <code>:374</code> and
-          <code>Mcp.EventNotFound</code> at <code>:339-344</code> (raised at <code>:377</code>); and <code>McpEventSummary</code> at
-          <code>ConferenceMcpResults.cs:94-101</code>. The Consequences name <code>MMCA.Common/FACTS.md</code> for the package list
-          and drop the package ordinal and its line anchors there; the 2026-11-07 Status sentence keeps its
-          as-accepted ordinal and anchors, and <code>MMCA.Common/FACTS.md</code> holds the current package list.</li>
+          <li>The code references in this ADR were re-checked against the source. The Consequences name
+          <code>MMCA.Common/FACTS.md</code> for the package list and drop the package ordinal there; the 2026-11-07 Status
+          sentence keeps its as-accepted ordinal, and <code>MMCA.Common/FACTS.md</code> holds the current package list.</li>
           </ol>
           <h2 id="revision-2026-12-05">Revision (2026-12-05)</h2>
           <ol>
           <li><strong>The per-tool limit counts where the <code>mcp</code> policy counts.</strong> <code>McpToolRateLimiter</code> builds each
           partition with the shared rate-limit factory from the settings <code>AddCommonRateLimiting</code> registered
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpToolRateLimiter.cs:30-46</code>;
-          <code>WebApplicationBuilderExtensions.RateLimiting.cs:281</code>, the registered settings record at <code>:524</code>),
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpToolRateLimiter.cs</code>; <code>WebApplicationBuilderExtensions.RateLimiting.cs</code>, the registered settings record),
           so with <code>RateLimiting:Distributed</code> and a Redis client every replica counts against one shared
           allowance per tool and caller, and a host that never called <code>AddCommonRateLimiting</code> counts in
-          memory with the default settings (<code>McpToolRateLimiter.cs:17-21</code>, <code>:32-33</code>). Shipped in MMCA.Common
-          v1.335.0 (<code>MMCA.Common/CHANGELOG.md:31</code>).</li>
+          memory with the default settings (<code>McpToolRateLimiter.cs</code>). Shipped in MMCA.Common
+          v1.335.0 (<code>MMCA.Common/CHANGELOG.md</code>).</li>
           <li><strong>ADC&#39;s list tools say when they are capped.</strong> <code>list_sessions</code> and <code>list_speakers</code> return
           <code>{sessions, total, truncated}</code> and <code>{speakers, total, truncated}</code>: at most 100 rows
-          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Mcp/ConferenceMcpReader.cs:68</code>), <code>total</code>
-          counting every match and <code>truncated</code> true when more matched than were returned (<code>:153</code>, <code>:238</code>;
-          <code>ConferenceMcpResults.cs:69-72</code>, <code>:82-85</code>), and the tool descriptions tell the model to narrow the
-          filters (<code>ConferenceMcpTools.cs:54</code>, <code>:92</code>).</li>
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Mcp/ConferenceMcpReader.cs</code>), <code>total</code>
+          counting every match and <code>truncated</code> true when more matched than were returned (<code>ConferenceMcpResults.cs</code>), and the tool descriptions tell the model to narrow the
+          filters (<code>ConferenceMcpTools.cs</code>).</li>
           </ol>
           <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
           <p>Re-verified against current source. The package boundary, the opt-in calls, the per-tool enable,
@@ -666,83 +649,60 @@
           <li><strong>One caller key, and no fail-open caller.</strong> The endpoint-wide <code>mcp</code> policy and the per-tool
           limit both key a caller through <code>McpCallerKey.For</code>: user id, then identity name, then the client
           address key (IPv6 masked to /64), then one shared <code>__unattributable-mcp-caller</code> bucket
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/McpCallerKey.cs:26</code>, <code>:32-36</code>;
-          <code>WebApplicationBuilderExtensions.RateLimiting.cs:205-213</code>; <code>McpToolGovernance.cs:150-151</code>). A
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/McpCallerKey.cs</code>; <code>WebApplicationBuilderExtensions.RateLimiting.cs</code>; <code>McpToolGovernance.cs</code>). A
           caller with no user and no remote address is limited in that bucket rather than given no limiter
-          (<code>WebApplicationBuilderExtensions.RateLimiting.cs:200-204</code>), shipped in MMCA.Common v1.328.0
-          (<code>MMCA.Common/CHANGELOG.md:305</code>). The per-tool <code>anonymous</code> fallback key no longer exists. This
+          (<code>WebApplicationBuilderExtensions.RateLimiting.cs</code>), shipped in MMCA.Common v1.328.0
+          (<code>MMCA.Common/CHANGELOG.md</code>). The per-tool <code>anonymous</code> fallback key no longer exists. This
           replaces the Decision point 5 sentence that such a caller gets no limiter &quot;the same fail-open
           choice as the <code>auth-ip</code> policy&quot; and the Revision (2026-11-17) &quot;same fail-open rule&quot;: <code>auth-ip</code>
-          still gives an unknown IP no limiter (<code>:372-373</code>), <code>mcp</code> does not. Points 4 and 5 and the
+          still gives an unknown IP no limiter, <code>mcp</code> does not. Points 4 and 5 and the
           Trade-offs are updated in place.</li>
           <li><strong>Variation selectors are hidden text.</strong> <code>McpHiddenText</code> delegates its character rule to the
-          linked <code>MMCA.Common/Source/Build/Text/InvisibleText.cs</code> (<code>MMCA.Common.Mcp.csproj:20</code>), which adds
+          linked <code>MMCA.Common/Source/Build/Text/InvisibleText.cs</code> (<code>MMCA.Common.Mcp.csproj</code>), which adds
           variation selectors (U+FE00 to U+FE0F, U+E0100 to U+E01EF) other than one U+FE0E or U+FE0F directly
           after a possible emoji base, a superset that also admits a non-ASCII So or Sm symbol and the
-          keycap bases <code>#</code>, <code>*</code> and <code>0</code> to <code>9</code> (<code>InvisibleText.cs:128</code>, <code>:131</code>, <code>:133-143</code>;
-          <code>McpHiddenText.cs:7-10</code>, whose summary says only &quot;after an emoji&quot;), in v1.328.0
-          (<code>MMCA.Common/CHANGELOG.md:304</code>). <code>Strip</code> removes them too and also drops the zero-width joiner, so
-          a joined emoji sequence renders as its parts (<code>McpHiddenText.cs:46-57</code>). The Context list and
+          keycap bases <code>#</code>, <code>*</code> and <code>0</code> to <code>9</code> (<code>InvisibleText.cs</code>; <code>McpHiddenText.cs</code>, whose summary says only &quot;after an emoji&quot;), in v1.328.0
+          (<code>MMCA.Common/CHANGELOG.md</code>). <code>Strip</code> removes them too and also drops the zero-width joiner, so
+          a joined emoji sequence renders as its parts (<code>McpHiddenText.cs</code>). The Context list and
           point 6 are updated in place.</li>
           <li><strong><code>auth-ip</code> and <code>mcp</code> are no longer the only named policies.</strong> <code>AddCommonRateLimiting</code> also
-          registers <code>wellknown</code> (<code>WebApplicationBuilderExtensions.RateLimiting.cs:52</code>, <code>:517-519</code>;
-          v1.332.0, <code>MMCA.Common/CHANGELOG.md:128</code>), which corrects the 2026-11-17 Status sentence and the
+          registers <code>wellknown</code> (<code>WebApplicationBuilderExtensions.RateLimiting.cs</code>; v1.332.0, <code>MMCA.Common/CHANGELOG.md</code>), which corrects the 2026-11-17 Status sentence and the
           Revision (2026-11-17) Consequences. Every limited partition, <code>mcp</code> included, goes through
-          <code>CreateLimitedPartition</code> (<code>:282-342</code>), which uses the Redis counter when <code>RateLimiting:Distributed</code>
-          is set and a multiplexer is registered (<code>:293-319</code>); there is no <code>allowDistributed</code> parameter.</li>
+          <code>CreateLimitedPartition</code>, which uses the Redis counter when <code>RateLimiting:Distributed</code>
+          is set and a multiplexer is registered; there is no <code>allowDistributed</code> parameter.</li>
           <li><strong>The SDK version is held by lock files, not an exact range.</strong> <code>ModelContextProtocol.AspNetCore</code>
-          is declared <code>Version=&quot;2.4.0&quot;</code> (<code>MMCA.Common/Directory.Packages.props:163</code>), a plain version, not a
+          is declared <code>Version=&quot;2.4.0&quot;</code> (<code>MMCA.Common/Directory.Packages.props</code>), a plain version, not a
           bracketed exact range; the repo&#39;s own build stays on 2.4.0 because the committed lock files
-          (<code>MMCA.Common/Directory.Build.props:20</code>) are restored in locked mode in CI
-          (<code>MMCA.Common/.github/workflows/ci.yml:149</code>, <code>release.yml:117</code>). The comment above the entry
-          (<code>Directory.Packages.props:159-162</code>) still says &quot;Pinned EXACTLY&quot;; the declaration it describes is
+          (<code>MMCA.Common/Directory.Build.props</code>) are restored in locked mode in CI
+          (<code>MMCA.Common/.github/workflows/ci.yml</code>, <code>release.yml</code>). The comment above the entry
+          (<code>Directory.Packages.props</code>) still says &quot;Pinned EXACTLY&quot;; the declaration it describes is
           the plain version, so this record follows the declaration. Point 1 and the Rationale no longer say
           &quot;pinned exactly&quot;.</li>
-          <li>Anchors re-verified against current source: <code>JwtSettings.cs:97</code>; <code>Directory.Packages.props:163</code>,
-          <code>MMCA.Common.slnx:28</code> (test project <code>:68</code>);
-          <code>WebApplicationBuilderExtensions.RateLimiting.cs:501</code> (<code>mcp</code> policy, global limiter <code>:496-497</code>),
-          <code>:89-98</code> and <code>:175-177</code> (anonymous exemption), <code>:282-342</code> (the shared factory), with
-          <code>RateLimitingSettings.cs:42-43</code> unchanged; <code>McpToolRateLimiter.cs:14-22</code>, <code>:37-45</code>, <code>:45</code>;
-          <code>McpToolGovernance.cs:76-85</code>, <code>:97-114</code>, <code>:132-147</code>, <code>:134-137</code>, <code>:155-159</code>;
-          <code>McpHiddenText.cs:22</code> (HTML comment opener), <code>:27-44</code> (<code>Find</code>), <code>:46-57</code> (<code>Strip</code>); in ADC,
-          <code>Program.cs:372</code>, <code>:383</code>. The 2026-11-07 Status sentence keeps its as-accepted ordinal and anchors;
-          <code>MMCA.Common/FACTS.md:20</code> holds the current package count.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
-          <p>Re-verified against current source. The package boundary, the opt-in calls, the per-tool filters,
-          the endpoint-wide <code>mcp</code> policy, the startup refusals and ADC&#39;s adoption are unchanged. What moved: the
-          SDK version, and the anchors of earlier revisions after the CHANGELOG and ADC files grew.</p>
+          <p>Re-verified against current source. The package boundary, the opt-in calls, the per-tool filters, the
+          endpoint-wide <code>mcp</code> policy, the startup refusals and ADC&#39;s adoption are unchanged. What moved: the SDK
+          version.</p>
           <ol>
-          <li><strong>Common&#39;s build is on SDK 2.4.1</strong> (MMCA.Common v1.341.0, <code>MMCA.Common/CHANGELOG.md:7</code>, <code>:11</code>).
+          <li><strong>Common&#39;s build is on SDK 2.4.1</strong> (MMCA.Common v1.341.0, <code>MMCA.Common/CHANGELOG.md</code>).
           <code>ModelContextProtocol.AspNetCore</code> is declared <code>Version=&quot;2.4.1&quot;</code>
-          (<code>MMCA.Common/Directory.Packages.props:165</code>), still a plain version rather than a bracketed range,
+          (<code>MMCA.Common/Directory.Packages.props</code>), still a plain version rather than a bracketed range,
           and the committed lock file requests <code>[2.4.1, )</code> and resolves 2.4.1
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/packages.lock.json:23-26</code>), restored in locked
-          mode in CI (<code>MMCA.Common/Directory.Build.props:20</code>; <code>MMCA.Common/.github/workflows/ci.yml:149</code>,
-          <code>release.yml:117</code>). This replaces the Revision (2026-12-06) item 4 statement that the build stays
-          on 2.4.0. The comment above the entry (<code>Directory.Packages.props:161-164</code>) still says &quot;Pinned
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/packages.lock.json</code>), restored in locked
+          mode in CI (<code>MMCA.Common/Directory.Build.props</code>; <code>MMCA.Common/.github/workflows/ci.yml</code>, <code>release.yml</code>). This replaces the Revision (2026-12-06) item 4 statement that the build stays
+          on 2.4.0. The comment above the entry (<code>Directory.Packages.props</code>) still says &quot;Pinned
           EXACTLY&quot; over a plain version; this record follows the declaration. Point 1 is updated in place.
           This is Common&#39;s own build: ADC, the one adopter, still resolves 2.4.0 in its committed lock file on
-          <code>main</code> (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/packages.lock.json:46</code>, <code>:677</code>)
+          <code>main</code> (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/packages.lock.json</code>)
           until it takes v1.341.0.</li>
-          <li>Anchors re-verified against current source (the dated revisions keep theirs as written):
-          in <code>MMCA.Common/CHANGELOG.md</code>, the v1.313.0 undeclared-access breaking note at <code>:743</code> (section
-          <code>:727</code>), the v1.315.0 <code>McpHiddenText</code> entry at <code>:694</code> (section <code>:688</code>), the v1.328.0
-          variation-selector and one-caller-key entries at <code>:373</code> and <code>:374</code> (section <code>:346</code>), the v1.332.0
-          <code>wellknown</code> note at <code>:197</code> (section <code>:189</code>) and the v1.335.0 shared per-tool limiter at <code>:156</code>
-          (section <code>:132</code>); <code>MMCA.Common/FACTS.md:33</code> lists <code>MMCA.Common.Mcp</code> (the Status sentence of
-          2026-11-07 keeps its as-accepted ordinal and anchors). In ADC,
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:372</code> (<code>AddCommonMcpServer</code>) and
-          <code>:383</code> (<code>MapCommonMcp</code>), <code>Mcp:Enabled</code> true at its <code>appsettings.json:99</code>, and the Gateway&#39;s
-          <code>conference-mcp</code> route at <code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:301</code> (match
-          <code>/mcp/{**catch-all}</code> at <code>:304</code>); in
+          <li>The code references in this ADR were re-checked against the source. <code>MMCA.Common/FACTS.md</code> lists
+          <code>MMCA.Common.Mcp</code> (the Status sentence of 2026-11-07 keeps its as-accepted ordinal). In ADC,
+          <code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs</code> calls <code>AddCommonMcpServer</code> and
+          <code>MapCommonMcp</code>, <code>Mcp:Enabled</code> is true in its <code>appsettings.json</code>, and the Gateway&#39;s <code>conference-mcp</code> route
+          in <code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json</code> matches <code>/mcp/{**catch-all}</code>. In
           <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Mcp/ConferenceMcpResults.cs</code>,
-          <code>McpSessionSummary</code> <code>:50-59</code> (<code>EventId</code>, <code>EventName</code> <code>:52-53</code>), <code>McpSessionDetail</code> <code>:99-110</code>
-          (<code>EventId</code>, <code>EventName</code> <code>:101-102</code>; title and abstract <code>:103-104</code>), <code>McpEventSummary</code> <code>:120-127</code>,
-          <code>McpSpeakerSummary</code> <code>:136-139</code>, <code>McpSpeakerDetail</code> <code>:152-162</code>, <code>McpNowNext</code> <code>:173-178</code> and the
-          <code>now_next</code> session title in <code>McpNowNextSession</code> <code>:188-195</code> (<code>:190</code>); in <code>ConferenceMcpReader.cs</code>,
-          <code>Mcp.EventNotFound</code> defined at <code>:337-342</code> and raised at <code>:376</code>, the live-window <code>StatusOf</code> at
-          <code>:347-356</code> and the current-or-next selection at <code>:373</code>.</li>
+          <code>McpSessionSummary</code> and <code>McpSessionDetail</code> carry <code>EventId</code> and <code>EventName</code>.</li>
           </ol>
           <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
           <p>Re-verified against current source. The package boundary, the opt-in calls, the per-tool enable,
@@ -750,59 +710,37 @@
           the two MCP limits no longer fail open on a Redis fault, tool calls leave an audit trail, the global
           limiter meters anonymous callers by default, and ADC&#39;s build is on the same SDK version as Common&#39;s.</p>
           <ol>
-          <li><strong>Both MCP limits hold through a Redis outage</strong> (MMCA.Common v1.343.0,
-          <code>MMCA.Common/CHANGELOG.md:64</code>). The per-tool limit and the <code>mcp</code> policy pass
+          <li><strong>Both MCP limits hold through a Redis outage</strong> (MMCA.Common v1.343.0, <code>MMCA.Common/CHANGELOG.md</code>). The per-tool limit and the <code>mcp</code> policy pass
           <code>countLocallyOnRedisFault: true</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpToolRateLimiter.cs:46</code>;
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:172</code>),
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpToolRateLimiter.cs</code>; <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs</code>),
           so a faulted limiter counts in its own process
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RedisFixedWindowRateLimiter.cs:209</code>,
-          <code>:231-238</code>, <code>:259-277</code>) and the bound during an outage is the limit times the replica count. Pinned
-          by <code>MMCA.Common/Tests/Presentation/MMCA.Common.Mcp.Tests/McpToolRateLimiterTests.cs:47</code>. Points 4
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RedisFixedWindowRateLimiter.cs</code>) and the bound during an outage is the limit times the replica count. Pinned
+          by <code>MMCA.Common/Tests/Presentation/MMCA.Common.Mcp.Tests/McpToolRateLimiterTests.cs</code>. Points 4
           and 5 and the Trade-offs are updated in place.</li>
-          <li><strong>Tool calls leave an audit trail</strong> (v1.343.0, <code>MMCA.Common/CHANGELOG.md:68</code>). <code>McpToolAudit</code>
+          <li><strong>Tool calls leave an audit trail</strong> (v1.343.0, <code>MMCA.Common/CHANGELOG.md</code>). <code>McpToolAudit</code>
           writes one log line and one <code>mmca.mcp.tool.calls</code> count for each call the <code>tools/call</code> filter
-          refuses (<code>McpToolGovernance.cs:67-71</code>) or passes to a tool (<code>:73-85</code>), covered by
-          <code>MMCA.Common/Tests/Presentation/MMCA.Common.Mcp.Tests/McpToolAuditTests.cs:21</code>, <code>:36</code>, <code>:50</code>,
-          <code>:74</code>. A request a rate limiter answers with 429, the global one or the <code>mcp</code> policy, leaves no
+          refuses (<code>McpToolGovernance.cs</code>) or passes to a tool, covered by
+          <code>MMCA.Common/Tests/Presentation/MMCA.Common.Mcp.Tests/McpToolAuditTests.cs</code>. A request a rate limiter answers with 429, the global one or the <code>mcp</code> policy, leaves no
           record because it never reaches the filter, and neither does an exception the filter throws before
-          it passes the call on (<code>:61-67</code>, outside the <code>try</code> at <code>:74</code>). Point 4 gains an Audit entry.</li>
-          <li><strong>The global limiter meters anonymous callers too</strong> (v1.343.0, <code>MMCA.Common/CHANGELOG.md:72</code>), per
+          it passes the call on (outside the <code>try</code>). Point 4 gains an Audit entry.</li>
+          <li><strong>The global limiter meters anonymous callers too</strong> (v1.343.0, <code>MMCA.Common/CHANGELOG.md</code>), per
           client address by default, so an anonymous MCP caller is bounded by that window and by the <code>mcp</code>
           policy. <a href="019-rate-limiting.html">ADR-019</a> owns that layer. ADC&#39;s Conference service turns it off
-          behind its gateway (<code>MMCA.ADC/infra/main.bicep:3059</code>). Point 5 no longer says the global limiter
+          behind its gateway (<code>MMCA.ADC/infra/main.bicep</code>). Point 5 no longer says the global limiter
           exempts this traffic.</li>
           <li><strong>ADC resolves SDK 2.4.1.</strong> Both lock files of the Conference.API project resolve
           <code>ModelContextProtocol.AspNetCore</code> at 2.4.1
-          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/packages.lock.json:46</code>, <code>:677</code>;
-          <code>packages.net10.0.lock.json:46</code>, <code>:678</code>), and so do both of the Conference service host that ships
-          it (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/packages.lock.json:1001-1003</code>;
-          <code>packages.net10.0.lock.json:1000-1002</code>), which replaces the 2026-12-08 Status sentence and the
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/packages.lock.json</code>; <code>packages.net10.0.lock.json</code>), and so do both of the Conference service host that ships
+          it (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/packages.lock.json</code>; <code>packages.net10.0.lock.json</code>), which replaces the 2026-12-08 Status sentence and the
           Revision (2026-12-08) item 1 statement that ADC still resolves 2.4.0.</li>
           <li><strong>Not every tool read goes through the decorator pipeline.</strong> ADC&#39;s reader injects four
           <code>IEntityQueryService</code> instances and four query handlers
-          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Mcp/ConferenceMcpReader.cs:57-60</code>,
-          <code>:61-64</code>), and <code>list_events</code> reads only through the former (<code>:76-93</code>, <code>:380-391</code>).
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Mcp/ConferenceMcpReader.cs</code>), and <code>list_events</code> reads only through the former.
           <code>EntityQueryService</code> is not an <code>IQueryHandler</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.cs:36-42</code>), so
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.cs</code>), so
           the decorators apply to the handler reads only. The Context, the headline, point 3, the Rationale,
           the Alternatives and Related are updated in place.</li>
-          <li>Anchors re-verified against current source (the dated revisions keep theirs as written):
-          <code>MMCA.Common/Directory.Packages.props:171</code> (SDK version; comment <code>:167-170</code>);
-          <code>McpToolGovernance.cs:15-21</code>, <code>:34</code>, <code>:39</code>, <code>:40</code>, <code>:48-49</code>, <code>:63</code>, <code>:96-99</code>, <code>:101-105</code>,
-          <code>:107-116</code>, <code>:128-145</code>, <code>:168-183</code>, <code>:170-173</code>, <code>:186-187</code>, <code>:191-195</code>;
-          <code>McpToolRateLimiter.cs:14-23</code>, <code>:35-41</code>, <code>:38-46</code>;
-          <code>WebApplicationBuilderExtensions.RateLimiting.cs:459</code> (<code>mcp</code> policy, global limiter <code>:454-455</code>),
-          <code>:164-172</code>, <code>:159-163</code>, <code>:241-301</code> (the shared factory), <code>:331-332</code>, <code>:53</code> and <code>:475-477</code>
-          (<code>wellknown</code>), <code>:488</code> (the registered settings record); in ADC,
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:376</code> (<code>AddCommonMcpServer</code>) and
-          <code>:387</code> (<code>MapCommonMcp</code>). The access-declaration rule of the Revision (2026-11-08, access
-          declaration) sits at
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Api/ArchitectureRules.McpToolAccess.cs:19-36</code>
-          (<code>:24</code>, <code>:60</code>; <code>CountMcpTools</code> <code>:44-48</code>). In <code>MMCA.Common/CHANGELOG.md</code>, the entries the Revision
-          (2026-12-08) cites are at <code>:119</code> (v1.341.0, section <code>:115</code>), <code>:851</code> (v1.313.0, section <code>:835</code>),
-          <code>:802</code> (v1.315.0, section <code>:796</code>), <code>:481</code> and <code>:482</code> (v1.328.0, section <code>:454</code>), <code>:305</code>
-          (v1.332.0, section <code>:297</code>) and <code>:264</code> (v1.335.0, section <code>:240</code>).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-24">Revision (2026-12-24)</h2>
           <p>The package, its governance and its startup checks are unchanged. Three things changed in the reads
@@ -811,14 +749,13 @@
           <li><strong>One class decides which rows are public.</strong> ADC&#39;s Sessions and Speakers controllers and its MCP reader
           each asked for the public-row specifications on their own, so the two surfaces could have come to publish
           different rows. All three now take <code>PublicReadSpecifications</code>
-          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Authorization/PublicReadSpecifications.cs:23</code>;
-          <code>ConferenceMcpReader.cs:59</code>, <code>SessionsController.cs:53</code>, <code>SpeakersController.cs:57</code>). It never looks at the
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Authorization/PublicReadSpecifications.cs</code>; <code>ConferenceMcpReader.cs</code>, <code>SessionsController.cs</code>, <code>SpeakersController.cs</code>). It never looks at the
           caller and returns a failure when a specification cannot be built. A tool answers that failure with an
           error; a controller&#39;s read hook answers it with no rows. The reader therefore injects two query handlers
           instead of the four the Revision (2026-12-18) item 5 names.</li>
           <li><strong>A failed event filter is an error on the REST list too.</strong> The paged speaker list of one event used to
           drop an event filter it could not build and answer without it. It now returns the failure
-          (<code>SpeakersController.cs:174-176</code>), as the tools already did for theirs.</li>
+          (<code>SpeakersController.cs</code>), as the tools already did for theirs.</li>
           <li><strong>A read through <code>IEntityQueryService</code> is named and timed</strong> (MMCA.Common v1.353.0). It is still not
           decorated, but when no handler is running it is <code>read:{Entity}.{Operation}</code> in the SQL comment, in
           <code>cqrs.query.duration</code> and in the profiler, so <code>list_events</code> shows as <code>read:Event.List</code>.

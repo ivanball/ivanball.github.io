@@ -6,21 +6,21 @@
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0e151f" media="(prefers-color-scheme: dark)">
   <title>ADR-150: Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows) · MMCA · Ivan Ball-llovera</title>
-  <meta name="description" content="Sign the origin when it is written, verify it before it is restored. OriginSigner computes an HMAC-SHA256 (OriginSigning/OriginSigner.cs:188) written…">
+  <meta name="description" content="Sign the origin when it is written, verify it before it is restored. OriginSigner computes an HMAC-SHA256 (OriginSigning/OriginSigner.cs) written as…">
   <link rel="canonical" href="https://ivanball.github.io/docs/adr/150-authenticated-origin-on-background-hops.html">
   <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
   <link rel="alternate" type="application/rss+xml" title="Ivan Ball-llovera: deep dives on enterprise .NET" href="https://ivanball.github.io/feed.xml">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="Ivan Ball-llovera">
   <meta property="og:title" content="ADR-150: Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)">
-  <meta property="og:description" content="Sign the origin when it is written, verify it before it is restored. OriginSigner computes an HMAC-SHA256 (OriginSigning/OriginSigner.cs:188) written…">
+  <meta property="og:description" content="Sign the origin when it is written, verify it before it is restored. OriginSigner computes an HMAC-SHA256 (OriginSigning/OriginSigner.cs) written as…">
   <meta property="og:url" content="https://ivanball.github.io/docs/adr/150-authenticated-origin-on-background-hops.html">
   <meta property="og:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <meta property="og:image:alt" content="Ivan Ball-llovera, Principal Software Architect">
   <meta property="og:locale" content="en_US">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="ADR-150: Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)">
-  <meta name="twitter:description" content="Sign the origin when it is written, verify it before it is restored. OriginSigner computes an HMAC-SHA256 (OriginSigning/OriginSigner.cs:188) written…">
+  <meta name="twitter:description" content="Sign the origin when it is written, verify it before it is restored. OriginSigner computes an HMAC-SHA256 (OriginSigning/OriginSigner.cs) written as…">
   <meta name="twitter:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Platform","item":"https://ivanball.github.io/platform.html"},{"@type":"ListItem","position":2,"name":"Reference","item":"https://ivanball.github.io/docs/index.html"},{"@type":"ListItem","position":3,"name":"Architecture Decision Records","item":"https://ivanball.github.io/docs/adr/index.html"},{"@type":"ListItem","position":4,"name":"150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)","item":"https://ivanball.github.io/docs/adr/150-authenticated-origin-on-background-hops.html"}]}</script>
   <script>(function(){try{var t=localStorage.getItem('mmca-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);if(localStorage.getItem('mmca-rail')==='hidden')document.documentElement.setAttribute('data-rail','hidden');if(localStorage.getItem('mmca-cites')==='shown')document.documentElement.setAttribute('data-cites','shown');}catch(e){}})();</script>
@@ -259,8 +259,8 @@
           <p class="eyebrow doc-kicker">Architecture Decision Record</p>
           <h1 id="adr-150-authenticated-origin-on-background-hops-a-signed-identity-on-messages-and-rows">ADR-150: Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</h1>
           <h2 id="status">Status</h2>
-          <p>Accepted (2026-12-18). Released in MMCA.Common v1.343.0 (<code>MMCA.Common/CHANGELOG.md:229</code>, the
-          origin-signing entry at <code>:261</code>; adoption steps at <code>MMCA.Common/UPGRADING.md:415-440</code>).
+          <p>Accepted (2026-12-18). Released in MMCA.Common v1.343.0 (<code>MMCA.Common/CHANGELOG.md</code>, the
+          origin-signing entry; adoption steps at <code>MMCA.Common/UPGRADING.md</code>).
           Revised 2026-12-24 (MMCA.Common v1.353.0): the AppHost side of signing is framework code and each app&#39;s
           local copy is gone; see Revision (2026-12-24).
           Revised 2026-12-24 (MMCA.Common v1.354.0): an event handled in the process that raised it hands its origin on in
@@ -270,51 +270,48 @@
           this: a broker message, an outbox row (<a href="003-outbox-dual-dispatch.html">ADR-003</a>) and an internal-command
           row (<a href="114-internal-commands-durable-job-queue.html">ADR-114</a>). Each carries the user id, roles,
           permission claims, tenant and correlation id
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/AmbientOrigin.cs:15-19</code>), and the receiving
-          side rebuilds a principal and a tenant from them before any handler runs (<code>:220-265</code>). An event handled in the process
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/AmbientOrigin.cs</code>), and the receiving
+          side rebuilds a principal and a tenant from them before any handler runs. An event handled in the process
           that raised it is not a hop and is not signed (see the Revision (2026-12-24) on in-process dispatch).</p>
           <ul>
           <li><strong>The carried identity was trusted as written.</strong> Anyone able to publish to the broker or write to one
-          of those tables could run a handler as any user, permission set and tenant (STRIDE-S-001/T-001,
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/OriginSigning/OriginSigner.cs:14-18</code>).</li>
+          of those tables could run a handler as any user, permission set and tenant (STRIDE-S-001/T-001, <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/OriginSigning/OriginSigner.cs</code>).</li>
           <li><strong>Work is in flight when a host upgrades.</strong> Messages and rows written by the previous version carry no
-          signature, and they have to drain (<code>.../Messaging/OriginSigning/OriginSigningSettings.cs:17-23</code>).</li>
+          signature, and they have to drain (<code>.../Messaging/OriginSigning/OriginSigningSettings.cs</code>).</li>
           <li><strong>Services share the broker.</strong> A publisher that does not sign sends messages the others refuse once
-          they enforce (<code>OriginSigningSettings.cs:21-22</code>).</li>
+          they enforce (<code>OriginSigningSettings.cs</code>).</li>
           </ul>
           <p>Below, <code>OriginSigning/</code> is <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/OriginSigning/</code>.</p>
           <h2 id="decision">Decision</h2>
           <ol>
           <li><p><strong>Sign the origin when it is written, verify it before it is restored.</strong> <code>OriginSigner</code> computes an
-          HMAC-SHA256 (<code>OriginSigning/OriginSigner.cs:188</code>) written as <code>v1.{keyId}.{mac}</code>, the MAC in base64url
-          (<code>:93</code>), and compares in fixed time (<code>:159</code>). The input is length-prefixed, so a value cannot be
-          shifted into its neighbor (<code>:28-29</code>, <code>:203-207</code>).</p>
+          HMAC-SHA256 (<code>OriginSigning/OriginSigner.cs</code>) written as <code>v1.{keyId}.{mac}</code>, the MAC in base64url, and compares in fixed time. The input is length-prefixed, so a value cannot be
+          shifted into its neighbor.</p>
           </li>
           <li><p><strong>The signature binds the identity to its subject.</strong> It covers the hop, the message or row id, the
           event or command type, a SHA-256 of the body or payload, the user id, roles, permissions, view-as
-          claims, tenant and correlation id (<code>OriginSigner.cs:169-186</code>, built at
-          <code>OriginSigning/OriginEnvelope.cs:58-72</code> and <code>:85-104</code>). A signature therefore does not verify on
-          another message, row or hop (<code>OriginEnvelope.cs:13-14</code>, <code>OriginSigning/OriginHop.cs:3</code>).</p>
+          claims, tenant and correlation id (<code>OriginSigner.cs</code>, built at
+          <code>OriginSigning/OriginEnvelope.cs</code>). A signature therefore does not verify on
+          another message, row or hop (<code>OriginEnvelope.cs</code>, <code>OriginSigning/OriginHop.cs</code>).</p>
           </li>
           <li><p><strong>An origin that carries nothing is neither signed nor checked.</strong> With no user, roles, permissions,
           view-as claims or tenant, the restored context is anonymous whatever the signature says
-          (<code>OriginEnvelope.cs:40-52</code>, <code>OriginSigner.cs:86</code>, <code>:106</code>). A correlation id alone does not count.</p>
+          (<code>OriginEnvelope.cs</code>, <code>OriginSigner.cs</code>). A correlation id alone does not count.</p>
           </li>
           <li><p><strong>The signature travels with the origin, with no schema change.</strong></p>
           <ul>
           <li>Broker: the <code>MMCA-Origin-Signature</code> header
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Messaging/MessageHeaders.cs:49</code>), stamped last over the
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Messaging/MessageHeaders.cs</code>), stamped last over the
           final headers and body
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerMessageBus.cs:91-96</code>).</li>
-          <li>Rows: a <code>sig</code> member inside the existing <code>UserPermissions</code> value (<code>.../Context/OriginClaims.cs:28-32</code>,
-          <code>:81-85</code>), stamped on every added outbox and internal-command row by one save interceptor
-          (<code>.../Persistence/Interceptors/OriginSigningSaveChangesInterceptor.cs:47-94</code>), registered after the
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerMessageBus.cs</code>).</li>
+          <li>Rows: a <code>sig</code> member inside the existing <code>UserPermissions</code> value (<code>.../Context/OriginClaims.cs</code>), stamped on every added outbox and internal-command row by one save interceptor
+          (<code>.../Persistence/Interceptors/OriginSigningSaveChangesInterceptor.cs</code>), registered after the
           domain-event interceptor so the rows that one adds are signed too
-          (<code>.../Persistence/DbContexts/ApplicationDbContext.Model.cs:43-47</code>).</li>
+          (<code>.../Persistence/DbContexts/ApplicationDbContext.Model.cs</code>).</li>
           </ul>
           </li>
-          <li><p><strong>Three modes, <code>Permissive</code> by default</strong> (<code>OriginSigning/OriginSigningSettings.cs:34</code>), bound from
-          <code>MessageBus:OriginSigning</code> (<code>:28</code>).</p>
+          <li><p><strong>Three modes, <code>Permissive</code> by default</strong> (<code>OriginSigning/OriginSigningSettings.cs</code>), bound from
+          <code>MessageBus:OriginSigning</code>.</p>
           <div class="table-wrap"><table>
           <thead>
           <tr>
@@ -326,159 +323,148 @@
           <tbody><tr>
           <td><code>Off</code></td>
           <td>No</td>
-          <td>Restored as it arrives (<code>OriginSigning/OriginSigningMode.cs:9-10</code>)</td>
+          <td>Restored as it arrives (<code>OriginSigning/OriginSigningMode.cs</code>)</td>
           </tr>
           <tr>
           <td><code>Permissive</code></td>
           <td>When a key is configured</td>
-          <td>Restored, with a Warning and a count (<code>:12-17</code>)</td>
+          <td>Restored, with a Warning and a count</td>
           </tr>
           <tr>
           <td><code>Enforce</code></td>
           <td>Yes</td>
-          <td>Refused, from <code>EnforceAfterUtc</code> on; before it, as <code>Permissive</code> (<code>:19-25</code>)</td>
+          <td>Refused, from <code>EnforceAfterUtc</code> on; before it, as <code>Permissive</code></td>
           </tr>
           </tbody></table></div>
-          <p>With no key, <code>Permissive</code> signs and checks nothing (<code>OriginSigner.cs:65</code>).</p>
+          <p>With no key, <code>Permissive</code> signs and checks nothing (<code>OriginSigner.cs</code>).</p>
           </li>
           <li><p><strong>A refused message is dead-lettered; a refused row runs without its captured identity.</strong> The broker pipeline
           returns a dead-letter disposition with reason <code>origin-unverified</code> before any handler or retry
-          (<code>.../Messaging/Consumers/BrokerReceivePipeline.cs:50</code>, <code>:125-135</code>). An outbox or internal-command row
+          (<code>.../Messaging/Consumers/BrokerReceivePipeline.cs</code>). An outbox or internal-command row
           goes through <code>AmbientOrigin.RestoreRow</code>, which then restores only the correlation id: no captured user,
-          roles, permissions or tenant (<code>AmbientOrigin.cs:302-308</code>; callers
-          <code>.../Persistence/Outbox/Processing/OutboxProcessor.Dispatch.cs:128-139</code> and
-          <code>.../Persistence/InternalCommands/Processing/InternalCommandProcessor.cs:444</code>, <code>:600</code>). The scope is
-          then tenantless for an internal command (<code>InternalCommandProcessor.cs:440</code>, <code>:599</code>) and for an outbox
+          roles, permissions or tenant (<code>AmbientOrigin.cs</code>; callers
+          <code>.../Persistence/Outbox/Processing/OutboxProcessor.Dispatch.cs</code> and <code>.../Persistence/InternalCommands/Processing/InternalCommandProcessor.cs</code>). The scope is
+          then tenantless for an internal command (<code>InternalCommandProcessor.cs</code>) and for an outbox
           row on a shared target. An outbox row on a per-tenant database target keeps that target&#39;s tenant, set
-          when the scope is opened (<code>OutboxProcessor.Dispatch.cs:117-121</code>,
-          <code>.../Persistence/DataSources/TenantDataSourceTargets.cs:110-113</code>) and left in place by the restore
-          (<code>AmbientOrigin.cs:323-327</code>). Each refusal logs one Error (<code>OriginSigner.cs:119-123</code>, <code>:234-237</code>).</p>
+          when the scope is opened (<code>OutboxProcessor.Dispatch.cs</code>, <code>.../Persistence/DataSources/TenantDataSourceTargets.cs</code>) and left in place by the restore
+          (<code>AmbientOrigin.cs</code>). Each refusal logs one Error (<code>OriginSigner.cs</code>).</p>
           </li>
           <li><p><strong>The grace window ends at a fixed instant.</strong> <code>EnforceAfterUtc</code> is compared with the clock on every
-          check (<code>OriginSigner.cs:77-79</code>), so enforcement starts with no restart and no second deployment
-          (<code>OriginSigningSettings.cs:17-20</code>); null enforces at once (<code>:38</code>). It must be a literal: a value
-          computed at deploy time reopens the window on every deployment (<code>:38-39</code>).</p>
+          check (<code>OriginSigner.cs</code>), so enforcement starts with no restart and no second deployment
+          (<code>OriginSigningSettings.cs</code>); null enforces at once. It must be a literal: a value
+          computed at deploy time reopens the window on every deployment.</p>
           </li>
           <li><p><strong>Internal commands queued before the upgrade are signed once inside the window.</strong> At process start,
           and only while the window is open, the processor signs pending unsigned rows due at or after the cutoff
-          (<code>.../Persistence/InternalCommands/Processing/InternalCommandProcessor.OriginSigning.cs:24-38</code>,
-          <code>:66-82</code>). Rows due earlier drain unsigned inside the window (<code>:20-21</code>).</p>
+          (<code>.../Persistence/InternalCommands/Processing/InternalCommandProcessor.OriginSigning.cs</code>). Rows due earlier drain unsigned inside the window.</p>
           </li>
           <li><p><strong>Rotation is by key id.</strong> Every configured key verifies and <code>CurrentKeyId</code> names the one that signs
-          (<code>OriginSigningSettings.cs:11-14</code>, <code>OriginSigner.cs:58-61</code>, <code>:144</code>). An operator adds the new key,
+          (<code>OriginSigningSettings.cs</code>, <code>OriginSigner.cs</code>). An operator adds the new key,
           moves <code>CurrentKeyId</code>, and removes the old key once nothing signed with it can still be pending
-          (<code>MMCA.Common/UPGRADING.md:435-436</code>). A token signing key must not be reused here;
-          that rule is guidance, not a check (<code>OriginSigningSettings.cs:14</code>).</p>
+          (<code>MMCA.Common/UPGRADING.md</code>). A token signing key must not be reused here;
+          that rule is guidance, not a check (<code>OriginSigningSettings.cs</code>).</p>
           </li>
           <li><p><strong>A bad configuration stops the host; a missing one warns.</strong> Options validation runs at start
-          (<code>OriginSigning/OriginSigningRegistration.cs:27-31</code>) and refuses a key under 32 characters, a malformed
+          (<code>OriginSigning/OriginSigningRegistration.cs</code>) and refuses a key under 32 characters, a malformed
           key id, a <code>CurrentKeyId</code> that names no key, and <code>Enforce</code> with no key
-          (<code>OriginSigning/OriginSigningSettingsValidator.cs:17-39</code>). Outside Development, a host that uses a
+          (<code>OriginSigning/OriginSigningSettingsValidator.cs</code>). Outside Development, a host that uses a
           broker or drains internal commands with signing inactive logs one startup Warning
-          (<code>OriginSigning/OriginSigningNoticeService.cs:20-35</code>; registered at
-          <code>.../MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:107</code> and
-          <code>DependencyInjection.Jobs.cs:187</code>).</p>
+          (<code>OriginSigning/OriginSigningNoticeService.cs</code>; registered at
+          <code>.../MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs</code> and <code>DependencyInjection.Jobs.cs</code>).</p>
           </li>
           <li><p><strong>Every check is counted.</strong> <code>mmca.origin.verifications</code> on the <code>MMCA.Common.OriginSigning</code> meter is
           tagged <code>hop</code>, <code>outcome</code> (verified, unsigned, malformed, unknown-key, mismatch) and <code>action</code> (accepted,
-          rejected) (<code>OriginSigning/OriginSigningMetrics.cs:12</code>, <code>:16-25</code>). The Aspire service defaults export it
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs:72</code>).</p>
+          rejected) (<code>OriginSigning/OriginSigningMetrics.cs</code>). The Aspire service defaults export it
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs</code>).</p>
           </li>
           </ol>
           <p><strong>Gates.</strong> An altered identity header and an unsigned message claiming a user are dead-lettered with no
           handler call
-          (<code>MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Messaging/OriginSigning/BrokerOriginSigningTests.cs:48</code>,
-          <code>:62</code>). A change to the user, roles, permissions, tenant, correlation id, payload, subject id, type
-          or hop fails verification (<code>OriginSignerTests.cs:36</code>, <code>:51</code>, same folder), as does a changed view-as actor or
-          a dropped view-as marker (<code>:82-92</code>). Altered and unsigned rows lose their identity
-          (<code>.../Persistence/InternalCommands/Processing/InternalCommandOriginSigningTests.cs:67</code>, <code>:84</code>;
-          <code>.../Persistence/Outbox/Processing/OutboxOriginSigningTests.cs:77</code>, <code>:94</code>). <code>OriginSigner</code> is one of the
+          (<code>MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Messaging/OriginSigning/BrokerOriginSigningTests.cs</code>). A change to the user, roles, permissions, tenant, correlation id, payload, subject id, type
+          or hop fails verification (<code>OriginSignerTests.cs</code>, same folder), as does a changed view-as actor or
+          a dropped view-as marker. Altered and unsigned rows lose their identity
+          (<code>.../Persistence/InternalCommands/Processing/InternalCommandOriginSigningTests.cs</code>; <code>.../Persistence/Outbox/Processing/OutboxOriginSigningTests.cs</code>). <code>OriginSigner</code> is one of the
           reviewed key-holding types the cryptography rule allows
-          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/Cryptography/CryptographyUsageTests.cs:31-32</code>).</p>
+          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/Cryptography/CryptographyUsageTests.cs</code>).</p>
           <h2 id="rationale">Rationale</h2>
           <ul>
           <li><strong>Verification sits where identity is restored.</strong> Both row processors share <code>RestoreRow</code>, and every
           broker transport delivers through one pipeline (<a href="118-message-transport-library-policy.html">ADR-118</a>), so
           a new transport inherits the check.</li>
           <li><strong>Retrying cannot help a forged message.</strong> It is refused before the retry loop because no retry can make
-          the origin genuine (<code>BrokerReceivePipeline.cs:125-127</code>).</li>
+          the origin genuine (<code>BrokerReceivePipeline.cs</code>).</li>
           <li><strong>A refused row keeps its correlation id.</strong> The id carries no authority and still links the trace
-          (<code>OutboxOriginSigningTests.cs:90</code>).</li>
+          (<code>OutboxOriginSigningTests.cs</code>).</li>
           <li><strong>One deployment is enough.</strong> The keys, <code>Enforce</code> and the future cutoff ship together
-          (<code>OriginSigningSettings.cs:17-20</code>), and the metric shows before the cutoff whether two services hold
-          different keys (<code>MMCA.Common/UPGRADING.md:430-431</code>).</li>
+          (<code>OriginSigningSettings.cs</code>), and the metric shows before the cutoff whether two services hold
+          different keys (<code>MMCA.Common/UPGRADING.md</code>).</li>
           </ul>
           <h2 id="trade-offs">Trade-offs</h2>
           <p>What the signature does not protect:</p>
           <ul>
           <li><strong>An anonymous origin.</strong> A message or row that carries no identity is not checked, its body included
-          (<code>OriginSigner.cs:104-109</code>, <code>BrokerOriginSigningTests.cs:93</code>). A party with write access can still make a
+          (<code>OriginSigner.cs</code>, <code>BrokerOriginSigningTests.cs</code>). A party with write access can still make a
           handler run anonymously on a payload it chose.</li>
-          <li><strong>A refused row still runs.</strong> It loses its identity, not its payload (<code>AmbientOrigin.cs:307</code>). A handler
+          <li><strong>A refused row still runs.</strong> It loses its identity, not its payload (<code>AmbientOrigin.cs</code>). A handler
           that checks neither user nor tenant does its work, and so does one that checks only the tenant when the
           outbox row sits in a per-tenant database, where the target&#39;s tenant stays resolved
-          (<code>OutboxProcessor.Dispatch.cs:117-121</code>, <code>AmbientOrigin.cs:323-327</code>).</li>
-          <li><strong>Replay.</strong> The signed input has no timestamp or nonce (<code>OriginSigner.cs:169-186</code>), so an exact copy of a
+          (<code>OutboxProcessor.Dispatch.cs</code>, <code>AmbientOrigin.cs</code>).</li>
+          <li><strong>Replay.</strong> The signed input has no timestamp or nonce (<code>OriginSigner.cs</code>), so an exact copy of a
           signed message verifies again. Duplicate suppression belongs to the consumer inbox
           (<a href="021-consumer-inbox-idempotency.html">ADR-021</a>).</li>
           <li><strong>A holder of the key.</strong> The key is symmetric and shared by every service on the broker or database
-          (<code>MMCA.Common/UPGRADING.md:423-426</code>), so one compromised service can sign an origin for any of them.</li>
+          (<code>MMCA.Common/UPGRADING.md</code>), so one compromised service can sign an origin for any of them.</li>
           <li><strong>Fields outside the envelope.</strong> The trace and redelivery-count headers and a row&#39;s schedule and retry
-          state are not inputs (<code>OriginEnvelope.cs:62-71</code>, <code>:85-94</code>).</li>
+          state are not inputs (<code>OriginEnvelope.cs</code>).</li>
           <li><strong>The grace window.</strong> Until the cutoff a forged origin runs with a Warning, and the pass in step 8 signs
           any unsigned internal command already queued for after it: the window trusts unsigned rows by design
-          (<code>InternalCommandProcessor.OriginSigning.cs:21-22</code>).</li>
+          (<code>InternalCommandProcessor.OriginSigning.cs</code>).</li>
           </ul>
           <p>Operational costs:</p>
           <ul>
           <li><strong>Key sets must match.</strong> A service with a different key fails every origin from the others
-          (<code>MMCA.ADC/infra/main.bicep:2612-2613</code>).</li>
+          (<code>MMCA.ADC/infra/main.bicep</code>).</li>
           <li><strong>Removing a key too early refuses genuine work.</strong> Anything still pending under it reads as
-          <code>unknown-key</code> (<code>OriginSigner.cs:144-147</code>).</li>
+          <code>unknown-key</code> (<code>OriginSigner.cs</code>).</li>
           <li><strong>Outbox rows have no counterpart to step 8.</strong> The pass reads only internal commands
-          (<code>InternalCommandProcessor.OriginSigning.cs:66</code>), so an unsigned outbox row that carries an identity and
+          (<code>InternalCommandProcessor.OriginSigning.cs</code>), so an unsigned outbox row that carries an identity and
           is still pending at the cutoff is dispatched without it.</li>
           </ul>
           <h2 id="alternatives-rejected">Alternatives rejected</h2>
           <p>Each of these is named and refused in source, which gives the reason but no date.</p>
           <ul>
           <li><strong>A cutoff computed at deploy time.</strong> It reopens the grace window on every deployment
-          (<code>OriginSigningSettings.cs:38-39</code>, <code>MMCA.ADC/infra/main.bicep:2625-2626</code>).</li>
+          (<code>OriginSigningSettings.cs</code>, <code>MMCA.ADC/infra/main.bicep</code>).</li>
           <li><strong>A key generated on every deployment.</strong> It rotates the key each time and fails every message still in
-          flight (<code>MMCA.ADC/infra/main.bicep:2615-2616</code>, <code>MMCA.Store/infra/main.bicep:2167-2168</code>).</li>
+          flight (<code>MMCA.ADC/infra/main.bicep</code>, <code>MMCA.Store/infra/main.bicep</code>).</li>
           <li><strong>A signing call at each row writer.</strong> The domain-event capture, both event buses, the command scheduler
           and any row a host adds all pass through a save, so one interceptor covers them
-          (<code>OriginSigningSaveChangesInterceptor.cs:17-19</code>).</li>
+          (<code>OriginSigningSaveChangesInterceptor.cs</code>).</li>
           </ul>
           <h2 id="consequences">Consequences</h2>
           <ul>
           <li><strong>MMCA.ADC</strong> gives Identity, Conference, Engagement and Notification one shared key, <code>Enforce</code> and the
-          literal cutoff <code>2026-12-12T18:00:00Z</code> (<code>MMCA.ADC/infra/main.bicep:2627-2639</code>, applied at <code>:2735</code>, <code>:3046</code>,
-          <code>:3205</code>, <code>:3384</code>).</li>
+          literal cutoff <code>2026-12-12T18:00:00Z</code> (<code>MMCA.ADC/infra/main.bicep</code>, applied).</li>
           <li><strong>MMCA.Store</strong> does the same for Catalog, Sales and Identity with its own key and the same cutoff
-          (<code>MMCA.Store/infra/main.bicep:2176-2188</code>, applied at <code>:2541</code>, <code>:2700</code>, <code>:2870</code>).</li>
+          (<code>MMCA.Store/infra/main.bicep</code>, applied).</li>
           <li><strong>Both deploy workflows create the key only when it is absent</strong>, and the template only references it
-          (<code>MMCA.ADC/.github/workflows/deploy.yml:2181-2194</code>, <code>MMCA.Store/.github/workflows/deploy.yml:1887-1897</code>),
+          (<code>MMCA.ADC/.github/workflows/deploy.yml</code>, <code>MMCA.Store/.github/workflows/deploy.yml</code>),
           as <a href="061-runtime-secret-management.html">ADR-061</a> records. With per-app identities an operator creates and
-          grants it before the first deploy (<code>MMCA.ADC/infra/OPERATIONS.md:994-1030</code>).</li>
+          grants it before the first deploy (<code>MMCA.ADC/infra/OPERATIONS.md</code>).</li>
           <li><strong>Both AppHosts enforce locally</strong> with a generated, persisted key, through the framework&#39;s
           <code>AddOriginSigningKey</code> and <code>WithOriginSigning</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/OriginSigningExtensions.cs:48</code>, <code>:72</code>; called at
-          <code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:243-248</code> and
-          <code>MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:267-271</code>). A fitness test in each
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/OriginSigningExtensions.cs</code>; called at
+          <code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs</code> and <code>MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs</code>). A fitness test in each
           repo pins the key on every broker app, the literal cutoff and the AppHost copy of it
-          (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Governance/Deployment/BackgroundHopDeploymentTests.cs:29</code>,
-          <code>:47</code>, <code>:138</code>; <code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Governance/Deployment/BackgroundHopDeploymentTests.cs:28</code>,
-          <code>:46</code>, <code>:120</code>).</li>
+          (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Governance/Deployment/BackgroundHopDeploymentTests.cs</code>; <code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Governance/Deployment/BackgroundHopDeploymentTests.cs</code>).</li>
           <li><strong>MMCA.Helpdesk</strong> ships no deployment. Its AppHost hands the web host a generated key, <code>Enforce</code> and
-          the same literal cutoff (<code>MMCA.Helpdesk/Source/Hosting/MMCA.Helpdesk.AppHost/Program.cs:86-96</code>). Tests pin
+          the same literal cutoff (<code>MMCA.Helpdesk/Source/Hosting/MMCA.Helpdesk.AppHost/Program.cs</code>). Tests pin
           the generated key, its id and the mode, not the cutoff
-          (<code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Hosting/AppHostOriginSigningTests.cs:24</code>,
-          <code>:48</code>); the template drops them when scaffolded without Aspire
-          (<code>MMCA.Helpdesk/.template.config/template.json:537-540</code>). An app built from it supplies its own key
-          (<code>MMCA.Helpdesk/README.md:157-168</code>).</li>
+          (<code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Hosting/AppHostOriginSigningTests.cs</code>); the template drops them when scaffolded without Aspire
+          (<code>MMCA.Helpdesk/.template.config/template.json</code>). An app built from it supplies its own key
+          (<code>MMCA.Helpdesk/README.md</code>).</li>
           <li><strong>Watch</strong> <code>mmca.origin.verifications</code>: after the cutoff a non-zero <code>unsigned</code> or <code>mismatch</code> rate is the
-          signal to look at (<code>OriginSigning/OriginSigningMetrics.cs:19-20</code>).</li>
+          signal to look at (<code>OriginSigning/OriginSigningMetrics.cs</code>).</li>
           </ul>
           <h2 id="revision-2026-12-24">Revision (2026-12-24)</h2>
           <p>The signing decision is unchanged. ADC and Store each kept the same AppHost class that generated the key and
@@ -486,30 +472,29 @@
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/OriginSigningExtensions.cs</code>):</p>
           <ol>
           <li><strong><code>AddOriginSigningKey()</code></strong> adds the key as a generated secret parameter, persisted to the AppHost&#39;s user
-          secrets (<code>:48-58</code>). Its default name is the one both apps already used, so adopting it regenerates no
-          developer key (<code>:30-34</code>).</li>
+          secrets. Its default name is the one both apps already used, so adopting it regenerates no
+          developer key.</li>
           <li><strong><code>WithOriginSigning(key, enforceAfter)</code></strong> sets the key under the id <code>local</code>, the mode <code>Enforce</code> and the
-          cutoff (<code>:72-86</code>). The cutoff stays the app&#39;s argument, because it has to equal the one its template
+          cutoff. The cutoff stays the app&#39;s argument, because it has to equal the one its template
           deploys; each repo&#39;s <code>BackgroundHopDeploymentTests</code> still compares the two.</li>
-          <li><strong><code>WithoutAnonymousRateLimit()</code></strong> turns off a service&#39;s anonymous per-address window (<code>:93-98</code>), which the
+          <li><strong><code>WithoutAnonymousRateLimit()</code></strong> turns off a service&#39;s anonymous per-address window, which the
           removed classes also did. <a href="019-rate-limiting.html">ADR-019</a> owns why the services run without it.</li>
           </ol>
           <p>An AppHost adds one key and chains <code>WithOriginSigning</code> on every service that publishes, consumes or drains.
           The setting names are pinned to the option types they bind to by the framework&#39;s own tests
-          (<code>MMCA.Common/Tests/Hosting/MMCA.Common.Aspire.Hosting.Tests/Signing/OriginSigningExtensionsTests.cs:48</code>,
-          <code>:69</code>). MMCA.Helpdesk still writes the settings by hand. Production is not affected: the templates set their
+          (<code>MMCA.Common/Tests/Hosting/MMCA.Common.Aspire.Hosting.Tests/Signing/OriginSigningExtensionsTests.cs</code>). MMCA.Helpdesk still writes the settings by hand. Production is not affected: the templates set their
           own.</p>
           <h2 id="revision-2026-12-24-in-process-dispatch">Revision (2026-12-24): in-process dispatch</h2>
           <p>MMCA.Common v1.354.0. The signing decision and its three hops are unchanged.</p>
           <ol>
           <li><strong>A fourth place hands an origin on.</strong> While an event is handled in the process that raised it, the scopes its
           handlers open get the tenant and correlation id of the scope that saved
-          (<code>AmbientOrigin.PublishSaver</code>, <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/AmbientOrigin.cs:372-379</code>).
+          (<code>AmbientOrigin.PublishSaver</code>, <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/AmbientOrigin.cs</code>).
           The values are read from that scope and stay in memory. Nobody with access to the broker or to a table can change
           them, so there is nothing to sign or to verify.</li>
           <li><strong>The user.</strong> In a web request none is handed on, and the handler&#39;s scope reads the request&#39;s own principal. Inside a
           hop the user of the scope that saved is handed on, which for the hop&#39;s own scope is the restored one
-          (<code>AmbientOrigin.cs:365-377</code>).</li>
+          (<code>AmbientOrigin.cs</code>).</li>
           <li><strong>A refused row stays refused.</strong> Its scope has no captured user or tenant, so an event it raises hands on neither. A
           row in a per-tenant database hands on that database&#39;s tenant, as Decision 6 describes.</li>
           <li>Anchors into <code>AmbientOrigin.cs</code> and <code>TenantDataSourceTargets.cs</code> are refreshed.</li>

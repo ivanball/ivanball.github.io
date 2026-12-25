@@ -259,100 +259,83 @@
           <p class="eyebrow doc-kicker">Architecture Decision Record</p>
           <h1 id="adr-003-outbox-pattern-with-dual-dispatch">ADR-003: Outbox Pattern with Dual Dispatch</h1>
           <h2 id="status">Status</h2>
-          <p>Accepted. Revised 2026-07-19 (integration-event routing via <code>IMessageBus</code>, lease-based claims for
-          safe scale-out, dead-letter visibility, post-commit dispatch; see Revision below). Revised
-          2026-08-01 (explicit exponential retry backoff supersedes polling-interval pacing; see Revision
-          below). Revised 2026-08-07 (random jitter on the retry backoff; see Revision below). Revised
-          2026-08-26 (opt-in per-key ordered dispatch, dead letters on their own retention window and
-          replayable, a backlog-age gauge, one transient retry before an unresolvable type is dead-lettered,
-          and the consumer-side inbox on by default for broker transports; see Revision below). <strong>Amended by
-          <a href="100-outbox-opt-in-resolved-from-messaging-mode.html">ADR-100</a></strong> (2026-08-29, v1.170.0): the outbox is no
-          longer unconditional. <code>MessageBus:EnableOutbox</code> is <code>bool?</code> and resolves from the transport exactly as
-          the inbox does, ON for a broker and OFF for <code>InProcess</code>, so a single-process host dispatches events
-          directly and runs neither background service; a broker with the outbox explicitly disabled is refused
-          at startup; and the <code>OutboxMessages</code> table stays mapped either way, so the flag is never a migration.
-          Everything below describes the outbox a host that runs it gets, unchanged.
-          Revised 2026-09-07 (shared broker and cache resources are namespaced per application by default,
-          so an unset <code>MessageBus:EndpointPrefix</code> now yields prefixed queue names unless
-          <code>MessageBus:PreserveDefaultEndpointNames</code> is <code>true</code>:
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:75-83</code>).
-          <strong>Extended by <a href="114-internal-commands-durable-job-queue.html">ADR-114</a></strong> (2026-09-09): a second
-          per-source table, <code>InternalCommands</code>, borrows this record&#39;s claim-lease, jittered-backoff and
-          dead-letter idiom to carry instructions rather than events. The outbox itself is unchanged, and the
-          two processors share one polling core: both delegate the main loop with its smart wait, the
-          per-source drain and the jittered retry backoff to the internal static <code>PollingLoop</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Polling/PollingLoop.cs:5-12</code>), while
-          each keeps its own queries, logging, metrics and activities.
-          Revised 2026-09-11 (an outbox row now captures the ambient request context when it is written,
-          <code>TenantId</code>, <code>UserId</code>, <code>UserRoles</code> and <code>CorrelationId</code>, and the processor restores that context onto
-          a fresh per-row scope before each row is dispatched; a consumer with a relational outbox source adds
-          one expand-only migration; see the Revision (2026-09-11) at the end).
-          Revised 2026-10-01 (domain event handlers do not flush a unit of work themselves, enforced by a
-          transitive fitness rule; see Revision below).
-          Revised 2026-10-07: each row&#39;s lease is renewed before dispatch and its outcome written as soon as
-          it finishes by a lock-token-guarded update (no batch save), and async-path local domain-event rows
-          are inserted already leased, so the lease, not the processing delay, bounds duplicate dispatch.
-          Revised 2026-10-21: delivered rows are buffered and stamped processed together by one
-          lock-token-guarded update per chunk while a failed row&#39;s retry state is still written per row, the
-          lease is renewed for every not-yet-dispatched row only once less than half of it remains, a crash
-          redelivers the rows delivered since the last flush, and a row carries a fifth ambient-context
-          column, <code>UserPermissions</code> (see the Revision (2026-10-21) at the end).
-          Revised 2026-10-26: the dead-letter retention window runs from the last failed attempt
-          (<code>LockedUntil</code>, falling back to <code>OccurredOn</code>), the terminal unresolvable-type path stamps
-          <code>LockedUntil</code> instead of clearing it, and with no outbox row behind them local events are
-          dispatched one at a time with each failure logged at Error (see the Revision (2026-10-26) at the
-          end).
-          Revised 2026-10-28: anchors refreshed after later MMCA.Common releases moved them (see the Revision
-          (2026-10-28) at the end).
-          Revised 2026-11-12: draining after a dependency
-          outage is asserted end to end by the AppHost outage tier
-          (<a href="117-apphost-integration-test-base.html">ADR-117</a>). In a broker-outage scenario the test&#39;s own
-          during-outage callback writes an integration event while the broker is down
-          (<code>MMCA.Common/Tests/Hosting/MMCA.Common.Testing.Aspire.AppHostTests/SampleOutageTests.cs:59</code>,
-          <code>:125-146</code>); the base then asserts that the pending outbox count is above zero and, once the broker
-          is back, polls <code>AssertOutboxDrainedAsync</code>, which the base carries, until no outbox row has a null
-          <code>ProcessedOn</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Aspire/Outages/DependencyOutageTestBase.cs:134-143</code>,
-          <code>:162-165</code>, <code>:351-369</code>; the SQL Server count, overridable per engine, at <code>:310-342</code>).
-          Amended (2026-11-23): a row now also stores the request&#39;s W3C trace flags, so the processor&#39;s span keeps
-          the request&#39;s sampling decision instead of always marking its rebuilt parent recorded, and the
-          administration API gains a republish window for processed rows. See <strong>Amendment (2026-11-23)</strong> at the end.
-          Revised 2026-11-23: a publish the open broker circuit rejects no longer spends a retry; the row is
-          re-leased for the break plus jitter and counted on its own metric, so a long outage dead-letters
-          only rows whose real publishes or half-open probes fail (MMCA.Common v1.282.0), and anchors are
-          refreshed (see the Revision (2026-11-23) at the end).
-          Revised 2026-11-30 (v1.324.0): dead letters are an explicit state (<code>DeadLetteredOn</code> and
-          <code>DeadLetterReason</code>), so changing <code>Outbox:MaxRetries</code> no longer revives or abandons existing rows; the
-          in-process path finalizes each outbox-backed event on its own instead of the whole save as one unit;
-          and the outbox and broker serializers drop <code>ReferenceHandler.IgnoreCycles</code>, so a payload cycle throws
-          at save (see the Revision (2026-11-30) at the end).
-          Revised 2026-12-05 (MMCA.Common v1.335.0): the handler-save rule walks into framework helpers, with
-          the framework&#39;s own by-design writers as a fixed exclusion list, so a handler that saves through the
-          internal-command scheduler, the audit-trail writer or the inbox store is reported (see the Revision
-          (2026-12-05) at the end).
-          Revised 2026-12-06: the in-process dispatch loop and the lease release are attributed to the shared
-          <code>InProcessDispatch</code> helper, <code>InProcessEventBus</code> is recorded as using the same leased, per-event path,
-          two stale statements of the Revision (2026-10-01) are corrected, and anchors are refreshed (see the
-          Revision (2026-12-06) at the end).
-          Revised 2026-12-08: <code>MessageBus:EndpointPrefix</code> and <code>MessageBus:PreserveDefaultEndpointNames</code> no
-          longer exist (only broker topics carry the application namespace, queues are named from
-          <code>MessageBus:QueueName</code> or the host name, and a broker host must set <code>Application:Namespace</code>), three
-          processors share the polling core, a dead letter&#39;s lease is cleared rather than stamped, and anchors
-          are refreshed after <code>OutboxProcessor</code> was split into partial files (see the Revision (2026-12-08) at
-          the end).
-          Revised 2026-12-18: a bursty or blocked ordering key no longer fills the poll&#39;s fetch window,
-          <code>InProcessEventBus</code> defers its in-process dispatch to the commit of an open transaction,
-          <code>RepublishProcessedAsync</code> records its refusal conditions, and a row&#39;s captured identity can be signed
-          and verified before it is restored, which is off until a host configures a signing key
-          (<a href="150-authenticated-origin-on-background-hops.html">ADR-150</a>).
-          Revised 2026-12-21 (v1.349.0): application code in a host with a database per module publishes through
-          <code>IEventBus.PublishForAsync&lt;TOwner&gt;</code>, so the outbox row lands in the owner&#39;s database inside the caller&#39;s
-          transaction; see the Revision (2026-12-21) at the end and <a href="006-database-per-service.html">ADR-006</a>.
-          Revised 2026-12-24 (MMCA.Common v1.353.0): <code>AddDomainEvent</code> is protected and is no longer on
-          <code>IAggregateRoot</code>, so only the aggregate raises its events; see Revision (2026-12-24).
-          Revised 2026-12-24 (MMCA.Common v1.354.0): while an in-process dispatch runs, a scope that a handler opens has the
-          tenant and the correlation id of the scope that saved, as in an outbox delivery; see Revision (2026-12-24): the
-          saver&#39;s tenant in a handler&#39;s scope.</p>
+          <p>Accepted. Revised 2026-07-19 (integration-event routing via <code>IMessageBus</code>, lease-based claims for safe
+          scale-out, dead-letter visibility, post-commit dispatch; see Revision below). Revised 2026-08-01 (explicit
+          exponential retry backoff supersedes polling-interval pacing; see Revision below). Revised 2026-08-07 (random
+          jitter on the retry backoff; see Revision below). Revised 2026-08-26 (opt-in per-key ordered dispatch, dead
+          letters on their own retention window and replayable, a backlog-age gauge, one transient retry before an
+          unresolvable type is dead-lettered, and the consumer-side inbox on by default for broker transports; see
+          Revision below). <strong>Amended by <a href="100-outbox-opt-in-resolved-from-messaging-mode.html">ADR-100</a></strong> (2026-08-29,
+          v1.170.0): the outbox is no longer unconditional. <code>MessageBus:EnableOutbox</code> is <code>bool?</code> and resolves from the
+          transport exactly as the inbox does, ON for a broker and OFF for <code>InProcess</code>, so a single-process host
+          dispatches events directly and runs neither background service; a broker with the outbox explicitly disabled
+          is refused at startup; and the <code>OutboxMessages</code> table stays mapped either way, so the flag is never a
+          migration. Everything below describes the outbox a host that runs it gets, unchanged. Revised 2026-09-07
+          (shared broker and cache resources are namespaced per application by default, so an unset
+          <code>MessageBus:EndpointPrefix</code> now yields prefixed queue names unless <code>MessageBus:PreserveDefaultEndpointNames</code>
+          is <code>true</code>: <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs</code>). <strong>Extended
+          by <a href="114-internal-commands-durable-job-queue.html">ADR-114</a></strong> (2026-09-09): a second per-source table,
+          <code>InternalCommands</code>, borrows this record&#39;s claim-lease, jittered-backoff and dead-letter idiom to carry
+          instructions rather than events. The outbox itself is unchanged, and the two processors share one polling
+          core: both delegate the main loop with its smart wait, the per-source drain and the jittered retry backoff to
+          the internal static <code>PollingLoop</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Polling/PollingLoop.cs</code>), while each keeps
+          its own queries, logging, metrics and activities. Revised 2026-09-11 (an outbox row now captures the ambient
+          request context when it is written, <code>TenantId</code>, <code>UserId</code>, <code>UserRoles</code> and <code>CorrelationId</code>, and the processor
+          restores that context onto a fresh per-row scope before each row is dispatched; a consumer with a relational
+          outbox source adds one expand-only migration; see the Revision (2026-09-11) at the end). Revised 2026-10-01
+          (domain event handlers do not flush a unit of work themselves, enforced by a transitive fitness rule; see
+          Revision below). Revised 2026-10-07: each row&#39;s lease is renewed before dispatch and its outcome written as
+          soon as it finishes by a lock-token-guarded update (no batch save), and async-path local domain-event rows are
+          inserted already leased, so the lease, not the processing delay, bounds duplicate dispatch. Revised
+          2026-10-21: delivered rows are buffered and stamped processed together by one lock-token-guarded update per
+          chunk while a failed row&#39;s retry state is still written per row, the lease is renewed for every
+          not-yet-dispatched row only once less than half of it remains, a crash redelivers the rows delivered since the
+          last flush, and a row carries a fifth ambient-context column, <code>UserPermissions</code> (see the Revision (2026-10-21)
+          at the end). Revised 2026-10-26: the dead-letter retention window runs from the last failed attempt
+          (<code>LockedUntil</code>, falling back to <code>OccurredOn</code>), the terminal unresolvable-type path stamps <code>LockedUntil</code>
+          instead of clearing it, and with no outbox row behind them local events are dispatched one at a time with each
+          failure logged at Error (see the Revision (2026-10-26) at the end). Revised 2026-10-28: code references
+          re-checked after later MMCA.Common releases (see the Revision (2026-10-28) at the end). Revised 2026-11-12:
+          draining after a dependency outage is asserted end to end by the AppHost outage tier
+          (<a href="117-apphost-integration-test-base.html">ADR-117</a>). In a broker-outage scenario the test&#39;s own during-outage
+          callback writes an integration event while the broker is down
+          (<code>MMCA.Common/Tests/Hosting/MMCA.Common.Testing.Aspire.AppHostTests/SampleOutageTests.cs</code>); the base then
+          asserts that the pending outbox count is above zero and, once the broker is back, polls
+          <code>AssertOutboxDrainedAsync</code>, which the base carries, until no outbox row has a null <code>ProcessedOn</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Aspire/Outages/DependencyOutageTestBase.cs</code>; the SQL Server
+          count, overridable per engine). Amended (2026-11-23): a row now also stores the request&#39;s W3C trace flags, so
+          the processor&#39;s span keeps the request&#39;s sampling decision instead of always marking its rebuilt parent
+          recorded, and the administration API gains a republish window for processed rows. See <strong>Amendment
+          (2026-11-23)</strong> at the end. Revised 2026-11-23: a publish the open broker circuit rejects no longer spends a
+          retry; the row is re-leased for the break plus jitter and counted on its own metric, so a long outage
+          dead-letters only rows whose real publishes or half-open probes fail (MMCA.Common v1.282.0) (see the Revision
+          (2026-11-23) at the end). Revised 2026-11-30 (v1.324.0): dead letters are an explicit state (<code>DeadLetteredOn</code>
+          and <code>DeadLetterReason</code>), so changing <code>Outbox:MaxRetries</code> no longer revives or abandons existing rows; the
+          in-process path finalizes each outbox-backed event on its own instead of the whole save as one unit; and the
+          outbox and broker serializers drop <code>ReferenceHandler.IgnoreCycles</code>, so a payload cycle throws at save (see the
+          Revision (2026-11-30) at the end). Revised 2026-12-05 (MMCA.Common v1.335.0): the handler-save rule walks into
+          framework helpers, with the framework&#39;s own by-design writers as a fixed exclusion list, so a handler that
+          saves through the internal-command scheduler, the audit-trail writer or the inbox store is reported (see the
+          Revision (2026-12-05) at the end). Revised 2026-12-06: the in-process dispatch loop and the lease release are
+          attributed to the shared <code>InProcessDispatch</code> helper, <code>InProcessEventBus</code> is recorded as using the same leased,
+          per-event path, two stale statements of the Revision (2026-10-01) are corrected (see the Revision (2026-12-06)
+          at the end). Revised 2026-12-08: <code>MessageBus:EndpointPrefix</code> and <code>MessageBus:PreserveDefaultEndpointNames</code> no
+          longer exist (only broker topics carry the application namespace, queues are named from <code>MessageBus:QueueName</code>
+          or the host name, and a broker host must set <code>Application:Namespace</code>), three processors share the polling
+          core, a dead letter&#39;s lease is cleared rather than stamped, and <code>OutboxProcessor</code> was split into partial files
+          (see the Revision (2026-12-08) at the end). Revised 2026-12-18: a bursty or blocked ordering key no longer
+          fills the poll&#39;s fetch window, <code>InProcessEventBus</code> defers its in-process dispatch to the commit of an open
+          transaction, <code>RepublishProcessedAsync</code> records its refusal conditions, and a row&#39;s captured identity can be
+          signed and verified before it is restored, which is off until a host configures a signing key
+          (<a href="150-authenticated-origin-on-background-hops.html">ADR-150</a>). Revised 2026-12-21 (v1.349.0): application code
+          in a host with a database per module publishes through <code>IEventBus.PublishForAsync&lt;TOwner&gt;</code>, so the outbox row
+          lands in the owner&#39;s database inside the caller&#39;s transaction; see the Revision (2026-12-21) at the end and
+          <a href="006-database-per-service.html">ADR-006</a>. Revised 2026-12-24 (MMCA.Common v1.353.0): <code>AddDomainEvent</code> is
+          protected and is no longer on <code>IAggregateRoot</code>, so only the aggregate raises its events; see Revision
+          (2026-12-24). Revised 2026-12-24 (MMCA.Common v1.354.0): while an in-process dispatch runs, a scope that a
+          handler opens has the tenant and the correlation id of the scope that saved, as in an outbox delivery; see
+          Revision (2026-12-24): the saver&#39;s tenant in a handler&#39;s scope.</p>
           <h2 id="context">Context</h2>
           <p>Domain events must be reliably published after aggregate changes are persisted. Two failure modes exist:</p>
           <ol>
@@ -364,37 +347,58 @@
           <ol>
           <li><strong>Outbox persistence</strong>: Domain events, raised only by the aggregate itself (see the Revision (2026-12-24)), are serialized into <code>OutboxMessage</code> rows within the same database transaction as the aggregate changes. This guarantees at-least-once persistence.</li>
           <li><strong>In-process dispatch</strong>: After <code>SaveChangesAsync</code>, events are dispatched immediately in-process via <code>DomainEventDispatcher</code> for low-latency handling. A scope that a handler opens meanwhile has the tenant and correlation id of the scope that saved (see the Revision (2026-12-24) on v1.354.0).</li>
-          <li><strong>Background processor</strong>: <code>OutboxProcessor</code> (a <code>BackgroundService</code>) wakes on an in-memory signal when new entries are written, or after a fallback polling interval (<code>Outbox:PollingIntervalSeconds</code>, default 2s; ADC prod sets 300s). Entries become eligible <code>Outbox:ProcessingDelaySeconds</code> after creation (default 0, so a signalled entry goes out on the next cycle; it was 5s before MMCA.Common v1.306.0, see the Revision (2026-11-18)); when a cycle sees pending-but-not-yet-eligible entries it <strong>smart-waits</strong> only until just after the earliest becomes eligible instead of sleeping the full interval. Eligible entries that throw during dispatch are retried up to 5 times, then dead-lettered (<code>MMCA.Common/.../Outbox/Processing/OutboxProcessor.Retry.cs:74-80</code>; a message whose event type cannot be resolved is retried once before being dead-lettered; see the Revision (2026-08-26)), except that a publish the open broker circuit rejects consumes no retry and is re-leased for the break instead (<code>MMCA.Common/.../Outbox/Processing/OutboxProcessor.Retry.cs:34-38</code>, <code>:51-54</code>; see the Revision (2026-11-23)). A cycle claims its eligible rows under one lock token and every later write it makes is guarded on that token; there is no batch save (<code>OutboxProcessor.cs:232-235</code>). A failed row&#39;s retry or dead-letter state is written as soon as that row finishes (<code>RecordFailureOutcomeAsync</code> at <code>OutboxProcessor.Outcomes.cs:42-63</code>, ending in <code>StampAsync</code> at <code>:247-268</code>, guard at <code>:253-254</code>). A delivered row only joins a buffer (<code>:25</code>), and the buffer is stamped processed by one set-based update per chunk of at most 500 ids (<code>FlushDeliveredAsync</code> at <code>:102-142</code>, the update at <code>:117-119</code>, <code>MaxIdsPerStatement</code> at <code>OutboxProcessor.cs:86</code>) at the end of the batch (<code>OutboxProcessor.Dispatch.cs:70</code>), before a lease renewal (<code>OutboxProcessor.Claim.cs:149</code>) and on any early exit (<code>OutboxProcessor.Dispatch.cs:74-80</code>). The lease is renewed only once less than half of <code>Outbox:LeaseSeconds</code> remains, and then for every row not yet dispatched (<code>RenewLeaseIfDueAsync</code> at <code>OutboxProcessor.Claim.cs:140-154</code>, threshold at <code>:147</code>; <code>RenewRemainingLeasesAsync</code> at <code>:164</code>); a row the renewal finds under another token is skipped, not dispatched (<code>:153</code>; <code>OutboxProcessor.Dispatch.cs:107-111</code>).</li>
-          <li><strong>Handlers do not save</strong>: by default a domain event handler does not flush a unit of work itself. It mutates state and the owning save persists it; a write that must happen independently goes on the outbox. The transitive IL call-graph fitness rule <code>DomainEventHandlersDoNotSave</code> (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Cqrs/ArchitectureRules.DomainEventHandlerSaves.cs:79</code>; it reads IL through <code>System.Reflection.Metadata</code>, <code>:39-42</code>) enforces it, run through <code>DomainEventHandlerSaveTestsBase</code> (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Cqrs/DomainEventHandlerSaveTestsBase.cs:22</code>). The walk enters framework helpers too: only the framework&#39;s by-design writers, a fixed <code>FrameworkWalkExclusions</code> list (the two <code>IEventBus</code> implementations and <code>ProcessDomainEventHandlerBase</code>, <code>:37-42</code>), are never descended into, and a consumer names each accepted exception of its own in <code>AllowedSavingTypes</code>, empty by default (<code>:51</code>; see the Revision (2026-12-05)).</li>
+          <li><strong>Background processor</strong>: <code>OutboxProcessor</code> (a <code>BackgroundService</code>) wakes on an in-memory signal when new entries are written, or after a fallback polling interval (<code>Outbox:PollingIntervalSeconds</code>, default 2s; ADC prod sets 300s). Entries become eligible <code>Outbox:ProcessingDelaySeconds</code> after creation (default 0, so a signalled entry goes out on the next cycle; it was 5s before MMCA.Common v1.306.0, see the Revision (2026-11-18)); when a cycle sees pending-but-not-yet-eligible entries it <strong>smart-waits</strong> only until just after the earliest becomes eligible instead of sleeping the full interval. Eligible entries that throw during dispatch are retried up to 5 times, then dead-lettered (<code>MMCA.Common/.../Outbox/Processing/OutboxProcessor.Retry.cs</code>; a message whose event type cannot be resolved is retried once before being dead-lettered; see the Revision (2026-08-26)), except that a publish the open broker circuit rejects consumes no retry and is re-leased for the break instead (<code>MMCA.Common/.../Outbox/Processing/OutboxProcessor.Retry.cs</code>; see the Revision (2026-11-23)). A cycle claims its eligible rows under one lock token and every later write it makes is guarded on that token; there is no batch save (<code>OutboxProcessor.cs</code>). A failed row&#39;s retry or dead-letter state is written as soon as that row finishes (<code>RecordFailureOutcomeAsync</code> at <code>OutboxProcessor.Outcomes.cs</code>, ending in <code>StampAsync</code>, guard). A delivered row only joins a buffer, and the buffer is stamped processed by one set-based update per chunk of at most 500 ids (<code>FlushDeliveredAsync</code>, the update, <code>MaxIdsPerStatement</code> at <code>OutboxProcessor.cs</code>) at the end of the batch (<code>OutboxProcessor.Dispatch.cs</code>), before a lease renewal (<code>OutboxProcessor.Claim.cs</code>) and on any early exit (<code>OutboxProcessor.Dispatch.cs</code>). The lease is renewed only once less than half of <code>Outbox:LeaseSeconds</code> remains, and then for every row not yet dispatched (<code>RenewLeaseIfDueAsync</code> at <code>OutboxProcessor.Claim.cs</code>, threshold; <code>RenewRemainingLeasesAsync</code>); a row the renewal finds under another token is skipped, not dispatched (<code>OutboxProcessor.Dispatch.cs</code>).</li>
+          <li><strong>Handlers do not save</strong>: by default a domain event handler does not flush a unit of work itself. It mutates state and the owning save persists it; a write that must happen independently goes on the outbox. The transitive IL call-graph fitness rule <code>DomainEventHandlersDoNotSave</code> (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Cqrs/ArchitectureRules.DomainEventHandlerSaves.cs</code>; it reads IL through <code>System.Reflection.Metadata</code>) enforces it, run through <code>DomainEventHandlerSaveTestsBase</code> (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Cqrs/DomainEventHandlerSaveTestsBase.cs</code>). The walk enters framework helpers too: only the framework&#39;s by-design writers, a fixed <code>FrameworkWalkExclusions</code> list (the two <code>IEventBus</code> implementations and <code>ProcessDomainEventHandlerBase</code>), are never descended into, and a consumer names each accepted exception of its own in <code>AllowedSavingTypes</code>, empty by default (see the Revision (2026-12-05)).</li>
           </ol>
           <h2 id="rationale">Rationale</h2>
           <ul>
           <li><strong>Guaranteed delivery</strong>: The outbox table is written atomically with the aggregate changes. Even if the process crashes after persistence, the background processor catches up.</li>
           <li><strong>Low latency</strong>: In-process dispatch handles the happy path without polling delay. In broker mode (<code>BrokerEventBus</code> persists the event to the outbox + signals; <code>OutboxProcessor</code> then publishes it to the broker via <code>IMessageBus</code>/<code>BrokerMessageBus</code>), the signal wakes the processor as soon as the save commits, so with the default <code>ProcessingDelaySeconds</code> of 0 an integration event reaches the broker within tens of milliseconds of publish even when the fallback interval is minutes long (a configured delay adds exactly that delay).</li>
           <li><strong>Idempotent handlers</strong>: Domain event handlers must be idempotent since the same event may be dispatched both in-process and by the background processor if the in-process mark-as-processed fails.</li>
-          <li><strong>Processing delay</strong>: The eligibility delay holds a fresh row back from the background processor for <code>Outbox:ProcessingDelaySeconds</code>. On the async save path it is not what bounds the duplicate-dispatch window: local domain-event rows are inserted already leased for <code>Outbox:LeaseSeconds</code> (<code>MMCA.Common/.../Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:99-106</code>, lease applied at <code>:305</code>, <code>ApplyLocalLease</code> at <code>:343</code>, <code>NewLocalLease</code> at <code>:353-354</code>), so no poller claims them while the in-process pipeline (save -&gt; dispatch -&gt; mark processed) runs. A failed dispatch releases that lease under its token through the shared in-process dispatch helper (<code>InProcessDispatch.ReleaseLeaseAsync</code> at <code>MMCA.Common/.../Outbox/Processing/InProcessDispatch.cs:137-156</code>, delegating to <code>OutboxFinalizer.cs:67</code> at <code>:148</code>; called from the interceptor at <code>DomainEventSaveChangesInterceptor.cs:444</code> and <code>:461</code>) and signals the processor (<code>:445</code>), so the processor retries once the processing delay has elapsed (at once with the default of 0) rather than after the full lease. The release is best effort: if it throws, the failure is logged and the rows wait out the full <code>Outbox:LeaseSeconds</code> (<code>InProcessDispatch.cs:151-155</code>). The sync path writes no lease and never dispatches in-process, so its rows belong to the processor from the start (<code>DomainEventSaveChangesInterceptor.cs:112-119</code>). A dispatch that outlives the lease can still be re-dispatched (idempotency absorbs this). <code>InProcessEventBus</code> takes the leased path when <code>MessageBus:EnableOutbox</code> is true and the outbox target is a relational engine (<code>MMCA.Common/.../Messaging/InProcessEventBus.cs:151</code>): its rows are stamped with the lease and its token (<code>:171-172</code>) and saved (<code>:178</code>), dispatched one event at a time through the same <code>InProcessDispatch</code> loop (<code>:209-210</code>; <code>InProcessDispatch.cs:44</code>), and released on failure (<code>InProcessEventBus.cs:217</code>, <code>:224</code>), and a handler failure does not surface to its caller (<code>:25-33</code>). Unlike the interceptor it does not signal the processor after the release (<code>:112-114</code>), so a failed row waits for the next fallback poll (<code>Outbox:PollingIntervalSeconds</code>), not just the processing delay. When the outbox target&#39;s context has an open transaction (<code>InProcessEventBus.cs:144</code>), the dispatch is queued until the commit and a rollback drops it, whether or not the outbox is on (<code>:153-158</code>, <code>:180-188</code>), so handlers only ever see committed state.</li>
+          <li><strong>Processing delay</strong>: The eligibility delay holds a fresh row back from the background processor for
+          <code>Outbox:ProcessingDelaySeconds</code>. On the async save path it is not what bounds the duplicate-dispatch window:
+          local domain-event rows are inserted already leased for <code>Outbox:LeaseSeconds</code>
+          (<code>MMCA.Common/.../Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs</code>, <code>ApplyLocalLease</code> and
+          <code>NewLocalLease</code>), so no poller claims them while the in-process pipeline (save -&gt; dispatch -&gt; mark
+          processed) runs. A failed dispatch releases that lease under its token through the shared in-process
+          dispatch helper (<code>InProcessDispatch.ReleaseLeaseAsync</code> in
+          <code>MMCA.Common/.../Outbox/Processing/InProcessDispatch.cs</code>, delegating to <code>OutboxFinalizer.cs</code>; called from
+          the interceptor in <code>DomainEventSaveChangesInterceptor.cs</code>) and signals the processor, so the processor
+          retries once the processing delay has elapsed (at once with the default of 0) rather than after the full
+          lease. The release is best effort: if it throws, the failure is logged and the rows wait out the full
+          <code>Outbox:LeaseSeconds</code> (<code>InProcessDispatch.cs</code>). The sync path writes no lease and never dispatches
+          in-process, so its rows belong to the processor from the start (<code>DomainEventSaveChangesInterceptor.cs</code>). A
+          dispatch that outlives the lease can still be re-dispatched (idempotency absorbs this). <code>InProcessEventBus</code>
+          takes the leased path when <code>MessageBus:EnableOutbox</code> is true and the outbox target is a relational engine
+          (<code>MMCA.Common/.../Messaging/InProcessEventBus.cs</code>): its rows are stamped with the lease and its token and
+          saved, dispatched one event at a time through the same <code>InProcessDispatch</code> loop (<code>InProcessDispatch.cs</code>),
+          and released on failure (<code>InProcessEventBus.cs</code>), and a handler failure does not surface to its caller.
+          Unlike the interceptor it does not signal the processor after the release, so a failed row waits for the
+          next fallback poll (<code>Outbox:PollingIntervalSeconds</code>), not just the processing delay. When the outbox
+          target&#39;s context has an open transaction (<code>InProcessEventBus.cs</code>), the dispatch is queued until the commit
+          and a rollback drops it, whether or not the outbox is on, so handlers only ever see committed state.</li>
           <li><strong>Cheap idle polling</strong>: A long fallback interval in deployed environments cuts idle DB chatter and its telemetry; additionally, the poll query runs inside an <code>OutboxPoll</code> activity that <code>OutboxPollFilterProcessor</code> (MMCA.Common.Aspire) suppresses from telemetry export, so idle polls do not flood Application Insights ingestion.</li>
           </ul>
           <h2 id="trade-offs">Trade-offs</h2>
           <ul>
           <li>Domain event handlers must be idempotent (this is a good practice regardless).</li>
-          <li>The outbox table grows until processed entries are cleaned up: <code>OutboxCleanupService</code> purges rows whose <code>ProcessedOn</code> is older than <code>Outbox:RetentionDays</code> (default 7; set <code>0</code> to disable). See ADR-005. Dead letters never get a <code>ProcessedOn</code> and are swept on their own window, <code>Outbox:DeadLetterRetentionDays</code> (falling back to <code>RetentionDays</code> when it is <code>0</code>), measured from the moment the row was dead-lettered: the sweep keys on <code>DeadLetteredOn</code> (<code>MMCA.Common/.../Outbox/Administration/OutboxCleanupService.cs:69-71</code> for the fallback, <code>SweepDeadLettersAsync</code> at <code>:180</code>, predicate at <code>:189-191</code>, key at <code>:192</code>, rationale at <code>:162-179</code>; see the Revision (2026-11-30)).</li>
+          <li>The outbox table grows until processed entries are cleaned up: <code>OutboxCleanupService</code> purges rows whose <code>ProcessedOn</code> is older than <code>Outbox:RetentionDays</code> (default 7; set <code>0</code> to disable). See ADR-005. Dead letters never get a <code>ProcessedOn</code> and are swept on their own window, <code>Outbox:DeadLetterRetentionDays</code> (falling back to <code>RetentionDays</code> when it is <code>0</code>), measured from the moment the row was dead-lettered: the sweep keys on <code>DeadLetteredOn</code> (<code>MMCA.Common/.../Outbox/Administration/OutboxCleanupService.cs</code> for the fallback, <code>SweepDeadLettersAsync</code>, predicate, key, rationale; see the Revision (2026-11-30)).</li>
           <li>Two distinct failure mechanisms exist. A message whose event <strong>type cannot be resolved</strong> is
           retried once (the first unresolvable attempt is treated as transient; see the Revision
           (2026-08-26)) and then dead-lettered, which requires manual investigation.
           A message that <strong>throws during dispatch</strong> is retried up to <code>Outbox:MaxRetries</code> (default 5) times,
           then dead-lettered: exhaustion stamps <code>DeadLetteredOn</code> (the exhaustion check at
-          <code>MMCA.Common/.../Outbox/Processing/OutboxProcessor.Retry.cs:74</code>, <code>DeadLetter</code> at <code>:148-153</code>), and
+          <code>MMCA.Common/.../Outbox/Processing/OutboxProcessor.Retry.cs</code>, <code>DeadLetter</code>), and
           the poll filters on that stamp rather than comparing <code>RetryCount</code> with the current <code>MaxRetries</code>
-          (<code>PendingCandidates</code>, <code>OutboxProcessor.Fetch.cs:122-125</code>; see the Revision (2026-11-30)).
+          (<code>PendingCandidates</code>, <code>OutboxProcessor.Fetch.cs</code>; see the Revision (2026-11-30)).
           A publish the open broker circuit rejects is the exception: it never reached the broker, so it
-          consumes no retry and cannot dead-letter the row (<code>OutboxProcessor.Retry.cs:29-38</code>); see the
+          consumes no retry and cannot dead-letter the row (<code>OutboxProcessor.Retry.cs</code>); see the
           Revision (2026-11-23).</li>
-          <li>Failed-message retries are paced by an explicit exponential backoff, not by the polling interval, and the backoff is randomized. A failure re-leases its own row for <code>Outbox:RetryBackoffBaseSeconds * 2^(n-1)</code> seconds multiplied by a random jitter factor in <code>[0.8, 1.2]</code>, capped at <code>Outbox:LeaseSeconds</code> (the re-lease at <code>MMCA.Common/.../Outbox/Processing/OutboxProcessor.Retry.cs:51-54</code>; <code>ComputeRetryBackoffSeconds</code> at <code>:160-161</code> delegates to the jitter-then-cap formula in <code>PollingLoop.ComputeRetryBackoffSeconds</code> at <code>MMCA.Common/.../Persistence/Polling/PollingLoop.cs:187-208</code>, jitter at <code>:206</code>, cap at <code>:208</code>). At the shipped defaults (base 10s, <code>MaxRetries</code> 5, lease 300s, batch 50: <code>MMCA.Common/.../Outbox/Administration/OutboxSettings.cs:17,26,100,117</code>) the four waits between the five attempts are ranges rather than fixed values: about 8-12s, 16-24s, 32-48s and 64-96s. A persistently failing message therefore spends <strong>about 150 seconds of backoff (2.5 minutes), 120s to 180s across the jitter range</strong>, before the fifth failure dead-letters it, and the 300s cap never binds at those defaults (the longest jittered wait tops out near 96s; only a sixth attempt, nominally 320s, could reach the cap). That curve counts real failures only: a row the open broker circuit rejects is re-leased for the 15s break plus up to a quarter of it (15s to 18.75s) at no cost to its budget (<code>OutboxProcessor.Retry.cs:53</code>; <code>PollingLoop.cs:219-220</code>), so in a long outage the rows that dead-letter are the ones whose publishes keep failing for real (each failed half-open probe still spends a retry), not every pending row.</li>
-          <li>That backoff total is a floor, not a schedule. A backoff that expires between cycles is only noticed when the processor next wakes, and a failed-but-eligible row never shortens the wait (the next-cycle wait is computed only from the not-yet-eligible remainder: <code>OutboxProcessor.cs:204-212</code>), so the wall-clock horizon is the floor plus poll granularity at the 2s default interval, and up to one fallback interval per retry (about 20 minutes at the 300s prod interval) when no new write signals the loop sooner. A batch that dispatched nothing also does not re-poll immediately (<code>HasMoreEligibleWork</code> requires progress: <code>OutboxProcessor.cs:245-248</code>, reasoning at <code>:239-244</code>), so a batch of 50 that fails in full cannot hot-spin the processor. With progress, the loop re-polls at once both for a full eligible batch and for key-mates the cycle deferred behind their key&#39;s head row, so an ordering key is not serialized at one row per poll (<code>:245-248</code>). A key cannot crowd out the rest of the outbox either: when the plain fetch returns a keyed row, the window is fetched again with blocked rows excluded, so each key takes at most one slot, its head row (<code>OutboxProcessor.Fetch.cs:32-36</code>, <code>:142-149</code>).</li>
-          <li>Rows orphaned by a process crash (no signal exists) wait up to the polling interval before the safety-net pickup. A local domain-event row written on the async path first waits out the lease it was inserted under (<code>Outbox:LeaseSeconds</code>, default 300s: <code>OutboxSettings.cs:89-100</code>), because nothing released it (<code>DomainEventSaveChangesInterceptor.cs:20-24</code>).</li>
-          <li>Delivered stamps are batched, so a crash costs redelivery. The rows delivered since the last flush carry no <code>ProcessedOn</code> when the process dies (or when the exit flush itself fails), so they are redelivered once their lease expires after <code>Outbox:LeaseSeconds</code> (<code>OutboxProcessor.cs:39-41</code>): up to one batch of already-delivered rows. The consumer-side inbox absorbs that on a broker transport (<a href="021-consumer-inbox-idempotency.html">ADR-021</a>); handlers stay idempotent regardless. <code>ProcessedOn</code>, and with it the <code>outbox.dispatch.lag</code> measurement, is the time of the flush rather than of each delivery (<code>OutboxProcessor.Outcomes.cs:115</code>, <code>:119</code>, lag at <code>:197</code>). A graceful shutdown narrows the window: the buffered deliveries are flushed under the 5-second <code>ShutdownStampTimeout</code> (<code>FlushDeliveredOnExitAsync</code> at <code>:151</code>, budget at <code>OutboxProcessor.cs:107</code>, <code>OutboxProcessor.Outcomes.cs:158</code>), and a row that fails while shutdown is signalled has its retry state written under the same budget before the cancellation is rethrown (<code>RecordFailureOnShutdownAsync</code> at <code>:69-88</code>, budget at <code>:75</code>, rethrow at <code>:87</code>). A row whose delivery itself throws <code>OperationCanceledException</code> under shutdown is rethrown before any outcome is recorded (<code>OutboxProcessor.Dispatch.cs:152-159</code>), so it is not stamped and is redelivered once its lease expires.</li>
-          <li>A row&#39;s captured user, roles, permissions and tenant are restored for delivery as written unless the host configures a signing key under <code>MessageBus:OriginSigning</code>. The default (<code>Permissive</code>, no key) checks nothing (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/OriginSigning/OriginSigningSettings.cs:34</code>, <code>:47</code>; <code>OriginSigner.cs:65</code>, <code>:106-109</code>). With a key the origin is verified, and one that fails is refused only under <code>Enforce</code> once any <code>EnforceAfterUtc</code> has passed; otherwise it is logged and restored anyway (<code>OriginSigner.cs:77-79</code>, <code>:119-128</code>). A row whose origin is refused is still dispatched, but without its captured user and tenant (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/AmbientOrigin.cs:302-308</code>): a row from the shared database runs with no tenant, while a row from a tenant&#39;s own database still runs under that database&#39;s tenant, which the row scope is created with (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/TenantDataSourceTargets.cs:110-113</code>) and a null captured tenant does not clear (<code>AmbientOrigin.cs:323-327</code>). The design is owned by <a href="150-authenticated-origin-on-background-hops.html">ADR-150</a>.</li>
+          <li>Failed-message retries are paced by an explicit exponential backoff, not by the polling interval, and the backoff is randomized. A failure re-leases its own row for <code>Outbox:RetryBackoffBaseSeconds * 2^(n-1)</code> seconds multiplied by a random jitter factor in <code>[0.8, 1.2]</code>, capped at <code>Outbox:LeaseSeconds</code> (the re-lease at <code>MMCA.Common/.../Outbox/Processing/OutboxProcessor.Retry.cs</code>; <code>ComputeRetryBackoffSeconds</code> there delegates to the jitter-then-cap formula in <code>PollingLoop.ComputeRetryBackoffSeconds</code> at <code>MMCA.Common/.../Persistence/Polling/PollingLoop.cs</code>). At the shipped defaults (base 10s, <code>MaxRetries</code> 5, lease 300s, batch 50: <code>MMCA.Common/.../Outbox/Administration/OutboxSettings.cs</code>) the four waits between the five attempts are ranges rather than fixed values: about 8-12s, 16-24s, 32-48s and 64-96s. A persistently failing message therefore spends <strong>about 150 seconds of backoff (2.5 minutes), 120s to 180s across the jitter range</strong>, before the fifth failure dead-letters it, and the 300s cap never binds at those defaults (the longest jittered wait tops out near 96s; only a sixth attempt, nominally 320s, could reach the cap). That curve counts real failures only: a row the open broker circuit rejects is re-leased for the 15s break plus up to a quarter of it (15s to 18.75s) at no cost to its budget (<code>OutboxProcessor.Retry.cs</code>; <code>PollingLoop.cs</code>), so in a long outage the rows that dead-letter are the ones whose publishes keep failing for real (each failed half-open probe still spends a retry), not every pending row.</li>
+          <li>That backoff total is a floor, not a schedule. A backoff that expires between cycles is only noticed when the processor next wakes, and a failed-but-eligible row never shortens the wait (the next-cycle wait is computed only from the not-yet-eligible remainder: <code>OutboxProcessor.cs</code>), so the wall-clock horizon is the floor plus poll granularity at the 2s default interval, and up to one fallback interval per retry (about 20 minutes at the 300s prod interval) when no new write signals the loop sooner. A batch that dispatched nothing also does not re-poll immediately (<code>HasMoreEligibleWork</code> requires progress: <code>OutboxProcessor.cs</code>, reasoning), so a batch of 50 that fails in full cannot hot-spin the processor. With progress, the loop re-polls at once both for a full eligible batch and for key-mates the cycle deferred behind their key&#39;s head row, so an ordering key is not serialized at one row per poll. A key cannot crowd out the rest of the outbox either: when the plain fetch returns a keyed row, the window is fetched again with blocked rows excluded, so each key takes at most one slot, its head row (<code>OutboxProcessor.Fetch.cs</code>).</li>
+          <li>Rows orphaned by a process crash (no signal exists) wait up to the polling interval before the safety-net pickup. A local domain-event row written on the async path first waits out the lease it was inserted under (<code>Outbox:LeaseSeconds</code>, default 300s: <code>OutboxSettings.cs</code>), because nothing released it (<code>DomainEventSaveChangesInterceptor.cs</code>).</li>
+          <li>Delivered stamps are batched, so a crash costs redelivery. The rows delivered since the last flush carry no <code>ProcessedOn</code> when the process dies (or when the exit flush itself fails), so they are redelivered once their lease expires after <code>Outbox:LeaseSeconds</code> (<code>OutboxProcessor.cs</code>): up to one batch of already-delivered rows. The consumer-side inbox absorbs that on a broker transport (<a href="021-consumer-inbox-idempotency.html">ADR-021</a>); handlers stay idempotent regardless. <code>ProcessedOn</code>, and with it the <code>outbox.dispatch.lag</code> measurement, is the time of the flush rather than of each delivery (<code>OutboxProcessor.Outcomes.cs</code>, lag). A graceful shutdown narrows the window: the buffered deliveries are flushed under the 5-second <code>ShutdownStampTimeout</code> (<code>FlushDeliveredOnExitAsync</code>, budget at <code>OutboxProcessor.cs</code>, <code>OutboxProcessor.Outcomes.cs</code>), and a row that fails while shutdown is signalled has its retry state written under the same budget before the cancellation is rethrown (<code>RecordFailureOnShutdownAsync</code>, budget, rethrow). A row whose delivery itself throws <code>OperationCanceledException</code> under shutdown is rethrown before any outcome is recorded (<code>OutboxProcessor.Dispatch.cs</code>), so it is not stamped and is redelivered once its lease expires.</li>
+          <li>A row&#39;s captured user, roles, permissions and tenant are restored for delivery as written unless the host configures a signing key under <code>MessageBus:OriginSigning</code>. The default (<code>Permissive</code>, no key) checks nothing (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/OriginSigning/OriginSigningSettings.cs</code>; <code>OriginSigner.cs</code>). With a key the origin is verified, and one that fails is refused only under <code>Enforce</code> once any <code>EnforceAfterUtc</code> has passed; otherwise it is logged and restored anyway (<code>OriginSigner.cs</code>). A row whose origin is refused is still dispatched, but without its captured user and tenant (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/AmbientOrigin.cs</code>): a row from the shared database runs with no tenant, while a row from a tenant&#39;s own database still runs under that database&#39;s tenant, which the row scope is created with (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/TenantDataSourceTargets.cs</code>) and a null captured tenant does not clear (<code>AmbientOrigin.cs</code>). The design is owned by <a href="150-authenticated-origin-on-background-hops.html">ADR-150</a>.</li>
           </ul>
           <h2 id="revision-2026-07-19">Revision (2026-07-19)</h2>
           <p>Four changes from the 2026-07-19 full review:</p>
@@ -458,10 +462,10 @@
           and because the poll skips leased rows the next attempt could not happen until the FULL
           <code>Outbox:LeaseSeconds</code> (300s) elapsed, whatever the polling interval or an explicit signal said:
           the retry cadence was an accident of the lease rather than a decision
-          (<code>MMCA.Common/.../Settings/OutboxSettings.cs:89-96</code>). A failure now re-leases its row for
+          (<code>MMCA.Common/.../Settings/OutboxSettings.cs</code>). A failure now re-leases its row for
           <code>RetryBackoffBaseSeconds * 2^(n-1)</code> seconds, capped at the lease so a permanently failing message
           never holds a claim longer than a dead replica&#39;s rows would
-          (<code>MMCA.Common/.../Outbox/OutboxProcessor.cs:644-645</code>, formula at <code>:734-748</code>). At the shipped defaults that was
+          (<code>MMCA.Common/.../Outbox/OutboxProcessor.cs</code>, formula). At the shipped defaults that was
           10s, 20s, 40s and 80s between the five attempts: 150 seconds of enforced backoff before
           dead-lettering, shortening the first retries while still throttling a message that will never
           succeed. Those four waits are no longer exact values; the jitter added on 2026-08-07 (see the
@@ -475,7 +479,7 @@
           <li><strong>The retry backoff carries random jitter.</strong> The exponential wait is multiplied by a random
           factor in <code>[0.8, 1.2]</code> before the lease cap is applied, so the four waits between the five
           attempts are about 8-12s, 16-24s, 32-48s and 64-96s at the shipped defaults instead of exactly
-          10s, 20s, 40s and 80s (<code>MMCA.Common/.../Outbox/OutboxProcessor.cs:744</code>, cap applied at <code>:747</code>). The reason is the
+          10s, 20s, 40s and 80s (<code>MMCA.Common/.../Outbox/OutboxProcessor.cs</code>, cap applied). The reason is the
           failure mode the backoff alone does not cover: one dependency outage fails all 50 rows of a batch
           in the same instant, and a deterministic curve then retries all 50 on a single shared schedule,
           re-hammering that dependency in synchronized bursts. Jitter spreads the attempts apart. The
@@ -491,100 +495,87 @@
           <ol>
           <li><strong>Ordered delivery per key, opt-in, with head-of-line semantics.</strong> An event that implements
           <code>IHasOrderingKey</code> (one member, <code>string? OrderingKey</code>, typically the aggregate id:
-          <code>MMCA.Common/Source/Core/MMCA.Common.Domain/Interfaces/IHasOrderingKey.cs:24-31</code>) has that value
+          <code>MMCA.Common/Source/Core/MMCA.Common.Domain/Interfaces/IHasOrderingKey.cs</code>) has that value
           copied onto its outbox row
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs:79</code>,
-          copied at <code>:116</code>), and the processor refuses to claim a keyed row while an EARLIER unprocessed,
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs</code>), and the processor refuses to claim a keyed row while an EARLIER unprocessed,
           non-dead-lettered row carries the same key. The guard lives in the claim itself, as a correlated
           <code>NOT EXISTS</code> inside the same <code>ExecuteUpdateAsync</code> that takes the lease
-          (<code>.../Outbox/Processing/OutboxProcessor.cs:546-556</code>, applied at <code>:475-483</code>), so a second replica racing the
-          same key loses on the row rather than on a check it made before the race started (<code>:538-542</code>);
-          ordering therefore holds across batches and across scaled-out replicas, not merely within one batch
-          (<code>:439-442</code>). Within a cycle, the candidate set keeps at most one row per key, so a single batch
-          never dispatches two events of one key in parallel (<code>:509-525</code>, reasoning at <code>:502-508</code>). This is
+          (<code>.../Outbox/Processing/OutboxProcessor.cs</code>), so a second replica racing the
+          same key loses on the row rather than on a check it made before the race started;
+          ordering therefore holds across batches and across scaled-out replicas, not merely within one batch. Within a cycle, the candidate set keeps at most one row per key, so a single batch
+          never dispatches two events of one key in parallel. This is
           head-of-line blocking by design: a keyed row that is failing and backing off blocks every later row
           with the same key, which is why keys must be as narrow as the ordering requirement really is (one
           key per aggregate serializes that aggregate; a constant key serializes the whole outbox:
-          <code>IHasOrderingKey.cs:15-22</code>). A row that exhausts its retries stops blocking, so a poison event
-          cannot freeze its key forever (<code>OutboxProcessor.cs:446-447</code>, the <code>RetryCount</code> term of the predicate
-          at <code>:555</code>). Two costs are recorded in code: a batch containing no keyed row runs exactly the query
+          <code>IHasOrderingKey.cs</code>). A row that exhausts its retries stops blocking, so a poison event
+          cannot freeze its key forever (<code>OutboxProcessor.cs</code>, the <code>RetryCount</code> term of the predicate). Two costs are recorded in code: a batch containing no keyed row runs exactly the query
           it always ran, so hosts that never declare a key pay nothing, not even a subquery the optimizer has
-          to prove away (<code>:470-475</code>); and the predecessor test is on <code>OccurredOn</code> alone, so two rows sharing
-          a key and an exact timestamp do not block each other in SQL (<code>:448-452</code>, <code>:556</code>). A tie at tick
+          to prove away; and the predecessor test is on <code>OccurredOn</code> alone, so two rows sharing
+          a key and an exact timestamp do not block each other in SQL. A tie at tick
           resolution is not an ordering the outbox claims to observe.</li>
           <li><strong>A dead letter is evidence, so it gets its own retention window and a way back.</strong>
           <code>OutboxCleanupService</code> sweeps dead-lettered rows on <code>Outbox:DeadLetterRetentionDays</code>, falling back
           to <code>Outbox:RetentionDays</code> when it is <code>0</code>, and keys the cutoff on <code>OccurredOn</code> because a dead letter
-          never gets a <code>ProcessedOn</code> (<code>.../Outbox/OutboxCleanupService.cs:158-169</code>, rationale at <code>:140-151</code>;
-          <code>.../Settings/OutboxSettings.cs:108</code>, contract at <code>:101-106</code>). Setting that window wider than
-          <code>RetentionDays</code> is what keeps an undelivered payload around long enough to diagnose. Deletion is
-          the one cleanup action that cannot be undone, so every sweep that removes rows logs one Warning
-          per source naming the count (<code>OutboxCleanupService.cs:171-174</code>, message at <code>:226</code>). The way back is
+          never gets a <code>ProcessedOn</code> (<code>.../Outbox/OutboxCleanupService.cs</code>; <code>.../Settings/OutboxSettings.cs</code>).
+          Setting that window wider than <code>RetentionDays</code> is what keeps an undelivered payload around long enough to
+          diagnose. Deletion is the one cleanup action that cannot be undone, so every sweep that removes rows logs
+          one Warning per source naming the count (<code>OutboxCleanupService.cs</code>). The way back is
           <code>IOutboxAdministration</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/IOutboxAdministration.cs:16</code>),
-          an operator surface a host exposes from an admin endpoint, a support command or a scheduled job
-          (<code>:5-14</code>), registered scoped by the framework
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:202-203</code>):
-          <code>ListDeadLettersAsync(dataSource, skip, take)</code> pages them oldest first across every outbox source
-          the host owns or one named source (<code>IOutboxAdministration.cs:30-34</code>, contract at <code>:18-29</code>);
-          <code>ReplayDeadLettersAsync(dataSource, ids)</code> returns them to the pending pool, with <code>RetryCount</code> to
-          zero and the lease cleared, <code>LastError</code> deliberately KEPT because the reason is the first thing
-          anyone asks after a replay, and <code>OccurredOn</code> untouched so a replayed row keeps its place in its
-          ordering key (<code>:51-54</code>, reasoning at <code>:36-40</code>); and <code>CountPendingAsync(dataSource)</code> counts the
-          tables at the moment of the call, including rows under a claim lease, which is the difference
-          between it and the <code>outbox.pending.depth</code> gauge (<code>:65</code>, contrast drawn at <code>:56-61</code>). Every method
-          returns <code>Result</code> (ADR-013): an unreachable or unknown source is a failure an operator screen
-          renders, not an exception (<code>:11-13</code>). The projected <code>OutboxDeadLetter</code> record deliberately omits
-          the event payload, which can carry personal data (ADR-005) and answers nothing a replay decision
-          depends on (<code>:80-87</code>, stated at <code>:68-72</code>).</li>
-          <li><strong>A new gauge reports how late the backlog already is.</strong> <code>outbox.oldest_pending.age</code> (seconds,
-          tagged <code>data_source</code>, on the existing <code>MMCA.Common.Outbox</code> meter:
-          <code>.../Outbox/OutboxMetrics.cs:98-102</code>, meter name at <code>:19</code>, published per cycle at <code>:115-116</code>) is
-          the age of the oldest row still awaiting dispatch, observed per source at the start of its most
-          recent cycle. Where <code>outbox.dispatch.lag</code> (<code>:57-60</code>) reports how late the messages that DID arrive
-          were, this one reports how late a stuck backlog is while it is still stuck, which is what an alert
-          on a wedged outbox fires on (<code>:81-86</code>). It costs nothing extra: the poll already fetches pending
-          rows ordered by <code>OccurredOn</code>, so its first row IS the minimum and no <code>MIN()</code> query is ever issued
-          (<code>:87-90</code>). It reuses the poll&#39;s predicate, so rows under another replica&#39;s lease and dead letters
-          are excluded, which makes it deliverable backlog rather than table age (<code>:90-94</code>); a source with
-          nothing pending reports <code>0</code> rather than dropping out of the series, and a source whose database was
-          unreachable keeps its previous value until its next successful cycle (<code>:94-97</code>).</li>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/IOutboxAdministration.cs</code>), an
+          operator surface a host exposes from an admin endpoint, a support command or a scheduled job, registered
+          scoped by the framework (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs</code>):
+          <code>ListDeadLettersAsync(dataSource, skip, take)</code> pages them oldest first across every outbox source the host
+          owns or one named source (<code>IOutboxAdministration.cs</code>); <code>ReplayDeadLettersAsync(dataSource, ids)</code> returns
+          them to the pending pool, with <code>RetryCount</code> to zero and the lease cleared, <code>LastError</code> deliberately KEPT
+          because the reason is the first thing anyone asks after a replay, and <code>OccurredOn</code> untouched so a replayed
+          row keeps its place in its ordering key; and <code>CountPendingAsync(dataSource)</code> counts the tables at the
+          moment of the call, including rows under a claim lease, which is the difference between it and the
+          <code>outbox.pending.depth</code> gauge. Every method returns <code>Result</code> (ADR-013): an unreachable or unknown source is
+          a failure an operator screen renders, not an exception. The projected <code>OutboxDeadLetter</code> record
+          deliberately omits the event payload, which can carry personal data (ADR-005) and answers nothing a replay
+          decision depends on.</li>
+          <li><strong>A new gauge reports how late the backlog already is.</strong> <code>outbox.oldest_pending.age</code> (seconds, tagged
+          <code>data_source</code>, on the existing <code>MMCA.Common.Outbox</code> meter: <code>.../Outbox/OutboxMetrics.cs</code>, published per
+          cycle) is the age of the oldest row still awaiting dispatch, observed per source at the start of its most
+          recent cycle. Where <code>outbox.dispatch.lag</code> reports how late the messages that DID arrive were, this one
+          reports how late a stuck backlog is while it is still stuck, which is what an alert on a wedged outbox
+          fires on. It costs nothing extra: the poll already fetches pending rows ordered by <code>OccurredOn</code>, so its
+          first row IS the minimum and no <code>MIN()</code> query is ever issued. It reuses the poll&#39;s predicate, so rows under
+          another replica&#39;s lease and dead letters are excluded, which makes it deliverable backlog rather than table
+          age; a source with nothing pending reports <code>0</code> rather than dropping out of the series, and a source whose
+          database was unreachable keeps its previous value until its next successful cycle.</li>
           <li><strong>A stored event identity that survives refactoring is declared, not repaired afterwards.</strong>
           <code>[EventName(&quot;Sales.OrderPlaced.v1&quot;)]</code> on the event class is the one stable-identity mechanism
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Attributes/EventNameAttribute.cs:31-32</code>, contract at
-          <code>:3-12</code>): the outbox row stores that name in place of the assembly-qualified type name
-          (<code>.../Outbox/EventNameResolver.cs:47-51</code>, written at <code>.../Outbox/OutboxMessage.cs:107</code>), so a
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Attributes/EventNameAttribute.cs</code>): the outbox row stores that name in place of the assembly-qualified type name
+          (<code>.../Outbox/EventNameResolver.cs</code>, written at <code>.../Outbox/OutboxMessage.cs</code>), so a
           rename, a namespace move and an assembly move all leave the rows already written still resolvable.
           Resolution reads the stored name alone, CLR name first and the attribute scan only when that
-          misses, with the result cached per stored name (<code>OutboxMessage.cs:147-153</code>, scan at
-          <code>EventNameResolver.cs:75-81</code>). The trade-off is that the attribute only ever changes what NEW rows
+          misses, with the result cached per stored name (<code>OutboxMessage.cs</code>, scan at
+          <code>EventNameResolver.cs</code>). The trade-off is that the attribute only ever changes what NEW rows
           store, so it has to be applied BEFORE the refactoring: an event renamed without one orphans every
           row already written under its old CLR name, and those rows dead-letter
-          (<code>EventNameAttribute.cs:14-19</code>). Adopting it while the outbox holds pending rows is therefore a
+          (<code>EventNameAttribute.cs</code>). Adopting it while the outbox holds pending rows is therefore a
           two-step move: drain first, then rename. Beside it, the first unresolvable attempt is treated as
           transient and retried through the normal backoff, because the assembly declaring the type may
           simply not be loaded yet (a lazily resolved module assembly, a host still coming up) and a name
-          that resolves one cycle later was never a dead letter (<code>.../Outbox/OutboxProcessor.cs:701-714</code>,
-          reasoning at <code>:689-695</code>). Only the second attempt is terminal (<code>:716-722</code>), which is also the point
-          at which the operator has had a Warning naming the row (<code>:714</code>, message at <code>:826</code>). A host that set
-          <code>Outbox:MaxRetries</code> to 1 asked for no retries at all and gets none (<code>:707-711</code>). A payload whose
+          that resolves one cycle later was never a dead letter (<code>.../Outbox/OutboxProcessor.cs</code>). Only the second attempt is terminal, which is also the point
+          at which the operator has had a Warning naming the row. A host that set
+          <code>Outbox:MaxRetries</code> to 1 asked for no retries at all and gets none. A payload whose
           fields changed shape is a different problem: it needs a new event type and an upcaster (ADR-090).</li>
           <li><strong>The consumer-side inbox is on by default wherever redelivery is possible.</strong>
-          <code>MessageBus:EnableInbox</code> is now three-valued (<code>.../Settings/MessageBusSettings.cs:117</code>): an explicit
-          setting wins in both directions (<code>:111</code>), and left unset it resolves ON for a broker provider and
-          OFF for the in-process one, which has no redelivery to dedup (<code>:102</code>, reasoning at <code>:103-108</code>). Broker
+          <code>MessageBus:EnableInbox</code> is now three-valued (<code>.../Settings/MessageBusSettings.cs</code>): an explicit
+          setting wins in both directions, and left unset it resolves ON for a broker provider and
+          OFF for the in-process one, which has no redelivery to dedup. Broker
           delivery is at-least-once by contract, so with the inbox off every redelivery became a duplicate
-          side effect unless each handler happened to be idempotent on its own (<code>:103-107</code>); a host that must
+          side effect unless each handler happened to be idempotent on its own; a host that must
           not query the table yet sets <code>false</code> explicitly and still gets its one startup Warning
-          (<code>.../Persistence/Inbox/InboxDisabledWarningService.cs:13-16</code>, message at <code>:35</code>). The inbox row
+          (<code>.../Persistence/Inbox/InboxDisabledWarningService.cs</code>). The inbox row
           also stops being a separate write: <code>TryBeginAsync</code> STAGES it in the scope&#39;s unit of work unsaved
-          (<code>.../Persistence/Inbox/EfInboxStore.cs:61-68</code>), so a handler that saves on that same scope commits
+          (<code>.../Persistence/Inbox/EfInboxStore.cs</code>), so a handler that saves on that same scope commits
           the row in the same transaction as its own mutations, and the window where a crash between &quot;handler
           committed&quot; and &quot;inbox written&quot; reprocessed the whole event is closed by construction rather than by
-          asking every handler to be idempotent (<code>:16-22</code>; <code>CompleteAsync</code> writes only if nothing else did,
-          <code>:71-89</code>). A handler failure abandons the staged row before rethrowing, so the retry does not see
-          its own abandoned attempt as a duplicate (<code>.../Services/IntegrationEventConsumer.cs:69</code>, abandon at
-          <code>:74</code>, rethrow at <code>:81</code>, detach at <code>EfInboxStore.cs:106-109</code>). ADR-021 owns the inbox contract; this is the
+          asking every handler to be idempotent (<code>CompleteAsync</code> writes only if nothing else did). A handler failure abandons the staged row before rethrowing, so the retry does not see
+          its own abandoned attempt as a duplicate (<code>.../Services/IntegrationEventConsumer.cs</code>: abandon and rethrow; the detach is in <code>EfInboxStore.cs</code>). ADR-021 owns the inbox contract; this is the
           outbox-side consequence, and it makes the delivery story symmetric: the outbox guarantees the event
           leaves, the inbox guarantees it lands once.</li>
           </ol>
@@ -592,14 +583,13 @@
           <p>The dispatch model is unchanged. What changed is the <strong>name</strong> the outbox&#39;s downstream resources take
           by default, from the 2026-09-07 security review (SEC-Common-53).</p>
           <p><code>ApplicationNamespace.Resolve</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/ApplicationNamespace.cs:53</code>)
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/ApplicationNamespace.cs</code>)
           derives one namespace from <code>Application:Namespace</code>, falling back to the host application name, and
           that namespace now supplies three defaults that used to be empty: <code>MessageBus:EndpointPrefix</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:66</code>, resolved at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:793</code>), <code>Cache:KeyPrefix</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs</code>, resolved at
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs</code>), <code>Cache:KeyPrefix</code>
           and with it the distributed-lock keyspace
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/CacheKeyPrefix.cs:83</code>, rationale at
-          <code>:68</code>), and the SignalR Redis backplane channel prefix (<code>DependencyInjection.cs:653</code>). Two
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/CacheKeyPrefix.cs</code>, rationale), and the SignalR Redis backplane channel prefix (<code>DependencyInjection.cs</code>). Two
           applications sharing one broker or one Redis therefore no longer share a queue name or a cache key by
           accident.</p>
           <p><strong>The cutover rule this creates.</strong> Adopting the upgrade renames resources: queue names gain a prefix,
@@ -620,36 +610,33 @@
           queue (<a href="114-internal-commands-durable-job-queue.html">ADR-114</a>) had already solved exactly this on its
           own row; the outbox now does it through the same helper, so the two hops cannot drift.</p>
           <p><strong>Four nullable columns, captured at write time.</strong> <code>OutboxMessage</code> gains <code>TenantId</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs:93</code>),
-          <code>UserId</code> (<code>:100</code>), <code>UserRoles</code> (<code>:106</code>) and <code>CorrelationId</code> (<code>:113</code>), filled from an <code>OutboxOrigin</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxOrigin.cs:29</code>) by
-          <code>FromDomainEvent(IDomainEvent domainEvent, OutboxOrigin origin = default)</code> (<code>OutboxMessage.cs:131</code>,
-          assignments at <code>:144</code>-<code>:147</code>). The origin is produced once per save by an accessor the scoped context
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs</code>),
+          <code>UserId</code>, <code>UserRoles</code> and <code>CorrelationId</code>, filled from an <code>OutboxOrigin</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxOrigin.cs</code>) by
+          <code>FromDomainEvent(IDomainEvent domainEvent, OutboxOrigin origin = default)</code> (<code>OutboxMessage.cs</code>, assignments). The origin is produced once per save by an accessor the scoped context
           factory attaches
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/DbContextFactory.cs:149</code>-<code>:153</code>)
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/DbContextFactory.cs</code>)
           and read through <code>ApplicationDbContext.CurrentOutboxOrigin</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:146</code>,
-          backing property at <code>:140</code>), so the role flattening costs one pass per save rather than one per row.
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs</code>, backing property), so the role flattening costs one pass per save rather than one per row.
           All three write paths take it from there: the domain-event interceptor
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:247</code>,
-          <code>:251</code>), <code>InProcessEventBus</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/InProcessEventBus.cs:89</code>, <code>:93</code>) and
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs</code>), <code>InProcessEventBus</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/InProcessEventBus.cs</code>) and
           <code>BrokerEventBus</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerEventBus.cs:81</code>, <code>:85</code>). Roles
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerEventBus.cs</code>). Roles
           are flattened to a comma-separated list truncated to the column width by the shared helper
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/AmbientOrigin.cs:41</code>, the 512-character
-          cap at <code>:25</code>). The mapping mirrors the <code>InternalCommands</code> columns deliberately: <code>varchar(64)</code> tenant,
-          <code>varchar(512)</code> roles, <code>varchar(64)</code> correlation id (<code>ApplicationDbContext.cs:652</code>-<code>:654</code>).</p>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/AmbientOrigin.cs</code>, the 512-character
+          cap). The mapping mirrors the <code>InternalCommands</code> columns deliberately: <code>varchar(64)</code> tenant,
+          <code>varchar(512)</code> roles, <code>varchar(64)</code> correlation id (<code>ApplicationDbContext.cs</code>).</p>
           <p><strong>Restored per row, overwritten per row.</strong> <code>OutboxProcessor</code> calls <code>AmbientOrigin.Restore</code> on the
           cycle&#39;s scope before the row is deserialized, published or dispatched
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:607</code>-<code>:613</code>),
-          stamping the rebuilt identity with the authentication type <code>Outbox</code> (<code>:81</code>), which is what makes it
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs</code>),
+          stamping the rebuilt identity with the authentication type <code>Outbox</code>, which is what makes it
           read as authenticated and names the hop it came back from. The restore overwrites rather than
-          accumulates: the principal is set or cleared on every call (<code>AmbientOrigin.cs:145</code>-<code>:156</code>) and the
-          correlation id is overwritten whenever the row carries one (<code>:158</code>-<code>:161</code>), so one row&#39;s identity can
+          accumulates: the principal is set or cleared on every call (<code>AmbientOrigin.cs</code>) and the
+          correlation id is overwritten whenever the row carries one, so one row&#39;s identity can
           never answer for the next row of the same batch. The tenant is the one value that is not overwritten.
           It is set only when the scope has not already resolved a different tenant
-          (<code>AmbientOrigin.cs:137</code>-<code>:143</code>), because <code>ITenantContext</code> is single-valued for the life of a scope by
+          (<code>AmbientOrigin.cs</code>), because <code>ITenantContext</code> is single-valued for the life of a scope by
           contract and a scope whose tenant changed mid-flight has already read rows under the previous one.</p>
           <p><strong>The consumer-visible cost: one expand-only migration per relational outbox source.</strong> Every column is
           nullable, nothing is renamed and nothing is dropped, so this is an expand-only change
@@ -670,110 +657,100 @@
           inside an <code>ITransactional</code> command), so a handler that saves opens a second write in the middle
           of the first one: it re-enters the change tracker, can raise a fresh event cascade, and persists
           work the outer transaction may still roll back
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Cqrs/ArchitectureRules.DomainEventHandlerSaves.cs:23-29</code>).
-          <code>DomainEventHandlersDoNotSave</code> (<code>:76-79</code>) reads IL through Mono.Cecil and walks the call graph
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Cqrs/ArchitectureRules.DomainEventHandlerSaves.cs</code>).
+          <code>DomainEventHandlersDoNotSave</code> reads IL through Mono.Cecil and walks the call graph
           breadth-first out of every <code>IDomainEventHandler&lt;T&gt;</code> method, following direct calls, delegate
           creations, interface and virtual calls expanded to their implementations, and async state
-          machines (<code>:37-49</code>), to a default depth of 6 (<code>:79</code>). An allowlist entry silences a type and stops
-          the walk from descending into it (<code>:51-60</code>); the shared base defaults it to <code>MMCA.Common</code>, because
+          machines, to a default depth of 6. An allowlist entry silences a type and stops
+          the walk from descending into it; the shared base defaults it to <code>MMCA.Common</code>, because
           the framework&#39;s outbox event bus persists by design
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Cqrs/DomainEventHandlerSaveTestsBase.cs:33</code>,
-          the test at <code>:42-44</code>). Its limits are stated in code: a bounded depth, interface dispatch resolved
-          only inside the scanned assemblies, and reflection or DI-resolved delegates invisible (<code>:61-69</code> of
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Cqrs/DomainEventHandlerSaveTestsBase.cs</code>, the test). Its limits are stated in code: a bounded depth, interface dispatch resolved
+          only inside the scanned assemblies, and reflection or DI-resolved delegates invisible (of
           the rule file). Adoption: MMCA.ADC subclasses the base
-          (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Cqrs/DomainEventHandlerSaveTests.cs:11</code>)
-          and allowlists one accepted trade-off, the gamification <code>PointsAwarder</code> (<code>:27</code>). MMCA.Store&#39;s
+          (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Cqrs/DomainEventHandlerSaveTests.cs</code>)
+          and allowlists one accepted trade-off, the gamification <code>PointsAwarder</code>. MMCA.Store&#39;s
           <code>main</code> subclasses it
-          (<code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Cqrs/DomainEventHandlerSaveTests.cs:19</code>)
+          (<code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Cqrs/DomainEventHandlerSaveTests.cs</code>)
           and allowlists three handlers that commit an independent, idempotent follow-up write in their own
-          scope: <code>UserRegisteredHandler</code> (<code>:39</code>), <code>OrderCancelledSagaHandler</code> (<code>:53</code>) and
-          <code>ProductReviewChangedHandler</code> (<code>:67</code>). MMCA.Helpdesk has no subclass and does not run the rule.</li>
+          scope: <code>UserRegisteredHandler</code>, <code>OrderCancelledSagaHandler</code> and
+          <code>ProductReviewChangedHandler</code>. MMCA.Helpdesk has no subclass and does not run the rule.</li>
           <li><strong>The two polling processors share one implementation of the loop.</strong> The 2026-09-09 Status line
           said the outbox and internal-command processors shared an idiom rather than an implementation.
           Both now delegate to the internal static <code>PollingLoop</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Polling/PollingLoop.cs:5-12</code>):
-          <code>OutboxProcessor</code> at <code>MMCA.Common/.../Outbox/Processing/OutboxProcessor.cs:113</code>, <code>:163</code> and <code>:692</code>,
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Polling/PollingLoop.cs</code>):
+          <code>OutboxProcessor</code> at <code>MMCA.Common/.../Outbox/Processing/OutboxProcessor.cs</code>,
           <code>InternalCommandProcessor</code> at
-          <code>MMCA.Common/.../Persistence/InternalCommands/Processing/InternalCommandProcessor.cs:82</code>, <code>:138</code> and
-          <code>:644</code>. Each passes its own cap to the shared backoff (<code>PollingLoop.cs:181-183</code>): the outbox caps at
+          <code>MMCA.Common/.../Persistence/InternalCommands/Processing/InternalCommandProcessor.cs</code>. Each passes its own cap to the shared backoff (<code>PollingLoop.cs</code>): the outbox caps at
           <code>Outbox:LeaseSeconds</code>.</li>
           <li><strong>Each row is delivered on its own scope.</strong> The Revision (2026-09-11) restored the captured
           context onto the cycle&#39;s scope. The processor now creates a fresh scope per row
-          (<code>OutboxProcessor.cs:520</code>) and restores onto it (<code>:525-531</code>); the cycle scope&#39;s context still
-          tracks the rows for the batch save (rationale at <code>:487-497</code>). The consequence for tenants differs
-          from what that revision recorded: because the tenant context refuses a change once resolved, a
-          shared scope ran every later row of a shared-target batch under the first row&#39;s tenant, and the
-          fresh scope is what lets the tenant change between rows (<code>:489-491</code>, <code>:518-519</code>).</li>
+          (<code>OutboxProcessor.cs</code>) and restores onto it; the cycle scope&#39;s context still
+          tracks the rows for the batch save. The consequence for tenants differs from what that revision recorded:
+          because the tenant context refuses a change once resolved, a shared scope ran every later row of a
+          shared-target batch under the first row&#39;s tenant, and the fresh scope is what lets the tenant change
+          between rows.</li>
           <li><strong>Shutdown persists the stamps already earned.</strong> The Revision (2026-07-24) item 3 says the batch
           is left untouched on cancellation. Cancellation still rethrows without counting a retry
-          (<code>OutboxProcessor.cs:579-586</code>), but the cycle first saves the change-tracked stamps of the rows it
-          already handled (<code>:241-251</code>, <code>TryPersistStampsOnCancellationAsync</code> at <code>:312-324</code>), so a message
+          (<code>OutboxProcessor.cs</code>), but the cycle first saves the change-tracked stamps of the rows it
+          already handled (<code>TryPersistStampsOnCancellationAsync</code>), so a message
           delivered before a graceful shutdown is not redelivered when its lease expires. Rows not yet
           reached stay untouched.</li>
           <li><strong>Keeping the old queue names is a flag, not a prefix.</strong> The Revision (2026-09-07) cutover rule
           says a consumer keeping its names pins <code>Application:Namespace</code> or the prefix keys. No prefix value
           reproduces the old queue names, because the endpoint formatter changed
-          (<code>MMCA.Common/CHANGELOG.md:1366-1367</code>); the opt-out is <code>MessageBus:PreserveDefaultEndpointNames=true</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:75-83</code>), which
+          (<code>MMCA.Common/CHANGELOG.md</code>); the opt-out is <code>MessageBus:PreserveDefaultEndpointNames=true</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs</code>), which
           skips the prefixed formatter entirely
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:75-86</code>).</li>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs</code>).</li>
           <li><strong>Two omissions, recorded.</strong> The broker publish runs under a circuit breaker with no retry
-          strategy of its own (<code>OutboxProcessor.cs:96-108</code>, applied at <code>:551-555</code>); an open-circuit
-          rejection follows the normal failure path, incrementing <code>RetryCount</code> and re-leasing the row
-          (<code>:589-599</code>, <code>:603-609</code>), so a broker outage longer than the backoff curve dead-letters messages
-          once <code>MaxRetries</code> is reached (<code>:623</code>). And the poll fetches the oldest <code>BatchSize</code> pending rows
+          strategy of its own (<code>OutboxProcessor.cs</code>, applied); an open-circuit
+          rejection follows the normal failure path, incrementing <code>RetryCount</code> and re-leasing the row, so a broker outage longer than the backoff curve dead-letters messages
+          once <code>MaxRetries</code> is reached. And the poll fetches the oldest <code>BatchSize</code> pending rows
           with no key awareness, so a key with <code>BatchSize</code> or more pending rows fills the fetch window and
           delays unrelated newer rows until it drains or its head row dead-letters
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Interfaces/IHasOrderingKey.cs:24-27</code>).</li>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Interfaces/IHasOrderingKey.cs</code>).</li>
           <li><strong>Citations refreshed in the current-state sections.</strong> The outbox files now sit under
           <code>Persistence/Outbox/Administration/</code> (<code>OutboxSettings</code>, <code>OutboxCleanupService</code>) and
           <code>Persistence/Outbox/Processing/</code> (<code>OutboxProcessor</code>, <code>OutboxMetrics</code>, <code>EventNameResolver</code>). For
-          readers following the older revisions: <code>IHasOrderingKey</code> is at <code>IHasOrderingKey.cs:29-36</code> (member
-          <code>:35</code>); <code>OrderingKey</code> at <code>OutboxMessage.cs:86</code>, copied at <code>:152</code>, the stored event name written at
-          <code>:139</code> and resolved at <code>:183-189</code>; the ordering guard <code>FilterUnblocked</code> at
-          <code>OutboxProcessor.cs:468-478</code> (the <code>RetryCount</code> term <code>:477</code>, the <code>OccurredOn</code> term <code>:478</code>), chosen
-          only for a batch holding a keyed row (<code>:394-399</code>), with the one-row-per-key selection at
-          <code>:431-447</code>; <code>HandleUnresolvableType</code> at <code>:661-684</code>; the dead-letter sweep at
-          <code>OutboxCleanupService.cs:155-171</code>; <code>IOutboxAdministration</code> under
+          readers following the older revisions: <code>IHasOrderingKey</code> is at <code>IHasOrderingKey.cs</code>; <code>OrderingKey</code> is in <code>OutboxMessage.cs</code>, where it is copied and the stored event name is written and resolved; the ordering guard <code>FilterUnblocked</code> is at
+          <code>OutboxProcessor.cs</code> (with its <code>RetryCount</code> and <code>OccurredOn</code> terms), chosen
+          only for a batch holding a keyed row, with the one-row-per-key selection; <code>HandleUnresolvableType</code>; the dead-letter sweep at
+          <code>OutboxCleanupService.cs</code>; <code>IOutboxAdministration</code> under
           <code>MMCA.Common.Application/Interfaces/Infrastructure/Persistence/</code>, registered at
-          <code>DependencyInjection.cs:219-220</code>; <code>EnableInbox</code> at <code>Messaging/MessageBusSettings.cs:133</code>; the
-          consumer&#39;s abandon at <code>Messaging/Consumers/IntegrationEventConsumer.cs:101</code> (rethrow <code>:108</code>); and
-          the endpoint prefix resolved at <code>DependencyInjection.Messaging.cs:80-82</code>, the SignalR channel prefix
-          at <code>DependencyInjection.Notifications.cs:59-61</code>.</li>
+          <code>DependencyInjection.cs</code>; <code>EnableInbox</code> at <code>Messaging/MessageBusSettings.cs</code>; the
+          consumer&#39;s abandon at <code>Messaging/Consumers/IntegrationEventConsumer.cs</code> (with the rethrow); and
+          the endpoint prefix resolved at <code>DependencyInjection.Messaging.cs</code>, the SignalR channel prefix
+          at <code>DependencyInjection.Notifications.cs</code>.</li>
           </ol>
           <h2 id="revision-2026-10-06">Revision (2026-10-06)</h2>
-          <p>No content change: the dispatch model, the retry curve and every behavior recorded above still hold.
-          The earlier Revision sections keep the anchors recorded on their dates; for readers following them,
-          the load-bearing locations now are:</p>
+          <p>No content change: the dispatch model, the retry curve and every behavior recorded above still hold. The
+          load-bearing locations are:</p>
           <ul>
-          <li><code>OutboxProcessor</code> (<code>MMCA.Common/.../Outbox/Processing/OutboxProcessor.cs</code>): <code>PollingLoop.RunAsync</code>
-          at <code>:107</code>, <code>PollingLoop.DrainAllAsync</code> at <code>:152</code>, <code>ComputeRetryBackoffSeconds</code> at <code>:688-689</code>; the
-          per-row scope at <code>:516</code> with <code>AmbientOrigin.Restore</code> at <code>:522</code>; the cancellation catch at <code>:576</code>
-          and <code>TryPersistStampsOnCancellationAsync</code> at <code>:304</code>; the <code>MaxRetries</code> dead-letter check at <code>:620</code>;
-          the <code>Outbox</code> authentication type at <code>:76</code>.</li>
-          <li><code>OutboxMessage</code> (<code>MMCA.Common/.../Persistence/Outbox/OutboxMessage.cs</code>): <code>OrderingKey</code> at <code>:88</code>
-          (copied at <code>:154</code>), <code>TenantId</code> at <code>:95</code>, <code>UserRoles</code> at <code>:108</code>, <code>CorrelationId</code> at <code>:115</code>,
-          <code>FromDomainEvent</code> at <code>:133</code> (origin assignments at <code>:146-149</code>), the stored event name at <code>:141</code>
-          and resolved at <code>:201</code>.</li>
+          <li><code>OutboxProcessor</code> (<code>MMCA.Common/.../Outbox/Processing/OutboxProcessor.cs</code>): <code>PollingLoop.RunAsync</code>, <code>PollingLoop.DrainAllAsync</code>, <code>ComputeRetryBackoffSeconds</code>; the
+          per-row scope with <code>AmbientOrigin.Restore</code>; the cancellation catch
+          and <code>TryPersistStampsOnCancellationAsync</code>; the <code>MaxRetries</code> dead-letter check;
+          the <code>Outbox</code> authentication type.</li>
+          <li><code>OutboxMessage</code> (<code>MMCA.Common/.../Persistence/Outbox/OutboxMessage.cs</code>): <code>OrderingKey</code> (and where it is
+          copied), <code>TenantId</code>, <code>UserRoles</code>, <code>CorrelationId</code>, <code>FromDomainEvent</code> (with its origin assignments), and
+          where the stored event name is written and resolved.</li>
           <li>The origin: <code>ApplicationDbContext.CurrentOutboxOrigin</code> at
-          <code>MMCA.Common/.../Persistence/DbContexts/ApplicationDbContext.cs:177</code> (accessor property <code>:171</code>),
-          attached at <code>.../DbContexts/Factory/DbContextFactory.cs:156</code>; <code>AmbientOrigin.FlattenRoles</code> at
-          <code>MMCA.Common/.../Context/AmbientOrigin.cs:54</code>, the 512-character <code>MaxRolesLength</code> at <code>:38</code>,
-          <code>Restore</code> at <code>:156</code>.</li>
+          <code>MMCA.Common/.../Persistence/DbContexts/ApplicationDbContext.cs</code> (accessor property),
+          attached at <code>.../DbContexts/Factory/DbContextFactory.cs</code>; <code>AmbientOrigin.FlattenRoles</code> at
+          <code>MMCA.Common/.../Context/AmbientOrigin.cs</code>, the 512-character <code>MaxRolesLength</code>,
+          <code>Restore</code>.</li>
           <li><code>IOutboxAdministration</code> lives at
           <code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IOutboxAdministration.cs</code>,
-          registered at <code>MMCA.Common/.../Infrastructure/DependencyInjection.cs:229</code> inside the
-          <code>IsOutboxEnabled</code> branch (<code>:217</code>).</li>
-          <li><code>MessageBus:EndpointPrefix</code> at <code>MMCA.Common/.../Messaging/MessageBusSettings.cs:73</code>, resolved at
-          <code>MMCA.Common/.../Infrastructure/DependencyInjection.Messaging.cs:81-83</code>.</li>
-          <li><code>IHasOrderingKey</code> at <code>MMCA.Common/Source/Core/MMCA.Common.Domain/Interfaces/IHasOrderingKey.cs:31</code>,
-          member <code>OrderingKey</code> at <code>:37</code>.</li>
+          registered at <code>MMCA.Common/.../Infrastructure/DependencyInjection.cs</code> inside the
+          <code>IsOutboxEnabled</code> branch.</li>
+          <li><code>MessageBus:EndpointPrefix</code> at <code>MMCA.Common/.../Messaging/MessageBusSettings.cs</code>, resolved at
+          <code>MMCA.Common/.../Infrastructure/DependencyInjection.Messaging.cs</code>.</li>
+          <li><code>IHasOrderingKey</code> at <code>MMCA.Common/Source/Core/MMCA.Common.Domain/Interfaces/IHasOrderingKey.cs</code>,
+          member <code>OrderingKey</code>.</li>
           </ul>
-          <p>Anchors in the current-state sections were re-verified against current source (Trade-offs
-          <code>OutboxProcessor.cs</code> cites moved).</p>
+          <p>The code references in this ADR were re-checked against the source.</p>
           <h2 id="revision-2026-10-07">Revision (2026-10-07)</h2>
           <p>Re-verified against current source. The dual-dispatch decision, the claim lease, the ordering
-          guard and the jittered retry curve (<code>MMCA.Common/.../Persistence/Polling/PollingLoop.cs:183-197</code>)
+          guard and the jittered retry curve (<code>MMCA.Common/.../Persistence/Polling/PollingLoop.cs</code>)
           are unchanged. What moved is how a claimed row&#39;s outcome reaches the database and how a local
           domain-event row is protected while it is dispatched in-process, which supersedes the Revision
           (2026-10-01) items 3 and 4 and the &quot;no content change&quot; line of the Revision (2026-10-06). The
@@ -781,58 +758,41 @@
           written.</p>
           <ol>
           <li><strong>Each row&#39;s outcome is written as the row finishes, under the batch&#39;s lock token.</strong> There is
-          no batch save (<code>MMCA.Common/.../Outbox/Processing/OutboxProcessor.cs:229-231</code>). After delivery
-          the cycle calls <code>RecordOutcomeAsync</code> (<code>:592</code>, defined at <code>:612-634</code>), which writes through
-          <code>WriteOutcomeAsync</code> (<code>:661-669</code>) to <code>RecordDeliveredAsync</code> (<code>:723</code>) or <code>RecordFailureAsync</code>
-          (<code>:757</code>). Both end in <code>StampAsync</code> (<code>:789-810</code>), a set-based <code>ExecuteUpdateAsync</code> guarded on the
-          row id and the lock token only, with no <code>LockedUntil</code> term (<code>:795-796</code>). An expired lease alone
+          no batch save (<code>MMCA.Common/.../Outbox/Processing/OutboxProcessor.cs</code>). After delivery
+          the cycle calls <code>RecordOutcomeAsync</code>, which writes through
+          <code>WriteOutcomeAsync</code> to <code>RecordDeliveredAsync</code> or <code>RecordFailureAsync</code>. Both end in <code>StampAsync</code>, a set-based <code>ExecuteUpdateAsync</code> guarded on the
+          row id and the lock token only, with no <code>LockedUntil</code> term. An expired lease alone
           does not void the write: the stamp still lands while no other replica has claimed the row. Once
           another replica re-claims it under a new token, the update matches nothing, and the replica
-          logs the lost lease and detaches its stale copy rather than overwriting the new owner&#39;s record
-          (<code>:801-805</code>). A database failure while recording the outcome is not charged to the row
-          as a retry; it propagates and fails the source for the cycle (<code>:587-590</code>).</li>
-          <li><strong>Each row&#39;s lease is renewed just before it is dispatched.</strong> The claim lease covers the whole
-          batch, so a slow batch could outlive it. <code>RenewLeaseAsync</code> (<code>:703-717</code>, called at <code>:484</code>)
-          resets the row&#39;s <code>LockedUntil</code> to now plus <code>Outbox:LeaseSeconds</code> (<code>:709</code>, <code>:713</code>) in a statement
-          guarded on the lock token, and a row that no longer carries the token is skipped, not dispatched (<code>:485-487</code>). The
-          cycle scope&#39;s context holds the claimed rows and writes each renewal and outcome; only delivery
-          moves to the fresh per-row scope (<code>:451-452</code>, scope at <code>:498</code>, tenant rationale at <code>:443-447</code>).</li>
+          logs the lost lease and detaches its stale copy rather than overwriting the new owner&#39;s record. A database failure while recording the outcome is not charged to the row
+          as a retry; it propagates and fails the source for the cycle.</li>
+          <li><strong>Each row&#39;s lease is renewed just before it is dispatched.</strong> The claim lease covers the whole batch, so a
+          slow batch could outlive it. <code>RenewLeaseAsync</code> resets the row&#39;s <code>LockedUntil</code> to now plus
+          <code>Outbox:LeaseSeconds</code> in a statement guarded on the lock token, and a row that no longer carries the token
+          is skipped, not dispatched. The cycle scope&#39;s context holds the claimed rows and writes each renewal and
+          outcome; only delivery moves to the fresh per-row scope.</li>
           <li><strong>Shutdown writes the outcome of the row in flight, then rethrows.</strong> If the batch token is
-          already cancelled when a row finishes, or is cancelled during the write (<code>:619-631</code>),
-          <code>RecordOutcomeOnShutdownAsync</code> (<code>:640-658</code>) writes that row&#39;s outcome under its own
-          <code>ShutdownStampTimeout</code> of 5 seconds (<code>:89</code>), logs rather than throws a failure of that write,
-          and then rethrows the cancellation (<code>:657</code>), so a delivery that finished before shutdown is not
+          already cancelled when a row finishes, or is cancelled during the write,
+          <code>RecordOutcomeOnShutdownAsync</code> writes that row&#39;s outcome under its own
+          <code>ShutdownStampTimeout</code> of 5 seconds, logs rather than throws a failure of that write,
+          and then rethrows the cancellation, so a delivery that finished before shutdown is not
           redelivered. One case is not covered: when delivery itself throws <code>OperationCanceledException</code>
-          under shutdown, the catch at <code>:524-530</code> rethrows before the outcome write, so that row is not
+          under shutdown, the catch rethrows before the outcome write, so that row is not
           stamped and becomes claimable again once its lease expires. Rows not yet reached stay untouched.</li>
           <li><strong>Async-path local domain-event rows are inserted already leased.</strong> The async save inserts each
           local event&#39;s row with <code>LockedUntil</code> set to now plus <code>Outbox:LeaseSeconds</code> under a fresh token
-          (<code>MMCA.Common/.../Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:96-98</code>, <code>:280</code>,
-          <code>:305-316</code>; <code>MMCA.Common/.../Outbox/Administration/OutboxSettings.cs:79-84</code>), so no replica&#39;s
+          (<code>MMCA.Common/.../Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs</code>; <code>MMCA.Common/.../Outbox/Administration/OutboxSettings.cs</code>), so no replica&#39;s
           poller delivers the event while this process still handles it. A failed in-process dispatch
-          releases the lease under that token (<code>DomainEventSaveChangesInterceptor.cs:387-390</code>, <code>:408-422</code>;
-          <code>MMCA.Common/.../Outbox/Processing/OutboxFinalizer.cs:67</code>), so the processor retries promptly.
-          The release is best effort: a failed release is logged and the rows wait out the full lease
-          (<code>:403-405</code>, <code>:418-421</code>). A crash leaves the rows to the processor once the lease expires (<code>:20-23</code>). The sync path
-          writes no lease (<code>:108-111</code>). Integration-event rows are never leased at insert (<code>:226</code>).</li>
-          <li><strong>Anchors re-verified against current source:</strong> <code>OutboxProcessor.cs</code>: <code>PollingLoop.RunAsync</code> at
-          <code>:110</code>, <code>PollingLoop.DrainAllAsync</code> at <code>:155</code>, <code>ComputeRetryBackoffSeconds</code> at <code>:858-859</code>, the
-          per-row <code>CreateTenantScope</code> at <code>:498</code> with <code>AmbientOrigin.Restore</code> at <code>:505</code>, the cancellation
-          catch at <code>:524</code>, the failure re-lease at <code>:543-544</code>, the <code>MaxRetries</code> dead-letter check at
-          <code>:568</code>, the <code>Outbox</code> authentication type at <code>:79</code>; the broker publish pipeline field at <code>:105</code>
-          (built at <code>:868-870</code>, applied at <code>:685</code>); the eligible split at <code>:202-210</code> and the re-poll test
-          at <code>:242</code>; the ordering guard <code>FilterUnblocked</code> at <code>:424-434</code> (the correlated <code>!outbox.Any</code> at
-          <code>:431</code>, the <code>RetryCount</code> term <code>:433</code>, the <code>OccurredOn</code> term <code>:434</code>), chosen only for a batch
-          holding a keyed row (<code>:353-355</code>) and applied inside the claim&#39;s <code>ExecuteUpdateAsync</code>
-          (<code>:357-361</code>); <code>SelectOrderedCandidates</code> at <code>:387-403</code>; <code>HandleUnresolvableType</code> at <code>:828</code>.
-          <code>OutboxSettings.cs</code>: <code>BatchSize</code> <code>:17</code>, <code>MaxRetries</code> <code>:21</code>, <code>LeaseSeconds</code> <code>:84</code>,
-          <code>RetryBackoffBaseSeconds</code> <code>:101</code>. <code>PollingLoop.cs</code>: jitter <code>:193</code>, cap <code>:196</code>.</li>
+          releases the lease under that token (<code>DomainEventSaveChangesInterceptor.cs</code>; <code>MMCA.Common/.../Outbox/Processing/OutboxFinalizer.cs</code>), so the processor retries promptly.
+          The release is best effort: a failed release is logged and the rows wait out the full lease. A crash leaves the rows to the processor once the lease expires. The sync path
+          writes no lease. Integration-event rows are never leased at insert.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-21">Revision (2026-10-21)</h2>
           <p>Re-verified against current source. The dual-dispatch decision, the claim lease, the ordering
-          guard, the jittered retry curve (<code>MMCA.Common/.../Persistence/Polling/PollingLoop.cs:183-197</code>) and
+          guard, the jittered retry curve (<code>MMCA.Common/.../Persistence/Polling/PollingLoop.cs</code>) and
           the in-process insert lease are unchanged. What moved is how a claimed row&#39;s outcome and lease reach
-          the database (MMCA.Common v1.240.0, <code>MMCA.Common/CHANGELOG.md:236</code>, which restored the pre-1.233.0
+          the database (MMCA.Common v1.240.0, <code>MMCA.Common/CHANGELOG.md</code>, which restored the pre-1.233.0
           drain rate after the per-row renewal and stamp of the Revision (2026-10-07) cut it from about 1,800
           to about 50 messages per second on the load tier) and what a row carries (v1.247.0). This
           supersedes the Revision (2026-10-07) items 1 to 3 and corrects one bullet of the Revision
@@ -840,157 +800,101 @@
           sections stay as written.</p>
           <ol>
           <li><strong>Delivered rows are stamped in batches; failures are still written per row.</strong> After delivery
-          the cycle calls <code>RecordOutcomeAsync</code> (<code>MMCA.Common/.../Outbox/Processing/OutboxProcessor.cs:652</code>,
-          defined at <code>:690-704</code>). A failed row goes through <code>RecordFailureOutcomeAsync</code> (<code>:719-740</code>) to
-          <code>RecordFailureAsync</code> (<code>:959-978</code>) and <code>StampAsync</code> (<code>:993-1014</code>), the same id-and-token guarded
-          <code>ExecuteUpdateAsync</code> with no <code>LockedUntil</code> term (<code>:999-1000</code>). A delivered row only joins the
-          batch&#39;s buffer (<code>:702</code>). <code>FlushDeliveredAsync</code> (<code>:855-895</code>) stamps the buffer processed with one
-          guarded update per chunk of at most <code>MaxIdsPerStatement</code> (500, <code>:90</code>) ids, all sharing the flush
-          time as <code>ProcessedOn</code> (<code>:868-873</code>). The flush runs at the end of the batch (<code>:505</code>), before any
-          lease renewal (<code>:678</code>) and on every early exit (<code>:509-514</code>). A row the flush finds under another
-          token is logged as lost and detached rather than stamped (<code>:878-891</code>, <code>SyncDelivered</code> at
-          <code>:928-936</code>). There is still no batch save (<code>:241-244</code>). <code>WriteOutcomeAsync</code> and
+          the cycle calls <code>RecordOutcomeAsync</code> (<code>MMCA.Common/.../Outbox/Processing/OutboxProcessor.cs</code>, defined). A failed row goes through <code>RecordFailureOutcomeAsync</code> to
+          <code>RecordFailureAsync</code> and <code>StampAsync</code>, the same id-and-token guarded
+          <code>ExecuteUpdateAsync</code> with no <code>LockedUntil</code> term. A delivered row only joins the
+          batch&#39;s buffer. <code>FlushDeliveredAsync</code> stamps the buffer processed with one
+          guarded update per chunk of at most <code>MaxIdsPerStatement</code> (500) ids, all sharing the flush
+          time as <code>ProcessedOn</code>. The flush runs at the end of the batch, before any
+          lease renewal and on every early exit. A row the flush finds under another
+          token is logged as lost and detached rather than stamped (<code>SyncDelivered</code>). There is still no batch save. <code>WriteOutcomeAsync</code> and
           <code>RecordDeliveredAsync</code> no longer exist.</li>
           <li><strong>The lease is renewed for the rest of the batch once half of it is spent.</strong> <code>RenewLeaseIfDueAsync</code>
-          (<code>:669-683</code>, called before each row at <code>:542</code>) writes nothing while at least half of
-          <code>Outbox:LeaseSeconds</code> remains (<code>:675-676</code>). Once less remains it first flushes the buffered
-          stamps (<code>:678</code>), then <code>RenewRemainingLeasesAsync</code> (<code>:802-841</code>) extends <code>LockedUntil</code> for every row
-          not yet dispatched in one token-guarded statement per chunk (<code>:818-823</code>); rows that no longer
-          carry the token join the batch&#39;s lost set (<code>:830-837</code>), and a lost row is skipped, not dispatched
-          (<code>:542-545</code>). The cycle context still writes renewals and outcomes; delivery stays on the per-row
-          scope (<code>:552-556</code>).</li>
+          (called before each row) writes nothing while at least half of
+          <code>Outbox:LeaseSeconds</code> remains. Once less remains it first flushes the buffered
+          stamps, then <code>RenewRemainingLeasesAsync</code> extends <code>LockedUntil</code> for every row
+          not yet dispatched in one token-guarded statement per chunk; rows that no longer
+          carry the token join the batch&#39;s lost set, and a lost row is skipped, not dispatched. The cycle context still writes renewals and outcomes; delivery stays on the per-row
+          scope.</li>
           <li><strong>Shutdown flushes the delivered rows and writes a failed in-flight row.</strong> Delivered rows still
-          in the buffer are flushed by <code>FlushDeliveredOnExitAsync</code> (<code>:904-920</code>) under the 5-second
-          <code>ShutdownStampTimeout</code> (<code>:97</code>, budget at <code>:911</code>), from the <code>finally</code> at <code>:509-514</code>; a failure of
-          that flush is logged, never thrown (<code>:916-919</code>). A row that failed while shutdown was signalled,
-          or whose failure write was cancelled (<code>:725-737</code>), is written by <code>RecordFailureOnShutdownAsync</code>
-          (<code>:746-763</code>) under the same budget (<code>:752</code>), which then rethrows the cancellation (<code>:762</code>). After
-          each row&#39;s outcome the loop stops the batch if shutdown was signalled (<code>:656</code>). One case is still
-          not covered: when delivery itself throws <code>OperationCanceledException</code> under shutdown, the catch at
-          <code>:583-590</code> rethrows before any outcome is recorded, so that row is not stamped, although the rows
+          in the buffer are flushed by <code>FlushDeliveredOnExitAsync</code> under the 5-second
+          <code>ShutdownStampTimeout</code>, from the <code>finally</code>; a failure of
+          that flush is logged, never thrown. A row that failed while shutdown was signalled,
+          or whose failure write was cancelled, is written by <code>RecordFailureOnShutdownAsync</code> under the same budget, which then rethrows the cancellation. After
+          each row&#39;s outcome the loop stops the batch if shutdown was signalled. One case is still
+          not covered: when delivery itself throws <code>OperationCanceledException</code> under shutdown, the catch rethrows before any outcome is recorded, so that row is not stamped, although the rows
           delivered before it are still flushed.</li>
           <li><strong>A crash redelivers the rows delivered since the last flush.</strong> The cost of batching is recorded
           in code: those rows carry no <code>ProcessedOn</code> after a crash (or a failed exit flush), so they are
-          redelivered once their lease expires (<code>OutboxProcessor.cs:43-45</code>), up to one batch of
-          already-delivered rows (<code>MMCA.Common/CHANGELOG.md:236</code>). Delivery stays at-least-once; the
+          redelivered once their lease expires (<code>OutboxProcessor.cs</code>), up to one batch of
+          already-delivered rows (<code>MMCA.Common/CHANGELOG.md</code>). Delivery stays at-least-once; the
           consumer-side inbox (<a href="021-consumer-inbox-idempotency.html">ADR-021</a>) absorbs the duplicate on a
           broker transport. The Trade-offs above carry this, and that <code>ProcessedOn</code> is the flush time.</li>
           <li><strong>A row carries a fifth ambient-context column, <code>UserPermissions</code>.</strong> Beside <code>TenantId</code>,
           <code>UserId</code>, <code>UserRoles</code> and <code>CorrelationId</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs:95</code>,
-          <code>:102</code>, <code>:108</code>, <code>:122</code>), <code>UserPermissions</code> (<code>:115</code>) holds the raising user&#39;s permission claims as
-          a JSON array, unbounded and never truncated, null when the user held none (<code>:110-114</code>). It is
-          filled from the origin in <code>FromDomainEvent</code> (<code>:140</code>, assignments at <code>:153-157</code>), produced by
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs</code>), <code>UserPermissions</code> holds the raising user&#39;s permission claims as
+          a JSON array, unbounded and never truncated, null when the user held none. It is
+          filled from the origin in <code>FromDomainEvent</code>, produced by
           <code>AmbientOrigin.FlattenPermissions</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/AmbientOrigin.cs:110</code>) and restored
-          as <code>permission</code> claims before delivery (<code>OutboxProcessor.cs:563-570</code>, the column at <code>:567</code>), so a
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/AmbientOrigin.cs</code>) and restored
+          as <code>permission</code> claims before delivery (<code>OutboxProcessor.cs</code>), so a
           claim-only grant passes the authorization gate deferred exactly as inline. The <code>mfa</code> claim is
           still not carried. It is a second consumer migration (a new nullable column on <code>OutboxMessages</code>
-          and <code>InternalCommands</code>), released under <strong>Breaking</strong> in v1.247.0 (<code>MMCA.Common/CHANGELOG.md:49</code>).
+          and <code>InternalCommands</code>), released under <strong>Breaking</strong> in v1.247.0 (<code>MMCA.Common/CHANGELOG.md</code>).
           The row also carries the W3C <code>TraceId</code> and <code>SpanId</code> captured when the event was raised
-          (<code>OutboxMessage.cs:73</code>, <code>:76</code>), which the Revision (2026-09-11) did not list. For readers of that
-          revision: roles are flattened by <code>AmbientOrigin.FlattenRoles</code> (<code>AmbientOrigin.cs:60</code>), which keeps
-          only the whole roles that fit the 512-character <code>MaxRolesLength</code> (<code>:37-40</code>) rather than cutting at
+          (<code>OutboxMessage.cs</code>), which the Revision (2026-09-11) did not list. For readers of that
+          revision: roles are flattened by <code>AmbientOrigin.FlattenRoles</code> (<code>AmbientOrigin.cs</code>), which keeps
+          only the whole roles that fit the 512-character <code>MaxRolesLength</code> rather than cutting at
           the column width.</li>
           <li><strong><code>IOutboxAdministration</code> is registered whatever the outbox flag says.</strong> The Revision
           (2026-10-06) placed the registration inside the <code>IsOutboxEnabled</code> branch. That branch registers
           only the processor and the cleanup service
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:222-226</code>), with an
-          <code>else</code> that registers <code>OutboxDisabledNoticeService</code> (<code>:227-230</code>); the scoped
-          <code>IOutboxAdministration</code> registration follows the branch (<code>:234-235</code>), so a host with the outbox
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs</code>), with an
+          <code>else</code> that registers <code>OutboxDisabledNoticeService</code>; the scoped
+          <code>IOutboxAdministration</code> registration follows the branch, so a host with the outbox
           disabled can still list, replay and count its dead letters.</li>
-          <li><strong>Anchors re-verified against current source:</strong> <code>OutboxProcessor.cs</code>: <code>PollingLoop.RunAsync</code> at
-          <code>:121</code>, <code>PollingLoop.DrainAllAsync</code> at <code>:166</code>, the eligible split at <code>:215-221</code>, the re-poll test
-          at <code>:255</code> (reasoning <code>:248-252</code>), the per-row <code>CreateTenantScope</code> at <code>:556</code> with
-          <code>AmbientOrigin.Restore</code> at <code>:563-570</code>, the cancellation catch at <code>:583-590</code>, the failure re-lease
-          at <code>:602-603</code>, the <code>MaxRetries</code> dead-letter check at <code>:627</code>, the <code>Outbox</code> authentication type at
-          <code>:81</code>, <code>ComputeRetryBackoffSeconds</code> at <code>:1062-1063</code>, <code>HandleUnresolvableType</code> at <code>:1032</code>; the
-          broker publish pipeline field at <code>:116</code> (built at <code>:1072</code>, applied at <code>:781</code>); the ordering guard
-          <code>FilterUnblocked</code> at <code>:437-447</code> (the correlated <code>!outbox.Any</code> at <code>:444</code>, the <code>RetryCount</code> term
-          <code>:446</code>, the <code>OccurredOn</code> term <code>:447</code>), chosen only for a batch holding a keyed row (<code>:366-368</code>)
-          and applied inside the claim&#39;s <code>ExecuteUpdateAsync</code> (<code>:370-374</code>); <code>SelectOrderedCandidates</code> at
-          <code>:400-416</code>. <code>OutboxSettings.cs</code>: <code>BatchSize</code> <code>:17</code>, <code>MaxRetries</code> <code>:21</code>, <code>LeaseSeconds</code> <code>:85</code>,
-          <code>RetryBackoffBaseSeconds</code> <code>:102</code>, <code>DeadLetterRetentionDays</code> <code>:111</code>. <code>PollingLoop.cs</code>: jitter
-          <code>:193</code>, cap <code>:196</code>. <code>AmbientOrigin.cs</code>: <code>Restore</code> at <code>:254</code>.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-26">Revision (2026-10-26)</h2>
           <p>Re-verified against current source. The dual-dispatch decision, the claim lease, the batched
           delivered stamps, the ordering guard and the jittered retry curve
-          (<code>MMCA.Common/.../Persistence/Polling/PollingLoop.cs:183-197</code>) are unchanged. What moved is when a
+          (<code>MMCA.Common/.../Persistence/Polling/PollingLoop.cs</code>) are unchanged. What moved is when a
           dead letter is purged and how a local event with no outbox row behind it is dispatched (MMCA.Common
-          v1.261.0, <code>MMCA.Common/CHANGELOG.md:20</code> and <code>:11</code>). This supersedes the <code>OccurredOn</code> cutoff recorded
+          v1.261.0, <code>MMCA.Common/CHANGELOG.md</code>). This supersedes the <code>OccurredOn</code> cutoff recorded
           in the Revision (2026-08-26) item 2. The current-state Trade-offs above are corrected; the earlier
           Revision sections stay as written.</p>
           <ol>
           <li><strong>The dead-letter window runs from the last failed attempt.</strong> The sweep deletes a dead letter
           once <code>LockedUntil</code>, falling back to <code>OccurredOn</code> when it is null, is older than the cutoff
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxCleanupService.cs:160-163</code>,
-          window at <code>:154-158</code>, rationale at <code>:138-146</code>; contract at
-          <code>MMCA.Common/.../Outbox/Administration/OutboxSettings.cs:105-111</code>). The processor stamps
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxCleanupService.cs</code>, window, rationale; contract at
+          <code>MMCA.Common/.../Outbox/Administration/OutboxSettings.cs</code>). The processor stamps
           <code>LockedUntil</code> on every failed attempt, the exhausting one included
-          (<code>MMCA.Common/.../Outbox/Processing/OutboxProcessor.cs:604-605</code>), and a replay clears it until the
-          next failure stamps it again (<code>OutboxCleanupService.cs:139-142</code>). A dead letter still never gets
+          (<code>MMCA.Common/.../Outbox/Processing/OutboxProcessor.cs</code>), and a replay clears it until the
+          next failure stamps it again (<code>OutboxCleanupService.cs</code>). A dead letter still never gets
           a <code>ProcessedOn</code>, but the cutoff no longer keys on <code>OccurredOn</code> alone: a replayed row, or one
           delayed long before it failed, keeps its full window instead of being purged by the next sweep.</li>
           <li><strong>The terminal unresolvable-type path stamps <code>LockedUntil</code> instead of clearing it.</strong> The second
           unresolvable attempt sets <code>RetryCount</code> to <code>MaxRetries</code> and <code>LockedUntil</code> to now
-          (<code>OutboxProcessor.cs:1049-1053</code>, reasoning at <code>:1051-1052</code>), so the row leaves the poll through
+          (<code>OutboxProcessor.cs</code>, reasoning), so the row leaves the poll through
           the <code>RetryCount</code> filter and its retention window starts when it was dead-lettered. The first
-          unresolvable attempt is still transient and re-leased for the backoff (<code>:1040-1047</code>).</li>
-          <li><strong>A local event no outbox row backs is dispatched on its own.</strong> With the outbox off or on a
-          non-relational engine, a save captures local events with no row behind them, and
-          <code>DomainEventSaveChangesInterceptor</code> dispatches them through <code>DispatchUnbackedAsync</code>
-          (<code>MMCA.Common/.../Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:418-431</code>, chosen
-          when the save holds no local outbox row at <code>:377-378</code>) one event at a time: a throwing handler
-          is logged at Error, naming the event type, and the next event still dispatches (<code>:426-429</code>,
-          message at <code>:470</code>). Nothing retries such an event, and the isolation is per event, not per
-          handler (<code>:409-417</code>). That outbox-off mode is owned by
-          <a href="100-outbox-opt-in-resolved-from-messaging-mode.html">ADR-100</a>; with the outbox on, the dispatch
-          path described above is unchanged.</li>
-          <li><strong>Anchors re-verified against current source:</strong> <code>OutboxProcessor.cs</code>: no batch save <code>:243-246</code>,
-          <code>RecordFailureOutcomeAsync</code> <code>:721-742</code>, <code>StampAsync</code> <code>:995-1016</code> (guard <code>:1001-1002</code>), buffer
-          add <code>:704</code>, <code>FlushDeliveredAsync</code> <code>:857-897</code> (update <code>:872-875</code>, <code>ProcessedOn</code> <code>:870</code>),
-          end-of-batch flush <code>:507</code>, early-exit <code>finally</code> <code>:511-517</code>, <code>RenewLeaseIfDueAsync</code> <code>:671-685</code>
-          (threshold <code>:678</code>, pre-renewal flush <code>:680</code>), <code>RenewRemainingLeasesAsync</code> <code>:804-843</code>, lost-row
-          skip <code>:544-548</code>, failure re-lease <code>:604-605</code>, <code>ComputeRetryBackoffSeconds</code> <code>:1067-1068</code>, re-poll
-          test <code>:257</code> (reasoning <code>:250-254</code>), <code>FlushDeliveredOnExitAsync</code> <code>:906-922</code>,
-          <code>ShutdownStampTimeout</code> <code>:99</code> (budget <code>:913</code>), <code>RecordFailureOnShutdownAsync</code> <code>:748-765</code> (rethrow
-          <code>:764</code>), cancellation catch <code>:585-592</code>, dispatch lag <code>:950-952</code>; <code>MaxIdsPerStatement</code> <code>:90</code>, the
-          eligible split <code>:215-221</code> and the crash-redelivery note <code>:43-45</code> are unchanged.
-          <code>OutboxSettings.cs</code>: <code>LeaseSeconds</code> <code>:86</code> (summary <code>:76-86</code>), <code>RetryBackoffBaseSeconds</code> <code>:103</code>,
-          <code>DeadLetterRetentionDays</code> <code>:114</code>; <code>BatchSize</code> <code>:17</code> and <code>MaxRetries</code> <code>:21</code> unchanged.
-          <code>DomainEventSaveChangesInterceptor.cs</code>: async-path lease <code>:98-100</code>, <code>ApplyLocalLease</code> <code>:307-314</code>,
-          <code>NewLocalLease</code> <code>:317-318</code>, failed-dispatch catch <code>:390-401</code> (release call <code>:397</code>),
-          <code>ReleaseLocalLeaseAsync</code> <code>:439-453</code> (best-effort catch <code>:449-452</code>), sync path without a lease
-          <code>:110-113</code>; <code>:20-23</code> unchanged. <code>OutboxFinalizer.cs:67</code> unchanged.</li>
+          unresolvable attempt is still transient and re-leased for the backoff.</li>
+          <li><strong>A local event no outbox row backs is dispatched on its own.</strong> With the outbox off or on a non-relational
+          engine, a save captures local events with no row behind them, and <code>DomainEventSaveChangesInterceptor</code>
+          dispatches them through <code>DispatchUnbackedAsync</code>
+          (<code>MMCA.Common/.../Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs</code>, chosen when the save
+          holds no local outbox row) one event at a time: a throwing handler is logged at Error, naming the event
+          type, and the next event still dispatches. Nothing retries such an event, and the isolation is per event,
+          not per handler. That outbox-off mode is owned by
+          <a href="100-outbox-opt-in-resolved-from-messaging-mode.html">ADR-100</a>; with the outbox on, the dispatch path
+          described above is unchanged.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-28">Revision (2026-10-28)</h2>
-          <p>Re-verified against current source. No content change: the dual-dispatch decision, the claim lease,
-          the batched delivered stamps, the ordering guard, the jittered retry curve and every behavior
-          recorded above still hold, and the outbox-flag branch still registers <code>IOutboxAdministration</code>
-          whatever the flag says. What moved is line numbers cited by the Status and by earlier Revision
-          sections, which stay as written; for readers following them, the load-bearing locations now are:</p>
+          <p>Re-verified against current source. No content change: the dual-dispatch decision, the claim lease, the
+          batched delivered stamps, the ordering guard, the jittered retry curve and every behavior recorded above still
+          hold, and the outbox-flag branch still registers <code>IOutboxAdministration</code> whatever the flag says.</p>
           <ol>
-          <li><strong>Anchors re-verified against current source:</strong> <code>DependencyInjection.cs</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs</code>): the
-          <code>IsOutboxEnabled</code> branch at <code>:237-241</code> (<code>OutboxProcessor</code> and <code>OutboxCleanupService</code> at
-          <code>:239-240</code>), the <code>else</code> registering <code>OutboxDisabledNoticeService</code> at <code>:242-245</code> (<code>:244</code>), and the
-          scoped <code>IOutboxAdministration</code> registration after the branch at <code>:249-250</code> (the Revision
-          (2026-10-21) item 6 cites <code>:222-226</code>, <code>:227-230</code> and <code>:234-235</code>; the Revisions (2026-08-26),
-          (2026-10-01) and (2026-10-06) cite <code>:202-203</code>, <code>:219-220</code> and <code>:229</code>).
-          <code>MessageBusSettings.cs</code> (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs</code>):
-          <code>PreserveDefaultEndpointNames</code> at <code>:90</code>, summary at <code>:82-89</code> (the Status and the Revision
-          (2026-10-01) item 5 cite <code>:75-83</code>); <code>EndpointPrefix</code> at <code>:80</code> (cited <code>:66</code> and <code>:73</code>);
-          <code>EnableInbox</code> at <code>:139</code> (cited <code>:117</code> under <code>Settings/</code> and <code>:133</code>).
-          <code>DependencyInjection.Messaging.cs</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs</code>): the
-          <code>PreserveDefaultEndpointNames</code> opt-out skip at <code>:98-106</code> (cited <code>:75-86</code>), the endpoint prefix
-          resolved at <code>:100-102</code> (cited <code>:80-82</code> and <code>:81-83</code>). <code>MMCA.Common/CHANGELOG.md</code> is prepend-only,
-          so its line cites drift with every release; the entries now sit at: v1.240.0 (section <code>:490</code>) the
-          restored drain rate at <code>:494</code> (cited <code>:236</code>); v1.247.0 (section <code>:303</code>) the <strong>Breaking</strong>
-          <code>UserPermissions</code> entry at <code>:307</code> (cited <code>:49</code>); v1.261.0 (section <code>:50</code>) the per-event dispatch
-          of unbacked local events at <code>:54</code> (cited <code>:11</code>) and the dead-letter window from the last failed
-          attempt at <code>:63</code> (cited <code>:20</code>).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-11-18">Revision (2026-11-18)</h2>
           <p>The processing delay no longer holds every row back by default, and a not-yet-ready row is no
@@ -998,10 +902,8 @@
           batched delivered stamps and the retry curve are unchanged. The Decision item 3 and the Rationale
           bullets above are corrected; the earlier Revision sections stay as written.</p>
           <ol>
-          <li><strong><code>Outbox:ProcessingDelaySeconds</code> defaults to 0</strong> (was 5;
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxSettings.cs:45</code>,
-          contract at <code>:33-43</code>). The post-save signal already woke the processor at once
-          (<code>MMCA.Common/.../Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:387</code>), but every
+          <li><strong><code>Outbox:ProcessingDelaySeconds</code> defaults to 0</strong> (was 5; <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxSettings.cs</code>, contract). The post-save signal already woke the processor at once
+          (<code>MMCA.Common/.../Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs</code>), but every
           row stayed ineligible for the delay, so each integration event left about 5 s after its write. An
           ADC E2E run measured it end to end (deploy run 44396164152): a speaker link committed at
           21:06:50.364 was picked up at 21:06:56.291 and consumed by Identity 16 ms later, and a room
@@ -1012,17 +914,17 @@
           async-path local rows are inserted under the <code>Outbox:LeaseSeconds</code> lease, sync-path rows never
           dispatch in-process, and handlers are idempotent. The one behavior that moves is the first
           processor retry of a failed in-process local dispatch: the release signals the processor
-          (<code>DomainEventSaveChangesInterceptor.cs:401</code>), so with no delay that retry runs at once instead of
+          (<code>DomainEventSaveChangesInterceptor.cs</code>), so with no delay that retry runs at once instead of
           5 s later; later failures still follow the jittered retry curve. A host that wants the pause back
           sets <code>Outbox__ProcessingDelaySeconds=5</code>. The sample AppHost tier already ran with 0
-          (<code>MMCA.Common/Tests/Hosting/MMCA.Common.Testing.Aspire.AppHostTests.SampleAppHost/Program.cs:50</code>).</li>
+          (<code>MMCA.Common/Tests/Hosting/MMCA.Common.Testing.Aspire.AppHostTests.SampleAppHost/Program.cs</code>).</li>
           <li><strong>A not-yet-ready row is waited for exactly.</strong> <code>PollingLoop.ComputeWaitTime</code>
-          (<code>MMCA.Common/.../Persistence/Polling/PollingLoop.cs:117</code>) floored every wait at one second, so a
+          (<code>MMCA.Common/.../Persistence/Polling/PollingLoop.cs</code>) floored every wait at one second, so a
           wake landing a few milliseconds before a row&#39;s eligibility (another row&#39;s signal, or a timer that
           fires at the exact instant against the strict <code>&lt; cutoff</code> comparison) cost a full extra second; the
           run above showed it on three of five sampled dispatches. A row that is not due yet is now waited
-          for until it is due plus <code>ReadinessMargin</code> (50 ms, <code>:29</code>; the branch at <code>:129-131</code>). A row that is
-          already due but left for a later cycle keeps the one-second <code>MinimumWait</code> (<code>:21</code>), so a busy lane
+          for until it is due plus <code>ReadinessMargin</code> (50 ms; the branch). A row that is
+          already due but left for a later cycle keeps the one-second <code>MinimumWait</code>, so a busy lane
           or a row that became due mid-cycle still cannot hot-loop the processor. The internal-command
           processor (ADR-114) shares the loop and gets the same exact wait.</li>
           <li><strong>Unchanged:</strong> <code>Outbox:PollingIntervalSeconds</code> (default 2, ADC production 300) still only paces
@@ -1032,56 +934,30 @@
           <h2 id="revision-2026-11-23">Revision (2026-11-23)</h2>
           <p>Re-verified against current source. The dual-dispatch decision, the claim lease, the batched
           delivered stamps, the ordering guard and the jittered retry curve are unchanged. What moved is how a
-          publish the open broker circuit rejects is charged (MMCA.Common v1.282.0, <code>MMCA.Common/CHANGELOG.md:691</code>,
-          section <code>:671</code>). This supersedes the open-circuit half of the Revision (2026-10-01) item 6. The
+          publish the open broker circuit rejects is charged (MMCA.Common v1.282.0, <code>MMCA.Common/CHANGELOG.md</code>, section). This supersedes the open-circuit half of the Revision (2026-10-01) item 6. The
           Decision item 3 and the Trade-offs above are corrected; the earlier Revision sections stay as
           written.</p>
           <ol>
           <li><strong>An open-circuit rejection consumes no retry.</strong> <code>ApplyDeliveryFailure</code> treats a
           <code>BrokenCircuitException</code> as a rejection, not a delivery attempt, and leaves <code>RetryCount</code> alone
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:641-645</code>,
-          reasoning at <code>:636-640</code>); it returns before the exhaustion check (<code>:678</code>, check at <code>:681</code>), so a
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs</code>); it returns before the exhaustion check, so a
           rejection cannot dead-letter the row. The row is re-leased for
-          <code>PollingLoop.ComputeCircuitOpenBackoffSeconds</code> instead of the retry backoff (<code>:658-661</code>;
-          <code>MMCA.Common/.../Persistence/Polling/PollingLoop.cs:219-220</code>): the break times a jitter factor in
+          <code>PollingLoop.ComputeCircuitOpenBackoffSeconds</code> instead of the retry backoff (<code>MMCA.Common/.../Persistence/Polling/PollingLoop.cs</code>): the break times a jitter factor in
           <code>[1, 1.25]</code>, capped at <code>Outbox:LeaseSeconds</code>, so 15s to 18.75s at the shipped 15s break
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Resilience/BrokerResilienceDefaults.cs:57</code>). Each
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Resilience/BrokerResilienceDefaults.cs</code>). Each
           rejection is counted on <code>broker.circuit.open.count</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerMetrics.cs:42-45</code>, recorded
-          at <code>OutboxProcessor.cs:669-671</code>) and logged at most once per batch (latch at <code>:541</code>, log at
-          <code>:673-676</code>).</li>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerMetrics.cs</code>, recorded
+          at <code>OutboxProcessor.cs</code>) and logged at most once per batch.</li>
           <li><strong>What still spends a retry.</strong> Real publish failures before the circuit opens, and every failed
-          half-open probe, still increment <code>RetryCount</code> (<code>OutboxProcessor.cs:639-640</code>;
-          <code>BrokerResilienceDefaults.cs:51-55</code>). A long broker outage can therefore still dead-letter the
+          half-open probe, still increment <code>RetryCount</code> (<code>OutboxProcessor.cs</code>; <code>BrokerResilienceDefaults.cs</code>). A long broker outage can therefore still dead-letter the
           rows that keep being probed, but it no longer walks every pending row through its retry budget.
           The circuit opens at a failure ratio of 0.5 over at least 10 publishes within 30 seconds
-          (<code>BrokerResilienceDefaults.cs:33</code>, <code>:41</code>, <code>:48</code>).</li>
-          <li><strong>The breaker wraps only the <code>IMessageBus</code> publish</strong> (field at <code>OutboxProcessor.cs:121</code>, summary
-          at <code>:106-120</code>, applied at <code>:821-825</code>). With broker messaging that is the broker hop; on a
+          (<code>BrokerResilienceDefaults.cs</code>).</li>
+          <li><strong>The breaker wraps only the <code>IMessageBus</code> publish</strong> (field at <code>OutboxProcessor.cs</code>, summary, applied). With broker messaging that is the broker hop; on a
           monolith the default <code>InProcessMessageBus</code> runs the integration-event handlers inside the same
-          breaker, so failing in-process handlers can open it too (<code>:107-110</code>, <code>:816-820</code>). The pure
+          breaker, so failing in-process handlers can open it too. The pure
           domain-event branch and the database calls are not wrapped.</li>
-          <li><strong>Anchors re-verified against current source:</strong> <code>OutboxProcessor.cs</code>: no batch save <code>:246-249</code>,
-          <code>RecordFailureOutcomeAsync</code> <code>:757-778</code>, <code>StampAsync</code> <code>:1035-1056</code> (guard <code>:1041-1042</code>), buffer
-          add <code>:740</code>, <code>FlushDeliveredAsync</code> <code>:895-935</code> (update <code>:910-913</code>, <code>ProcessedOn</code> <code>:908</code>),
-          <code>MaxIdsPerStatement</code> <code>:93</code>, end-of-batch flush <code>:510</code>, early-exit <code>finally</code> <code>:514-520</code>,
-          <code>RenewLeaseIfDueAsync</code> <code>:707-721</code> (threshold <code>:714</code>, pre-renewal flush <code>:716</code>),
-          <code>RenewRemainingLeasesAsync</code> <code>:842-881</code>, lost-row skip <code>:547-551</code>, failure re-lease <code>:658-661</code>,
-          <code>ComputeRetryBackoffSeconds</code> <code>:1107-1108</code>, re-poll test <code>:260</code> (reasoning <code>:253-257</code>), poll
-          filter <code>:316</code>, eligible split <code>:218-226</code>, crash-redelivery note <code>:46-48</code>,
-          <code>FlushDeliveredOnExitAsync</code> <code>:944-962</code> (budget <code>:951</code>), <code>ShutdownStampTimeout</code> <code>:102</code>,
-          <code>RecordFailureOnShutdownAsync</code> <code>:784-803</code> (rethrow <code>:802</code>), cancellation catch <code>:588-595</code>,
-          dispatch lag <code>:990-992</code>. <code>PollingLoop.cs</code>: <code>ComputeRetryBackoffSeconds</code> <code>:197-208</code> (summary
-          <code>:187-196</code>, jitter <code>:206</code>, cap <code>:208</code>). <code>OutboxSettings.cs</code>: <code>LeaseSeconds</code> <code>:90</code> (summary
-          <code>:80-88</code>), <code>RetryBackoffBaseSeconds</code> <code>:107</code>, <code>DeadLetterRetentionDays</code> <code>:118</code>; <code>BatchSize</code> <code>:17</code>
-          and <code>MaxRetries</code> <code>:21</code> unchanged. <code>OutboxCleanupService.cs</code>: <code>SweepDeadLettersAsync</code> <code>:155</code>,
-          window <code>:160-164</code>, cutoff <code>:172-173</code>, rationale <code>:139-153</code>.
-          <code>DomainEventSaveChangesInterceptor.cs</code>: <code>ApplyLocalLease</code> <code>:306-313</code> (called at <code>:282</code>),
-          <code>NewLocalLease</code> <code>:316-317</code>, failed-dispatch catch <code>:390-402</code> (release call <code>:398</code>, signal
-          <code>:401</code>), <code>ReleaseLocalLeaseAsync</code> <code>:442-458</code> (best-effort catch <code>:452-457</code>),
-          <code>DispatchUnbackedAsync</code> <code>:419-434</code> (catch <code>:428-432</code>, message <code>:475</code>, isolation <code>:410-418</code>),
-          chosen by the condition at <code>:376</code> with the call at <code>:377</code>; <code>:98-100</code>, <code>:110-113</code>, <code>:20-23</code>,
-          <code>:387</code> and <code>OutboxFinalizer.cs:67</code> unchanged.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="amendment-2026-11-23">Amendment (2026-11-23)</h2>
           <ol>
@@ -1101,52 +977,48 @@
           (<a href="021-consumer-inbox-idempotency.html">ADR-021</a>) makes the duplicates harmless.</li>
           </ol>
           <h2 id="revision-2026-11-30">Revision (2026-11-30)</h2>
-          <p>MMCA.Common v1.324.0 (<code>MMCA.Common/CHANGELOG.md:13</code>, <code>:15</code>, <code>:45</code>, <code>:50</code>). The dual-dispatch decision,
+          <p>MMCA.Common v1.324.0 (<code>MMCA.Common/CHANGELOG.md</code>). The dual-dispatch decision,
           the lease claim, the backoff and the per-key ordering are unchanged. Three behaviors changed.</p>
           <ol>
           <li><strong>A dead letter is an explicit state, not a comparison.</strong> <code>OutboxMessage</code> gains <code>DeadLetteredOn</code>
           and <code>DeadLetterReason</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs:92</code>, <code>:100</code>;
-          mapped at <code>.../Persistence/DbContexts/ApplicationDbContext.cs:700-701</code>, the reason non-Unicode and 256
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs</code>; mapped at <code>.../Persistence/DbContexts/ApplicationDbContext.cs</code>, the reason non-Unicode and 256
           long). The processor stamps both when it abandons a row, with the reason <code>retries_exhausted</code> or
-          <code>type_unresolvable</code> (<code>.../Outbox/Processing/OutboxProcessor.cs:99</code>, <code>:105</code>; <code>DeadLetter</code> at
-          <code>:1130-1135</code>, called at <code>:699</code> and <code>:1112</code>), and clears the lease, since a dead letter leaves the
+          <code>type_unresolvable</code> (<code>.../Outbox/Processing/OutboxProcessor.cs</code>; <code>DeadLetter</code>, called), and clears the lease, since a dead letter leaves the
           poll by its own state. Before this release a row was dead only because <code>RetryCount &gt;= Outbox:MaxRetries</code>, so raising <code>MaxRetries</code> revived old dead letters and lowering it abandoned
-          pending rows; now the claim (<code>FilterClaimable</code>, <code>:443-446</code>), the per-key ordering guard
-          (<code>FilterUnblocked</code>, <code>:459-464</code>), the pending count (<code>:300-305</code>), <code>IOutboxAdministration</code>&#39;s
+          pending rows; now the claim (<code>FilterClaimable</code>), the per-key ordering guard
+          (<code>FilterUnblocked</code>), the pending count, <code>IOutboxAdministration</code>&#39;s
           dead-letter listing, replay and pending count
-          (<code>.../Outbox/Administration/OutboxAdministration.cs:109</code>, <code>:158</code>, <code>:296</code>) and the dead-letter
-          retention sweep (<code>.../Outbox/Administration/OutboxCleanupService.cs:169-172</code>) all key on
-          <code>DeadLetteredOn</code>. A replay clears both columns (<code>OutboxAdministration.cs:172-173</code>), the retention
+          (<code>.../Outbox/Administration/OutboxAdministration.cs</code>) and the dead-letter
+          retention sweep (<code>.../Outbox/Administration/OutboxCleanupService.cs</code>) all key on
+          <code>DeadLetteredOn</code>. A replay clears both columns (<code>OutboxAdministration.cs</code>), the retention
           window runs from <code>DeadLetteredOn</code>, and <code>OutboxDeadLetter</code> carries both
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IOutboxAdministration.cs:109</code>).
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IOutboxAdministration.cs</code>).
           <code>IX_OutboxMessages_Pending</code> and <code>IX_OutboxMessages_Ordering</code> include <code>DeadLetteredOn</code> in place of
-          <code>RetryCount</code> (<code>ApplicationDbContext.cs:728-732</code>, <code>:748-751</code>). Each relational source needs a
+          <code>RetryCount</code> (<code>ApplicationDbContext.cs</code>). Each relational source needs a
           migration with a backfill that stamps the rows already past the old threshold
           (<code>MMCA.Common/UPGRADING.md</code>, [1.324.0] section, which gives the SQL Server and PostgreSQL
           statements). The internal-command processors drop their leftover <code>Attempts &lt; MaxAttempts</code> claim
           term, because an internal command was already stamped <code>DeadLetteredOn</code> when abandoned; no schema
-          change there (<code>MMCA.Common/CHANGELOG.md:45</code>).</li>
+          change there (<code>MMCA.Common/CHANGELOG.md</code>).</li>
           <li><strong>The in-process path finalizes each event on its own.</strong> <code>DomainEventSaveChangesInterceptor</code>
           dispatches each outbox-backed local event separately and sorts it into delivered or undelivered
-          (<code>.../Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:439-475</code>), marks the delivered
-          rows processed (<code>:388</code>) and releases the lease on the rest, then signals the processor (<code>:390-397</code>).
+          (<code>.../Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs</code>), marks the delivered
+          rows processed and releases the lease on the rest, then signals the processor.
           Before this release one failing handler left the whole save&#39;s rows unprocessed, so the processor&#39;s
           retry re-ran the handlers that had already succeeded. An event with an <code>OrderingKey</code> that follows a
-          failure under the same key is held back with it (<code>:453-457</code>, <code>:469-470</code>), so per-key order
+          failure under the same key is held back with it, so per-key order
           survives; events under other keys proceed.</li>
           <li><strong>A payload cycle throws at save.</strong> The outbox payload serializer and the broker wire serializer use
-          the System.Text.Json defaults instead of <code>ReferenceHandler.IgnoreCycles</code> (<code>OutboxMessage.cs:17-27</code>;
-          <code>.../Messaging/BrokerWire.cs:26-33</code>), so an event whose payload has a reference cycle fails the save
+          the System.Text.Json defaults instead of <code>ReferenceHandler.IgnoreCycles</code> (<code>OutboxMessage.cs</code>; <code>.../Messaging/BrokerWire.cs</code>), so an event whose payload has a reference cycle fails the save
           that raised it with a <code>JsonException</code>, where it used to be written with the back-reference silently
           nulled. Rows written under the old options still read back. The usual cause, an entity on the wire,
           is caught at build time by <code>EventConventionTestsBase.IntegrationEvents_ShouldNotHold_Entities</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Contracts/EventConventionTestsBase.cs:25</code>,
-          rule at <code>.../Rules/Contracts/ArchitectureRules.Events.cs:59</code>). The internal-command payload serializer
-          keeps <code>IgnoreCycles</code> (<code>.../Persistence/InternalCommands/InternalCommandMessage.cs:23-25</code>); it was out
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Contracts/EventConventionTestsBase.cs</code>, rule at <code>.../Rules/Contracts/ArchitectureRules.Events.cs</code>). The internal-command payload serializer
+          keeps <code>IgnoreCycles</code> (<code>.../Persistence/InternalCommands/InternalCommandMessage.cs</code>); it was out
           of this release&#39;s scope.</li>
           <li><code>OutboxOrigin</code> takes <code>UserPermissions</code> as a positional parameter after <code>UserRoles</code>
-          (<code>.../Persistence/Outbox/OutboxOrigin.cs:31-36</code>) instead of an init-only property; the row columns
+          (<code>.../Persistence/Outbox/OutboxOrigin.cs</code>) instead of an init-only property; the row columns
           are unchanged.</li>
           <li>Marked in place: the two Trade-offs sentences on the dead-letter retention cutoff and on the
           <code>RetryCount &gt;= MaxRetries</code> poll filter. The dated Revisions keep their wording.</li>
@@ -1158,28 +1030,26 @@
           <ol>
           <li><strong>A local event gets a row only when this host handles it.</strong> The capture loop writes a row only for
           events that pass <code>NeedsOutboxRow</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:276</code>,
-          predicate at <code>:317-320</code>, its reasoning at <code>:309-316</code>). A local (non-<code>IIntegrationEvent</code>) event passes
-          only when the host registers an <code>IDomainEventHandler&lt;T&gt;</code> for its exact type (<code>:320</code>). A skipped event
-          never reaches the list of events dispatched in-process (<code>:287</code>), so it gets neither a row nor a
-          dispatch (class remarks <code>:24-26</code>). Both save paths run the same capture,
-          <code>CaptureEventsAndPersistToOutbox</code> (<code>:233</code>): the async <code>SavingChangesAsync</code> (<code>:96</code>, call at <code>:103</code>)
-          and the sync <code>SavingChanges</code> (<code>:109</code>, call at <code>:116</code>). Before this release every captured local
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs</code>). A local (non-<code>IIntegrationEvent</code>) event passes
+          only when the host registers an <code>IDomainEventHandler&lt;T&gt;</code> for its exact type. A skipped event
+          never reaches the list of events dispatched in-process, so it gets neither a row nor a
+          dispatch (class remarks). Both save paths run the same capture,
+          <code>CaptureEventsAndPersistToOutbox</code>: the async <code>SavingChangesAsync</code>
+          and the sync <code>SavingChanges</code>. Before this release every captured local
           event wrote a row, and a handler-less one was inserted, dispatched to nothing and marked processed.</li>
           <li><strong>Presence is answered by the dispatcher, per host container.</strong>
           <code>DomainEventDispatcher.HasDomainEventHandlers(Type)</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Services/Events/DomainEventDispatcher.cs:98-106</code>)
-          asks the container&#39;s <code>IServiceProviderIsService</code> (resolved on first use, <code>:39-40</code>) whether
-          <code>IDomainEventHandler&lt;T&gt;</code> is registered for exactly that type, the same exact-type rule dispatch
-          resolves handlers by (<code>:85-88</code>). Handlers from every module loaded into the container count. The
-          answer is cached per type per dispatcher instance, not statically, because two containers (two
-          hosts, or two test fixtures) can register different handler sets (<code>:42-45</code>, lookup at <code>:102-105</code>).</li>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Services/Events/DomainEventDispatcher.cs</code>) asks the
+          container&#39;s <code>IServiceProviderIsService</code> (resolved on first use) whether <code>IDomainEventHandler&lt;T&gt;</code> is
+          registered for exactly that type, the same exact-type rule dispatch resolves handlers by. Handlers from
+          every module loaded into the container count. The answer is cached per type per dispatcher instance, not
+          statically, because two containers (two hosts, or two test fixtures) can register different handler sets.</li>
           <li><strong>The check is conservative.</strong> A container that cannot answer registration questions reports a
-          handler as present (<code>:104</code>), and an open generic handler registration counts as present even where
-          its constraints would reject the type (remarks <code>:90-95</code>). A host that replaces
+          handler as present, and an open generic handler registration counts as present even where
+          its constraints would reject the type. A host that replaces
           <code>IDomainEventDispatcher</code> with anything other than <code>DomainEventDispatcher</code> keeps every local row,
-          since that dispatcher may route by its own rule (<code>DomainEventSaveChangesInterceptor.cs:319</code>).</li>
-          <li><strong>Integration events always keep their row</strong> (<code>DomainEventSaveChangesInterceptor.cs:318</code>): their
+          since that dispatcher may route by its own rule (<code>DomainEventSaveChangesInterceptor.cs</code>).</li>
+          <li><strong>Integration events always keep their row</strong> (<code>DomainEventSaveChangesInterceptor.cs</code>): their
           handlers live wherever the transport delivers them, so the publishing host cannot answer for them.</li>
           <li><strong>An ephemeral event with a handler still writes a row.</strong> A local event raised only to drive a
           post-commit push, but handled in the host, passes the check and costs one row; no ephemeral-event
@@ -1189,22 +1059,20 @@
           <p>This supersedes the allowlist description in item 1 of the Revision (2026-10-01).</p>
           <ol>
           <li><strong>The framework exclusions are fixed and narrow.</strong> <code>DomainEventHandlerSaveTestsBase</code> unions
-          <code>FrameworkWalkExclusions</code> (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Cqrs/DomainEventHandlerSaveTestsBase.cs:37-42</code>) with the repo&#39;s
-          <code>AllowedSavingTypes</code> (<code>:51</code>) when it runs the rule (<code>:60-65</code>). The exclusions are the framework&#39;s
+          <code>FrameworkWalkExclusions</code> (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Cqrs/DomainEventHandlerSaveTestsBase.cs</code>) with the repo&#39;s
+          <code>AllowedSavingTypes</code> when it runs the rule. The exclusions are the framework&#39;s
           by-design writes: <code>BrokerEventBus</code> and <code>InProcessEventBus</code>, whose outbox write is the
           integration-event publish, and <code>ProcessDomainEventHandlerBase</code>, which runs each step in its own
-          scope and transaction while its subclasses&#39; step overrides are still walked as handlers (reason at
-          <code>:26-36</code>). Every other <code>MMCA.Common</code> type is walked, so a handler reaching
+          scope and transaction while its subclasses&#39; step overrides are still walked as handlers. Every other <code>MMCA.Common</code> type is walked, so a handler reaching
           <code>IInternalCommandScheduler</code>, the audit-trail writer or <code>EfInboxStore</code> is reported like any other
           save. <code>AllowedSavingTypes</code> is empty by default, and a consumer never restates a <code>MMCA.Common</code> entry
           (<code>MMCA.Common/UPGRADING.md</code>, 1.335.0, step 4).</li>
           <li><strong>Adoption.</strong> MMCA.ADC keeps its one accepted trade-off, the gamification <code>PointsAwarder</code>
-          (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Cqrs/DomainEventHandlerSaveTests.cs:16</code>,
-          <code>:26</code>). MMCA.Store keeps its three own-scope follow-up writes and records six more handlers that open
+          (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Cqrs/DomainEventHandlerSaveTests.cs</code>). MMCA.Store keeps its three own-scope follow-up writes and records six more handlers that open
           their own scope only to schedule an internal command, one <code>InternalCommands</code> row per save with no
-          cascade (<code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Cqrs/DomainEventHandlerSaveTests.cs:64-88</code>).
+          cascade (<code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Cqrs/DomainEventHandlerSaveTests.cs</code>).
           MMCA.Helpdesk subclasses the base with no entries of its own
-          (<code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Cqrs/DomainEventHandlerSaveTests.cs:16-19</code>).</li>
+          (<code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Cqrs/DomainEventHandlerSaveTests.cs</code>).</li>
           </ol>
           <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
           <p>Re-verified against current source. The dual-dispatch decision, every default (<code>BatchSize</code> 50,
@@ -1213,53 +1081,37 @@
           where the in-process loop lives, plus two statements of an earlier revision.</p>
           <ol>
           <li><strong>The in-process loop and the lease release live in one shared helper.</strong> The per-event dispatch of
-          outbox-backed events (<code>DispatchBackedAsync</code>,
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/InProcessDispatch.cs:36</code>,
-          catch at <code>:63</code>), the per-event dispatch of events no row backs (<code>DispatchUnbackedAsync</code>, <code>:90-109</code>,
-          isolation per event rather than per handler at <code>:80-83</code>) and the best-effort lease release
-          (<code>ReleaseLeaseAsync</code>, <code>:123-142</code>, catch at <code>:137-141</code>, delegating to <code>OutboxFinalizer.cs:67</code> at
-          <code>:134</code>) are <code>InProcessDispatch</code> members, not interceptor methods. The interceptor calls them
-          (<code>.../Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:425</code>, <code>:431</code>, <code>:446</code>, <code>:463</code>) and
-          marks the delivered rows processed itself (<code>:439</code>). Behavior is as the Revisions (2026-10-26) and
-          (2026-11-30) describe; only the location changed, and the Rationale now cites it.</li>
+          outbox-backed events (<code>DispatchBackedAsync</code>, in
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/InProcessDispatch.cs</code>),
+          the per-event dispatch of events no row backs (<code>DispatchUnbackedAsync</code>, isolation per event rather than per
+          handler) and the best-effort lease release (<code>ReleaseLeaseAsync</code>, delegating to <code>OutboxFinalizer.cs</code>) are
+          <code>InProcessDispatch</code> members, not interceptor methods. The interceptor calls them
+          (<code>.../Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs</code>) and marks the delivered rows
+          processed itself. Behavior is as the Revisions (2026-10-26) and (2026-11-30) describe; only the location
+          changed, and the Rationale now cites it.</li>
           <li><strong><code>InProcessEventBus</code> takes the same leased path.</strong> With <code>MessageBus:EnableOutbox</code> true and a
           relational outbox target
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/InProcessEventBus.cs:117</code>) it stamps
-          its rows with the <code>Outbox:LeaseSeconds</code> lease and its token (<code>:134</code>, <code>:140-141</code>) before saving them
-          (<code>:146-147</code>), dispatches them through <code>InProcessDispatch.DispatchBackedAsync</code> (<code>:177</code>), releases the
-          lease of the undelivered rows (<code>:185</code>, <code>:192</code>) and does not surface a handler failure to its caller
-          (<code>:24-33</code>). Unlike the interceptor (<code>DomainEventSaveChangesInterceptor.cs:447</code>) it does not signal
-          the processor after the release (<code>InProcessEventBus.cs:89-91</code>), so its retry waits for the next
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/InProcessEventBus.cs</code>) it stamps
+          its rows with the <code>Outbox:LeaseSeconds</code> lease and its token before saving them, dispatches them through <code>InProcessDispatch.DispatchBackedAsync</code>, releases the
+          lease of the undelivered rows and does not surface a handler failure to its caller. Unlike the interceptor (<code>DomainEventSaveChangesInterceptor.cs</code>) it does not signal
+          the processor after the release (<code>InProcessEventBus.cs</code>), so its retry waits for the next
           fallback poll (<code>Outbox:PollingIntervalSeconds</code>). With the outbox off, or a non-relational target, it
-          uses <code>DispatchUnbackedAsync</code> (<code>:122</code>, <code>:126</code>). The Rationale records this.</li>
+          uses <code>DispatchUnbackedAsync</code>. The Rationale records this.</li>
           <li><strong>Corrections to the Revision (2026-10-01), item 1.</strong> <code>DomainEventHandlersDoNotSave</code> reads IL
           through <code>System.Reflection.Metadata</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Cqrs/ArchitectureRules.DomainEventHandlerSaves.cs:39-42</code>),
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Cqrs/ArchitectureRules.DomainEventHandlerSaves.cs</code>),
           not Mono.Cecil. MMCA.Helpdesk does subclass the base and run the rule
-          (<code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Cqrs/DomainEventHandlerSaveTests.cs:17</code>),
+          (<code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Cqrs/DomainEventHandlerSaveTests.cs</code>),
           as the Revision (2026-12-05) item 2 already states. The dated text keeps its wording.</li>
-          <li>Anchors re-verified against current source: <code>OutboxSettings.cs</code> <code>BatchSize</code> <code>:17</code>, <code>MaxRetries</code>
-          <code>:26</code>, <code>LeaseSeconds</code> <code>:100</code> (summary <code>:89-98</code>), <code>RetryBackoffBaseSeconds</code> <code>:117</code>;
-          <code>OutboxProcessor.cs</code> circuit-open check <code>:755-759</code>, re-lease <code>:772-775</code>, exhaustion check <code>:795</code>,
-          no batch save <code>:239-242</code>, poll fetch filter <code>PendingCandidates</code> <code>:374-377</code>, re-poll predicate <code>:252-255</code>, next-cycle wait <code>:211-219</code>, end-of-batch
-          flush <code>:624</code>, early-exit flush <code>:628-633</code>, lost row skipped <code>:661-665</code>, shutdown rethrow before an
-          outcome <code>:702-708</code>, <code>RenewLeaseIfDueAsync</code> <code>:823-837</code> (threshold <code>:830</code>, pre-renewal flush <code>:832</code>),
-          buffer add <code>:856</code>, <code>RecordFailureOutcomeAsync</code> <code>:873-894</code>, <code>RecordFailureOnShutdownAsync</code>
-          <code>:900-919</code>, <code>RenewRemainingLeasesAsync</code> <code>:958</code>, <code>FlushDeliveredAsync</code> <code>:1011-1051</code>,
-          <code>FlushDeliveredOnExitAsync</code> <code>:1060-1078</code>, dispatch lag <code>:1106-1108</code>, <code>StampAsync</code> <code>:1156-1177</code>,
-          <code>ComputeRetryBackoffSeconds</code> <code>:1244-1245</code>, <code>ShutdownStampTimeout</code> <code>:114</code>;
-          <code>DomainEventSaveChangesInterceptor.cs</code> async lease <code>:99-106</code>, sync path <code>:112-119</code>,
-          <code>ApplyLocalLease</code> call <code>:307</code> and definition <code>:345</code>, <code>NewLocalLease</code> <code>:355-356</code>;
-          <code>ArchitectureRules.DomainEventHandlerSaves.cs</code> <code>DomainEventHandlersDoNotSave</code> <code>:79</code>.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
-          <p>Re-verified against current source. The dual-dispatch decision, every default (<code>BatchSize</code> 50,
-          <code>MaxRetries</code> 5, poll 2s, delay 0, lease 300s, backoff base 10s, retention 7 days), the lease, the
-          batched delivered stamps, the dead-letter state and the handler-save rule are unchanged. What moved
-          is broker naming, which earlier revisions still describe through settings that are gone, the number
-          of processors on the polling core, three Status summaries, and every <code>OutboxProcessor</code> anchor, because the
-          processor is now split into partial files (<code>OutboxProcessor.cs</code> plus <code>.Claim</code>, <code>.Dispatch</code>, <code>.Fetch</code>,
-          <code>.Log</code>, <code>.Outcomes</code> and <code>.Retry</code>).</p>
+          <p>Re-verified against current source. The dual-dispatch decision, every default (<code>BatchSize</code> 50, <code>MaxRetries</code> 5,
+          poll 2s, delay 0, lease 300s, backoff base 10s, retention 7 days), the lease, the batched delivered stamps,
+          the dead-letter state and the handler-save rule are unchanged. What changed is broker naming, which earlier
+          revisions still describe through settings that are gone, the number of processors on the polling core, three
+          Status summaries, and <code>OutboxProcessor</code>, because the processor is now split into partial files
+          (<code>OutboxProcessor.cs</code> plus <code>.Claim</code>, <code>.Dispatch</code>, <code>.Fetch</code>, <code>.Log</code>, <code>.Outcomes</code> and <code>.Retry</code>).</p>
           <ol>
           <li><strong>No endpoint-prefix settings; only topics are namespaced.</strong> <code>MessageBus:EndpointPrefix</code> and
           <code>MessageBus:PreserveDefaultEndpointNames</code> do not exist in MMCA.Common, so the Status clause
@@ -1267,58 +1119,39 @@
           Revision (2026-10-06) and the Revision (2026-10-28) item 1 text about them are no longer current
           (the dated text keeps its wording).
           A broker topic is <code>{applicationNamespace}-{eventName}</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Broker/BrokerNaming.cs:36-41</code>).
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Broker/BrokerNaming.cs</code>).
           A queue name carries no namespace: it is <code>MessageBus:QueueName</code> in kebab case when set, otherwise
           the host application name in kebab case with a trailing <code>-service</code> removed
-          (<code>BrokerNaming.cs:53-69</code>, kebab case at <code>:55-56</code>, used at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:96</code>). A host
+          (<code>BrokerNaming.cs</code>, kebab case, used at
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs</code>). A host
           that selects a broker transport must configure <code>Application:Namespace</code> explicitly or registration
           throws, so there is no host-name fallback and no opt-out flag
-          (<code>DependencyInjection.Messaging.cs:86-90</code>, <code>EnsureApplicationNamespaceConfigured</code> at <code>:285-295</code>).
+          (<code>DependencyInjection.Messaging.cs</code>, <code>EnsureApplicationNamespaceConfigured</code>).
           The namespace itself resolves through <code>ApplicationNamespace.Resolve</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/ApplicationNamespace.cs:60</code>) and
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/ApplicationNamespace.cs</code>) and
           is also consumed for the SignalR channel prefix
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Notifications.cs:80</code>),
-          the cache key prefix (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/CacheKeyPrefix.cs:126</code>)
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Notifications.cs</code>),
+          the cache key prefix (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/CacheKeyPrefix.cs</code>)
           and the rate limiter
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:225</code>).</li>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs</code>).</li>
           <li><strong>Three processors share the polling core.</strong> The ADR-114 extension in the Status and the
           Revision (2026-10-01) item 2 name two; <code>PollingLoop</code> now serves <code>OutboxProcessor</code>,
           <code>InternalCommandProcessor</code> and <code>InternalCommandLaneProcessor</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Polling/PollingLoop.cs:6-7</code>).
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Polling/PollingLoop.cs</code>).
           <code>OutboxProcessor</code> calls <code>PollingLoop.RunAsync</code> and <code>DrainAllAsync</code>
-          (<code>.../Persistence/Outbox/Processing/OutboxProcessor.cs:131</code>, <code>:164</code>), as do
+          (<code>.../Persistence/Outbox/Processing/OutboxProcessor.cs</code>), as do
           <code>InternalCommandProcessor</code>
-          (<code>.../Persistence/InternalCommands/Processing/InternalCommandProcessor.cs:87</code>, <code>:121</code>) and
+          (<code>.../Persistence/InternalCommands/Processing/InternalCommandProcessor.cs</code>) and
           <code>InternalCommandLaneProcessor</code>
-          (<code>.../Persistence/InternalCommands/Processing/InternalCommandLaneProcessor.cs:189</code>, <code>:136</code>).</li>
+          (<code>.../Persistence/InternalCommands/Processing/InternalCommandLaneProcessor.cs</code>).</li>
           <li><strong>A dead letter&#39;s lease is cleared.</strong> The Status clause &quot;Revised 2026-10-26&quot; and the Revision
           (2026-10-26) items 1 and 2 say the retention window runs from <code>LockedUntil</code> and the terminal
           unresolvable-type path stamps it; since the Revision (2026-11-30) both dead-letter paths
           go through <code>DeadLetter</code>, which stamps <code>DeadLetteredOn</code> and <code>DeadLetterReason</code> and sets
-          <code>LockedUntil</code> to null (<code>.../Outbox/Processing/OutboxProcessor.Retry.cs:148-153</code>, called from the
-          unresolvable path at <code>:130</code> and on exhaustion at <code>:80</code>). The retention window runs from
-          <code>DeadLetteredOn</code> (<code>.../Outbox/Administration/OutboxCleanupService.cs:189-192</code>). The live
+          <code>LockedUntil</code> to null (<code>.../Outbox/Processing/OutboxProcessor.Retry.cs</code>, called from the unresolvable path and on exhaustion). The retention window runs from
+          <code>DeadLetteredOn</code> (<code>.../Outbox/Administration/OutboxCleanupService.cs</code>). The live
           Trade-offs bullets now state this directly instead of carrying superseded-by notes.</li>
-          <li>Anchors re-verified against current source: <code>OutboxProcessor.cs</code> <code>MaxIdsPerStatement</code> <code>:86</code>,
-          <code>ShutdownStampTimeout</code> <code>:107</code>, crash-redelivery note <code>:39-41</code>, next-cycle wait <code>:204-212</code>, no
-          batch save <code>:232-235</code>, re-poll predicate <code>:245-248</code> (reasoning <code>:239-244</code>);
-          <code>OutboxProcessor.Claim.cs</code> <code>RenewLeaseIfDueAsync</code> <code>:140-154</code> (threshold <code>:147</code>, pre-renewal flush
-          <code>:149</code>, lost row skipped <code>:153</code>), <code>RenewRemainingLeasesAsync</code> <code>:164</code>;
-          <code>OutboxProcessor.Dispatch.cs</code> end-of-batch flush <code>:70</code>, early-exit flush <code>:74-80</code>, lost row logged
-          and skipped <code>:107-111</code>, shutdown rethrow before an outcome <code>:148-154</code>;
-          <code>OutboxProcessor.Fetch.cs</code> <code>PendingCandidates</code> <code>:122-125</code>;
-          <code>OutboxProcessor.Outcomes.cs</code> buffer add <code>:25</code>, <code>RecordFailureOutcomeAsync</code> <code>:42-63</code>,
-          <code>RecordFailureOnShutdownAsync</code> <code>:69-88</code> (budget <code>:75</code>, rethrow <code>:87</code>), <code>FlushDeliveredAsync</code>
-          <code>:102-142</code> (update <code>:117-119</code>), <code>FlushDeliveredOnExitAsync</code> <code>:151</code> (budget <code>:158</code>), dispatch lag
-          <code>:197</code>, <code>StampAsync</code> <code>:247-268</code> (guard <code>:253-254</code>);
-          <code>OutboxProcessor.Retry.cs</code> circuit-open check <code>:34-38</code>, re-lease <code>:51-54</code>, exhaustion check <code>:74</code>,
-          <code>DeadLetter</code> <code>:148-153</code>, <code>ComputeRetryBackoffSeconds</code> <code>:160-161</code>;
-          <code>OutboxSettings.cs</code> <code>DeadLetterRetentionDays</code> <code>:130</code> (fallback <code>OutboxCleanupService.cs:69-71</code>);
-          <code>OutboxCleanupService.cs</code> <code>SweepDeadLettersAsync</code> <code>:180</code>, rationale <code>:162-179</code>;
-          <code>DomainEventSaveChangesInterceptor.cs</code> async lease <code>:99-106</code>, sync path <code>:112-119</code>, <code>ApplyLocalLease</code>
-          call <code>:307</code> and definition <code>:345</code>, <code>NewLocalLease</code> <code>:355-356</code>, lease release <code>:446</code>, <code>:463</code>, signal
-          <code>:447</code>.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
           <p>Re-verified against current source. The dual-dispatch decision, every default (<code>BatchSize</code> 50,
@@ -1330,52 +1163,45 @@
           <ol>
           <li><strong>An ordering key takes at most one slot of the fetch window.</strong> The Revision (2026-10-01) item 6
           says the poll has no key awareness, so a key with <code>BatchSize</code> or more pending rows delays
-          unrelated rows. That is no longer true (MMCA.Common v1.330.0, <code>MMCA.Common/CHANGELOG.md:412</code>). When
+          unrelated rows. That is no longer true (MMCA.Common v1.330.0, <code>MMCA.Common/CHANGELOG.md</code>). When
           the plain fetch returns any keyed row, <code>FetchWorkAsync</code> fetches again through
           <code>UnblockedCandidates</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.Fetch.cs:32-36</code>,
-          query at <code>:142-149</code>), which applies the per-key guard <code>WhereNotBlocked</code> (<code>:159-164</code>) before the
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.Fetch.cs</code>, query), which applies the per-key guard <code>WhereNotBlocked</code> before the
           batch is cut. Only a key&#39;s head row can take a slot, so unkeyed rows and other keys behind a
           bursty or backing-off key are reached on the same poll. The fetch hides the successors, so
-          <code>HasPendingKeyMatesAsync</code> (<code>:171-190</code>) asks the table for them and feeds the immediate re-poll
-          (<code>.../Outbox/Processing/OutboxProcessor.cs:245-248</code>). Ordering itself still rests on the claim,
-          which re-checks the guard atomically (<code>OutboxProcessor.Fetch.cs:133-136</code>). A host that declares no
+          <code>HasPendingKeyMatesAsync</code> asks the table for them and feeds the immediate re-poll
+          (<code>.../Outbox/Processing/OutboxProcessor.cs</code>). Ordering itself still rests on the claim,
+          which re-checks the guard atomically (<code>OutboxProcessor.Fetch.cs</code>). A host that declares no
           key runs only the plain fetch (contract at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Domain/Interfaces/IHasOrderingKey.cs:25-32</code>).</li>
+          <code>MMCA.Common/Source/Core/MMCA.Common.Domain/Interfaces/IHasOrderingKey.cs</code>).</li>
           <li><strong><code>InProcessEventBus</code> waits for the commit.</strong> The Revision (2026-07-19) item 4 records the
-          post-commit deferral for the save path only. The bus follows the same rule (v1.330.0,
-          <code>MMCA.Common/CHANGELOG.md:388</code>): when its target context has an open transaction
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/InProcessEventBus.cs:115</code>) it queues
-          the dispatch on the interceptor&#39;s post-commit hook, both without outbox rows (<code>:119-124</code>) and with
-          them (<code>:149-157</code>). In the second case the rows are written inside the transaction, under their
-          lease. A rollback runs no handler (<code>:98-103</code>).</li>
+          post-commit deferral for the save path only. The bus follows the same rule (v1.330.0, <code>MMCA.Common/CHANGELOG.md</code>): when its target context has an open transaction
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/InProcessEventBus.cs</code>) it queues
+          the dispatch on the interceptor&#39;s post-commit hook, both without outbox rows and with
+          them. In the second case the rows are written inside the transaction, under their
+          lease. A rollback runs no handler.</li>
           <li><strong>A republish is refused when the inbox could not absorb it.</strong> The Amendment (2026-11-23) item 2
           states no preconditions. <code>RepublishProcessedAsync</code> returns <code>Outbox.RepublishRequiresInbox</code> and
           touches nothing when the consumer inbox is off, which includes every in-process host
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxAdministration.cs:228-233</code>,
-          error at <code>:75-78</code>). The window must have UTC bounds, end after it starts and span at most 7 days
-          (<code>:327-336</code>, limit at <code>:64</code>). It must also not start before this host&#39;s inbox horizon,
-          <code>Inbox:RetentionDays</code>, or the call returns <code>Outbox.RepublishWindowPastInboxHorizon</code>
-          (<code>:346-349</code>, error at <code>:80-83</code>); a horizon of <code>0</code> sets no age bound (<code>:343</code>). The contract is at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IOutboxAdministration.cs:70-82</code>.</li>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxAdministration.cs</code>). The window must have UTC bounds, end after it starts and span at most 7 days. It must also not start before this host&#39;s inbox horizon,
+          <code>Inbox:RetentionDays</code>, or the call returns <code>Outbox.RepublishWindowPastInboxHorizon</code>; a horizon of <code>0</code> sets no age bound. The contract is at
+          <code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IOutboxAdministration.cs</code>.</li>
           <li><strong>The captured context can be verified, and a tenant conflict fails the row.</strong> The processor
           restores each row through <code>AmbientOrigin.RestoreRow</code>
-          (<code>.../Outbox/Processing/OutboxProcessor.Dispatch.cs:128</code>), which verifies the row&#39;s origin only
+          (<code>.../Outbox/Processing/OutboxProcessor.Dispatch.cs</code>), which verifies the row&#39;s origin only
           when <code>MessageBus:OriginSigning</code> has a key, with the consequences the Trade-offs now state;
           <a href="150-authenticated-origin-on-background-hops.html">ADR-150</a> owns the design. The
           Revision (2026-09-11) says a scope that already resolved a different tenant keeps it. It now
           throws instead
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/AmbientOrigin.cs:326-332</code>), so the row
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/AmbientOrigin.cs</code>), so the row
           is retried and then dead-lettered rather than run under another tenant&#39;s filter.</li>
-          <li>Anchors re-verified against current source: <code>OutboxProcessor.Dispatch.cs</code> shutdown rethrow before
-          an outcome <code>:152-159</code> (was <code>:148-154</code>). The other <code>path:line</code> cites in the current-state sections
-          hold.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-21">Revision (2026-12-21)</h2>
           <p>MMCA.Common v1.349.0. In a host with a database per module, application code publishes through
           <code>IEventBus.PublishForAsync&lt;TOwner&gt;</code>, so the outbox row is written to the database that owns <code>TOwner</code>,
           inside the caller&#39;s transaction, rather than to the one <code>Outbox:DataSource</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Events/IEventBus.cs:30-35</code>, <code>:46</code>). The
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Events/IEventBus.cs</code>). The
           owner-less <code>PublishAsync</code> is unchanged. <a href="006-database-per-service.html">ADR-006</a> owns the decision; see its
           Revision (2026-12-21).</p>
           <h2 id="revision-2026-12-24">Revision (2026-12-24)</h2>
@@ -1385,15 +1211,15 @@
           <li><strong>Only the aggregate raises its events.</strong> <code>AddDomainEvent</code> was public, so a handler could put an
           event on an aggregate that had done nothing, and the outbox delivered it all the same. It is now
           protected on <code>AuditableAggregateRootEntity</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Entities/AuditableAggregateRootEntity.cs:26</code>) and is no
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Entities/AuditableAggregateRootEntity.cs</code>) and is no
           longer a member of <code>IAggregateRoot</code>. Code outside the aggregate calls a method of the aggregate that
           makes the change or states the fact, and that method raises the event. A static factory on the
           aggregate can still raise one on the instance it creates. ADC&#39;s <code>User.AnnounceRegistration</code> is an
-          example (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.Announcements.cs:17</code>):
+          example (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.Announcements.cs</code>):
           the handler calls it once the account is saved, because the event carries the generated id.</li>
           <li><strong>The handler-save rule looks one call deeper.</strong> <code>DomainEventHandlersDoNotSave</code> follows seven calls by
-          default instead of six (<code>DomainEventHandlerSaveTestsBase.cs:58</code>) and also treats the framework&#39;s
-          internal <code>UnitOfWorkSaver</code> as a place that saves (<code>ArchitectureRules.DomainEventHandlerSaves.cs:21</code>),
+          default instead of six (<code>DomainEventHandlerSaveTestsBase.cs</code>) and also treats the framework&#39;s
+          internal <code>UnitOfWorkSaver</code> as a place that saves (<code>ArchitectureRules.DomainEventHandlerSaves.cs</code>),
           because <code>DbContextFactory</code> now hands its saves to that class.</li>
           </ol>
           <h2 id="revision-2026-12-24-the-savers-tenant-in-a-handlers-scope">Revision (2026-12-24): the saver&#39;s tenant in a handler&#39;s scope</h2>
@@ -1405,15 +1231,13 @@
           request the handler&#39;s scope had no tenant and a new correlation id, so one handler worked differently on the two
           paths of this record.</li>
           <li><strong>The rule.</strong> Both dispatch paths publish the origin of the scope that saved for as long as the handlers run
-          (<code>InProcessDispatch.DispatchBackedAsync</code> and <code>DispatchUnbackedAsync</code>,
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/InProcessDispatch.cs:52</code>,
-          <code>:108</code>, through <code>AmbientOrigin.PublishSaver</code>, <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/AmbientOrigin.cs:372-379</code>). It holds with the outbox on or
+          (<code>InProcessDispatch.DispatchBackedAsync</code> and <code>DispatchUnbackedAsync</code>, <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/InProcessDispatch.cs</code>, through <code>AmbientOrigin.PublishSaver</code>, <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/AmbientOrigin.cs</code>). It holds with the outbox on or
           off, for a dispatch deferred to a commit, and for <code>InProcessEventBus</code>. The origin is read once per save
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:284</code>) or per published batch
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/InProcessEventBus.cs:149</code>), and is the one the outbox rows carry.</li>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs</code>) or per published batch
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/InProcessEventBus.cs</code>), and is the one the outbox rows carry.</li>
           <li><strong>The user.</strong> During a web request no user is published, so the handler&#39;s scope reads the request&#39;s own principal
           with every claim. Inside a background delivery the user of the scope that saved is published too
-          (<code>AmbientOrigin.cs:365-377</code>).</li>
+          (<code>AmbientOrigin.cs</code>).</li>
           <li><strong>The limit.</strong> The scope&#39;s tenant is fixed: a handler that works for another tenant, or for all, opens its scope with
           <code>CreateTenantScope</code>. <a href="073-multi-tenancy-model.html">ADR-073</a> owns that rule.</li>
           <li>Anchors of the processing-delay and refused-row entries are refreshed.</li>

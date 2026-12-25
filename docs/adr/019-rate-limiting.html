@@ -355,52 +355,41 @@
           the Revision (2026-09-07)). These are legitimately high-frequency. The JWKS and OIDC discovery
           documents are still metered, by the <code>wellknown</code> named policy those endpoints carry themselves
           (item 4), not by the global limiter. The app-association documents
-          (<code>/.well-known/assetlinks.json</code> and <code>/.well-known/apple-app-site-association</code>,
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Endpoints/AppAssociationEndpointExtensions.cs:18</code>,
-          <code>:24</code>) carry no named policy (<code>:42-48</code>). ADC and Store map them on their Blazor UI hosts, where
+          (<code>/.well-known/assetlinks.json</code> and <code>/.well-known/apple-app-site-association</code>, <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Endpoints/AppAssociationEndpointExtensions.cs</code>) carry no named policy. ADC and Store map them on their Blazor UI hosts, where
           the UI host&#39;s per-IP edge limiter, which does not exempt <code>/.well-known</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs:58</code>),
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs</code>),
           is the only limiter that counts them.</li>
           <li><strong>Caps each anonymous client address</strong> at <code>AnonymousPermitLimit</code> requests per one-minute window
-          (default 300; <code>null</code> or 0 turns the window off,
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RateLimitingSettings.cs:129-130</code>,
-          applied at
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.AnonymousRateLimiting.cs:67-82</code>).
+          (default 300; <code>null</code> or 0 turns the window off, <code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RateLimitingSettings.cs</code>, applied at
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.AnonymousRateLimiting.cs</code>).
           An anonymous request to a configured hub path prefix is counted first, in a window of its own per
-          client IP at <code>AnonymousHubPermitLimit</code> (<code>:55-65</code>), which stays on when the general window is off.
+          client IP at <code>AnonymousHubPermitLimit</code>, which stays on when the general window is off.
           The limit is set per host, by what address the host sees:<ul>
           <li><strong>ADC and Store set it to 0 on every service</strong>
-          (<code>MMCA.ADC/infra/main.bicep:2800</code>, <code>:3083</code>, <code>:3242</code>, <code>:3420</code>; <code>MMCA.Store/infra/main.bicep:2196</code>,
-          applied at <code>:2542</code>, <code>:2699</code>, <code>:2871</code>), because their ingress is internal-only and the gateway edge
+          (<code>MMCA.ADC/infra/main.bicep</code>; <code>MMCA.Store/infra/main.bicep</code>, applied), because their ingress is internal-only and the gateway edge
           already meters anonymous traffic per visitor
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayRateLimitingSettings.cs:55-63</code>).
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayRateLimitingSettings.cs</code>).
           Store&#39;s template adds that every request reaches its services from the gateway or a peer service,
           so a window here would count every visitor as one client
-          (<code>MMCA.Store/infra/main.bicep:2190-2195</code>); ADC&#39;s records that its services do see the visitor&#39;s
+          (<code>MMCA.Store/infra/main.bicep</code>); ADC&#39;s records that its services do see the visitor&#39;s
           address, which its UI host forwards, and that a second window is not wanted
-          (<code>MMCA.ADC/infra/main.bicep:2791-2799</code>).
+          (<code>MMCA.ADC/infra/main.bicep</code>).
           Both AppHosts set the same 0 through the framework&#39;s <code>WithoutAnonymousRateLimit</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/OriginSigningExtensions.cs:93</code>;
-          <code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:245-248</code>,
-          <code>MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:269-271</code>), and a
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/OriginSigningExtensions.cs</code>; <code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs</code>, <code>MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs</code>), and a
           <code>BackgroundHopDeploymentTests</code> class in each repo pins template and AppHost
-          (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Governance/Deployment/BackgroundHopDeploymentTests.cs:122</code>,
-          <code>:138</code>;
-          <code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Governance/Deployment/BackgroundHopDeploymentTests.cs:105</code>,
-          <code>:120</code>).</li>
+          (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Governance/Deployment/BackgroundHopDeploymentTests.cs</code>; <code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Governance/Deployment/BackgroundHopDeploymentTests.cs</code>).</li>
           <li><strong>Helpdesk runs it at 300</strong>, because its API is reachable directly rather than only through a
-          gateway (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/appsettings.json:13-23</code>).</li>
+          gateway (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/appsettings.json</code>).</li>
           </ul>
           </li>
           <li><strong>Counts a trusted UI host&#39;s anonymous calls per visitor.</strong> A request that presents
           <code>RateLimiting:TrustedCallerSecret</code> in <code>TrustedCallerHeaderName</code> (default
-          <code>X-Internal-Caller-Key</code>, <code>RateLimitingSettings.cs:143</code>, <code>:149</code>) as a single header value, compared
-          in constant time (<code>WebApplicationBuilderExtensions.AnonymousRateLimiting.cs:133-148</code>), is counted
-          against the visitor address it forwards rather than against its own (<code>:103-121</code>). With no secret
+          <code>X-Internal-Caller-Key</code>, <code>RateLimitingSettings.cs</code>) as a single header value, compared
+          in constant time (<code>WebApplicationBuilderExtensions.AnonymousRateLimiting.cs</code>), is counted
+          against the visitor address it forwards rather than against its own. With no secret
           configured, the default, no caller is trusted. Helpdesk&#39;s AppHost gives its API and its Blazor
-          UI host one generated value (<code>MMCA.Helpdesk/Source/Hosting/MMCA.Helpdesk.AppHost/Program.cs:111</code>,
-          <code>:151</code>), and the UI host stamps it through <code>AddTrustedCallerHeader</code>
-          (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs:121</code>).</li>
+          UI host one generated value (<code>MMCA.Helpdesk/Source/Hosting/MMCA.Helpdesk.AppHost/Program.cs</code>), and the UI host stamps it through <code>AddTrustedCallerHeader</code>
+          (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs</code>).</li>
           <li><strong>Caps each authenticated caller</strong> to <code>globalPermitLimit</code> (default 300) requests per fixed
           one-minute window, partitioned by the subject (<code>sub</code>) claim, then identity name, then remote IP,
           rejecting overage with <code>429 Too Many Requests</code>.</li>
@@ -410,8 +399,7 @@
           reads are served from the output cache (<code>UseOutputCache</code>; ADC&#39;s Conference service defines one
           public-endpoint policy per public aggregate, among them <code>EventsCache</code> / <code>CategoriesCache</code> /
           <code>QuestionsCache</code> / <code>RoomsCache</code>, registered in the <code>ConfigureOutputCache</code> callback it hands to
-          <code>AddMmcaServiceHost</code>,
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:142</code>, <code>:173-218</code>), and
+          <code>AddMmcaServiceHost</code>, <code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs</code>), and
           login/registration brute-force is handled by <code>LoginProtectionService</code>: a sign-in lockout counted per
           account and client network under a higher account-wide ceiling, plus per-IP registration throttling,
           a design owned by
@@ -424,27 +412,24 @@
           <code>PasswordResetAuthControllerBase</code> decorates the <code>forgot-password</code> and <code>reset-password</code> actions,
           and <code>EmailConfirmationControllerBase</code> decorates the two anonymous email-confirmation actions,
           <code>send-email-confirmation</code> and <code>confirm-email</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EmailConfirmationControllerBase.cs:88</code>,
-          <code>:116</code>). Seven more anonymous credential actions carry it the same way:
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EmailConfirmationControllerBase.cs</code>). Seven more anonymous credential actions carry it the same way:
           <code>MachineTokenControllerBase</code> on the machine-client token action
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/MachineClients/MachineTokenControllerBase.cs:48</code>),
-          <code>OAuthControllerBase</code> on <code>discover</code> (<code>.../Controllers/OAuthControllerBase.cs:178</code>) and on the
-          <code>exchange</code> POST that redeems a single-use code for an access and refresh token pair (<code>:316</code>),
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/MachineClients/MachineTokenControllerBase.cs</code>),
+          <code>OAuthControllerBase</code> on <code>discover</code> (<code>.../Controllers/OAuthControllerBase.cs</code>) and on the
+          <code>exchange</code> POST that redeems a single-use code for an access and refresh token pair,
           <code>PasskeysControllerBase</code> on <code>signin/options</code> and <code>signin</code>
-          (<code>.../Controllers/Passkeys/PasskeysControllerBase.cs:240</code>, <code>:265</code>), and <code>SignInLinkControllerBase</code>
+          (<code>.../Controllers/Passkeys/PasskeysControllerBase.cs</code>), and <code>SignInLinkControllerBase</code>
           on <code>sign-in-link</code> and <code>sign-in-link/redeem</code>
-          (<code>.../Controllers/SignInLinks/SignInLinkControllerBase.cs:89</code>, <code>:117</code>). All thirteen carry
+          (<code>.../Controllers/SignInLinks/SignInLinkControllerBase.cs</code>). All thirteen carry
           <code>[EnableRateLimiting(WebApplicationBuilderExtensions.RateLimitPolicyAuthIp)]</code>,
           so any consumer that inherits one of those bases gets them without opting in. The list is not
           every anonymous OAuth action: the <code>complete</code> callback
-          (<code>.../Controllers/OAuthControllerBase.cs:207</code>) and the provider challenge actions (<code>:117-157</code>)
+          (<code>.../Controllers/OAuthControllerBase.cs</code>) and the provider challenge actions
           carry none, so only the anonymous window of item 1 counts them, where a host runs it. An app may also
           name the policy on its own anonymous actions: Store&#39;s guest-order controller does
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/Controllers/GuestOrdersController.cs:57</code>,
-          <code>:213</code>). Store&#39;s and ADC&#39;s
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/Controllers/GuestOrdersController.cs</code>). Store&#39;s and ADC&#39;s
           Identity <code>EmailConfirmationController</code> derive from that base and add no attribute of their own
-          (<code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.API/Controllers/EmailConfirmationController.cs:33</code>,
-          <code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.API/Controllers/EmailConfirmationController.cs:32</code>).
+          (<code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.API/Controllers/EmailConfirmationController.cs</code>, <code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.API/Controllers/EmailConfirmationController.cs</code>).
           <strong>What an override inherits, settled empirically
           (2026-08-13):</strong> <code>EnableRateLimitingAttribute</code> leaves <code>AttributeUsage.Inherited</code> at its default of
           <code>true</code>, and a derived override therefore still sees the base attribute through
@@ -460,74 +445,67 @@
           browsing, far too loose for credentials (and is off on every ADC and Store service), and the lockout
           counts per account, so a password spray (one password, many emails) from a single source would
           otherwise be barely throttled
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:22-30</code>).
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs</code>).
           Three details are deliberate:
           <code>RefreshAsync</code> does <strong>not</strong> carry <code>auth-ip</code> (renewal is automatic and periodic, and Blazor Server
           circuits issue it server-side from the UI host&#39;s IP), so as an anonymous action it counts only in the
           anonymous window of item 1; a request with no attributable IP gets <code>NoLimiter</code> rather than sharing
-          one bucket with every other such request (<code>:331-332</code>), the choice the global limiter&#39;s anonymous
+          one bucket with every other such request, the choice the global limiter&#39;s anonymous
           window also makes
-          (<code>WebApplicationBuilderExtensions.AnonymousRateLimiting.cs:73-74</code>) and a deliberate difference from
+          (<code>WebApplicationBuilderExtensions.AnonymousRateLimiting.cs</code>) and a deliberate difference from
           its other two partitions, which put an unattributable authenticated request in one shared
-          <code>&quot;authenticated&quot;</code> bucket (<code>WebApplicationBuilderExtensions.RateLimiting.cs:142</code>) and an unattributable
+          <code>&quot;authenticated&quot;</code> bucket (<code>WebApplicationBuilderExtensions.RateLimiting.cs</code>) and an unattributable
           anonymous hub request in one shared <code>&quot;anonymous-hub&quot;</code> bucket
-          (<code>WebApplicationBuilderExtensions.AnonymousRateLimiting.cs:59</code>); and the default
+          (<code>WebApplicationBuilderExtensions.AnonymousRateLimiting.cs</code>); and the default
           is 30 rather than a tighter 10 for the same shared-IP reason, since every Server-circuit user&#39;s login leaves from the UI host&#39;s address.</li>
-          <li><strong>The two other named policies belong to endpoints the framework maps.</strong> <code>AddCommonRateLimiting</code>
-          also registers <code>RateLimitPolicyMcp</code> (<code>&quot;mcp&quot;</code>,
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:39</code>,
-          registered at <code>:459</code>), one window per user id, then name, then client IP (<code>:164-172</code>) at
-          <code>McpPermitLimit</code> requests per minute (default 60,
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RateLimitingSettings.cs:42-43</code>). It
-          is inert until an endpoint names it, and <code>MapCommonMcp</code> is the one caller that does
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpHostingExtensions.cs:136</code>, ADR-138). It also
-          registers <code>RateLimitPolicyWellKnown</code> (<code>&quot;wellknown&quot;</code>, <code>:53</code>, registered at <code>:475-477</code>): one window
-          per client IP (<code>WellKnownRateLimitPartition</code>, <code>:349-363</code>, <code>NoLimiter</code> for an unattributable IP)
-          at <code>WellKnownPermitLimit</code> requests per minute (default 60, <code>RateLimitingSettings.cs:107-108</code>).
-          The JWKS and OIDC discovery endpoints name it themselves
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Endpoints/JwksEndpointExtensions.cs:55</code>,
-          <code>.../Endpoints/OidcDiscoveryEndpointExtensions.cs:79</code>), so it applies even though the global
-          limiter bypasses <code>/.well-known</code> (<code>WebApplicationBuilderExtensions.RateLimiting.cs:76</code>). Both
-          gateways declare an edge policy of the same name and attach it to their <code>/.well-known</code> routes
-          (<code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:66</code>, attached at <code>:178</code> and <code>:184</code>;
-          <code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json:45</code>, attached at <code>:143</code>). The
-          framework registers no general-purpose tightening policy: an action that needs a tighter cap than
-          the global default needs a policy its host registers. The two opt-in policies that once filled
-          that role were removed because no consumer named them (see the Revision
-          (2026-11-17)). Two consumer modules register their own. Store&#39;s Sales module has <code>quote-ip</code>
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/QuoteRateLimiting.cs:30</code>), a fixed
-          one-minute window per client IP at 120 permits (<code>:33</code>, <code>:36</code>) with <code>NoLimiter</code> for an unknown IP
-          (<code>:47-48</code>), built by <code>RateLimitPartitions.FixedWindowWithRemainingRetryAfter</code> (<code>:49</code>) so a refused
-          quote&#39;s <code>Retry-After</code> is the time left in the current window rather than the whole window
-          (<code>:24-25</code>;
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RateLimitPartitions.cs:26</code>, the
-          behavior documented at <code>:13-19</code>). That is the hint the framework&#39;s own policies already give: every
-          in-memory fixed window <code>AddCommonRateLimiting</code> builds uses <code>RemainingWindowFixedWindowRateLimiter</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:294-300</code>),
+          <li><strong>The two other named policies belong to endpoints the framework maps.</strong> <code>AddCommonRateLimiting</code> also
+          registers <code>RateLimitPolicyMcp</code> (<code>&quot;mcp&quot;</code>,
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs</code>),
+          one window per user id, then name, then client IP at <code>McpPermitLimit</code> requests per minute (default 60,
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RateLimitingSettings.cs</code>). It is inert until
+          an endpoint names it, and <code>MapCommonMcp</code> is the one caller that does
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpHostingExtensions.cs</code>, ADR-138). It also registers
+          <code>RateLimitPolicyWellKnown</code> (<code>&quot;wellknown&quot;</code>): one window per client IP (<code>WellKnownRateLimitPartition</code>,
+          <code>NoLimiter</code> for an unattributable IP) at <code>WellKnownPermitLimit</code> requests per minute (default 60,
+          <code>RateLimitingSettings.cs</code>). The JWKS and OIDC discovery endpoints name it themselves
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Endpoints/JwksEndpointExtensions.cs</code>,
+          <code>.../Endpoints/OidcDiscoveryEndpointExtensions.cs</code>), so it applies even though the global limiter bypasses
+          <code>/.well-known</code> (<code>WebApplicationBuilderExtensions.RateLimiting.cs</code>). Both gateways declare an edge policy of
+          the same name and attach it to their <code>/.well-known</code> routes
+          (<code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json</code>;
+          <code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json</code>). The framework registers no general-purpose
+          tightening policy: an action that needs a tighter cap than the global default needs a policy its host
+          registers. The two opt-in policies that once filled that role were removed because no consumer named them
+          (see the Revision (2026-11-17)). Two consumer modules register their own. Store&#39;s Sales module has
+          <code>quote-ip</code> (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/QuoteRateLimiting.cs</code>), a fixed
+          one-minute window per client IP at 120 permits with <code>NoLimiter</code> for an unknown IP, built by
+          <code>RateLimitPartitions.FixedWindowWithRemainingRetryAfter</code> so a refused quote&#39;s <code>Retry-After</code> is the time
+          left in the current window rather than the whole window
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RateLimitPartitions.cs</code>). That is the hint
+          the framework&#39;s own policies already give: every in-memory fixed window <code>AddCommonRateLimiting</code> builds uses
+          <code>RemainingWindowFixedWindowRateLimiter</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs</code>),
           which rewrites the rejection&#39;s hint to the time remaining
-          (<code>MMCA.Common/Source/Build/RateLimiting/RemainingWindowFixedWindowRateLimiter.cs:121-130</code>) and is
-          linked into the gateway edge, UI.Web and Gateway route-policy limiters as well (<code>:15-19</code>); the
-          helper exists so a host policy answers a rejection the same way (<code>RateLimitPartitions.cs:7-9</code>).
-          <code>quote-ip</code> is added to the host&#39;s limiter options by <code>AddQuoteRateLimiting</code>
-          (<code>QuoteRateLimiting.cs:59-60</code>) and named
-          by the bag-quote action and the best-sellers action
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/Controllers/OrderQuotesController.cs:36</code>,
-          <code>.../Controllers/BestSellersController.cs:42</code>). It is separate from <code>auth-ip</code> so a busy checkout&#39;s
-          repeated re-pricing cannot spend the bucket that guest-order placement also draws on
-          (<code>QuoteRateLimiting.cs:14-17</code>). ADC&#39;s Engagement module has <code>ticket-claim-ip</code>
-          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.API/RateLimiting/TicketClaimRateLimiting.cs:34</code>,
-          added at <code>:49-56</code> from <code>.../MMCA.ADC.Engagement.API/DependencyInjection.cs:64</code>), named by the ticket
-          claim action (<code>.../MMCA.ADC.Engagement.API/Controllers/TicketsController.cs:172</code>): 10 claims per 60
-          minutes per public client address
-          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Shared/Tickets/TicketSettings.cs:42</code>, <code>:31</code>),
+          (<code>MMCA.Common/Source/Build/RateLimiting/RemainingWindowFixedWindowRateLimiter.cs</code>) and is linked into the
+          gateway edge, UI.Web and Gateway route-policy limiters as well; the helper exists so a host policy answers
+          a rejection the same way (<code>RateLimitPartitions.cs</code>). <code>quote-ip</code> is added to the host&#39;s limiter options by
+          <code>AddQuoteRateLimiting</code> (<code>QuoteRateLimiting.cs</code>) and named by the bag-quote action and the best-sellers
+          action (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/Controllers/OrderQuotesController.cs</code>,
+          <code>.../Controllers/BestSellersController.cs</code>). It is separate from <code>auth-ip</code> so a busy checkout&#39;s repeated
+          re-pricing cannot spend the bucket that guest-order placement also draws on (<code>QuoteRateLimiting.cs</code>). ADC&#39;s
+          Engagement module has <code>ticket-claim-ip</code>
+          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.API/RateLimiting/TicketClaimRateLimiting.cs</code>,
+          added from <code>.../MMCA.ADC.Engagement.API/DependencyInjection.cs</code>), named by the ticket claim action
+          (<code>.../MMCA.ADC.Engagement.API/Controllers/TicketsController.cs</code>): 10 claims per 60 minutes per public
+          client address (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Shared/Tickets/TicketSettings.cs</code>),
           built by the same helper, with <code>NoLimiter</code> for a private, loopback or unknown address
-          (<code>TicketClaimRateLimiting.cs:73-78</code>, <code>:91-103</code>).</li>
+          (<code>TicketClaimRateLimiting.cs</code>).</li>
           <li><strong>The client IP these partitions key on is whatever the edge forwards, and that is trusted from any
           proxy.</strong> Every IP-keyed partition above reads <code>HttpContext.Connection.RemoteIpAddress</code>, with one
           exception: the anonymous window reads, for a proven trusted caller only, the right-most
           <code>X-Forwarded-For</code> entry left after the forwarded-headers step, and falls back to the connection
           address when there is none
-          (<code>WebApplicationBuilderExtensions.AnonymousRateLimiting.cs:94-99</code>, <code>:108-120</code>). <code>UseForwardedHeaders</code> has
+          (<code>WebApplicationBuilderExtensions.AnonymousRateLimiting.cs</code>). <code>UseForwardedHeaders</code> has
           already rewritten <code>RemoteIpAddress</code> from <code>X-Forwarded-For</code> earlier in the same shared pipeline
           (<code>UseCommonMiddlewarePipeline</code> runs forwarded headers before <code>UseRateLimiter</code>). That middleware is
           configured to trust <strong>any</strong> proxy: the pipeline clears both <code>KnownProxies</code> and <code>KnownIPNetworks</code>,
@@ -539,37 +517,32 @@
           <code>ClientAddressKey.For</code> unmaps an IPv4-mapped address (<code>::ffff:a.b.c.d</code>) to plain IPv4 and masks an
           IPv6 address to its /64 prefix, so a subscriber rotating the low 64 bits of its address, or one
           client seen through two spellings on a dual-stack hop, stays one partition
-          (<code>MMCA.Common/Source/Build/RateLimiting/ClientAddressKey.cs:42-65</code>, the text overload at <code>:73-77</code>, the reasoning at <code>:13-18</code>). It
+          (<code>MMCA.Common/Source/Build/RateLimiting/ClientAddressKey.cs</code>, the text overload, the reasoning). It
           is one source file linked as an internal type into <code>MMCA.Common.API</code>, <code>MMCA.Common.Infrastructure</code>,
           <code>MMCA.Common.Aspire</code>, <code>MMCA.Common.UI.Web</code> and <code>MMCA.Common.Gateway</code>, because the Gateway package
-          references no MMCA project (<code>ClientAddressKey.cs:25-28</code>,
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Gateway/MMCA.Common.Gateway.csproj:23</code>). The callers are
+          references no MMCA project (<code>ClientAddressKey.cs</code>, <code>MMCA.Common/Source/Hosting/MMCA.Common.Gateway/MMCA.Common.Gateway.csproj</code>). The callers are
           the <code>auth-ip</code> window
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:329</code>),
-          the <code>wellknown</code> window (<code>:351</code>), the global limiter&#39;s IP fallback (<code>:141</code>), the anonymous-hub and
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs</code>),
+          the <code>wellknown</code> window, the global limiter&#39;s IP fallback, the anonymous-hub and
           anonymous partitions
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.AnonymousRateLimiting.cs:59</code>,
-          <code>:72</code>), the <code>mcp</code> fallback
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/McpCallerKey.cs:35</code>), the Blazor
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.AnonymousRateLimiting.cs</code>), the <code>mcp</code> fallback
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/McpCallerKey.cs</code>), the Blazor
           host&#39;s edge limiter
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs:135</code>),
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs</code>),
           the gateway&#39;s per-IP and per-visitor windows
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayRateLimitingExtensions.cs:249</code>,
-          <code>:258</code>; <code>MMCA.Common/Source/Hosting/MMCA.Common.Gateway/GatewaySettings.cs:285</code>), the IPv6
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayRateLimitingExtensions.cs</code>; <code>MMCA.Common/Source/Hosting/MMCA.Common.Gateway/GatewaySettings.cs</code>), the IPv6
           networks of the sign-in lockout
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.Lockout.cs:340</code>), and the
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.Lockout.cs</code>), and the
           registration cap in <code>LoginProtectionService</code>, which normalizes inside the service rather than where
           the controller reads the address, so the session record behind sign-in history keeps the real
           address; the stored key is a hex SHA-256 of the client-address key
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:147-150</code>).
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs</code>).
           A public wrapper exposes the same key to consumer limiters
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/ClientAddressPartitionKey.cs:27</code>,
-          <code>:36</code>).
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/ClientAddressPartitionKey.cs</code>).
           The idempotency filter&#39;s anonymous subject is deliberately not this key: it keeps users&#39; cached
           replays apart and is not a limiter, so masking it to /64 would let neighbours share each other&#39;s
-          replays (<code>ClientAddressKey.cs:21-22</code>; the raw <code>anon:{address}</code> subject at
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyFilter.cs:548-549</code>,
-          ADR-017).</li>
+          replays (<code>ClientAddressKey.cs</code>; the raw <code>anon:{address}</code> subject at
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyFilter.cs</code>, ADR-017).</li>
           </ol>
           <h2 id="rationale">Rationale</h2>
           <ul>
@@ -605,8 +578,8 @@
           it for login and register; anonymous hub paths are metered per IP by the global limiter itself;
           the JWKS and OIDC discovery documents carry the <code>wellknown</code> policy; and public reads are served
           from the output cache. The app-association documents under <code>/.well-known</code> carry no named policy
-          (<code>AppAssociationEndpointExtensions.cs:42-48</code>), so on the UI hosts that map them only the UI
-          host&#39;s per-IP edge limiter counts them (<code>UiRateLimitingExtensions.cs:58</code>). An
+          (<code>AppAssociationEndpointExtensions.cs</code>), so on the UI hosts that map them only the UI
+          host&#39;s per-IP edge limiter counts them (<code>UiRateLimitingExtensions.cs</code>). An
           anonymous endpoint that needs a tighter cap than browsing still has to opt into a named policy or
           its own control.</li>
           <li><strong>The per-IP cap keys on a header a caller can set.</strong> Trusting forwarded headers from any proxy is
@@ -620,12 +593,10 @@
           (ADR-029), which no address influences. Containing this is a deployment concern, not a limiter one:
           either the gateway is the only reachable ingress, or the allow-lists carry the real proxy ranges.
           Neither is enforced in code: no source in Common, ADC or Store sets <code>ForwardLimit</code> or populates
-          <code>KnownProxies</code> (the shared options only clear them,
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/CommonForwardedHeaders.cs:49</code>). The first
+          <code>KnownProxies</code> (the shared options only clear them, <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/CommonForwardedHeaders.cs</code>). The first
           is declared in infrastructure instead: both Bicep templates give every service container app
-          internal-only ingress (<code>external: false</code>, <code>MMCA.ADC/infra/main.bicep:2701</code>, <code>:3013</code>, <code>:3181</code>,
-          <code>:3346</code>; <code>MMCA.Store/infra/main.bicep:2376</code>, <code>:2608</code>, <code>:2745</code>) and expose only the gateway and the
-          UI host (ADC <code>:3549</code>, <code>:3720</code>; Store <code>:2925</code>, <code>:3057</code>), so traffic from outside the environment
+          internal-only ingress (<code>external: false</code>, <code>MMCA.ADC/infra/main.bicep</code>; <code>MMCA.Store/infra/main.bicep</code>) and expose only the gateway and the
+          UI host (ADC; Store), so traffic from outside the environment
           reaches a service only through the gateway. A caller already inside the container-apps
           environment can still reach a service directly.</li>
           <li><strong>Per-user partitioning depends on the authenticated principal being populated</strong> when the limiter
@@ -638,34 +609,26 @@
           <li><strong>In-process counters, where a limiter is not distributed.</strong> A local limiter&#39;s state is
           per-instance, so across N replicas its effective ceiling is roughly N times the configured limit.
           This holds always for the gateway limiters and for the Blazor UI host&#39;s edge limiter (an
-          in-memory fixed window with no Redis path,
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs:143-146</code>),
+          in-memory fixed window with no Redis path, <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs</code>),
           and for every service window (global, anonymous, hub, <code>mcp</code>,
           <code>wellknown</code> and <code>auth-ip</code>) in any host that leaves <code>Distributed</code> unset or registers no Redis
-          multiplexer (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:252-278</code>;
-          the settings list at <code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RateLimitingSettings.cs:60-65</code>).
+          multiplexer (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs</code>; the settings list at <code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RateLimitingSettings.cs</code>).
           On the shared counter a Redis fault fails the global, anonymous, hub and <code>wellknown</code> windows open
-          (<code>countLocallyOnRedisFault: false</code>, <code>WebApplicationBuilderExtensions.RateLimiting.cs:151</code>, <code>:362</code>;
-          <code>WebApplicationBuilderExtensions.AnonymousRateLimiting.cs:82</code>, <code>:64</code>), while <code>auth-ip</code> and <code>mcp</code> count
-          per instance until Redis recovers (<code>true</code>, <code>WebApplicationBuilderExtensions.RateLimiting.cs:340</code>,
-          <code>:172</code>): a login throttle, or a cap on calls that can drive a paid model, is worse open than local
-          (<code>:234-239</code>;
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RedisFixedWindowRateLimiter.cs:227-247</code>,
-          <code>AcquireLocally</code> at <code>:260</code>). After a fault the connection&#39;s <code>RedisOutageCircuit</code> gives every
-          request that same answer without contacting Redis until it probes again (<code>:78</code>, <code>:147</code>,
-          <code>:206-211</code>). ADC production sets <code>RateLimiting__Distributed=true</code> on all four services
-          (<code>MMCA.ADC/infra/main.bicep:2790</code>, <code>:3081</code>, <code>:3240</code>, <code>:3418</code>). The AppHost does the same only in
+          (<code>countLocallyOnRedisFault: false</code>, <code>WebApplicationBuilderExtensions.RateLimiting.cs</code>; <code>WebApplicationBuilderExtensions.AnonymousRateLimiting.cs</code>), while <code>auth-ip</code> and <code>mcp</code> count
+          per instance until Redis recovers (<code>true</code>, <code>WebApplicationBuilderExtensions.RateLimiting.cs</code>): a login throttle, or a cap on calls that can drive a paid model, is worse open than local
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RedisFixedWindowRateLimiter.cs</code>, <code>AcquireLocally</code>). After a fault the connection&#39;s <code>RedisOutageCircuit</code> gives every
+          request that same answer without contacting Redis until it probes again. ADC production sets <code>RateLimiting__Distributed=true</code> on all four services
+          (<code>MMCA.ADC/infra/main.bicep</code>). The AppHost does the same only in
           its opt-in multi-replica run: it reads <code>MmcaReplicas.FromEnvironment(&quot;ADC_REPLICAS&quot;)</code> and passes
           <code>distributedRateLimiting: true</code> for the four services and <code>false</code> for the gateway
-          (<code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:452-457</code>), and the framework helper floors
+          (<code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs</code>), and the framework helper floors
           the count at 1, changes nothing at 1 or less, and sets <code>Distributed</code> only when that flag is true
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/MmcaReplicas.cs:43</code>, <code>:67-76</code>). So there
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/MmcaReplicas.cs</code>). So there
           every framework service window shares one Redis budget across replicas, <code>auth-ip</code> included, and only
           the in-memory <code>ticket-claim-ip</code> policy and the gateway and UI host edge limiters scale with replica
-          count (<code>MMCA.ADC/infra/main.bicep:2782-2789</code>;
-          the UI app scales to <code>conferenceScaledMaxReplicas</code>, <code>:3833-3834</code>); ADC raises its
+          count (<code>MMCA.ADC/infra/main.bicep</code>; the UI app scales to <code>conferenceScaledMaxReplicas</code>); ADC raises its
           conference-day <code>RateLimiting__AuthIpPermitLimit</code> to <code>&#39;1200&#39;</code> so that one shared window keeps the
-          capacity four per-replica windows of 300 had (<code>:2944</code>, rationale <code>:2933-2941</code>). Store sets no
+          capacity four per-replica windows of 300 had. Store sets no
           <code>Distributed</code> value, so every Store limiter stays per-instance.</li>
           </ul>
           <h2 id="revision-2026-08-18">Revision (2026-08-18)</h2>
@@ -675,49 +638,47 @@
           changed.</p>
           <ol>
           <li><strong>The limits are now a validated settings section.</strong> <code>RateLimitingSettings</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RateLimitingSettings.cs:21</code>) binds
-          the <code>&quot;RateLimiting&quot;</code> section (<code>:24</code>) at
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.cs:307</code>,
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RateLimitingSettings.cs</code>) binds
+          the <code>&quot;RateLimiting&quot;</code> section at
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.cs</code>,
           falling back to a default instance when the section is absent, so an unconfigured host keeps
           exactly the behavior this record describes. Every figure the Decision quotes now has a named home
-          and a <code>[Range]</code>: <code>GlobalPermitLimit</code> 300 (<code>:38-40</code>), <code>AuthIpPermitLimit</code> 30 (<code>:46-47</code>),
-          <code>PerUserPermitLimit</code> 30 for <code>UserPolicy</code> (<code>:34-36</code>), and <code>PermitLimit</code> 100 plus <code>QueueLimit</code> 2 for
-          <code>FixedPolicy</code> (<code>:26-32</code>).</li>
-          <li><strong>A sliding window is selectable.</strong> <code>Algorithm</code> (<code>:53</code>) takes <code>RateLimitAlgorithm.FixedWindow</code>
+          and a <code>[Range]</code>: <code>GlobalPermitLimit</code> 300, <code>AuthIpPermitLimit</code> 30,
+          <code>PerUserPermitLimit</code> 30 for <code>UserPolicy</code>, and <code>PermitLimit</code> 100 plus <code>QueueLimit</code> 2 for
+          <code>FixedPolicy</code>.</li>
+          <li><strong>A sliding window is selectable.</strong> <code>Algorithm</code> takes <code>RateLimitAlgorithm.FixedWindow</code>
           (the default) or <code>SlidingWindow</code>
-          (<code>.../RateLimiting/RateLimitAlgorithm.cs:15,22</code>), with <code>SegmentsPerWindow</code> defaulting to 4
-          (<code>:61-62</code>, <code>[Range(1, 60)]</code>, ignored under <code>FixedWindow</code>). The window itself stays one minute under
-          both algorithms (<code>RateLimitAlgorithm.cs:5-6</code>), so this is a smoothing choice, not a new cap: a
+          (<code>.../RateLimiting/RateLimitAlgorithm.cs</code>), with <code>SegmentsPerWindow</code> defaulting to 4
+          (<code>[Range(1, 60)]</code>, ignored under <code>FixedWindow</code>). The window itself stays one minute under
+          both algorithms (<code>RateLimitAlgorithm.cs</code>), so this is a smoothing choice, not a new cap: a
           fixed window lets a caller spend a full minute&#39;s budget in the last second of one window and again
           in the first second of the next, and the segmented window removes that doubling at the cost of
           holding per-segment state.</li>
-          <li><strong>The global and <code>UserPolicy</code> partitions can be Redis-backed.</strong> <code>Distributed</code> (<code>:72</code>, default
+          <li><strong>The global and <code>UserPolicy</code> partitions can be Redis-backed.</strong> <code>Distributed</code> (default
           <code>false</code>) swaps in <code>RedisFixedWindowRateLimiter</code>
-          (<code>.../RateLimiting/RedisFixedWindowRateLimiter.cs:37</code>), which keys on
-          <code>rl:{partitionKey}:{unixMinute}</code> (<code>:129-130</code>), performs a <code>StringIncrementAsync</code> (<code>:135</code>), and sets
-          a 65-second TTL only on the increment that created the key (<code>:137-143</code>, the 5 seconds of slack
-          being deliberate clock skew, <code>:139-141</code>), admitting the request when the returned count is within
-          the permit limit (<code>:145</code>). Three partitions opt in: the global limiter
-          (<code>WebApplicationBuilderExtensions.cs:79-104</code>, Redis scope <code>&quot;global&quot;</code> at <code>:99</code>), <code>UserPolicy</code>
-          (<code>:114-128</code>, scope <code>&quot;user&quot;</code> at <code>:123</code>), and, since the 2026-09-07 revision below, the anonymous
+          (<code>.../RateLimiting/RedisFixedWindowRateLimiter.cs</code>), which keys on
+          <code>rl:{partitionKey}:{unixMinute}</code>, performs a <code>StringIncrementAsync</code>, and sets
+          a 65-second TTL only on the increment that created the key (the 5 seconds of slack
+          being deliberate clock skew), admitting the request when the returned count is within
+          the permit limit. Three partitions opt in: the global limiter
+          (<code>WebApplicationBuilderExtensions.cs</code>, Redis scope <code>&quot;global&quot;</code>), <code>UserPolicy</code>
+          (scope <code>&quot;user&quot;</code>), and, since the 2026-09-07 revision below, the anonymous
           hub partition (<code>AnonymousPartition</code>, scope <code>&quot;hub&quot;</code> at
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.cs:96</code>).</li>
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.cs</code>).</li>
           </ol>
-          <p><strong><code>auth-ip</code> deliberately stays in-memory</strong> (<code>allowDistributed: false</code>,
-          <code>WebApplicationBuilderExtensions.cs:234</code>, rationale at <code>:143-147</code>), as does <code>FixedPolicy</code>
-          (<code>:346-353</code>). The per-IP cap on the anonymous authentication endpoints is a coarse brute-force
+          <p><strong><code>auth-ip</code> deliberately stays in-memory</strong> (<code>allowDistributed: false</code>, <code>WebApplicationBuilderExtensions.cs</code>, rationale), as does <code>FixedPolicy</code>. The per-IP cap on the anonymous authentication endpoints is a coarse brute-force
           backstop sitting in front of a control that is already global and stateful, the ADR-029 per-email
           lockout; making it distributed would put a Redis round trip on the login path to tighten a limit whose
           per-replica multiplication is already accounted for in its generous default of 30.</p>
           <p><strong>The distributed limiter fails open.</strong> Any Redis fault other than cancellation is caught and the
-          lease is granted (<code>:147-155</code>), with a warning emitted at most once per window through an
-          <code>Interlocked.Exchange</code> guard on a static field (<code>:149-151</code>, <code>:44</code>). That is the same posture the
+          lease is granted, with a warning emitted at most once per window through an
+          <code>Interlocked.Exchange</code> guard on a static field. That is the same posture the
           global limiter already takes for a request with no attributable IP: a rate limiter is a backstop, and
           a broken backstop must not become an outage. Two consequences are worth naming. The increment and the
-          comparison are not transactional (<code>:26-29</code>), so genuinely concurrent requests can overshoot the limit
+          comparison are not transactional, so genuinely concurrent requests can overshoot the limit
           slightly, which is accepted for a coarse cap. And setting <code>Distributed = true</code> in a host with no
           <code>IConnectionMultiplexer</code> registered <strong>silently degrades to the in-memory limiter</strong> rather than failing
-          startup (<code>:150-167</code>, documented at <code>RateLimitingSettings.cs:64-71</code>), so this setting sits outside the
+          startup (documented at <code>RateLimitingSettings.cs</code>), so this setting sits outside the
           ADR-070 fail-fast contract and a misconfiguration looks exactly like success.</p>
           <p>The &quot;In-process counters&quot; trade-off above is therefore <strong>narrowed rather than removed</strong>: the effective
           ceiling is still roughly N times the configured limit across N replicas for <code>auth-ip</code> and
@@ -730,304 +691,180 @@
           2026-09-07 security review.</p>
           <ol>
           <li><strong>The gRPC exemption no longer trusts a request header</strong> (SEC-Common-44). <code>IsRateLimitBypassed</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.cs:75</code>,
-          applied at <code>:171</code>) decides on gRPC <strong>endpoint metadata</strong>, which routing produces from the server&#39;s
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.cs</code>, applied) decides on gRPC <strong>endpoint metadata</strong>, which routing produces from the server&#39;s
           own <code>MapGrpcService</code> registrations, so stamping <code>Content-Type: application/grpc</code> on an ordinary
           request no longer switches off the per-user cap. The HTTPS-redirect skip that shared the old test
-          keys on the negotiated protocol instead (<code>MiddlewarePipelineBuilder.IsCleartextHttp2</code>,
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Pipeline/MiddlewarePipelineBuilder.cs:362</code>,
-          branched at <code>:98</code>).</li>
+          keys on the negotiated protocol instead (<code>MiddlewarePipelineBuilder.IsCleartextHttp2</code>, <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Pipeline/MiddlewarePipelineBuilder.cs</code>, branched).</li>
           <li><strong>Anonymous hub traffic is metered rather than exempt</strong> (SEC-ADC-25). <code>IsAnonymousHubRequest</code>
-          (<code>WebApplicationBuilderExtensions.cs:111</code>) matches the request path against
-          <code>RateLimitingSettings.HubPathPrefixes</code> (default <code>[&quot;/hubs&quot;]</code>,
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RateLimitingSettings.cs:91</code>) and
-          partitions those requests per client IP at <code>AnonymousHubPermitLimit</code> (default 60 per minute,
-          <code>:99</code>, applied at <code>WebApplicationBuilderExtensions.cs:92-97</code>). This is the one hole the
+          (<code>WebApplicationBuilderExtensions.cs</code>) matches the request path against
+          <code>RateLimitingSettings.HubPathPrefixes</code> (default <code>[&quot;/hubs&quot;]</code>, <code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RateLimitingSettings.cs</code>) and
+          partitions those requests per client IP at <code>AnonymousHubPermitLimit</code> (default 60 per minute, applied at <code>WebApplicationBuilderExtensions.cs</code>). This is the one hole the
           &quot;exempt anonymous traffic&quot; rule left that no edge control reliably covers: a hub path is a
           long-lived upgrade an edge limiter is usually configured to pass through, and the traffic is
           anonymous until the connection is established.</li>
           <li><strong>A trusted internal caller can be exempted at the gateway.</strong>
-          <code>GatewayRateLimitingSettings.TrustedCallerSecret</code> (<code>:151</code>) and <code>TrustedCallerHeaderName</code>
-          (default <code>X-Internal-Caller-Key</code>, <code>:123</code>)
+          <code>GatewayRateLimitingSettings.TrustedCallerSecret</code> and <code>TrustedCallerHeaderName</code>
+          (default <code>X-Internal-Caller-Key</code>)
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayRateLimitingSettings.cs</code>)
-          generalize the synthetic-traffic bypass that already sat beside them (<code>:91</code>, <code>:115</code>). It is off
+          generalize the synthetic-traffic bypass that already sat beside them. It is off
           unless the secret is configured, the header is single-valued, and the comparison is constant time
-          (<code>CryptographicOperations.FixedTimeEquals</code>,
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayRateLimitingExtensions.cs:162</code>,
-          wired at <code>:138-139</code>). It exists for the shared-origin problem this record already names: a
+          (<code>CryptographicOperations.FixedTimeEquals</code>, <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayRateLimitingExtensions.cs</code>, wired). It exists for the shared-origin problem this record already names: a
           server-rendered UI host&#39;s own back-end calls, token refresh above all, otherwise collapse into one
           client-IP partition and throttle every visitor together.</li>
           <li><strong>ADC scopes its tighter gateway policy to the credential-submission routes.</strong> The gateway&#39;s
-          <code>auth-tight</code> policy (<code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:63</code>) is attached to
-          <code>identity-auth-login</code> (<code>:88-94</code>, the policy at <code>:93</code>) and <code>identity-auth-register</code> (<code>:95-101</code>, the
-          policy at <code>:100</code>) and to nothing else, so <code>/Auth/refresh</code> keeps the exemption this record requires
-          for Blazor Server circuits, whose refreshes all leave from the UI host&#39;s address.</li>
+          <code>auth-tight</code> policy (<code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json</code>) is attached to
+          <code>identity-auth-login</code> and <code>identity-auth-register</code> and to nothing else, so <code>/Auth/refresh</code> keeps the
+          exemption this record requires for Blazor Server circuits, whose refreshes all leave from the UI host&#39;s
+          address.</li>
           </ol>
           <h2 id="revision-2026-09-10">Revision (2026-09-10)</h2>
           <p><strong>Both gateways now scope <code>auth-tight</code> the same way, and the trusted-caller exemption&#39;s client half
           ships in the framework.</strong> Two items, both landed.</p>
           <ol>
           <li><strong>Store&#39;s gateway splits the credential routes out of the <code>/Auth</code> catch-all.</strong> Its <code>auth-tight</code>
-          policy (<code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json:37</code>, the block at <code>:36-43</code>)
-          is attached to <code>identity-auth-login</code> (<code>:78-84</code>, the policy at <code>:83</code>) and <code>identity-auth-register</code>
-          (<code>:85-91</code>, the policy at <code>:90</code>), and the remaining <code>identity-auth</code> route matching
-          <code>/Auth/{**catch-all}</code> (<code>:94-98</code>) carries no <code>RateLimiterPolicy</code> at all, so refresh, logout,
-          forgot-and-reset and the OAuth callbacks sit on the edge global limiter alone. That is the same
-          three-route shape ADC has, and it is what item 4 above requires of any Blazor Server host: a
-          circuit&#39;s refreshes all leave from the UI host&#39;s single address, so a per-IP cap on <code>/Auth</code>
-          throttles every visitor together. The pin moved with it: <code>CredentialRoutes_CarryTheTightRateLimiterPolicy</code>
-          (<code>MMCA.Store/Tests/Hosts/MMCA.Store.Gateway.Tests/MmcaGatewayTests.cs:150</code>) asserts both
-          directions, that every credential route carries the policy (<code>:161-165</code>) and that the set of routes
-          carrying any policy is exactly that pair (<code>:169-173</code>), so re-attaching it to the catch-all fails
-          the build.</li>
+          policy (<code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json</code>) is attached to <code>identity-auth-login</code>
+          and <code>identity-auth-register</code>, and the remaining <code>identity-auth</code> route matching <code>/Auth/{**catch-all}</code>
+          carries no <code>RateLimiterPolicy</code> at all, so refresh, logout, forgot-and-reset and the OAuth callbacks sit on
+          the edge global limiter alone. That is the same three-route shape ADC has, and it is what item 4 above
+          requires of any Blazor Server host: a circuit&#39;s refreshes all leave from the UI host&#39;s single address, so a
+          per-IP cap on <code>/Auth</code> throttles every visitor together. The pin moved with it:
+          <code>CredentialRoutes_CarryTheTightRateLimiterPolicy</code>
+          (<code>MMCA.Store/Tests/Hosts/MMCA.Store.Gateway.Tests/MmcaGatewayTests.cs</code>) asserts both directions, that every
+          credential route carries the policy and that the set of routes carrying any policy is exactly that pair, so
+          re-attaching it to the catch-all fails the build.</li>
           <li><strong>The trusted-caller client half is framework code, not per-app code.</strong> The header a UI host sends
           so its own back-end calls take the exempt partition is registered by
           <code>AddTrustedCallerHeader</code>, shipped in <code>MMCA.Common.UI.Web</code> 1.191.0
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:87</code>, in the
-          <code>extension(IServiceCollection services)</code> block at <code>:20</code>). Both UI hosts call it and nothing else
-          does (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:117</code>,
-          <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:141</code>). The client reads the same
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs</code>, in the
+          <code>extension(IServiceCollection services)</code> block). Both UI hosts call it and nothing else
+          does (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs</code>, <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs</code>). The client reads the same
           <code>GatewayRateLimiting</code> section the gateway side already binds
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayRateLimitingSettings.cs:47</code>), which
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayRateLimitingSettings.cs</code>), which
           is now the one section name in both repos: Store&#39;s UI host declares
           <code>GatewayRateLimiting:TrustedCallerHeaderName</code> at
-          <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/appsettings.json:32-34</code> and ADC&#39;s gateway declares
-          the section at <code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:21-33</code> (the header name at
-          <code>:32</code>), with the secret injected as <code>GatewayRateLimiting__TrustedCallerSecret</code> by each template
-          (<code>MMCA.Store/infra/main.bicep:1889</code> and <code>:2006</code>, <code>MMCA.ADC/infra/main.bicep:2223</code> and <code>:2363</code>).
+          <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/appsettings.json</code> and ADC&#39;s gateway declares
+          the section at <code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json</code> (the header name), with the secret injected as <code>GatewayRateLimiting__TrustedCallerSecret</code> by each template
+          (<code>MMCA.Store/infra/main.bicep</code> and <code>MMCA.ADC/infra/main.bicep</code>).
           One name on both sides of the boundary is the point: a client sending under one key while the
           gateway reads another fails open silently, as a plain throttled caller.</li>
           </ol>
           <h2 id="revision-2026-10-01">Revision (2026-10-01)</h2>
-          <p>No decision or rationale changed. Two current-state statements in the Decision were corrected. The
-          ADC Conference output-cache list now reads as a sample of a larger per-aggregate set
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:266-295</code>) rather than as the
-          complete set. The <code>auth-ip</code> no-IP rule (<code>NoLimiter</code>,
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:284-285</code>)
-          no longer claims to mirror the global limiter, because the global limiter does not fail open for
-          unattributable traffic: an authenticated request with no subject, name or IP shares the
-          <code>&quot;authenticated&quot;</code> bucket (<code>:149-152</code>) and an anonymous hub request with no IP shares the
-          <code>&quot;anonymous-hub&quot;</code> bucket (<code>:62</code>); only anonymous non-hub traffic gets <code>NoLimiter</code> (<code>:68</code>), and that
-          is the anonymous exemption, not a no-IP rule. The rate-limiting registration now lives in the
-          partial <code>WebApplicationBuilderExtensions.RateLimiting.cs</code>, so the <code>WebApplicationBuilderExtensions.cs</code>
-          anchors in the Revisions above are historical and are not rewritten.</p>
+          <p>No decision or rationale changed. Two current-state statements in the Decision were corrected. The ADC
+          Conference output-cache list now reads as a sample of a larger per-aggregate set
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs</code>) rather than as the complete set. The
+          <code>auth-ip</code> no-IP rule (<code>NoLimiter</code>,
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs</code>) no
+          longer claims to mirror the global limiter, because the global limiter does not fail open for unattributable
+          traffic: an authenticated request with no subject, name or IP shares the <code>&quot;authenticated&quot;</code> bucket and an
+          anonymous hub request with no IP shares the <code>&quot;anonymous-hub&quot;</code> bucket; only anonymous non-hub traffic gets
+          <code>NoLimiter</code>, and that is the anonymous exemption, not a no-IP rule. The rate-limiting registration now lives
+          in the partial <code>WebApplicationBuilderExtensions.RateLimiting.cs</code>.</p>
           <h2 id="revision-2026-10-06">Revision (2026-10-06)</h2>
-          <p><strong>Every ADC service binds the <code>RateLimiting</code> section.</strong> ADC&#39;s Identity and Notification services now
-          call the configuration overload, <code>AddCommonRateLimiting(builder.Configuration)</code>
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:165</code>,
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:144</code>), so their declared limits bind
-          through <code>RateLimitingSettings</code> instead of being ignored by the int overload. The Bicep key moved to the
-          bound property name, <code>RateLimiting__AuthIpPermitLimit</code> (<code>MMCA.ADC/infra/main.bicep:1836</code>, rationale at
-          <code>:1831</code>). The gateway <code>auth-tight</code> anchors in item 4 and in Revision (2026-09-10) point at the current
-          lines.</p>
+          <p><strong>Every ADC service binds the <code>RateLimiting</code> section.</strong> ADC&#39;s Identity and Notification services now call the
+          configuration overload, <code>AddCommonRateLimiting(builder.Configuration)</code>
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs</code>,
+          <code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs</code>), so their declared limits bind through
+          <code>RateLimitingSettings</code> instead of being ignored by the int overload. The Bicep key moved to the bound property
+          name, <code>RateLimiting__AuthIpPermitLimit</code> (<code>MMCA.ADC/infra/main.bicep</code>).</p>
           <ul>
           <li><strong>The email-confirmation <code>auth-ip</code> decoration belongs to the framework, not the apps.</strong> Decision
           item 3 said each app&#39;s <code>EmailConfirmationController</code> applied the policy to the two actions the
           framework bases did not own. <code>EmailConfirmationControllerBase</code> now carries the attribute on both
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EmailConfirmationControllerBase.cs:81</code>,
-          <code>:109</code>) and the Store and ADC controllers are subclasses with no attribute of their own, so the
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EmailConfirmationControllerBase.cs</code>) and the Store and ADC controllers are subclasses with no attribute of their own, so the
           Decision now counts six framework-decorated actions.</li>
-          <li><strong>Current locations of facts recorded in the older Revisions</strong> (those sections keep their original
-          anchors). In <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs</code>:
-          <code>IsRateLimitBypassed</code> <code>:46</code>, <code>AnonymousPartition</code> <code>:62</code> (the <code>&quot;anonymous-hub&quot;</code> key <code>:66</code>, the
-          anonymous <code>NoLimiter</code> <code>:72</code>), <code>IsAnonymousHubRequest</code> <code>:82</code>, the <code>__infra</code> <code>NoLimiter</code> <code>:145</code>, the
-          global partition key chain ending in <code>&quot;authenticated&quot;</code> <code>:153-156</code>, <code>AuthIpRateLimitPartition</code> <code>:305</code>
-          (<code>__unknown-ip</code> <code>NoLimiter</code> <code>:310</code>, <code>allowDistributed: false</code> <code>:318</code>), and <code>FixedPolicy</code>
-          <code>allowDistributed: false</code> <code>:414</code>. In <code>RedisFixedWindowRateLimiter.cs</code>: <code>StringIncrementAsync</code>
-          <code>:137</code>, the 65-second <code>KeyExpireAsync</code> <code>:144</code>, the fail-open <code>catch</code> <code>:149</code> and its
-          <code>Interlocked.Exchange</code> warn-once guard <code>:151</code>. <code>MiddlewarePipelineBuilder.IsCleartextHttp2</code> is
-          defined at <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Pipeline/MiddlewarePipelineBuilder.cs:350</code>
-          and used at <code>:86</code>. <code>GatewayRateLimitingSettings.cs</code>: <code>SectionName</code> <code>:51</code>, <code>TrustedCallerHeaderName</code>
-          <code>:126</code>, <code>TrustedCallerSecret</code> <code>:154</code>; <code>GatewayRateLimitingExtensions.cs</code>: <code>FixedTimeEquals</code> <code>:172</code>,
-          wired at <code>:148-149</code>. <code>AddTrustedCallerHeader</code> is at
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:121</code>, called from
-          <code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:136</code> and
-          <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:129</code>; Store&#39;s UI section is at
-          <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/appsettings.json:35-36</code>. The trusted-caller secret is
-          injected at <code>MMCA.Store/infra/main.bicep:1959</code> and <code>:2084</code> and <code>MMCA.ADC/infra/main.bicep:2444</code> and
-          <code>:2602</code>.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           <li>Anchors in the live sections (the Conference output-cache range and the unattributable-bucket
           anchors in Decision item 3) were re-verified against current source.</li>
           </ul>
           <h2 id="revision-2026-10-07">Revision (2026-10-07)</h2>
-          <p>Re-verified against current source. The layering, every default, the <code>auth-ip</code> surface, the
-          fail-open posture and both gateways&#39; <code>auth-tight</code> scoping are unchanged. One storage detail of the
-          distributed limiter moved, and the anchors that drifted since the 2026-10-06 audit are re-pointed.</p>
+          <p>Re-verified against current source. The layering, every default, the <code>auth-ip</code> surface, the fail-open posture
+          and both gateways&#39; <code>auth-tight</code> scoping are unchanged. One storage detail of the distributed limiter moved.</p>
           <ol>
           <li><strong>The Redis partition key is namespaced per application</strong> (SEC-Common-53, shipped in MMCA.Common
           v1.232.0). The framework builds
           each <code>RedisFixedWindowRateLimiter</code> with the partition key <code>{namespace}:{scope}:{partition}</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:254</code>,
-          rationale at <code>:247-249</code>), where the namespace is <code>Cache:KeyPrefix</code> with its trailing colon
-          trimmed, or <code>ApplicationNamespace.Resolve</code> when no prefix is set (<code>:199-205</code>). That matches how
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs</code>, rationale), where the namespace is <code>Cache:KeyPrefix</code> with its trailing colon
+          trimmed, or <code>ApplicationNamespace.Resolve</code> when no prefix is set. That matches how
           the distributed cache resolves its own prefix: a configured <code>Cache:KeyPrefix</code> as is, else the
           application namespace plus <code>:</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/CacheKeyPrefix.cs:73-88</code>). The limiter still prefixes <code>rl:</code> and appends the
-          Unix minute (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RedisFixedWindowRateLimiter.cs:132</code>,
-          documented at <code>:24-26</code>), so the stored key is <code>rl:{namespace}:{scope}:{partition}:{unixMinute}</code>.
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/CacheKeyPrefix.cs</code>). The limiter still prefixes <code>rl:</code> and appends the
+          Unix minute (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RedisFixedWindowRateLimiter.cs</code>, documented), so the stored key is <code>rl:{namespace}:{scope}:{partition}:{unixMinute}</code>.
           By default, two MMCA applications pointed at one Redis therefore do not share a counter. Two
           hosts that set the same <code>Cache:KeyPrefix</code> or <code>Application:Namespace</code> share a namespace on
-          purpose (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/CacheKeyPrefix.cs:37-40</code>,
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/ApplicationNamespace.cs:22-25</code>),
-          and a host with no application name falls back to <code>app</code> (<code>ApplicationNamespace.cs:34</code>, <code>:67</code>).
+          purpose (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/CacheKeyPrefix.cs</code>, <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/ApplicationNamespace.cs</code>),
+          and a host with no application name falls back to <code>app</code> (<code>ApplicationNamespace.cs</code>).
           The <code>rl:</code> keyspace
           the Related section names still holds.</li>
-          <li><strong>The Conference output-cache range drifted after the 2026-10-06 audit.</strong> The range was correct
-          when that audit re-verified it; MMCA.ADC #255 later moved it by two lines through comment edits
-          higher in the file. The <code>AddPublicEndpointPolicy</code> calls now run from <code>ConferencePublicCache</code>
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:269</code>) to <code>BookmarkCountsCache</code>
-          (<code>:300</code>), and the four sampled names are all present (<code>EventsCache</code> <code>:270</code>, <code>RoomsCache</code> <code>:278</code>,
-          <code>CategoriesCache</code> <code>:279</code>, <code>QuestionsCache</code> <code>:280</code>); Decision item 2 now cites <code>:269-300</code>. The
-          unattributable-bucket anchors in Decision item 3 were and remain correct (<code>&quot;anonymous-hub&quot;</code> <code>:66</code>,
-          <code>&quot;authenticated&quot;</code> <code>:156</code>, <code>__unknown-ip</code> <code>NoLimiter</code> <code>:310</code> in <code>WebApplicationBuilderExtensions.RateLimiting.cs</code>).</li>
-          <li>Anchors re-verified against current source: <code>AddTrustedCallerHeader</code> is called from
-          <code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:137</code> (Store <code>:129</code> and the definition at
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:121</code> unchanged).
-          <code>CredentialRoutes_CarryTheTightRateLimiterPolicy</code> is declared at
-          <code>MMCA.Store/Tests/Hosts/MMCA.Store.Gateway.Tests/MmcaGatewayTests.cs:144</code>, with the per-route
-          assertion loop at <code>:155-161</code> and the exact-set <code>BeEquivalentTo</code> assertion at <code>:163-168</code>, still
-          pinning both directions. <code>RateLimiting__AuthIpPermitLimit</code> is at <code>MMCA.ADC/infra/main.bicep:1868</code>
-          (value <code>&#39;300&#39;</code> inside the <code>conferenceMode</code> block, rationale at <code>:1863-1865</code>), and the ADC
-          <code>GatewayRateLimiting__TrustedCallerSecret</code> injections are at <code>:2491</code> and <code>:2650</code> (Store
-          <code>MMCA.Store/infra/main.bicep:1959</code> and <code>:2084</code> unchanged).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-19">Revision (2026-10-19)</h2>
           <p><strong>Store&#39;s services bind the <code>RateLimiting</code> section as well.</strong> Catalog, Sales and Identity now call
           <code>AddCommonRateLimiting(builder.Configuration)</code>
-          (<code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:141</code>,
-          <code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:149</code>,
-          <code>MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs:136</code>) in place of the
-          parameterless int overload, matching ADC&#39;s four services (Conference <code>:221</code>, Engagement <code>:151</code>,
-          Identity <code>:165</code>, Notification <code>:144</code>). Store declares no <code>RateLimiting</code> section in its service
+          (<code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs</code>, <code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs</code>, <code>MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs</code>) in place of the
+          parameterless int overload, matching ADC&#39;s four services (Conference, Engagement, Identity, Notification). Store declares no <code>RateLimiting</code> section in its service
           configuration today, so the bound settings fall back to their defaults and its limits are
           unchanged; what changes is that per-environment tuning and the distributed Redis limiter
           (Revision 2026-08-18) are reachable in Store by configuration alone.</p>
           <h2 id="revision-2026-10-21">Revision (2026-10-21)</h2>
-          <p>Re-verified against current source. The layering, every default, the <code>auth-ip</code> surface, the
-          fail-open posture, the 65-second TTL and both gateways&#39; <code>auth-tight</code> scoping are unchanged. One
-          storage detail of the distributed limiter moved, one trade-off gained its infrastructure context,
-          and the anchors that drifted since the 2026-10-19 revision are re-pointed.</p>
+          <p>Re-verified against current source. The layering, every default, the <code>auth-ip</code> surface, the fail-open posture,
+          the 65-second TTL and both gateways&#39; <code>auth-tight</code> scoping are unchanged. One storage detail of the distributed
+          limiter moved and one trade-off gained its infrastructure context.</p>
           <ol>
           <li><strong>Increment and expiry are one atomic Lua script.</strong> <code>RedisFixedWindowRateLimiter</code> no longer issues
           a <code>StringIncrementAsync</code> followed by a separate <code>KeyExpireAsync</code> (the shape Revision 2026-08-18
           records). <code>IncrementScript</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RedisFixedWindowRateLimiter.cs:50-53</code>)
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RedisFixedWindowRateLimiter.cs</code>)
           runs <code>INCRBY</code> and then <code>EXPIRE</code> only when the returned count is no greater than the permits
-          requested, which is the increment that created the key, with <code>KeyTtlSeconds</code> 65 (<code>:60</code>); it is
-          sent through <code>ScriptEvaluateAsync</code> (<code>:166</code>), and the type documents why: no failure between the two
-          commands can leave a key with no expiry (<code>:29-30</code>). The increment and the permit comparison
-          (<code>:172</code>) are still not transactional, so the slight concurrent overshoot accepted in Revision
-          2026-08-18 stands (<code>:31-33</code>). The fail-open <code>catch</code> (<code>:174</code>) and its warn-once
-          <code>Interlocked.Exchange</code> guard (<code>:176</code>, on the static field at <code>:67</code>) are unchanged. The Related
+          requested, which is the increment that created the key, with <code>KeyTtlSeconds</code> 65; it is
+          sent through <code>ScriptEvaluateAsync</code>, and the type documents why: no failure between the two
+          commands can leave a key with no expiry. The increment and the permit comparison are still not transactional, so the slight concurrent overshoot accepted in Revision
+          2026-08-18 stands. The fail-open <code>catch</code> and its warn-once
+          <code>Interlocked.Exchange</code> guard (on the static field) are unchanged. The Related
           section now names the <code>INCRBY</code> script rather than a raw <code>INCR</code>.</li>
           <li><strong>The forwarded-header trade-off records the declared ingress.</strong> Its closing statement said
           neither containment option was enforced. That holds for code (nothing in Common, ADC or Store sets
-          <code>ForwardLimit</code> or populates <code>KnownProxies</code>,
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/CommonForwardedHeaders.cs:49</code>, and the
-          gateway copy only clears too,
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Gateway/ForwardedHeadersExtensions.cs:62</code>), but both Bicep
+          <code>ForwardLimit</code> or populates <code>KnownProxies</code>, <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/CommonForwardedHeaders.cs</code>, and the
+          gateway copy only clears too, <code>MMCA.Common/Source/Hosting/MMCA.Common.Gateway/ForwardedHeadersExtensions.cs</code>), but both Bicep
           templates declare every service&#39;s ingress internal-only and expose only the gateway and UI host,
           so the trade-off now says so and names the residual in-environment path.</li>
-          <li>Anchors re-verified against current source: the Conference output-cache policies run from
-          <code>ConferencePublicCache</code> (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:270</code>)
-          to <code>BookmarkCountsCache</code> (<code>:301</code>), with <code>EventsCache</code> <code>:271</code>, <code>RoomsCache</code> <code>:279</code>,
-          <code>CategoriesCache</code> <code>:280</code> and <code>QuestionsCache</code> <code>:281</code>, and Decision item 2 now cites <code>:270-301</code>.
-          ADC Identity calls <code>AddCommonRateLimiting(builder.Configuration)</code> at
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:166</code> (Conference <code>:221</code>,
-          Engagement <code>:151</code>, Notification <code>:144</code>, and Store&#39;s three services unchanged). The Redis key is
-          built at <code>RedisFixedWindowRateLimiter.cs:161</code> (documented at <code>:24-28</code>). ADC&#39;s gateway attaches
-          <code>auth-tight</code> (<code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:63</code>) to
-          <code>identity-auth-login</code> (<code>:90-96</code>, the policy at <code>:95</code>) and <code>identity-auth-register</code> (<code>:97-103</code>, the
-          policy at <code>:102</code>), and the <code>identity-auth</code> catch-all (<code>:106</code>) carries none, so the Revision
-          (2026-09-07) item 4 anchors are historical. <code>RateLimiting__AuthIpPermitLimit</code> is at
-          <code>MMCA.ADC/infra/main.bicep:2024</code> (value <code>&#39;300&#39;</code> inside the <code>conferenceMode</code> block, rationale at
-          <code>:2016-2021</code>); the ADC <code>GatewayRateLimiting__TrustedCallerSecret</code> injections are at <code>:2647</code> and
-          <code>:2806</code>, and Store&#39;s at <code>MMCA.Store/infra/main.bicep:2053</code> and <code>:2178</code>.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-26">Revision (2026-10-26)</h2>
-          <p>Re-verified against current source. The layering, every default, the <code>auth-ip</code> surface, the
-          fail-open posture, the atomic <code>INCRBY</code> script and its 65-second TTL, the application-namespaced Redis
-          key, the declared internal-only service ingress and both gateways&#39; <code>auth-tight</code> scoping are
-          unchanged. No behavior moved; the anchors that drifted since the 2026-10-21 revision are re-pointed,
-          and the Related section gains the record that owns the application namespace.</p>
+          <p>Re-verified against current source. The layering, every default, the <code>auth-ip</code> surface, the fail-open posture,
+          the atomic <code>INCRBY</code> script and its 65-second TTL, the application-namespaced Redis key, the declared
+          internal-only service ingress and both gateways&#39; <code>auth-tight</code> scoping are unchanged. No behavior moved, and
+          the Related section gains the record that owns the application namespace.</p>
           <ol>
           <li><strong>Related names ADR-135.</strong> The Redis partition key&#39;s namespace (Revision 2026-10-07) is the
           application namespace that ADR-135 records as the one isolation rule for shared infrastructure
           keyspaces, so the Related section now points there for that decision rather than leaving it
           implied by this record and ADR-026.</li>
-          <li><strong>The unattributable-bucket anchors in Decision item 3 moved.</strong> Revision 2026-10-07 recorded them
-          as unchanged; they have since moved with the file. In
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs</code>
-          the <code>&quot;anonymous-hub&quot;</code> fallback key is at <code>:87</code>, the <code>&quot;authenticated&quot;</code> fallback at <code>:177</code>, and the
-          <code>auth-ip</code> <code>__unknown-ip</code> <code>NoLimiter</code> branch at <code>:330-331</code> (inside the settings overload of
-          <code>AuthIpRateLimitPartition</code>, <code>:326</code>); Decision item 3 now cites those lines.</li>
-          <li>Anchors re-verified against current source. In <code>WebApplicationBuilderExtensions.RateLimiting.cs</code>:
-          <code>IsRateLimitBypassed</code> <code>:67</code>, <code>AnonymousPartition</code> <code>:83</code> (the anonymous <code>NoLimiter</code> <code>:93</code>),
-          <code>IsAnonymousHubRequest</code> <code>:103</code>, the <code>__infra</code> <code>NoLimiter</code> <code>:166</code>, <code>auth-ip</code>
-          <code>allowDistributed: false</code> <code>:339</code>, and <code>FixedPolicy</code> <code>allowDistributed: false</code> <code>:439</code>. The Redis
-          partition key <code>{namespace}:{scope}:{partition}</code> is built at <code>:275</code> (rationale <code>:268-270</code>), the
-          namespace is resolved by <code>RateLimitKeyNamespace</code> (<code>:220-226</code>, trailing colon trimmed at <code>:225</code>),
-          and with no multiplexer registered the factory falls through to the in-memory limiters (<code>:263</code>,
-          <code>:280-283</code>). In
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RedisFixedWindowRateLimiter.cs</code>:
-          <code>IncrementScript</code> <code>:50-53</code>, <code>KeyTtlSeconds</code> <code>:60</code>, the static <code>_lastLoggedFailureWindow</code> <code>:67</code>, the
-          <code>rl:</code> key built at <code>:164</code>, <code>ScriptEvaluateAsync</code> <code>:169</code>, the permit comparison <code>:175</code>, the
-          fail-open <code>catch</code> <code>:179</code> and its <code>Interlocked.Exchange</code> guard <code>:181</code>.
-          <code>MiddlewarePipelineBuilder.IsCleartextHttp2</code> is defined at
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Pipeline/MiddlewarePipelineBuilder.cs:349</code>
-          and used at <code>:85</code>. <code>GatewayRateLimitingSettings.cs</code> keeps <code>SectionName</code> <code>:51</code>,
-          <code>TrustedCallerHeaderName</code> <code>:126</code> and <code>TrustedCallerSecret</code> <code>:154</code>; in
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayRateLimitingExtensions.cs</code> the
-          <code>FixedTimeEquals</code> comparison is at <code>:195</code> inside the shared <code>PresentsSecret</code> helper (<code>:179</code>), which
-          <code>IsTrustedInternalCaller</code> (<code>:164</code>) calls with the trusted-caller settings (<code>:171-172</code>), applied at
-          <code>:208</code> (the last term of the <code>IsExemptFromLimiters</code> OR chain, <code>:205-208</code>) and <code>:225</code>. <code>AddTrustedCallerHeader</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:121</code>) is called from
-          <code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:143</code> and
-          <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:135</code> and from no other host (outside those two, only MMCA.Common&#39;s own tests call it). Every service
-          calls <code>AddCommonRateLimiting(builder.Configuration)</code>: ADC Conference
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:227</code>, Engagement <code>:157</code>, Identity
-          <code>:172</code>, Notification <code>:150</code>; Store Catalog
-          <code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:147</code>, Sales <code>:155</code>, Identity
-          <code>:142</code>. The Conference output-cache policies run from <code>ConferencePublicCache</code>
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:276</code>) to <code>BookmarkCountsCache</code>
-          (<code>:307</code>), with <code>EventsCache</code> <code>:277</code>, <code>RoomsCache</code> <code>:285</code>, <code>CategoriesCache</code> <code>:286</code> and
-          <code>QuestionsCache</code> <code>:287</code>, and Decision item 2 now cites <code>:276-307</code>. In <code>MMCA.ADC/infra/main.bicep</code>
-          <code>RateLimiting__Distributed</code> is set at <code>:1952</code>, <code>:2193</code>, <code>:2330</code> and <code>:2484</code> (rationale
-          <code>:1946-1951</code>; the AppHost at <code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:477</code>, only
-          when <code>ADC_REPLICAS</code> is greater than 1, <code>:459-464</code>),
-          <code>RateLimiting__AuthIpPermitLimit</code> <code>&#39;300&#39;</code> at <code>:2060</code> (rationale <code>:2052-2057</code>), service ingress is
-          internal at <code>:1876</code>, <code>:2129</code>, <code>:2282</code> and <code>:2417</code> and the gateway and UI host are external at
-          <code>:2607</code> and <code>:2770</code>, and the trusted-caller secret is injected at <code>:2683</code> and <code>:2842</code>. In
-          <code>MMCA.Store/infra/main.bicep</code> service ingress is internal at <code>:1529</code>, <code>:1711</code> and <code>:1835</code>, the
-          gateway and UI host are external at <code>:1987</code> and <code>:2116</code>, the trusted-caller secret is injected at
-          <code>:2059</code> and <code>:2184</code>, and no service-side <code>RateLimiting__</code> key is set. The Trade-offs anchors now
-          cite these lines.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
+          <li>The Redis partition key <code>{namespace}:{scope}:{partition}</code> takes its namespace from <code>RateLimitKeyNamespace</code>
+          (trailing colon trimmed), and with no multiplexer registered the factory falls through to the in-memory
+          limiters. <code>AddTrustedCallerHeader</code> is called from <code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs</code> and
+          <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs</code> and from no other host (outside those two, only
+          MMCA.Common&#39;s own tests call it). Every service calls <code>AddCommonRateLimiting(builder.Configuration)</code>. In
+          <code>MMCA.ADC/infra/main.bicep</code> <code>RateLimiting__Distributed</code> is set (the AppHost,
+          <code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs</code>, sets it only when <code>ADC_REPLICAS</code> is greater than 1),
+          <code>RateLimiting__AuthIpPermitLimit</code> is <code>&#39;300&#39;</code>, service ingress is internal, the gateway and UI host are
+          external, and the trusted-caller secret is injected. In <code>MMCA.Store/infra/main.bicep</code> service ingress is
+          internal, the gateway and UI host are external, the trusted-caller secret is injected, and no service-side
+          <code>RateLimiting__</code> key is set.</li>
           </ol>
           <h2 id="revision-2026-10-28">Revision (2026-10-28)</h2>
-          <p>Re-verified against current source. The layering, every default, the <code>auth-ip</code> surface, the
-          declared internal-only service ingress (only the gateway and the UI host are external in both
-          templates), ADC&#39;s <code>Distributed=true</code> on all four services, Store&#39;s absence of any service-side
-          <code>RateLimiting__</code> key, and the two-host scope of <code>AddTrustedCallerHeader</code> are unchanged. No behavior
-          moved; only anchors drifted since the 2026-10-26 revision, and the Trade-offs section now cites the
-          lines below.</p>
+          <p>Re-verified against current source. The layering, every default, the <code>auth-ip</code> surface, the declared
+          internal-only service ingress (only the gateway and the UI host are external in both templates), ADC&#39;s
+          <code>Distributed=true</code> on all four services, Store&#39;s absence of any service-side <code>RateLimiting__</code> key, and the
+          two-host scope of <code>AddTrustedCallerHeader</code> are unchanged. No behavior moved.</p>
           <ol>
-          <li>Anchors re-verified against current source. In <code>MMCA.ADC/infra/main.bicep</code> service ingress is
-          internal at <code>:1873</code>, <code>:2126</code>, <code>:2279</code> and <code>:2414</code> (the <code>external: false</code> at <code>:2425</code> is
-          Notification&#39;s internal gRPC port mapping), the gateway and UI host are external at <code>:2604</code> and
-          <code>:2767</code>, <code>RateLimiting__Distributed</code> is set at <code>:1949</code>, <code>:2190</code>, <code>:2327</code> and <code>:2481</code> (rationale
-          <code>:1943-1948</code>), <code>RateLimiting__AuthIpPermitLimit</code> <code>&#39;300&#39;</code> at <code>:2057</code> (rationale <code>:2049-2054</code>), and
-          the trusted-caller secret is injected at <code>:2680</code> and <code>:2839</code>. In <code>MMCA.Store/infra/main.bicep</code>
-          service ingress is internal at <code>:1530</code>, <code>:1712</code> and <code>:1836</code> (the <code>external: false</code> at <code>:1849</code> is
-          Sales&#39; internal gRPC port mapping), the gateway and UI host are external at <code>:1988</code> and <code>:2117</code>,
-          and the trusted-caller secret is injected at <code>:2060</code> and <code>:2185</code>; the only rate-limiting keys are
-          <code>GatewayRateLimiting__*</code>. <code>AddTrustedCallerHeader</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:121</code>) is called from
-          <code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:144</code> and
-          <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:136</code>. ADC Identity calls
-          <code>AddCommonRateLimiting(builder.Configuration)</code> at
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:173</code>. Store&#39;s UI
-          <code>GatewayRateLimiting</code> section is at <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/appsettings.json:47</code>,
-          with <code>TrustedCallerHeaderName</code> at <code>:48</code>.</li>
+          <li>The code references in this ADR were re-checked against the source. In <code>MMCA.ADC/infra/main.bicep</code> service
+          ingress is internal (the <code>external: false</code> entry there is Notification&#39;s internal gRPC port mapping), the
+          gateway and UI host are external, <code>RateLimiting__Distributed</code> is set, <code>RateLimiting__AuthIpPermitLimit</code> is
+          <code>&#39;300&#39;</code>, and the trusted-caller secret is injected. In <code>MMCA.Store/infra/main.bicep</code> service ingress is
+          internal (the <code>external: false</code> entry there is Sales&#39; internal gRPC port mapping), the gateway and UI host
+          are external, and the trusted-caller secret is injected; the only rate-limiting keys are
+          <code>GatewayRateLimiting__*</code>.</li>
           </ol>
           <h2 id="revision-2026-11-17">Revision (2026-11-17)</h2>
           <p>The layering is unchanged: the global limiter is still authenticated-only, infrastructure and
@@ -1037,272 +874,193 @@
           <ol>
           <li><strong><code>FixedPolicy</code> and <code>UserPolicy</code> are gone.</strong> <code>AddCommonRateLimiting(RateLimitingSettings)</code>
           registers the global limiter and the <code>mcp</code> policy
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:434</code>,
-          <code>:439</code>) plus <code>auth-ip</code> (<code>:449</code>); the <code>UserPolicyRateLimitPartition</code> selector went with them. The
-          int overload is now <code>AddCommonRateLimiting(int globalPermitLimit = 300, int authIpPermitLimit = 30)</code>
-          (<code>:385</code>).</li>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs</code>) plus <code>auth-ip</code>; the <code>UserPolicyRateLimitPartition</code> selector went with them. The
+          int overload is now <code>AddCommonRateLimiting(int globalPermitLimit = 300, int authIpPermitLimit = 30)</code>.</li>
           <li><strong>Their settings are gone.</strong> <code>RateLimitingSettings</code> no longer carries <code>PermitLimit</code>, <code>QueueLimit</code>
           or <code>PerUserPermitLimit</code>; it keeps <code>GlobalPermitLimit</code> 300
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RateLimitingSettings.cs:28</code>),
-          <code>AuthIpPermitLimit</code> 30 (<code>:35</code>), <code>McpPermitLimit</code> 60 (<code>:43</code>), <code>Algorithm</code> (<code>:49</code>),
-          <code>SegmentsPerWindow</code> 4 (<code>:58</code>), <code>Distributed</code> (<code>:68</code>) and <code>AnonymousHubPermitLimit</code> 60 (<code>:95</code>).</li>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RateLimitingSettings.cs</code>),
+          <code>AuthIpPermitLimit</code> 30, <code>McpPermitLimit</code> 60, <code>Algorithm</code>,
+          <code>SegmentsPerWindow</code> 4, <code>Distributed</code> and <code>AnonymousHubPermitLimit</code> 60.</li>
           <li><strong><code>Distributed</code> now names the windows it actually reaches.</strong> It moves the global limiter, the
           anonymous hub partition and the <code>mcp</code> policy onto <code>RedisFixedWindowRateLimiter</code>
-          (<code>RateLimitingSettings.cs:60-68</code>;
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RedisFixedWindowRateLimiter.cs:9-14</code>);
-          <code>auth-ip</code> stays in memory (<code>WebApplicationBuilderExtensions.RateLimiting.cs:353</code>).</li>
+          (<code>RateLimitingSettings.cs</code>; <code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RedisFixedWindowRateLimiter.cs</code>);
+          <code>auth-ip</code> stays in memory (<code>WebApplicationBuilderExtensions.RateLimiting.cs</code>).</li>
           </ol>
           <p>Decision item 4 and the Trade-offs now describe that set. The <code>FixedPolicy</code>, <code>UserPolicy</code>,
           <code>PermitLimit</code>, <code>QueueLimit</code> and <code>PerUserPermitLimit</code> statements and anchors in the earlier revisions
           (2026-08-18 items 1 and 3 and its in-memory paragraphs, and the later anchor lists) are history and
           are superseded by this revision.</p>
           <h2 id="revision-2026-11-23">Revision (2026-11-23)</h2>
-          <p>Re-verified against current source. The layering, every default, the authenticated-only global
-          limiter, the fail-open distributed windows, the in-memory <code>auth-ip</code>, the declared internal-only
-          service ingress in both templates, ADC&#39;s <code>Distributed=true</code> on its four services and Store&#39;s absence
-          of any service-side <code>RateLimiting__</code> key are unchanged. What moved is the breadth of the <code>auth-ip</code>
-          surface, one consumer-registered policy, the path by which hosts reach the framework registrations,
-          one ADC gateway route, and the anchors.</p>
+          <p>Re-verified against current source. The layering, every default, the authenticated-only global limiter, the
+          fail-open distributed windows, the in-memory <code>auth-ip</code>, the declared internal-only service ingress in both
+          templates, ADC&#39;s <code>Distributed=true</code> on its four services and Store&#39;s absence of any service-side
+          <code>RateLimiting__</code> key are unchanged. What moved is the breadth of the <code>auth-ip</code> surface, one
+          consumer-registered policy, the path by which hosts reach the framework registrations, and one ADC gateway
+          route.</p>
           <ol>
           <li><strong><code>auth-ip</code> covers twelve framework actions, not six.</strong> The original six stand
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:78</code>, <code>:103</code>;
-          <code>PasswordResetAuthControllerBase.cs:78</code>, <code>:102</code>; <code>EmailConfirmationControllerBase.cs:81</code>, <code>:109</code>;
-          <code>RefreshAsync</code> still carries none). Six more carry the same attribute: the machine-client token
-          (<code>Controllers/MachineClients/MachineTokenControllerBase.cs:48</code>), OAuth <code>discover</code>
-          (<code>Controllers/OAuthControllerBase.cs:176</code>), passkey <code>signin/options</code> and <code>signin</code>
-          (<code>Controllers/Passkeys/PasskeysControllerBase.cs:232</code>, <code>:257</code>) and <code>sign-in-link</code> and
-          <code>sign-in-link/redeem</code> (<code>Controllers/SignInLinks/SignInLinkControllerBase.cs:83</code>, <code>:111</code>). Store
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs</code>; <code>PasswordResetAuthControllerBase.cs</code>; <code>EmailConfirmationControllerBase.cs</code>; <code>RefreshAsync</code> still carries none). Six more carry the same attribute: the machine-client token
+          (<code>Controllers/MachineClients/MachineTokenControllerBase.cs</code>), OAuth <code>discover</code>
+          (<code>Controllers/OAuthControllerBase.cs</code>), passkey <code>signin/options</code> and <code>signin</code>
+          (<code>Controllers/Passkeys/PasskeysControllerBase.cs</code>) and <code>sign-in-link</code> and
+          <code>sign-in-link/redeem</code> (<code>Controllers/SignInLinks/SignInLinkControllerBase.cs</code>). Store
           names the policy on two guest-order actions of its own
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/Controllers/GuestOrdersController.cs:58</code>,
-          <code>:208</code>). The OAuth <code>exchange</code> POST (<code>Controllers/OAuthControllerBase.cs:289-293</code>), the
-          <code>complete</code> callback (<code>:204-205</code>) and the provider challenge actions (<code>:115-155</code>) are anonymous
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/Controllers/GuestOrdersController.cs</code>). The OAuth <code>exchange</code> POST (<code>Controllers/OAuthControllerBase.cs</code>), the
+          <code>complete</code> callback and the provider challenge actions are anonymous
           but carry no rate-limiting attribute. Decision item 3, the Rationale and the Trade-offs now list
           that surface.</li>
           <li><strong>One consumer registers its own named policy.</strong> Store&#39;s <code>quote-ip</code>
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/QuoteRateLimiting.cs:26</code>, added at <code>:56</code>,
-          120 per IP per minute at <code>:29</code>) is applied at <code>Controllers/OrderQuotesController.cs:36</code> and
-          <code>Controllers/BestSellersController.cs:35</code>. It is the shape Decision item 4 prescribes (a tighter
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/QuoteRateLimiting.cs</code>, added, 120 per IP per minute) is applied at <code>Controllers/OrderQuotesController.cs</code> and
+          <code>Controllers/BestSellersController.cs</code>. It is the shape Decision item 4 prescribes (a tighter
           or differently sized cap is a policy the host registers), so item 4 now records it.</li>
           <li><strong>No ADC or Store service calls <code>AddCommonRateLimiting</code> directly.</strong> The composed service host
           does it:
           <code>AddMmcaServiceHost</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:63</code>) calls the
-          configuration overload at <code>:108</code>, and every ADC and Store service calls <code>AddMmcaServiceHost</code>
-          (ADC Conference <code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:82</code>, Engagement
-          <code>:58</code>, Identity <code>:82</code>, Notification <code>:58</code>; Store Catalog
-          <code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:32</code>, Identity <code>:37</code>, Sales <code>:51</code>).
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs</code>) calls the
+          configuration overload, and every ADC and Store service calls <code>AddMmcaServiceHost</code>
+          (ADC Conference <code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs</code>, Engagement, Identity, Notification; Store Catalog
+          <code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs</code>, Identity, Sales).
           Helpdesk&#39;s single web host, which is not a composed service host, still calls the int overload
-          itself (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:37</code>). The binding the 2026-10-06
+          itself (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs</code>). The binding the 2026-10-06
           and 2026-10-19 revisions record still holds; the per-<code>Program.cs</code> call sites they and the
           2026-10-21, 2026-10-26 and 2026-10-28 revisions cite for ADC and Store are history.</li>
           <li><strong>No UI host calls <code>AddTrustedCallerHeader</code> directly.</strong> <code>AddMmcaBlazorWebHost</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:75</code>) calls
-          it at <code>:126</code> (definition unchanged at <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:121</code>),
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs</code>) calls
+          it (definition unchanged at <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs</code>),
           and ADC&#39;s and Store&#39;s UI hosts call <code>AddMmcaBlazorWebHost</code>
-          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:26</code>,
-          <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:30</code>). It is still two hosts in practice,
+          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs</code>, <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs</code>). It is still two hosts in practice,
           through framework composition rather than a per-app call.</li>
           <li><strong>ADC&#39;s gateway attaches <code>auth-tight</code> to a third route.</strong> <code>identity-auth-token</code> (<code>/Auth/token</code>,
           the ADR-140 machine-client token, a credential submission like login and register) carries it
-          (<code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:106-112</code>, the policy at <code>:111</code>), beside
-          <code>identity-auth-login</code> (<code>:90-96</code>, <code>:95</code>) and <code>identity-auth-register</code> (<code>:97-103</code>, <code>:102</code>). The
-          <code>identity-auth</code> catch-all (<code>:115-119</code>) still carries none, so <code>/Auth/refresh</code> keeps its exemption;
-          passkey sign-in rides that catch-all and relies on the service-side <code>auth-ip</code> (<code>:147-149</code>). The
+          (<code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json</code>, the policy), beside
+          <code>identity-auth-login</code> and <code>identity-auth-register</code>. The
+          <code>identity-auth</code> catch-all still carries none, so <code>/Auth/refresh</code> keeps its exemption;
+          passkey sign-in rides that catch-all and relies on the service-side <code>auth-ip</code>. The
           &quot;two credential routes and nothing else&quot; statements in the 2026-09-07, 2026-09-10 and 2026-10-21
           revisions describe ADC as it was then. Store&#39;s gateway keeps the two-route set.</li>
           <li><strong>The AppHost&#39;s multi-replica switch is framework code.</strong> The <code>ADC_REPLICAS</code> gate and the
           <code>RateLimiting__Distributed=true</code> environment value now live in
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/MmcaReplicas.cs</code> (<code>:43</code>, <code>:67-76</code>), called
-          from <code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:446-451</code>; the Trade-offs cite them.</li>
-          <li>Anchors re-verified against current source. In
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs</code>:
-          <code>RateLimitPolicyMcp</code> <code>:57</code>, <code>IsRateLimitBypassed</code> <code>:76</code>, the <code>&quot;anonymous-hub&quot;</code> key <code>:96</code> and its
-          <code>allowDistributed: true</code> <code>:101</code>, <code>IsAnonymousHubRequest</code> <code>:112</code>, <code>&quot;authenticated&quot;</code> <code>:187</code>, the
-          global <code>allowDistributed: true</code> <code>:196</code>, <code>McpRateLimitPartition</code> <code>:209-225</code> (<code>allowDistributed: true</code>
-          <code>:224</code>), <code>RateLimitKeyNamespace</code> <code>:233</code>, the Redis key <code>{namespace}:{scope}:{partition}</code> <code>:288</code>,
-          the <code>auth-ip</code> <code>__unknown-ip</code> <code>NoLimiter</code> <code>:345-346</code> and <code>allowDistributed: false</code> <code>:354</code>, the int
-          overload <code>:388</code>, <code>GlobalLimiter</code> <code>:437</code>, the <code>mcp</code> <code>AddPolicy</code> <code>:442</code> and the <code>auth-ip</code> <code>AddPolicy</code>
-          <code>:452-453</code>. <code>RequireRateLimiting(RateLimitPolicyMcp)</code> is at
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpHostingExtensions.cs:136</code>, and <code>McpPermitLimit</code>
-          at <code>RateLimitingSettings.cs:42-43</code>. <code>MiddlewarePipelineBuilder.IsCleartextHttp2</code> is defined at
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Pipeline/MiddlewarePipelineBuilder.cs:358</code>
-          and used at <code>:85</code>, with <code>UseForwardedHeaders</code> <code>:68</code>, <code>UseAuthentication</code> <code>:104</code> and
-          <code>UseRateLimiter</code> <code>:120</code>. In
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayRateLimitingExtensions.cs</code>:
-          <code>IsTrustedInternalCaller</code> <code>:181</code>, <code>PresentsSecret</code> <code>:196</code>, <code>FixedTimeEquals</code> <code>:212</code>,
-          <code>IsExemptFromLimiters</code> <code>:222</code>, called at <code>:270</code> and <code>:350</code>. The Conference output-cache policies are
-          registered in the <code>ConfigureOutputCache</code> callback (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:136</code>),
-          with the public-endpoint policies running from <code>EventsCache</code> (<code>:175</code>) to <code>BookmarkCountsCache</code>
-          (<code>:216</code>), all through <code>AddPublicEndpointPolicy</code> except <code>SessionsCache</code>, a plain <code>AddPolicy</code> over a
-          <code>PublicEndpointOutputCachePolicy</code> that also bypasses by permission (<code>:186-192</code>), <code>RoomsCache</code> <code>:194</code>, <code>CategoriesCache</code> <code>:195</code> and <code>QuestionsCache</code> <code>:196</code>; the name
-          <code>ConferencePublicCache</code> the earlier revisions cite no longer exists (the module-wide
-          <code>ConferenceCache</code> policy, <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Caching/ConferenceCacheTags.cs:51</code>,
-          is a plain <code>AddPolicy</code>). Decision item 2 now cites <code>:136</code>, <code>:175-216</code>. In <code>MMCA.ADC/infra/main.bicep</code>
-          <code>RateLimiting__Distributed</code> is set at <code>:2226</code>, <code>:2482</code>, <code>:2622</code> and <code>:2788</code> (rationale
-          <code>:2220-2225</code>), <code>RateLimiting__AuthIpPermitLimit</code> <code>&#39;300&#39;</code> at <code>:2348</code> inside <code>conferenceMode</code>
-          (rationale <code>:2340-2345</code>, whose claim that <code>Program.cs</code> calls the configuration overload predates
-          the move into <code>AddMmcaServiceHost</code>; the key it names is still the right one), service ingress is internal at <code>:2146</code>, <code>:2417</code>, <code>:2571</code> and <code>:2719</code> (the
-          <code>external: false</code> at <code>:2730</code> is Notification&#39;s gRPC port mapping), the gateway and UI host are
-          external at <code>:2914</code> and <code>:3077</code>, and the trusted-caller secret is injected at <code>:2990</code> and <code>:3149</code>.
-          In <code>MMCA.Store/infra/main.bicep</code> service ingress is internal at <code>:1844</code>, <code>:2043</code> and <code>:2167</code> (the
-          <code>:2180</code> entry is Sales&#39; gRPC port mapping), the gateway and UI host are external at <code>:2338</code> and
-          <code>:2467</code>, the trusted-caller secret is injected at <code>:2410</code> and <code>:2535</code>, and the only rate-limiting
-          keys are <code>GatewayRateLimiting__*</code>. Store&#39;s gateway declares <code>RateLimiterPolicies</code> at
-          <code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json:37</code> (<code>auth-tight</code> <code>:38</code>), attached to
-          <code>identity-auth-login</code> (<code>:86-92</code>, <code>:91</code>) and <code>identity-auth-register</code> (<code>:93-99</code>, <code>:98</code>) with the
-          <code>identity-auth</code> catch-all at <code>:102</code> carrying none; <code>CredentialRoutes_CarryTheTightRateLimiterPolicy</code>
-          is at <code>MMCA.Store/Tests/Hosts/MMCA.Store.Gateway.Tests/MmcaGatewayTests.cs:127</code>, with the per-route
-          loop at <code>:138</code> and the exact-set <code>BeEquivalentTo</code> at <code>:149</code>. Store&#39;s UI <code>GatewayRateLimiting</code>
-          section is at <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/appsettings.json:48</code>, with
-          <code>TrustedCallerHeaderName</code> at <code>:49</code>. The Trade-offs anchors now cite these lines.</li>
+          <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/MmcaReplicas.cs</code>, called
+          from <code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs</code>; the Trade-offs cite them.</li>
+          <li>The code references in this ADR were re-checked against the source. In the rate-limiting registration the
+          anonymous hub window, the global window and <code>McpRateLimitPartition</code> pass <code>allowDistributed: true</code>, and
+          <code>auth-ip</code> passes <code>allowDistributed: false</code>. The Conference output-cache policies are registered in the
+          <code>ConfigureOutputCache</code> callback (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs</code>), all
+          through <code>AddPublicEndpointPolicy</code> except <code>SessionsCache</code>, a plain <code>AddPolicy</code> over a
+          <code>PublicEndpointOutputCachePolicy</code> that also bypasses by permission; the name <code>ConferencePublicCache</code> the
+          earlier revisions cite no longer exists (the module-wide <code>ConferenceCache</code> policy,
+          <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Caching/ConferenceCacheTags.cs</code>, is a plain
+          <code>AddPolicy</code>). In <code>MMCA.ADC/infra/main.bicep</code> <code>RateLimiting__Distributed</code> is set,
+          <code>RateLimiting__AuthIpPermitLimit</code> is <code>&#39;300&#39;</code> inside <code>conferenceMode</code> (the rationale&#39;s claim that
+          <code>Program.cs</code> calls the configuration overload predates the move into <code>AddMmcaServiceHost</code>; the key it names
+          is still the right one), service ingress is internal (the <code>external: false</code> entry there is Notification&#39;s
+          gRPC port mapping), the gateway and UI host are external, and the trusted-caller secret is injected. In
+          <code>MMCA.Store/infra/main.bicep</code> service ingress is internal (apart from Sales&#39; gRPC port mapping), the
+          gateway and UI host are external, the trusted-caller secret is injected, and the only rate-limiting keys
+          are <code>GatewayRateLimiting__*</code>. Store&#39;s gateway declares <code>RateLimiterPolicies</code> (<code>auth-tight</code>) in
+          <code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json</code>, attached to <code>identity-auth-login</code> and
+          <code>identity-auth-register</code>, with the <code>identity-auth</code> catch-all carrying none;
+          <code>CredentialRoutes_CarryTheTightRateLimiterPolicy</code>
+          (<code>MMCA.Store/Tests/Hosts/MMCA.Store.Gateway.Tests/MmcaGatewayTests.cs</code>) checks each route in a loop and
+          asserts the exact set with <code>BeEquivalentTo</code>.</li>
           </ol>
           <h2 id="revision-2026-12-03">Revision (2026-12-03)</h2>
           <p>MMCA.Common v1.331.0. The layering, every default, the authenticated-only global limiter and the
           forwarded-header trust posture are unchanged. What is new is the partition key every per-IP limiter
           uses, now Decision item 6: <code>ClientAddressKey.For</code> masks IPv6 to its /64 and unmaps IPv4-mapped
-          addresses (<code>MMCA.Common/Source/Build/RateLimiting/ClientAddressKey.cs:42-65</code>), one linked source file
+          addresses (<code>MMCA.Common/Source/Build/RateLimiting/ClientAddressKey.cs</code>), one linked source file
           shared by the API, Infrastructure, Aspire, UI.Web and Gateway packages. The registration cap applies
-          it inside <code>LoginProtectionService</code> (<code>LoginProtectionService.cs:267</code>), so sign-in history still records
+          it inside <code>LoginProtectionService</code> (<code>LoginProtectionService.cs</code>), so sign-in history still records
           the real address. The idempotency anonymous key keeps the raw address (ADR-017). The same folder holds
           <code>RetryAfterRejection.cs</code>, the <code>OnRejected</code> wrapper every MMCA limiter installs so a 429 carries
           <code>Retry-After</code> when the lease has a hint, linked the same way into the API, Aspire, UI.Web and Gateway
-          packages (<code>MMCA.Common/Source/Build/RateLimiting/RetryAfterRejection.cs:7-18</code>).</p>
+          packages (<code>MMCA.Common/Source/Build/RateLimiting/RetryAfterRejection.cs</code>).</p>
           <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
-          <p>Re-verified against current source. The layering, the authenticated-only global limiter, every
-          pre-existing default, the forwarded-header trust posture, the declared internal-only service ingress
-          in both templates and both gateways&#39; <code>auth-tight</code> scoping are unchanged. What moved is where
-          <code>auth-ip</code> counts, one new named policy, one more <code>auth-ip</code> action, and the anchors.</p>
+          <p>Re-verified against current source. The layering, the authenticated-only global limiter, every pre-existing
+          default, the forwarded-header trust posture, the declared internal-only service ingress in both templates and
+          both gateways&#39; <code>auth-tight</code> scoping are unchanged. What moved is where <code>auth-ip</code> counts, one new named policy,
+          and one more <code>auth-ip</code> action.</p>
           <ol>
           <li><strong><code>auth-ip</code> is a distributed window, and it does not fail open.</strong> The <code>allowDistributed</code> switch
           the earlier revisions cite is gone: every partition goes through <code>CreateLimitedPartition</code>, which
           takes a <code>countLocallyOnRedisFault</code> flag instead
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:282-289</code>).
-          <code>AuthIpRateLimitPartition</code> passes scope <code>&quot;auth-ip&quot;</code> and <code>true</code> (<code>:374-381</code>), so with
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs</code>).
+          <code>AuthIpRateLimitPartition</code> passes scope <code>&quot;auth-ip&quot;</code> and <code>true</code>, so with
           <code>Distributed</code> and a multiplexer one IP shares one Redis window across replicas, and a Redis fault
-          counts per instance (<code>RedisFixedWindowRateLimiter.cs:231-238</code>, <code>:259-277</code>) rather than granting
-          the lease. The global, hub, <code>mcp</code> and <code>wellknown</code> windows pass <code>false</code> and still fail open
-          (<code>:246</code>). A <code>RedisOutageCircuit</code> now short-circuits requests after a fault (<code>:77</code>, <code>:146</code>,
-          <code>:205-210</code>). This reverses the 2026-08-18 and 2026-11-17 statements that <code>auth-ip</code> stays in
+          counts per instance (<code>RedisFixedWindowRateLimiter.cs</code>) rather than granting
+          the lease. The global, hub, <code>mcp</code> and <code>wellknown</code> windows pass <code>false</code> and still fail open. A <code>RedisOutageCircuit</code> now short-circuits requests after a fault. This reverses the 2026-08-18 and 2026-11-17 statements that <code>auth-ip</code> stays in
           memory, and the ADR-029 &quot;keep it local&quot; reasoning in Related is dropped. ADC&#39;s conference-day
-          <code>RateLimiting__AuthIpPermitLimit</code> is <code>&#39;1200&#39;</code> for that reason (<code>MMCA.ADC/infra/main.bicep:2836</code>,
-          rationale <code>:2825-2833</code>). The Trade-offs now say so.</li>
-          <li><strong>A third named policy, <code>wellknown</code>.</strong> <code>RateLimitPolicyWellKnown</code> (<code>:52</code>, <code>AddPolicy</code> at
-          <code>:517-519</code>) meters the JWKS and OIDC discovery documents per client IP at <code>WellKnownPermitLimit</code>
-          60 (<code>RateLimitingSettings.cs:105-106</code>), named by the endpoints themselves
-          (<code>JwksEndpointExtensions.cs:55</code>, <code>OidcDiscoveryEndpointExtensions.cs:79</code>); both gateways carry a
+          <code>RateLimiting__AuthIpPermitLimit</code> is <code>&#39;1200&#39;</code> for that reason (<code>MMCA.ADC/infra/main.bicep</code>, rationale). The Trade-offs now say so.</li>
+          <li><strong>A third named policy, <code>wellknown</code>.</strong> <code>RateLimitPolicyWellKnown</code> (<code>AddPolicy</code>) meters the JWKS and OIDC discovery documents per client IP at <code>WellKnownPermitLimit</code>
+          60 (<code>RateLimitingSettings.cs</code>), named by the endpoints themselves
+          (<code>JwksEndpointExtensions.cs</code>, <code>OidcDiscoveryEndpointExtensions.cs</code>); both gateways carry a
           policy of the same name on their <code>/.well-known</code> routes. So <code>auth-ip</code> and <code>mcp</code> are no longer the
           only named policies (Revision 2026-11-17). Store&#39;s gateway pin now expects the <code>auth-tight</code> pair
           plus the <code>wellknown</code> route as the exact set of routes carrying a policy
-          (<code>MMCA.Store/Tests/Hosts/MMCA.Store.Gateway.Tests/MmcaGatewayTests.cs:142</code>, <code>:161-166</code>,
-          <code>WellKnownRoutePolicy</code> <code>:38</code>); the <code>auth-tight</code> set is still two routes. Decision items 1 and 4
+          (<code>MMCA.Store/Tests/Hosts/MMCA.Store.Gateway.Tests/MmcaGatewayTests.cs</code>, <code>WellKnownRoutePolicy</code>); the <code>auth-tight</code> set is still two routes. Decision items 1 and 4
           and the Trade-offs record it.</li>
           <li><strong>The OAuth <code>exchange</code> POST carries <code>auth-ip</code>.</strong> <code>ExchangeAsync</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/OAuthControllerBase.cs:313</code>) is
-          decorated at <code>:316</code>, so the framework surface is thirteen actions. <code>complete</code> (<code>:206</code>) and the
-          provider challenges (<code>:117-156</code>) still carry none. Decision item 3, the Rationale and the
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/OAuthControllerBase.cs</code>) is
+          decorated, so the framework surface is thirteen actions. <code>complete</code> and the
+          provider challenges still carry none. Decision item 3, the Rationale and the
           Trade-offs list it.</li>
           <li><strong>Store&#39;s Sales service declares a <code>RateLimiting</code> section.</strong> It sets <code>HubPathPrefixes</code> to
           <code>[&quot;/hubs&quot;, &quot;/Payments&quot;]</code>, so anonymous Stripe webhook traffic is metered per IP by the hub
           partition, and leaves <code>Distributed</code> off
-          (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/appsettings.json:100-102</code>, rationale <code>:93-99</code>). The Revision
+          (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/appsettings.json</code>, rationale). The Revision
           (2026-10-19) statement that Store declares no such section is history.</li>
           <li><strong>The registration cap stores a hashed key.</strong> <code>LoginProtectionService</code> keys the registration
           counter on a hex SHA-256 of the client-address key
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:284-287</code>),
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs</code>),
           still normalized inside the service; Decision item 6 cites it, the new <code>wellknown</code> caller
-          (<code>WebApplicationBuilderExtensions.RateLimiting.cs:392</code>) and the public <code>ClientAddressPartitionKey</code>
-          wrapper (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/ClientAddressPartitionKey.cs:27</code>, <code>:36</code>).</li>
-          <li>Anchors re-verified against current source. In
-          <code>WebApplicationBuilderExtensions.RateLimiting.cs</code>: <code>RateLimitPolicyAuthIp</code> <code>:29</code>,
-          <code>RateLimitPolicyMcp</code> <code>:38</code>, <code>IsRateLimitBypassed</code> <code>:72-76</code>, the <code>&quot;anonymous-hub&quot;</code> key <code>:92</code>,
-          <code>IsAnonymousHubRequest</code> <code>:108</code>, the global partition <code>:168-193</code> (<code>&quot;authenticated&quot;</code> <code>:183</code>),
-          <code>McpRateLimitPartition</code> <code>:205-213</code>, <code>RateLimitKeyNamespace</code> <code>:221-227</code>, the Redis key
-          <code>{namespace}:{scope}:{partition}</code> <code>:309</code>, the <code>auth-ip</code> int overload <code>:355</code> and settings overload
-          <code>:367</code> (<code>__unknown-ip</code> <code>NoLimiter</code> <code>:372-373</code>), <code>AddCommonRateLimiting</code> int <code>:440</code>, configuration
-          <code>:455</code> and settings <code>:478</code> overloads, <code>GlobalLimiter</code> <code>:496</code>, the <code>mcp</code> <code>AddPolicy</code> <code>:501</code> and the
-          <code>auth-ip</code> <code>AddPolicy</code> <code>:511-513</code>. The atomic <code>INCRBY</code> then <code>EXPIRE</code> script moved to the shared
-          <code>RedisCounterScript.Increment</code> (<code>MMCA.Common/Source/Build/Redis/RedisCounterScript.cs:24-27</code>); in
-          <code>RedisFixedWindowRateLimiter.cs</code> <code>KeyTtlSeconds</code> 65 is at <code>:62</code>, <code>_lastLoggedFailureWindow</code> <code>:69</code>,
-          the <code>rl:</code> key <code>:203</code>, <code>ScriptEvaluateAsync</code> <code>:215-218</code>, the <code>catch</code> <code>:226</code> and its
-          <code>Interlocked.Exchange</code> <code>:229</code>. Controller attributes: <code>AuthControllerBase.cs:79</code>, <code>:104</code>;
-          <code>PasswordResetAuthControllerBase.cs:83</code>, <code>:107</code>; <code>EmailConfirmationControllerBase.cs:88</code>, <code>:116</code>;
-          <code>OAuthControllerBase.cs:178</code>, <code>:316</code>; <code>SignInLinks/SignInLinkControllerBase.cs:89</code>, <code>:117</code>
-          (<code>MachineTokenControllerBase.cs:48</code> and <code>PasskeysControllerBase.cs:232</code>, <code>:257</code> unchanged).
-          <code>AddMmcaServiceHost</code> is at
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:65</code> and calls
-          the configuration overload at <code>:110</code>; its callers are ADC Conference
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:88</code>, Engagement <code>:59</code>, Identity
-          <code>:76</code>, Notification <code>:58</code> and Store Catalog
-          <code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:33</code>, Identity <code>:38</code>, Sales
-          <code>:52</code>; <code>AddMmcaBlazorWebHost</code> is called at <code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:27</code>
-          and <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:30</code>; Helpdesk calls the int overload
-          at <code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:42</code>. The Conference
-          <code>ConfigureOutputCache</code> callback is at <code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:142</code>,
-          with the events policy <code>:173</code>, the sessions <code>AddPolicy</code> <code>:184</code>, rooms <code>:192</code>, categories <code>:193</code>,
-          questions <code>:194</code> and bookmark counts <code>:214</code>; Decision item 2 cites <code>:142</code>, <code>:173-214</code>. In
-          <code>MiddlewarePipelineBuilder.cs</code>: <code>UseForwardedHeaders</code> <code>:54</code>, <code>IsCleartextHttp2</code> used <code>:71</code> and
-          defined <code>:364</code>, <code>UseAuthentication</code> <code>:96</code>, <code>UseRateLimiter</code> <code>:112</code> (order unchanged). The AppHost
-          replica calls are at <code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:452-457</code>. In
-          <code>GatewayRateLimitingExtensions.cs</code>: <code>IsTrustedInternalCaller</code> <code>:161</code>, <code>PresentsSecret</code> <code>:176</code>,
-          <code>FixedTimeEquals</code> <code>:192</code>, <code>IsExemptFromLimiters</code> <code>:204</code>, called at <code>:252</code> and <code>:333</code>. ADC&#39;s
-          gateway: <code>auth-tight</code> <code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:56</code>, login
-          <code>:92</code> (policy <code>:97</code>), register <code>:99</code> (<code>:104</code>), token <code>:108</code> (<code>:113</code>), the <code>identity-auth</code>
-          catch-all <code>:117</code>; Store&#39;s gateway: <code>RateLimiterPolicies</code> <code>:32</code>, <code>auth-tight</code> <code>:33</code>, login <code>:92</code>,
-          register <code>:99</code>, catch-all <code>:108</code>. In <code>MMCA.ADC/infra/main.bicep</code> <code>RateLimiting__Distributed</code> is
-          set at <code>:2692</code>, <code>:2971</code>, <code>:3125</code> and <code>:3300</code> (rationale <code>:2684-2691</code>), service ingress is
-          internal at <code>:2605</code>, <code>:2905</code>, <code>:3068</code> and <code>:3230</code> (<code>:3241</code> is Notification&#39;s gRPC port mapping),
-          the gateway and UI host are external at <code>:3430</code> and <code>:3593</code>, and the trusted-caller secret is
-          injected at <code>:3506</code> and <code>:3665</code>. In <code>MMCA.Store/infra/main.bicep</code> service ingress is internal at
-          <code>:2335</code>, <code>:2562</code> and <code>:2696</code> (<code>:2709</code> is Sales&#39; gRPC port mapping), the gateway and UI host are
-          external at <code>:2871</code> and <code>:3000</code>, the trusted-caller secret is injected at <code>:2943</code> and <code>:3066</code>, and
-          no service-side <code>RateLimiting__</code> key is set. The Trade-offs anchors now cite these lines.</li>
+          (<code>WebApplicationBuilderExtensions.RateLimiting.cs</code>) and the public <code>ClientAddressPartitionKey</code>
+          wrapper (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/ClientAddressPartitionKey.cs</code>).</li>
+          <li>The code references in this ADR were re-checked against the source. The atomic <code>INCRBY</code> then <code>EXPIRE</code>
+          script moved to the shared <code>RedisCounterScript.Increment</code>
+          (<code>MMCA.Common/Source/Build/Redis/RedisCounterScript.cs</code>), and <code>KeyTtlSeconds</code> is 65. The middleware order
+          is unchanged. <code>AddMmcaServiceHost</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs</code>) calls the
+          configuration overload; its callers are ADC Conference, Engagement, Identity and Notification and Store
+          Catalog, Identity and Sales. <code>AddMmcaBlazorWebHost</code> is called by the ADC and Store UI.Web hosts, and
+          Helpdesk calls the int overload (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs</code>). In
+          <code>MMCA.ADC/infra/main.bicep</code> <code>RateLimiting__Distributed</code> is set, service ingress is internal (apart from
+          Notification&#39;s gRPC port mapping), the gateway and UI host are external, and the trusted-caller secret is
+          injected. In <code>MMCA.Store/infra/main.bicep</code> service ingress is internal (apart from Sales&#39; gRPC port
+          mapping), the gateway and UI host are external, the trusted-caller secret is injected, and no service-side
+          <code>RateLimiting__</code> key is set.</li>
           </ol>
           <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
-          <p>Re-verified against current source. The layering, the authenticated-only global limiter, every
-          default, the three framework named policies, Store&#39;s <code>quote-ip</code> window (one minute, 120 permits per
-          client-address key, <code>NoLimiter</code> for an unknown IP), the idempotency filter&#39;s raw <code>anon:{address}</code>
-          subject, the middleware order and ADC&#39;s Bicep values (internal service ingress, <code>Distributed=true</code>
-          on all four services, conference-day <code>AuthIpPermitLimit</code> <code>&#39;1200&#39;</code>) are unchanged. What moved is one
-          recorded <code>quote-ip</code> detail and the anchors.</p>
+          <p>Re-verified against current source. The layering, the authenticated-only global limiter, every default, the
+          three framework named policies, Store&#39;s <code>quote-ip</code> window (one minute, 120 permits per client-address key,
+          <code>NoLimiter</code> for an unknown IP), the idempotency filter&#39;s raw <code>anon:{address}</code> subject, the middleware order
+          and ADC&#39;s Bicep values (internal service ingress, <code>Distributed=true</code> on all four services, conference-day
+          <code>AuthIpPermitLimit</code> <code>&#39;1200&#39;</code>) are unchanged. What moved is one recorded <code>quote-ip</code> detail.</p>
           <ol>
           <li><strong>A refused quote&#39;s <code>Retry-After</code> is the time left in the window.</strong> <code>quote-ip</code> builds its
           partition with <code>RateLimitPartitions.FixedWindowWithRemainingRetryAfter</code>
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/QuoteRateLimiting.cs:49</code>, documented at
-          <code>:24-25</code>; <code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RateLimitPartitions.cs:26</code>,
-          behavior at <code>:13-19</code>), so the header carries the remaining window rather than the full minute, the
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/QuoteRateLimiting.cs</code>, documented; <code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RateLimitPartitions.cs</code>, behavior), so the header carries the remaining window rather than the full minute, the
           same hint the framework&#39;s own in-memory fixed windows give through <code>RemainingWindowFixedWindowRateLimiter</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:333-335</code>).
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs</code>).
           Decision item 4 records both.</li>
-          <li>Anchors re-verified against current source. In <code>QuoteRateLimiting.cs</code>: <code>PolicyName</code> <code>:30</code>,
-          <code>PermitsPerWindow</code> <code>:33</code>, <code>WindowLength</code> <code>:36</code>, the <code>NoLimiter</code> branch <code>:47-48</code>,
-          <code>AddQuoteRateLimiting</code> <code>:59</code> with its <code>AddPolicy</code> <code>:60</code>, and the separate-from-<code>auth-ip</code>
-          rationale <code>:14-17</code>. <code>GuestOrdersController.cs</code> names <code>auth-ip</code> at <code>:58</code> and <code>:210</code>
-          (<code>OrderQuotesController.cs:36</code> and <code>BestSellersController.cs:35</code> unchanged). The idempotency
-          subject is at
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyFilter.cs:602-603</code>. In
-          <code>MiddlewarePipelineBuilder.cs</code>: <code>UseForwardedHeaders</code> <code>:55</code>, <code>IsCleartextHttp2</code> used <code>:72</code> and
-          defined <code>:365</code>, <code>UseAuthentication</code> <code>:97</code>, <code>UseRateLimiter</code> <code>:113</code> (order unchanged). In
-          <code>MMCA.ADC/infra/main.bicep</code> <code>RateLimiting__Distributed</code> is set at <code>:2711</code>, <code>:2990</code>, <code>:3144</code> and
-          <code>:3319</code> (rationale <code>:2703-2710</code>), service ingress is internal at <code>:2624</code>, <code>:2924</code>, <code>:3087</code> and
-          <code>:3249</code> (<code>:3260</code> is Notification&#39;s gRPC port mapping), the gateway and UI host are external at
-          <code>:3449</code> and <code>:3612</code>, the trusted-caller secret is injected at <code>:3525</code> and <code>:3684</code>, the
-          conference-day <code>&#39;1200&#39;</code> is at <code>:2855</code> (rationale <code>:2844-2852</code>), and the UI host&#39;s replica bounds
-          are at <code>:3725-3726</code>. The Decision and Trade-offs anchors now cite these lines.</li>
+          <li>The code references in this ADR were re-checked against the source. <code>GuestOrdersController.cs</code> names
+          <code>auth-ip</code>. The middleware order is unchanged. In <code>MMCA.ADC/infra/main.bicep</code> <code>RateLimiting__Distributed</code> is
+          set, service ingress is internal (apart from Notification&#39;s gRPC port mapping), the gateway and UI host are
+          external, the trusted-caller secret is injected, and the conference-day limit is <code>&#39;1200&#39;</code>.</li>
           </ol>
           <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
-          <p>Re-verified against current source (MMCA.Common 1.346.0, which ADC, Store and Helpdesk all pin). The
-          layers themselves are unchanged: the per-user cap and its 300 default, the infrastructure bypass, the
-          separate anonymous hub window, <code>auth-ip</code> on thirteen framework actions, <code>mcp</code>, <code>wellknown</code>, the shared
-          client-address key, the forwarded-header trust posture, the declared internal-only service ingress and
-          both gateways&#39; <code>auth-tight</code> scoping. What moved is the global limiter&#39;s treatment of anonymous
-          callers, the <code>mcp</code> fault posture, one consumer policy this record had missed, and the anchors.</p>
+          <p>Re-verified against current source (MMCA.Common 1.346.0, which ADC, Store and Helpdesk all pin). The layers
+          themselves are unchanged: the per-user cap and its 300 default, the infrastructure bypass, the separate
+          anonymous hub window, <code>auth-ip</code> on thirteen framework actions, <code>mcp</code>, <code>wellknown</code>, the shared client-address
+          key, the forwarded-header trust posture, the declared internal-only service ingress and both gateways&#39;
+          <code>auth-tight</code> scoping. What moved is the global limiter&#39;s treatment of anonymous callers, the <code>mcp</code> fault
+          posture, and one consumer policy this record had missed.</p>
           <ol>
           <li><strong>The &quot;anonymous traffic is exempt&quot; decision is reversed as the framework default.</strong> Since
-          MMCA.Common v1.343.0 (STRIDE-D-001, <code>MMCA.Common/CHANGELOG.md:72</code>) an anonymous request outside the
+          MMCA.Common v1.343.0 (STRIDE-D-001, <code>MMCA.Common/CHANGELOG.md</code>) an anonymous request outside the
           hub paths counts in one window per client address at <code>AnonymousPermitLimit</code>, default 300 a minute
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RateLimitingSettings.cs:127-128</code>).
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RateLimitingSettings.cs</code>).
           It takes <code>NoLimiter</code> only when the limit is <code>null</code> or 0 or the address is unattributable
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.AnonymousRateLimiting.cs:67-74</code>).
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.AnonymousRateLimiting.cs</code>).
           The reason for the reversal: the exemption left every anonymous route that no named policy covers
           unthrottled from a single source. The reason the exemption existed, that a shared address would make
           all visitors one client, is answered in one of two ways instead. A server-rendered UI host that
@@ -1312,58 +1070,40 @@
           every &quot;authenticated-only global limiter&quot; statement in the earlier revisions is history.</li>
           <li><strong>A trusted-caller secret exists on the service side.</strong> <code>TrustedCallerSecret</code> (<code>null</code> by default)
           and <code>TrustedCallerHeaderName</code> (<code>X-Internal-Caller-Key</code>) are <code>RateLimiting</code> settings
-          (<code>RateLimitingSettings.cs:141</code>, <code>:147</code>), checked by <code>IsTrustedAnonymousCaller</code>
-          (<code>WebApplicationBuilderExtensions.AnonymousRateLimiting.cs:133-148</code>) and used by
-          <code>AnonymousClientAddress</code> (<code>:103-121</code>). It is the service-side counterpart of the gateway&#39;s
+          (<code>RateLimitingSettings.cs</code>), checked by <code>IsTrustedAnonymousCaller</code>
+          (<code>WebApplicationBuilderExtensions.AnonymousRateLimiting.cs</code>) and used by
+          <code>AnonymousClientAddress</code>. It is the service-side counterpart of the gateway&#39;s
           trusted-caller settings of the Revision (2026-09-07), and it takes the value the UI host holds as
           <code>GatewayRateLimiting:TrustedCallerSecret</code>.</li>
           <li><strong>The consumers set the window differently, on purpose.</strong> ADC&#39;s four services and Store&#39;s three
-          declare 0 in their templates (<code>MMCA.ADC/infra/main.bicep:2776</code>, <code>:3059</code>, <code>:3217</code>, <code>:3396</code>;
-          <code>MMCA.Store/infra/main.bicep:2194</code>, applied at <code>:2540</code>, <code>:2697</code>, <code>:2869</code>), and both AppHosts match,
+          declare 0 in their templates (<code>MMCA.ADC/infra/main.bicep</code>; <code>MMCA.Store/infra/main.bicep</code>, applied), and both AppHosts match,
           pinned by <code>BackgroundHopDeploymentTests</code> in each repo. That is Store&#39;s first service-side
           <code>RateLimiting__</code> template key; it still sets no <code>Distributed</code> value. Helpdesk declares 300
-          (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/appsettings.json:22</code>) and calls the configuration
+          (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/appsettings.json</code>) and calls the configuration
           overload <code>AddCommonRateLimiting(builder.Configuration)</code> rather than the int overload
-          (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:45</code>). Its Blazor UI host calls
-          <code>AddTrustedCallerHeader</code> itself (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs:89</code>), so
+          (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs</code>). Its Blazor UI host calls
+          <code>AddTrustedCallerHeader</code> itself (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs</code>), so
           three UI hosts send the header, ADC&#39;s and Store&#39;s through the framework host builder.</li>
-          <li><strong><code>mcp</code> no longer fails open on a Redis fault.</strong> Since v1.343.0 (<code>MMCA.Common/CHANGELOG.md:64</code>) it
+          <li><strong><code>mcp</code> no longer fails open on a Redis fault.</strong> Since v1.343.0 (<code>MMCA.Common/CHANGELOG.md</code>) it
           passes <code>countLocallyOnRedisFault: true</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:172</code>),
-          as <code>auth-ip</code> does (<code>:340</code>), and so does the per-tool MCP limit
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpToolRateLimiter.cs:46</code>), because an MCP call can
-          drive a paid model. The global (<code>:151</code>), anonymous, hub and <code>wellknown</code> (<code>:362</code>) windows fail open.</li>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs</code>),
+          as <code>auth-ip</code> does, and so does the per-tool MCP limit
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpToolRateLimiter.cs</code>), because an MCP call can
+          drive a paid model. The global, anonymous, hub and <code>wellknown</code> windows fail open.</li>
           <li><strong>ADC registers a named policy too.</strong> <code>ticket-claim-ip</code> caps ticket claims at 10 per 60 minutes per
           public client address
-          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.API/RateLimiting/TicketClaimRateLimiting.cs:33</code>,
-          <code>:65-78</code>), so Store&#39;s <code>quote-ip</code> is not the only consumer-registered policy. Decision item 4 records
+          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.API/RateLimiting/TicketClaimRateLimiting.cs</code>), so Store&#39;s <code>quote-ip</code> is not the only consumer-registered policy. Decision item 4 records
           both.</li>
           <li><strong>The sign-in lockout is no longer keyed on the account alone.</strong> It counts per account and client
           network with an account-wide ceiling above it, a design <a href="029-authentication-brute-force-protection.html">ADR-029</a>
           owns. Decision item 2 and the Trade-offs carry the consequence for this record: only the
           account-wide ceiling is independent of the client address.</li>
-          <li>Anchors re-verified against current source. In <code>WebApplicationBuilderExtensions.RateLimiting.cs</code>:
-          <code>RateLimitPolicyAuthIp</code> <code>:30</code>, <code>RateLimitPolicyMcp</code> <code>:39</code>, <code>RateLimitPolicyWellKnown</code> <code>:53</code>, the
-          <code>/.well-known</code> bypass <code>:76</code>, the global IP fallback <code>:141</code> and <code>&quot;authenticated&quot;</code> <code>:142</code>,
-          <code>McpRateLimitPartition</code> <code>:164-172</code>, the <code>Distributed</code> branch and its in-memory fall-through
-          <code>:252-278</code>, the remaining-window fixed window <code>:294-300</code>, the <code>auth-ip</code> key <code>:329</code> and its
-          <code>NoLimiter</code> <code>:331-332</code>, <code>WellKnownRateLimitPartition</code> <code>:349-363</code> (key <code>:351</code>), and the <code>AddPolicy</code>
-          calls for <code>mcp</code> <code>:459</code>, <code>auth-ip</code> <code>:469-471</code> and <code>wellknown</code> <code>:475-477</code>. The hub partition moved to
-          <code>WebApplicationBuilderExtensions.AnonymousRateLimiting.cs</code> (<code>&quot;anonymous-hub&quot;</code> <code>:59</code>).
-          <code>WellKnownPermitLimit</code> is at <code>RateLimitingSettings.cs:106-107</code>. <code>PasskeysControllerBase.cs</code> carries
-          <code>auth-ip</code> at <code>:240</code> and <code>:265</code>, and the OAuth <code>complete</code> route is at <code>OAuthControllerBase.cs:207</code>.
-          Store&#39;s <code>GuestOrdersController.cs</code> names <code>auth-ip</code> at <code>:57</code> and <code>:213</code>, and
-          <code>BestSellersController.cs</code> names <code>quote-ip</code> at <code>:42</code>. The client-address key is applied at
-          <code>LoginProtectionService.cs:145-148</code>, <code>LoginProtectionService.Lockout.cs:340</code> and
-          <code>GatewaySettings.cs:285</code>. The Conference output-cache policies run <code>:173-218</code> in
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs</code>. In <code>MMCA.ADC/infra/main.bicep</code>
-          service ingress is internal at <code>:2680</code>, <code>:2989</code>, <code>:3156</code> and <code>:3322</code> (<code>:3333</code> is Notification&#39;s gRPC
-          port mapping), the gateway and UI host are external at <code>:3526</code> and <code>:3696</code>,
-          <code>RateLimiting__Distributed</code> is set at <code>:2769</code>, <code>:3057</code>, <code>:3215</code> and <code>:3394</code> (rationale
-          <code>:2761-2768</code>), the conference-day <code>RateLimiting__AuthIpPermitLimit</code> <code>&#39;1200&#39;</code> is at <code>:2920</code> (rationale
-          <code>:2909-2917</code>) and the UI host&#39;s replica bounds are at <code>:3809-3810</code>. In <code>MMCA.Store/infra/main.bicep</code>
-          service ingress is internal at <code>:2374</code>, <code>:2606</code> and <code>:2743</code> (<code>:2756</code> is Sales&#39; gRPC port mapping) and
-          the gateway and UI host are external at <code>:2923</code> and <code>:3052</code>.</li>
+          <li>The code references in this ADR were re-checked against the source. The hub partition moved to
+          <code>WebApplicationBuilderExtensions.AnonymousRateLimiting.cs</code>. In <code>MMCA.ADC/infra/main.bicep</code> service ingress
+          is internal (apart from Notification&#39;s gRPC port mapping), the gateway and UI host are external,
+          <code>RateLimiting__Distributed</code> is set, and the conference-day <code>RateLimiting__AuthIpPermitLimit</code> is <code>&#39;1200&#39;</code>.
+          In <code>MMCA.Store/infra/main.bicep</code> service ingress is internal (apart from Sales&#39; gRPC port mapping) and the
+          gateway and UI host are external.</li>
           </ol>
           <h2 id="related">Related</h2>
           <p>ADR-004 (the JWKS/discovery traffic the limiter exempts, and the authenticated principal it keys on),

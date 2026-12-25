@@ -378,14 +378,13 @@
           <code>&#39;unsafe-inline&#39;</code>. The default is documented on <code>SecurityHeadersSettings.ContentSecurityPolicy</code>.</li>
           <li><strong>Registration order matters only for <code>TryAdd</code>.</strong> The static default is registered with
           <code>TryAddSingleton</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Security/SecurityHeaders.cs:288</code>), so a custom
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Security/SecurityHeaders.cs</code>), so a custom
           <code>ICspPolicyProvider</code> registered <em>before</em> <code>AddCommonSecurityHeaders</code> suppresses it. A custom provider
-          added afterwards with plain <code>AddSingleton</code> (as <code>AddCommonBlazorCsp</code> does,
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:85</code>) still wins, because
+          added afterwards with plain <code>AddSingleton</code> (as <code>AddCommonBlazorCsp</code> does, <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs</code>) still wins, because
           a single-service resolve returns the last registration; the static default wins silently only when
           the late custom provider is itself added with <code>TryAdd</code>. Registering first remains the documented
-          convention for a host that calls <code>AddCommonSecurityHeaders</code> directly (<code>SecurityHeaders.cs:265-266</code>
-          and the interface summary at <code>:83-84</code>, <code>DependencyInjection.cs:64-66</code>). It does not hold for a host
+          convention for a host that calls <code>AddCommonSecurityHeaders</code> directly (<code>SecurityHeaders.cs</code>
+          and the interface summary, <code>DependencyInjection.cs</code>). It does not hold for a host
           composed through <code>AddMmcaBlazorWebHost</code>, which never makes that call itself (see the next bullet);
           the interface summary does not mention that path.</li>
           <li><strong>A shared Blazor CSP provider constrains per-host divergence.</strong> <code>BlazorCspPolicyProvider</code> now lives
@@ -396,7 +395,7 @@
           through <code>AddMmcaBlazorWebHost</code> (as both are) would register it after that call with plain
           <code>AddSingleton</code>: the composed call always
           runs <code>AddCommonBlazorCsp</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:159</code>),
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs</code>),
           whose own plain <code>AddSingleton</code> would otherwise be the last registration and win, and it offers no
           option to skip that step. Only a host that calls <code>AddCommonSecurityHeaders</code> itself can register its
           provider before it instead.</li>
@@ -411,11 +410,11 @@
           <ol>
           <li><strong>Credential-carrying paths get a stricter referrer and cache posture.</strong>
           <code>SecurityHeadersSettings.CredentialPathPrefixes</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Security/SecurityHeaders.cs:46</code>) defaults to
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Security/SecurityHeaders.cs</code>) defaults to
           <code>[&quot;/reset-password&quot;, &quot;/auth/oauth-complete&quot;]</code>. <code>SecurityHeadersMiddleware</code> matches the request
-          path against it (<code>:175</code>) and, on a hit, replaces the site-wide
-          <code>strict-origin-when-cross-origin</code> with <code>no-referrer</code> (<code>:188</code>) and writes
-          <code>Cache-Control: no-store, no-cache, must-revalidate, max-age=0</code> (<code>:194</code>). Both pages carry a
+          path against it and, on a hit, replaces the site-wide
+          <code>strict-origin-when-cross-origin</code> with <code>no-referrer</code> and writes
+          <code>Cache-Control: no-store, no-cache, must-revalidate, max-age=0</code>. Both pages carry a
           single-use secret in the URL: the reset token and the OAuth authorization code. <code>no-referrer</code>
           keeps that URL out of the <code>Referer</code> header of every asset and outbound link the page loads, and
           <code>no-store</code> keeps the rendered page out of the browser&#39;s back/forward cache and out of any shared
@@ -424,29 +423,28 @@
           <li><strong>The UI origin emits its own HSTS.</strong> These headers used to be a gateway responsibility, which
           left a server-rendered HTML origin behind a different ingress with none (SEC-ADC-18 /
           SEC-Store-27). ADC&#39;s Blazor host registers the middleware
-          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:111</code>) and runs <code>UseForwardedHeaders</code> with
-          <code>XForwardedFor | XForwardedProto | XForwardedHost</code> (<code>:128-134</code>) ahead of it, which is what makes
+          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs</code>) and runs <code>UseForwardedHeaders</code> with
+          <code>XForwardedFor | XForwardedProto | XForwardedHost</code> ahead of it, which is what makes
           <code>Request.IsHttps</code> true behind a container ingress that terminates TLS: without that step the host
-          sees plain HTTP on port 8080, <code>UseHttpsRedirection</code> (<code>:153</code>) is inert and no
-          <code>Strict-Transport-Security</code> is emitted (<code>:137</code>). The forwarded-headers options mirror the gateway
-          and the service pipeline exactly, so all three hosts agree on what they trust
-          (<code>:121-122</code>). Store&#39;s storefront host carries the same posture with a conformance test beside it
+          sees plain HTTP on port 8080, <code>UseHttpsRedirection</code> is inert and no
+          <code>Strict-Transport-Security</code> is emitted. The forwarded-headers options mirror the gateway
+          and the service pipeline exactly, so all three hosts agree on what they trust. Store&#39;s storefront host carries the same posture with a conformance test beside it
           (<code>MMCA.Store/Tests/Hosts/MMCA.Store.UI.Web.Tests/SecurityHeadersTests.cs</code>), closing the gap where
           only the JSON gateway was pinned by a test.</li>
           </ol>
           <h2 id="revision-2026-09-10">Revision (2026-09-10)</h2>
           <p><strong>Both UI origins are now pinned by a test, not just Store&#39;s.</strong> ADC has
-          <code>MMCA.ADC/Tests/Hosts/MMCA.ADC.UI.Web.Tests/SecurityHeadersTests.cs:17-18</code>, a one-line subclass of
+          <code>MMCA.ADC/Tests/Hosts/MMCA.ADC.UI.Web.Tests/SecurityHeadersTests.cs</code>, a one-line subclass of
           the framework&#39;s <code>SecurityHeadersTestsBase</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing/Conformance/SecurityHeadersTestsBase.cs:16</code>) over a
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing/Conformance/SecurityHeadersTestsBase.cs</code>) over a
           <code>ConferenceUiHostApplicationFactory</code> that boots the real Blazor host Production-pinned
-          (<code>MMCA.ADC/Tests/Hosts/MMCA.ADC.UI.Web.Tests/ConferenceUiHostApplicationFactory.cs:17</code>, deriving
+          (<code>MMCA.ADC/Tests/Hosts/MMCA.ADC.UI.Web.Tests/ConferenceUiHostApplicationFactory.cs</code>, deriving
           <code>ProductionHostApplicationFactory&lt;Program&gt;</code>). Production-pinned is what makes the assertion mean
           anything here, because <code>Strict-Transport-Security</code> is emitted on that environment and not in
           Development. The shape matches Store&#39;s exactly
-          (<code>MMCA.Store/Tests/Hosts/MMCA.Store.UI.Web.Tests/SecurityHeadersTests.cs:17-18</code>).</p>
-          <p>The test project is in the no-database CI filter (<code>MMCA.ADC/MMCA.ADC.CI.slnf:61</code>, the same place
-          Store&#39;s sits at <code>MMCA.Store/MMCA.Store.CI.slnf:55</code>), so the guard runs on every pull request rather
+          (<code>MMCA.Store/Tests/Hosts/MMCA.Store.UI.Web.Tests/SecurityHeadersTests.cs</code>).</p>
+          <p>The test project is in the no-database CI filter (<code>MMCA.ADC/MMCA.ADC.CI.slnf</code>, the same place
+          Store&#39;s sits at <code>MMCA.Store/MMCA.Store.CI.slnf</code>), so the guard runs on every pull request rather
           than existing and never being executed. That is the whole difference between a conformance suite that
           is adopted and one that is merely present: item 2 above records the UI origin emitting its own HSTS,
           and a host-level test in the gating tier is what keeps a later pipeline edit from quietly undoing it.</p>
@@ -454,48 +452,45 @@
           <p><strong>The Blazor policy is wider than the Decision above recorded, and the UI host&#39;s forwarded-headers
           options clear their allow-lists on purpose.</strong> The provider is no longer the copy that was hoisted out
           of the two app hosts: it now takes <code>IOptions&lt;BlazorCspSettings&gt;</code> alongside <code>ApiSettings</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Security/BlazorCspPolicyProvider.cs:33-40</code>), so
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Security/BlazorCspPolicyProvider.cs</code>), so
           &quot;identical to the app-local copies&quot; is history and the emitted string is what follows.</p>
           <ol>
-          <li><strong>The full policy it emits.</strong> <code>BuildPolicy</code> (<code>.../Security/BlazorCspPolicyProvider.cs:103-113</code>)
-          concatenates, in order: <code>default-src &#39;self&#39;</code> (<code>:104</code>), <code>script-src &#39;self&#39; &#39;wasm-unsafe-eval&#39;</code>
-          (<code>:105</code>), <code>style-src &#39;self&#39; &#39;unsafe-inline&#39;</code> (<code>:106</code>), <code>img-src &#39;self&#39; data: https:</code> (<code>:107</code>),
-          <code>font-src &#39;self&#39;</code> (<code>:108</code>), the computed <code>connect-src</code> (<code>:109</code>), an optional <code>frame-src</code> (<code>:110</code>),
-          then <code>base-uri &#39;self&#39;</code>, <code>form-action &#39;self&#39;</code> and <code>frame-ancestors &#39;none&#39;</code> (<code>:111-113</code>). <code>img-src</code>
+          <li><strong>The full policy it emits.</strong> <code>BuildPolicy</code> (<code>.../Security/BlazorCspPolicyProvider.cs</code>)
+          concatenates, in order: <code>default-src &#39;self&#39;</code>, <code>script-src &#39;self&#39; &#39;wasm-unsafe-eval&#39;</code>, <code>style-src &#39;self&#39; &#39;unsafe-inline&#39;</code>, <code>img-src &#39;self&#39; data: https:</code>,
+          <code>font-src &#39;self&#39;</code>, the computed <code>connect-src</code>, an optional <code>frame-src</code>,
+          then <code>base-uri &#39;self&#39;</code>, <code>form-action &#39;self&#39;</code> and <code>frame-ancestors &#39;none&#39;</code>. <code>img-src</code>
           is open to any https source on purpose, because profile pictures and content images come from
           arbitrary external hosts, while the directives that matter for exfiltration (<code>script-src</code> and
-          <code>connect-src</code>) stay pinned (<code>:99-102</code>). Two differences from the static baseline in the Decision
+          <code>connect-src</code>) stay pinned. Two differences from the static baseline in the Decision
           above are worth stating: this policy adds <code>img-src</code> and <code>font-src</code>, and it carries no <code>object-src</code>
           directive at all, so objects fall back to <code>default-src &#39;self&#39;</code> rather than the baseline&#39;s explicit
           <code>object-src &#39;none&#39;</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Security/SecurityHeaders.cs:65-67</code>).</li>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Security/SecurityHeaders.cs</code>).</li>
           <li><strong>Development loosens <code>script-src</code>, not just localhost <code>connect-src</code>.</strong> On <code>IsDevelopment</code> the
-          provider appends <code>http://localhost:* ws://localhost:*</code> to <code>connect-src</code> (<code>:74-77</code>) and
-          <code>&#39;unsafe-inline&#39;</code> to <code>script-src</code> (<code>:105</code>). Only the first is localhost-scoped; the second is a
+          provider appends <code>http://localhost:* ws://localhost:*</code> to <code>connect-src</code> and
+          <code>&#39;unsafe-inline&#39;</code> to <code>script-src</code>. Only the first is localhost-scoped; the second is a
           blanket inline-script allowance for that environment. Both exist for Visual Studio&#39;s Browser Link
           and Hot Reload, which inject an inline bootstrap script and open a WebSocket on a port that changes
-          every run (<code>:70-73</code>). Neither reaches a non-Development host, because the flag is
-          <code>IWebHostEnvironment.IsDevelopment()</code> read once at construction (<code>:41</code>).</li>
+          every run. Neither reaches a non-Development host, because the flag is
+          <code>IWebHostEnvironment.IsDevelopment()</code> read once at construction.</li>
           <li><strong><code>frame-src</code> is opt-in and startup-validated.</strong> The directive is emitted only when
           <code>BlazorCspSettings.FrameSources</code>
-          (<code>.../Security/BlazorCspSettings.cs:35</code>, bound from the <code>&quot;BlazorCsp&quot;</code> configuration section,
-          <code>:21</code>) lists at least one origin, as <code>frame-src &#39;self&#39; &lt;origins&gt;</code> (<code>:85-97</code>); with the default
+          (<code>.../Security/BlazorCspSettings.cs</code>, bound from the <code>&quot;BlazorCsp&quot;</code> configuration section) lists at least one origin, as <code>frame-src &#39;self&#39; &lt;origins&gt;</code>; with the default
           empty list there is no <code>frame-src</code> at all and frames fall back to <code>default-src &#39;self&#39;</code>, leaving the
           policy unchanged. Each entry must be a plain absolute https origin: <code>BlazorCspSettingsValidator</code>
-          (<code>.../Security/BlazorCspSettingsValidator.cs:40-56</code>) refuses a wildcard, quote, semicolon, comma,
-          whitespace, user info, query, fragment or non-root path (<code>:19</code>), and <code>AddCommonBlazorCsp</code> registers
+          (<code>.../Security/BlazorCspSettingsValidator.cs</code>) refuses a wildcard, quote, semicolon, comma,
+          whitespace, user info, query, fragment or non-root path, and <code>AddCommonBlazorCsp</code> registers
           it with <code>ValidateOnStart</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:52-60</code>), so a bad entry
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs</code>), so a bad entry
           fails the boot with a message naming it instead of being spliced verbatim into a security response
-          header. Validated entries are canonicalized and de-duplicated before the splice (<code>:91-96</code>). This
+          header. Validated entries are canonicalized and de-duplicated before the splice. This
           governs only what the host may frame: <code>frame-ancestors &#39;none&#39;</code> is never relaxed by this path.</li>
           <li><strong>The forwarded-headers allow-lists are cleared deliberately.</strong> Item 2 of the 2026-09-07 revision
           records that the UI host&#39;s options mirror the gateway and the service pipeline
-          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:173-176</code>). What it leaves out is
-          load-bearing: <code>KnownProxies</code> and <code>KnownIPNetworks</code> are both cleared before the middleware is added
-          (<code>:184-185</code>), because a cloud reverse proxy fronts the app from internal addresses that are in
+          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs</code>). What it leaves out is
+          load-bearing: <code>KnownProxies</code> and <code>KnownIPNetworks</code> are both cleared before the middleware is added, because a cloud reverse proxy fronts the app from internal addresses that are in
           neither default list, and leaving the defaults in place makes <code>UseForwardedHeaders</code> ignore every
-          forwarded header it receives (<code>:177-179</code>). Populated allow-lists therefore make the whole
+          forwarded header it receives. Populated allow-lists therefore make the whole
           2026-09-07 fix inert: <code>Request.IsHttps</code> stays false behind the ingress and no
           <code>Strict-Transport-Security</code> is emitted.</li>
           </ol>
@@ -506,245 +501,177 @@
           <li><strong>The registration-order trade-off overstated the risk.</strong> It said a custom provider registered
           after <code>AddCommonSecurityHeaders</code> loses silently to the static default. Only the default uses
           <code>TryAddSingleton</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Security/SecurityHeaders.cs:263</code>);
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Security/SecurityHeaders.cs</code>);
           <code>AddCommonBlazorCsp</code> uses plain <code>AddSingleton</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:62</code>), and a
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs</code>), and a
           single-service resolve returns the last registration, so a late <code>AddSingleton</code> provider still
           wins. The Decision and Trade-offs bullets now say so.</li>
-          <li><strong>The forwarded-headers posture now lives in the framework.</strong> The ADC Blazor host no longer
-          builds its own <code>ForwardedHeadersOptions</code>, so the <code>Program.cs</code> anchors in the 2026-09-07 and
-          2026-09-19 revisions point at other code today. The host registers <code>AddCommonBlazorCsp</code> and
-          <code>AddCommonSecurityHeaders</code> (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:177-178</code>), calls
-          <code>app.UseCommonUiForwardedHeaders()</code> first (<code>:192</code>), then <code>UseCommonSecurityHeaders()</code> (<code>:198</code>)
-          and later <code>UseHttpsRedirection()</code> (<code>:216</code>); the HSTS and <code>IsHttps</code> rationale is in the comments at
-          <code>:171-176</code>, <code>:182-186</code> and <code>:194-197</code>. The helper wraps <code>UseForwardedHeaders</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/CommonForwardedHeadersExtensions.cs:24-25</code>)
-          over <code>CommonForwardedHeaders.Create</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/CommonForwardedHeaders.cs:42-53</code>), which
-          honors <code>XForwardedFor | XForwardedProto | XForwardedHost</code> (<code>:33-34</code>) and clears <code>KnownProxies</code>
-          and <code>KnownIPNetworks</code> (<code>:49-50</code>, rationale <code>:14-20</code>). Behavior is unchanged. The Gateway carries
-          the same values in its own dependency-free copy (<code>:23-24</code>), so the three hosts agree by value,
-          not through one shared object.</li>
-          <li><strong>Two frame-src anchors in the 2026-09-19 revision resolve against the wrong file.</strong> The
-          <code>frame-src</code> emission is <code>BlazorCspPolicyProvider.cs:85-97</code> and the canonicalize-and-dedupe step
-          is <code>BlazorCspPolicyProvider.cs:92-94</code>, not lines of <code>BlazorCspSettings.cs</code> or
+          <li><strong>The forwarded-headers posture now lives in the framework.</strong> The ADC Blazor host no longer builds its own
+          <code>ForwardedHeadersOptions</code>. The host registers <code>AddCommonBlazorCsp</code> and <code>AddCommonSecurityHeaders</code>
+          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs</code>), calls <code>app.UseCommonUiForwardedHeaders()</code> first,
+          then <code>UseCommonSecurityHeaders()</code> and later <code>UseHttpsRedirection()</code>; the HSTS and <code>IsHttps</code> rationale is in
+          the comments. The helper wraps <code>UseForwardedHeaders</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/CommonForwardedHeadersExtensions.cs</code>) over
+          <code>CommonForwardedHeaders.Create</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/CommonForwardedHeaders.cs</code>), which honors
+          <code>XForwardedFor | XForwardedProto | XForwardedHost</code> and clears <code>KnownProxies</code> and <code>KnownIPNetworks</code>.
+          Behavior is unchanged. The Gateway carries the same values in its own dependency-free copy, so the three
+          hosts agree by value, not through one shared object.</li>
+          <li><strong>Two frame-src anchors in the 2026-09-19 revision name the wrong file.</strong> The <code>frame-src</code> emission and the
+          canonicalize-and-dedupe step are in <code>BlazorCspPolicyProvider.cs</code>, not in <code>BlazorCspSettings.cs</code> or
           <code>DependencyInjection.cs</code>.</li>
           </ol>
           <h2 id="revision-2026-10-06">Revision (2026-10-06)</h2>
           <ol>
           <li><strong>The credential-path cache posture is stronger than the 2026-09-07 revision recorded.</strong> The
           value is the constant <code>CredentialCacheControl</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Security/SecurityHeaders.cs:156</code>), written by
-          <code>ApplyCredentialCacheHeaders</code> (<code>:246-250</code>), which also sets <code>Pragma: no-cache</code> (<code>:249</code>). The
-          middleware applies it on a matching path (<code>:197-199</code>) and re-applies it in a
-          <code>Response.OnStarting</code> callback (<code>:205-211</code>), because the Razor Components endpoint writes its own
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Security/SecurityHeaders.cs</code>), written by
+          <code>ApplyCredentialCacheHeaders</code>, which also sets <code>Pragma: no-cache</code>. The
+          middleware applies it on a matching path and re-applies it in a
+          <code>Response.OnStarting</code> callback, because the Razor Components endpoint writes its own
           weaker <code>Cache-Control</code> while rendering and the callback settles the value last. <code>CredentialPathPrefixes</code>
-          (<code>:48</code>, defaults unchanged) carries <code>[LeadingSlashPathPrefixes]</code> (<code>:47</code>) and
-          <code>AddCommonSecurityHeaders</code> registers the settings with <code>ValidateDataAnnotations().ValidateOnStart()</code>
-          (<code>:276-277</code>), so a malformed prefix fails the boot instead of every request. The match is the
-          segment-based <code>IsCredentialPath</code> (<code>:179-182</code>, used at <code>:192</code> and <code>:197</code>), and <code>no-referrer</code> is at
-          <code>:193</code>.</li>
+          (defaults unchanged) carries <code>[LeadingSlashPathPrefixes]</code> and
+          <code>AddCommonSecurityHeaders</code> registers the settings with <code>ValidateDataAnnotations().ValidateOnStart()</code>, so a malformed prefix fails the boot instead of every request. The match is the
+          segment-based <code>IsCredentialPath</code>.</li>
           <li><strong>Current homes of facts recorded in earlier revisions.</strong> The static baseline with its explicit
-          <code>object-src &#39;none&#39;</code> is <code>SecurityHeaders.cs:67-69</code>. <code>AddCommonBlazorCsp</code> is
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:67-78</code>
-          (<code>ValidateOnStart</code> at <code>:69-71</code>, validator at <code>:74-75</code>). In the ADC Blazor host
-          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs</code>), <code>AddCommonBlazorCsp</code> and
-          <code>AddCommonSecurityHeaders</code> are at <code>:192-193</code>, <code>UseCommonUiForwardedHeaders()</code> at <code>:207</code>,
-          <code>UseCommonSecurityHeaders()</code> at <code>:213</code> and <code>UseHttpsRedirection()</code> at <code>:231</code>, with the rationale
-          comments at <code>:181-191</code>, <code>:197-206</code> and <code>:209-212</code>; <code>UseUiRateLimiting()</code> (<code>:218</code>, ADR-019) now
-          sits between the security headers and the HTTPS redirect. The ordering is unchanged.</li>
-          <li>Anchors in the live sections were re-verified against current source; the Trade-offs anchors
-          moved.</li>
+          <code>object-src &#39;none&#39;</code> is in <code>SecurityHeaders.cs</code>. <code>AddCommonBlazorCsp</code> is in
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs</code> (with <code>ValidateOnStart</code> and its
+          validator). In the ADC Blazor host (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs</code>),
+          <code>AddCommonBlazorCsp</code> and <code>AddCommonSecurityHeaders</code>, <code>UseCommonUiForwardedHeaders()</code>,
+          <code>UseCommonSecurityHeaders()</code> and <code>UseHttpsRedirection()</code> are all called, with the rationale comments;
+          <code>UseUiRateLimiting()</code> (ADR-019) now sits between the security headers and the HTTPS redirect. The ordering
+          is unchanged.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-07">Revision (2026-10-07)</h2>
-          <p>Re-verified against current source. No decision, rationale or trade-off changed, and the live-section
-          anchors (<code>SecurityHeaders.cs:288</code>, <code>:265-266</code>, <code>:83-84</code>; <code>DependencyInjection.cs:77</code>, <code>:56-58</code>) still
-          hold. What moved is the ADC Blazor host: its <code>Program.cs</code> lines shifted after the 2026-10-06
-          revision, so the anchors that revision recorded for it are stale, and one validator anchor from the
-          2026-09-19 revision is stated more precisely here.</p>
+          <p>Re-verified against current source. No decision, rationale or trade-off changed.</p>
           <ol>
           <li><strong>The <code>frame-src</code> validator checks are spread over three places, not one.</strong> <code>ForbiddenCharacters</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Security/BlazorCspSettingsValidator.cs:19</code>)
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Security/BlazorCspSettingsValidator.cs</code>)
           refuses only <code>*</code>, <code>&#39;</code>, <code>&quot;</code>, <code>;</code>, <code>,</code>, <code>@</code>, <code>?</code> and <code>#</code> (the last three cover user info, query and
-          fragment). Whitespace is refused separately (<code>:43</code>), the https scheme is required at <code>:52</code> and the
-          root-only path at <code>:54</code>, all inside <code>IsValidOrigin</code> (<code>:40-55</code>). The refused set the 2026-09-19
+          fragment). Whitespace is refused separately, the https scheme is required and the
+          root-only path, all inside <code>IsValidOrigin</code>. The refused set the 2026-09-19
           revision lists is unchanged.</li>
-          <li>Anchors re-verified against current source: in the ADC Blazor host
-          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs</code>), <code>AddCommonBlazorCsp</code> is at <code>:194</code> and
-          <code>AddCommonSecurityHeaders</code> at <code>:195</code>, <code>UseCommonUiForwardedHeaders()</code> at <code>:210</code>,
-          <code>UseCommonSecurityHeaders()</code> at <code>:216</code>, <code>UseUiRateLimiting()</code> at <code>:221</code> and
-          <code>UseHttpsRedirection()</code> at <code>:234</code>, with the rationale comments at <code>:183-193</code> (CSP and HSTS),
-          <code>:199-209</code> (forwarded headers), <code>:212-215</code> (security headers, no <code>UseHsts</code>) and <code>:218-220</code> (rate
-          limiter). The ordering is unchanged: forwarded headers, then security headers, then rate limiting,
-          then the HTTPS redirect.</li>
+          <li>The code references in this ADR were re-checked against the source. The ordering is unchanged: forwarded
+          headers, then security headers, then rate limiting, then the HTTPS redirect.</li>
           </ol>
           <h2 id="revision-2026-10-21">Revision (2026-10-21)</h2>
-          <p>Re-verified against current source. No decision, rationale or trade-off changed, and no live-section
-          anchor moved since the 2026-10-07 revision.</p>
+          <p>Re-verified against current source. No decision, rationale or trade-off changed.</p>
           <ol>
-          <li>Anchors re-verified against current source: the static default&#39;s <code>TryAddSingleton</code> registration
-          is still <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Security/SecurityHeaders.cs:288</code>, the
-          register-first guidance still <code>:265-266</code> and the <code>ICspPolicyProvider</code> summary <code>:83-84</code> (interface
-          at <code>:86</code>); <code>AddCommonBlazorCsp</code> (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:67</code>)
-          still registers with plain <code>AddSingleton</code> at <code>:77</code>, with its call-before comment at <code>:56-58</code>. The
-          Decision defaults hold as written: <code>X-Frame-Options: DENY</code> (<code>SecurityHeaders.cs:25</code>),
-          <code>strict-origin-when-cross-origin</code> (<code>:28</code>), the <code>Permissions-Policy</code> value (<code>:31</code>), HSTS
-          <code>max-age=31536000; includeSubDomains</code> (<code>:51</code>) gated on <code>EnableHsts</code> outside Development (<code>:175</code>),
-          the static baseline (<code>:67-69</code>), and the 128-bit <code>{nonce}</code> (16 bytes, <code>:153</code>, generated at <code>:228</code>).</li>
+          <li>The code references in this ADR were re-checked against the source. The static default still registers with
+          <code>TryAddSingleton</code> (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Security/SecurityHeaders.cs</code>), and
+          <code>AddCommonBlazorCsp</code> (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs</code>) still
+          registers with plain <code>AddSingleton</code>. The Decision defaults hold as written: <code>X-Frame-Options: DENY</code>
+          (<code>SecurityHeaders.cs</code>), <code>strict-origin-when-cross-origin</code>, the <code>Permissions-Policy</code> value, HSTS
+          <code>max-age=31536000; includeSubDomains</code> gated on <code>EnableHsts</code> outside Development, the static baseline, and
+          the 128-bit <code>{nonce}</code> (16 bytes, generated).</li>
           </ol>
           <h2 id="revision-2026-10-26">Revision (2026-10-26)</h2>
-          <p>Re-verified against current source. No decision, rationale or trade-off changed, and the live-section
-          anchors still hold. What moved is the ADC Blazor host: its <code>Program.cs</code> lines shifted by six after
-          the 2026-10-21 revision (ADC #291), so the host anchors recorded by the 2026-10-07 revision are
-          stale. The pipeline ordering is unchanged: forwarded headers, then security headers, then rate
-          limiting, then the HTTPS redirect.</p>
+          <p>Re-verified against current source. No decision, rationale or trade-off changed. The pipeline ordering is
+          unchanged: forwarded headers, then security headers, then rate limiting, then the HTTPS redirect.</p>
           <ol>
-          <li>Anchors re-verified against current source: in the ADC Blazor host
-          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs</code>), <code>AddCommonBlazorCsp</code> is at <code>:200</code> and
-          <code>AddCommonSecurityHeaders</code> at <code>:201</code>, <code>UseCommonUiForwardedHeaders()</code> at <code>:216</code>,
-          <code>UseCommonSecurityHeaders()</code> at <code>:222</code>, <code>UseUiRateLimiting()</code> at <code>:227</code> and
-          <code>UseHttpsRedirection()</code> at <code>:240</code>, with the rationale comments at <code>:189-199</code> (CSP and HSTS),
-          <code>:205-215</code> (forwarded headers), <code>:218-221</code> (security headers, no <code>UseHsts</code>) and <code>:224-226</code> (rate
-          limiter). In the framework, the static default&#39;s <code>TryAddSingleton</code> is still
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Security/SecurityHeaders.cs:288</code> (interface at
-          <code>:86</code>), <code>CredentialPathPrefixes</code> <code>:48</code>, <code>IsCredentialPath</code> <code>:179-182</code> (used at <code>:192</code> and <code>:197</code>),
-          <code>no-referrer</code> <code>:193</code>, <code>CredentialCacheControl</code> <code>:156</code> (written at <code>:248</code>) and the HSTS value
-          <code>:51</code>; <code>AddCommonBlazorCsp</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:67</code>) still calls
-          <code>ValidateOnStart</code> at <code>:71</code> and registers with plain <code>AddSingleton</code> at <code>:77</code>.</li>
+          <li>The code references in this ADR were re-checked against the source. <code>AddCommonBlazorCsp</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs</code>) still calls <code>ValidateOnStart</code>
+          and registers with plain <code>AddSingleton</code>, and the static default still registers with <code>TryAddSingleton</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Security/SecurityHeaders.cs</code>).</li>
           </ol>
           <h2 id="revision-2026-10-28">Revision (2026-10-28)</h2>
-          <p>Re-verified against current source. No decision, rationale or trade-off changed, and the framework
-          anchors still hold. What moved is the ADC Blazor host again: its <code>Program.cs</code> lines shifted by one
-          after the 2026-10-26 revision (ADC #300), so the host anchors recorded there are stale. The pipeline
-          ordering is unchanged: forwarded headers, then security headers, then rate limiting, then the HTTPS
-          redirect.</p>
+          <p>Re-verified against current source. No decision, rationale or trade-off changed. The pipeline ordering is
+          unchanged: forwarded headers, then security headers, then rate limiting, then the HTTPS redirect.</p>
           <ol>
-          <li>Anchors re-verified against current source: in the ADC Blazor host
-          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs</code>), <code>AddCommonBlazorCsp</code> is at <code>:201</code> and
-          <code>AddCommonSecurityHeaders</code> at <code>:202</code>, <code>UseCommonUiForwardedHeaders()</code> at <code>:217</code>,
-          <code>UseCommonSecurityHeaders()</code> at <code>:223</code>, <code>UseUiRateLimiting()</code> at <code>:228</code> and
-          <code>UseHttpsRedirection()</code> at <code>:241</code>, with the rationale comments at <code>:190-200</code> (CSP and HSTS),
-          <code>:206-216</code> (forwarded headers), <code>:219-222</code> (security headers, no <code>UseHsts</code>) and <code>:225-227</code> (rate
-          limiter). In the framework, the static default&#39;s <code>TryAddSingleton</code> is still
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Security/SecurityHeaders.cs:288</code> (interface at
-          <code>:86</code>), <code>CredentialPathPrefixes</code> <code>:48</code>, <code>IsCredentialPath</code> <code>:179-182</code> (used at <code>:192</code> and <code>:197</code>),
-          <code>no-referrer</code> <code>:193</code>, <code>CredentialCacheControl</code> <code>:156</code> (written at <code>:248</code>) and the HSTS value
-          <code>:51</code>; <code>AddCommonBlazorCsp</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:67</code>) still calls
-          <code>ValidateOnStart</code> at <code>:71</code> and registers with plain <code>AddSingleton</code> at <code>:77</code>.</li>
+          <li>The code references in this ADR were re-checked against the source. <code>AddCommonBlazorCsp</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs</code>) still calls <code>ValidateOnStart</code>
+          and registers with plain <code>AddSingleton</code>, and the static default still registers with <code>TryAddSingleton</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Security/SecurityHeaders.cs</code>).</li>
           </ol>
           <h2 id="revision-2026-11-23">Revision (2026-11-23)</h2>
-          <p>Re-verified against current source. The headers, the emitted policies, the fail-closed behavior and
-          the pipeline ordering are unchanged, and the framework anchors in the live sections still hold. What
-          moved is ownership of the UI host&#39;s wiring: the composed Blazor host helpers in Common now register
-          and order it, so the ADC Blazor host anchors in the earlier revisions point at other code or past the end of the file today.</p>
+          <p>Re-verified against current source. The headers, the emitted policies, the fail-closed behavior and the
+          pipeline ordering are unchanged. What moved is ownership of the UI host&#39;s wiring: the composed Blazor host
+          helpers in Common now register and order it.</p>
           <ol>
-          <li><strong>The UI hosts take the security headers from the framework.</strong> Neither UI host calls
-          <code>AddCommonBlazorCsp</code>, <code>AddCommonSecurityHeaders</code> or <code>UseCommonSecurityHeaders</code> itself. Store&#39;s
-          calls <code>AddMmcaBlazorWebHost</code> and <code>UseMmcaBlazorWebPipeline</code>
-          (<code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:30</code>, <code>:92</code>), and ADC&#39;s does the same
-          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:26</code>, <code>:128</code> on the net11.0 line and <code>:130</code>
-          on the <code>#else</code> net10.0 line). <code>AddMmcaBlazorWebHost</code> registers <code>AddCommonBlazorCsp</code> and then
-          <code>AddCommonSecurityHeaders</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:157-158</code>,
-          comment <code>:156</code>), and <code>UseMmcaBlazorWebPipeline</code> (<code>:181</code>) runs <code>UseCommonUiForwardedHeaders()</code>
-          (<code>:185</code>), <code>UseCommonSecurityHeaders()</code> (<code>:186</code>), <code>UseUiRateLimiting()</code> (<code>:187</code>) and later
-          <code>UseHttpsRedirection()</code> (<code>:200</code>). The ordering is still forwarded headers, then security
-          headers, then rate limiting, then the HTTPS redirect. The ADC host&#39;s rationale comments are now
-          <code>Program.cs:73-82</code> (CSP and per-origin HSTS) and <code>:108-115</code> (pipeline order, no <code>UseHsts</code>).</li>
+          <li><strong>The UI hosts take the security headers from the framework.</strong> Neither UI host calls <code>AddCommonBlazorCsp</code>,
+          <code>AddCommonSecurityHeaders</code> or <code>UseCommonSecurityHeaders</code> itself. Store&#39;s calls <code>AddMmcaBlazorWebHost</code> and
+          <code>UseMmcaBlazorWebPipeline</code> (<code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs</code>), and ADC&#39;s does the
+          same (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs</code>, on the net11.0 line and on the <code>#else</code> net10.0
+          line). <code>AddMmcaBlazorWebHost</code> registers <code>AddCommonBlazorCsp</code> and then <code>AddCommonSecurityHeaders</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs</code>), and
+          <code>UseMmcaBlazorWebPipeline</code> runs <code>UseCommonUiForwardedHeaders()</code>, <code>UseCommonSecurityHeaders()</code>,
+          <code>UseUiRateLimiting()</code> and later <code>UseHttpsRedirection()</code>. The ordering is still forwarded headers, then
+          security headers, then rate limiting, then the HTTPS redirect.</li>
           <li><strong>The Gateways still wire the middleware directly</strong>: ADC
-          (<code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/Program.cs:135</code>, <code>:188</code>) and Store
-          (<code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/Program.cs:81</code>, <code>:175</code>). The Decision and
+          (<code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/Program.cs</code>) and Store
+          (<code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/Program.cs</code>). The Decision and
           Trade-offs bullets now say who registers what.</li>
-          <li>Anchors re-verified against current source: <code>BlazorCspPolicyProvider</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Security/BlazorCspPolicyProvider.cs</code>) has its
-          constructor at <code>:33-42</code> (<code>IOptions&lt;BlazorCspSettings&gt;</code> at <code>:35</code>, <code>IsDevelopment()</code> read once at
-          <code>:41</code>), the Browser Link and Hot Reload comment at <code>:67-70</code>, the Development <code>connect-src</code>
-          block at <code>:71-74</code> (append <code>:73</code>), <code>BuildFrameSrc</code> at <code>:82-94</code> (canonicalize and de-duplicate
-          <code>:89-91</code>, return <code>:93</code>), the <code>img-src</code> rationale at <code>:96-99</code>, and <code>BuildPolicy</code> at <code>:100</code> with
-          its string at <code>:101-110</code>: <code>default-src</code> <code>:101</code>, <code>script-src</code> with the Development
-          <code>&#39;unsafe-inline&#39;</code> <code>:102</code>, <code>style-src</code> <code>:103</code>, <code>img-src</code> <code>:104</code>, <code>font-src</code> <code>:105</code>,
-          <code>connect-src</code> <code>:106</code>, the optional <code>frame-src</code> <code>:107</code>, then <code>base-uri</code>, <code>form-action</code> and
-          <code>frame-ancestors</code> <code>:108-110</code>. The ADC UI host test project sits in the no-database CI filter at
-          <code>MMCA.ADC/MMCA.ADC.CI.slnf:64</code> (Store&#39;s stays at <code>MMCA.Store/MMCA.Store.CI.slnf:55</code>). In the
-          framework, the static default&#39;s <code>TryAddSingleton</code> is still
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Security/SecurityHeaders.cs:288</code> (register-first
-          guidance <code>:265-266</code>, interface summary <code>:83-84</code>, interface <code>:86</code>), and <code>AddCommonBlazorCsp</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:67</code>) still
-          registers with plain <code>AddSingleton</code> at <code>:77</code>, with its call-before comment at <code>:56-58</code>.</li>
+          <li>The code references in this ADR were re-checked against the source. <code>BlazorCspPolicyProvider</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Security/BlazorCspPolicyProvider.cs</code>) reads
+          <code>IsDevelopment()</code> once, and <code>BuildPolicy</code> emits <code>default-src</code>, <code>script-src</code> with the Development
+          <code>&#39;unsafe-inline&#39;</code>, <code>style-src</code>, <code>img-src</code>, <code>font-src</code>, <code>connect-src</code>, the optional <code>frame-src</code>, then
+          <code>base-uri</code>, <code>form-action</code> and <code>frame-ancestors</code>. The ADC UI host test project sits in the no-database CI
+          filter at <code>MMCA.ADC/MMCA.ADC.CI.slnf</code> (Store&#39;s stays at <code>MMCA.Store/MMCA.Store.CI.slnf</code>). The static
+          default still registers with <code>TryAddSingleton</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Security/SecurityHeaders.cs</code>), and <code>AddCommonBlazorCsp</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs</code>) still registers with plain
+          <code>AddSingleton</code>.</li>
           </ol>
           <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
-          <p>Re-verified against current source. The headers, the emitted policies, the fail-closed behavior, the
-          pipeline ordering and who registers what are unchanged. One Trade-offs statement was wrong for the
-          composed UI hosts, and the framework and host anchors moved.</p>
+          <p>Re-verified against current source. The headers, the emitted policies, the fail-closed behavior, the pipeline
+          ordering and who registers what are unchanged. One Trade-offs statement was wrong for the composed UI hosts.</p>
           <ol>
           <li><strong>A composed host registers its custom provider after <code>AddMmcaBlazorWebHost</code>, not before
           <code>AddCommonSecurityHeaders</code>.</strong> The Trade-offs bullet said a host needing different CSP logic
           registers its own <code>ICspPolicyProvider</code> before <code>AddCommonSecurityHeaders</code>. Both UI hosts reach
           that call only through <code>AddMmcaBlazorWebHost</code>, which always runs <code>AddCommonBlazorCsp</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:156</code>,
-          the only CSP call in that folder, and <code>MmcaBlazorWebHostOptions</code> has no CSP member, so no
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs</code>, the only CSP call in that folder, <code>MmcaBlazorWebHostOptions</code> has no CSP member, so no
           option skips it), and <code>AddCommonBlazorCsp</code>
           registers with plain <code>AddSingleton</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:85</code>). A provider
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs</code>). A provider
           registered earlier is therefore not the last registration and loses; per the registration-order
           bullet, a composed host adds its own with plain <code>AddSingleton</code> after the composed call. The
           Trade-offs bullet now says so.</li>
-          <li>Anchors re-verified against current source: <code>AddCommonBlazorCsp</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:75</code>) calls
-          <code>ValidateOnStart</code> at <code>:79</code>, adds the validator with <code>TryAddEnumerable</code> at <code>:82-83</code> and registers
-          with plain <code>AddSingleton</code> at <code>:85</code>, with its call-before comment at <code>:64-66</code>.
-          <code>AddMmcaBlazorWebHost</code> registers <code>AddCommonBlazorCsp</code> and then <code>AddCommonSecurityHeaders</code>
-          (<code>.../Hosting/BlazorWebHostExtensions.cs:156-157</code>, comment <code>:155</code>); <code>UseMmcaBlazorWebPipeline</code>
-          (<code>:181</code>) still runs <code>UseCommonUiForwardedHeaders()</code> (<code>:185</code>), <code>UseCommonSecurityHeaders()</code>
-          (<code>:186</code>), <code>UseUiRateLimiting()</code> (<code>:187</code>) and <code>UseHttpsRedirection()</code> (<code>:200</code>). The ADC UI host
-          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs</code>) calls <code>AddMmcaBlazorWebHost</code> at <code>:27</code>
-          and <code>UseMmcaBlazorWebPipeline</code> at <code>:120</code> on the net11.0 line (<code>#if</code> at <code>:117</code>) and <code>:122</code> on the
-          <code>#else</code> net10.0 line, with its rationale comments at <code>:68-78</code> (CSP and per-origin HSTS) and
-          <code>:99-106</code> (pipeline order, no <code>UseHsts</code>). The Store UI host
-          (<code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs</code>) calls them at <code>:30</code> and <code>:86</code>. The
-          Gateways wire the middleware at <code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/Program.cs:135</code>, <code>:193</code>
-          and <code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/Program.cs:81</code>, <code>:179</code>. The static default&#39;s
-          <code>TryAddSingleton</code> is still
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Security/SecurityHeaders.cs:288</code> (register-first
-          guidance <code>:265</code>, interface summary <code>:83</code>, interface <code>:86</code>), and the ADC UI host test project
-          still sits in the no-database CI filter at <code>MMCA.ADC/MMCA.ADC.CI.slnf:64</code>.</li>
+          <li>The code references in this ADR were re-checked against the source. <code>AddCommonBlazorCsp</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs</code>) calls <code>ValidateOnStart</code>, adds
+          the validator with <code>TryAddEnumerable</code> and registers with plain <code>AddSingleton</code>. <code>AddMmcaBlazorWebHost</code>
+          registers <code>AddCommonBlazorCsp</code> and then <code>AddCommonSecurityHeaders</code>
+          (<code>.../Hosting/BlazorWebHostExtensions.cs</code>); <code>UseMmcaBlazorWebPipeline</code> still runs
+          <code>UseCommonUiForwardedHeaders()</code>, <code>UseCommonSecurityHeaders()</code>, <code>UseUiRateLimiting()</code> and
+          <code>UseHttpsRedirection()</code>. The ADC UI host (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs</code>) calls
+          <code>AddMmcaBlazorWebHost</code> and <code>UseMmcaBlazorWebPipeline</code> on both the net11.0 line and the <code>#else</code> net10.0
+          line, and the Store UI host (<code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs</code>) calls them too. The
+          Gateways wire the middleware at <code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/Program.cs</code> and
+          <code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/Program.cs</code>. The static default still registers with
+          <code>TryAddSingleton</code> (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Security/SecurityHeaders.cs</code>), and the
+          ADC UI host test project still sits in the no-database CI filter at <code>MMCA.ADC/MMCA.ADC.CI.slnf</code>.</li>
           </ol>
           <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
           <p>Re-verified against current source. The headers, the emitted policies, the fail-closed behavior and who
-          registers what are unchanged. The composed UI pipeline gained a response-compression step in Common
-          v1.346.0, one per-head requirement this ADR did not mention is recorded, and the framework host anchors
-          moved.</p>
+          registers what are unchanged. The composed UI pipeline gained a response-compression step in Common v1.346.0,
+          and one per-head requirement this ADR did not mention is recorded.</p>
           <ol>
           <li><strong>The ADC and Store heads turn off the render mode&#39;s own CSP header; Helpdesk does not.</strong> The
           interactive server render mode adds a second <code>Content-Security-Policy</code> header with
           <code>frame-ancestors &#39;self&#39;</code> to component responses by default, beside the <code>frame-ancestors &#39;none&#39;</code> the
           framework policy already sends. The ADC and Store heads set
           <code>ContentSecurityFrameAncestorsPolicy = null</code> on <code>AddInteractiveServerRenderMode</code> so that
-          exactly one CSP header is left (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:155</code>, comment
-          <code>:148-151</code>; <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:116</code>, comment <code>:110-113</code>).
+          exactly one CSP header is left (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs</code>; <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs</code>).
           Nothing in <code>MMCA.Common/Source</code> sets it: render-mode registration stays per head, so any other
           Blazor host that wants the single header has to set it too. Store pins the single header with a test
-          (<code>MMCA.Store/Tests/Hosts/MMCA.Store.UI.Web.Tests/ContentSecurityPolicyHeaderTests.cs:23</code>).
+          (<code>MMCA.Store/Tests/Hosts/MMCA.Store.UI.Web.Tests/ContentSecurityPolicyHeaderTests.cs</code>).
           The exception is the Helpdesk head, which is also the source tree of the <code>dotnet new mmca-app</code>
           template: it calls <code>AddInteractiveServerRenderMode()</code> with no options
-          (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs:135</code>) while sending the framework&#39;s
-          static default CSP (<code>:36</code>, <code>:104</code>;
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Security/SecurityHeaders.cs:67-69</code>), so by the render
+          (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs</code>) while sending the framework&#39;s
+          static default CSP (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Security/SecurityHeaders.cs</code>), so by the render
           mode&#39;s default its component responses carry both headers (inferred from source, not observed at run
           time).</li>
           <li><strong>Response compression sits between the security headers and the rate limiter.</strong>
           <code>UseMmcaBlazorWebPipeline</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:185</code>) runs
-          <code>UseCommonUiForwardedHeaders()</code> (<code>:189</code>), <code>UseCommonSecurityHeaders()</code> (<code>:190</code>),
-          <code>UseResponseCompression()</code> outside Development only (<code>:197-200</code>), <code>UseUiRateLimiting()</code> (<code>:202</code>) and
-          later <code>UseHttpsRedirection()</code> (<code>:215</code>). The security headers still come right after the forwarded
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs</code>) runs
+          <code>UseCommonUiForwardedHeaders()</code>, <code>UseCommonSecurityHeaders()</code>,
+          <code>UseResponseCompression()</code> outside Development only, <code>UseUiRateLimiting()</code> and
+          later <code>UseHttpsRedirection()</code>. The security headers still come right after the forwarded
           headers, and the relative order of the earlier steps is unchanged.</li>
-          <li>Anchors re-verified against current source: <code>AddMmcaBlazorWebHost</code> registers <code>AddCommonBlazorCsp</code>
-          and then <code>AddCommonSecurityHeaders</code> (<code>.../Hosting/BlazorWebHostExtensions.cs:159-160</code>, comment
-          <code>:158</code>), still the only CSP registration in that folder; the Trade-offs anchor is re-pointed to
-          <code>:159</code>.</li>
+          <li><code>AddMmcaBlazorWebHost</code> registers <code>AddCommonBlazorCsp</code> and then
+          <code>AddCommonSecurityHeaders</code> (<code>.../Hosting/BlazorWebHostExtensions.cs</code>), still the only CSP registration in
+          that folder.</li>
           </ol>
           <h2 id="related">Related</h2>
           <p>ADR-019 (rate limiting, the other always-on edge protection living in the same Aspire layer), ADR-022

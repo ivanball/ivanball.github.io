@@ -289,12 +289,9 @@
           declares <code>[EventName]</code> (the stable wire identity its outbox and inbox rows store), and resides in a
           Shared-layer <code>*.IntegrationEvents</code> namespace. Beside them sit a uniqueness rule (no two events
           share one <code>[EventName]</code>, since the outbox resolves a stored name to the first type declaring it)
-          and two no-entity rules (neither an integration event nor an internal command may hold an entity,
-          because an entity graph is how a payload acquires a reference cycle, which the default
+          and two no-entity rules (neither an integration event nor an internal command may hold an entity, because an entity graph is how a payload acquires a reference cycle, which the default
           System.Text.Json reference handling refuses: the outbox serializer and the internal-command
-          serializer each run on default options,
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs:28</code> and
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/InternalCommandMessage.cs:32</code>).
+          serializer each run on default options, <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs</code> and <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/InternalCommandMessage.cs</code>).
           The same base also carries the two upcaster rules of
           <a href="090-event-upcaster-registration.html">ADR-090</a>.</li>
           <li><strong>Additive, optional changes keep the same version.</strong> Adding a nullable/optional field, or a field
@@ -320,7 +317,7 @@
           changes and no outbox row migrates: System.Text.Json tolerates the missing field on old payloads and
           the type supplies the default; new rows simply gain <code>&quot;SchemaVersion&quot;:1</code> (the outbox serializer
           options set no naming policy, so outbox payloads keep PascalCase:
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs:28</code>, <code>:189</code>).</li>
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs</code>).</li>
           <li><strong>New-type-for-breaking-change</strong> is the only safe option when the transport binds each wire
           identity to one CLR type (the framework broker keys its subscriptions by event name, each bound to
           one event type) and consumers are independently deployed: an in-place reshape has no compatibility
@@ -337,13 +334,13 @@
           delivery paths, with two new fitness functions on <code>EventConventionTestsBase</code> gating upcaster shape.</li>
           <li>The convention test is <strong>no longer vacuous in MMCA.Common</strong>: the framework now ships one concrete
           integration event, <code>OutputCacheEvictionRequested</code>
-          (<code>Source/Core/MMCA.Common.Domain/IntegrationEvents/OutputCacheEvictionRequested.cs:29</code>), a sealed
+          (<code>Source/Core/MMCA.Common.Domain/IntegrationEvents/OutputCacheEvictionRequested.cs</code>), a sealed
           record inheriting <code>BaseIntegrationEvent</code>, and <code>CommonArchitectureMap</code> registers the Domain assembly it
-          lives in (<code>Tests/Architecture/MMCA.Common.Architecture.Tests/CommonArchitectureMap.cs:22</code>), so
+          lives in (<code>Tests/Architecture/MMCA.Common.Architecture.Tests/CommonArchitectureMap.cs</code>), so
           <code>EventVersioningConventionTests</code> gates a real event in Common&#39;s own build. Enforcement therefore runs
           at four points. (Common&#39;s map declares no modules, so the namespace rule&#39;s Shared-layer half
           is relaxed there: <code>ArchitectureRules.IntegrationEventsResideInSharedIntegrationEventsNamespace</code>
-          (<code>Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Contracts/ArchitectureRules.Events.cs:184-194</code>) applies the
+          (<code>Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Contracts/ArchitectureRules.Events.cs</code>) applies the
           <code>sharedAssemblies</code> check only when <code>map.ModuleNames.Count &gt; 0</code>, which is why the framework&#39;s own
           event may sit in a Domain-assembly <code>*.IntegrationEvents</code> namespace while every module-bearing consumer
           is still held to Shared.) The other three are the consumer trees, which subclass
@@ -352,15 +349,14 @@
           <code>EventConventionTests</code> in <code>MMCA.ADC.Architecture.Tests</code> (ADC&#39;s nine events, spread across the
           Identity, Conference and Engagement Shared assemblies the map registers) and
           <code>MMCA.Store.Architecture.Tests</code>
-          (<code>Tests/Architecture/MMCA.Store.Architecture.Tests/Contracts/EventConventionTests.cs:3</code>, Store&#39;s
+          (<code>Tests/Architecture/MMCA.Store.Architecture.Tests/Contracts/EventConventionTests.cs</code>, Store&#39;s
           four events across three modules: <code>ProductVariantChanged</code>
-          (<code>Source/Modules/Catalog/MMCA.Store.Catalog.Shared/Products/IntegrationEvents/ProductVariantChanged.cs:34</code>)
-          and <code>ProductInfoChanged</code>
-          (<code>Source/Modules/Catalog/MMCA.Store.Catalog.Shared/Products/IntegrationEvents/ProductInfoChanged.cs:27</code>)
+          (<code>Source/Modules/Catalog/MMCA.Store.Catalog.Shared/Products/IntegrationEvents/ProductVariantChanged.cs</code>) and <code>ProductInfoChanged</code>
+          (<code>Source/Modules/Catalog/MMCA.Store.Catalog.Shared/Products/IntegrationEvents/ProductInfoChanged.cs</code>)
           in Catalog Shared, <code>OrderFulfilled</code>
-          (<code>Source/Modules/Sales/MMCA.Store.Sales.Shared/Orders/IntegrationEvents/OrderFulfilled.cs:24</code>) in
-          Sales Shared, and <code>CustomerErased</code>
-          (<code>Source/Modules/Identity/MMCA.Store.Identity.Shared/Customers/IntegrationEvents/CustomerErased.cs:22</code>)
+          (<code>Source/Modules/Sales/MMCA.Store.Sales.Shared/Orders/IntegrationEvents/OrderFulfilled.cs</code>) in
+          Sales Shared, <code>CustomerErased</code>
+          (<code>Source/Modules/Identity/MMCA.Store.Identity.Shared/Customers/IntegrationEvents/CustomerErased.cs</code>)
           in Identity Shared), and a matching <code>EventConventionTests</code> in
           <code>MMCA.Helpdesk.Architecture.Tests</code> (<code>ArchitectureTests.cs</code>) that gates the seed&#39;s
           <code>TicketOpenedIntegrationEvent</code>. The earlier Helpdesk gap (the rule was once subclassed only in ADC and
@@ -369,26 +365,25 @@
           <li>In a module-bearing map the shared event scan covers only module assemblies, so framework-shipped
           events such as <code>OutputCacheEvictionRequested</code> are gated in Common&#39;s own build and not re-gated in
           consumer runs (<code>IntegrationEvents(map)</code> at
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Contracts/ArchitectureRules.Events.cs:309-318</code>).</li>
+          <code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Contracts/ArchitectureRules.Events.cs</code>).</li>
           <li><code>SchemaVersion</code> and the shape rules do not notice an in-place reshape on their own; a frozen
           wire-contract snapshot does. <code>IntegrationEventContractTestsBase</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Contracts/IntegrationEventContractTestsBase.cs:18</code>)
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Contracts/IntegrationEventContractTestsBase.cs</code>)
           rebuilds the live contract with <code>ArchitectureRules.BuildIntegrationEventContract</code>
-          (<code>.../Rules/Contracts/ArchitectureRules.Events.cs:206</code>, called at <code>IntegrationEventContractTestsBase.cs:38</code>):
+          (<code>.../Rules/Contracts/ArchitectureRules.Events.cs</code>, called at <code>IntegrationEventContractTestsBase.cs</code>):
           one line per event keyed by its <code>[EventName]</code> (full type name otherwise), its public properties
           other than those declared by the framework envelope, sorted by name (the filter is by declaring
           namespace, so <code>SchemaVersion</code> drops out unless the event overrides it, in which case the line
-          carries <code>SchemaVersion:Int32</code>; <code>ArchitectureRules.Events.cs:230-232</code>), and fails when that
-          differs from the subclass&#39;s committed <code>ExpectedContract</code> (<code>:33</code>). Members compare as a set, so a
+          carries <code>SchemaVersion:Int32</code>; <code>ArchitectureRules.Events.cs</code>), and fails when that
+          differs from the subclass&#39;s committed <code>ExpectedContract</code>. Members compare as a set, so a
           reorder is not a failure, while a missing, extra or retyped member, or a changed event set, is.
           All three consumer trees subclass it: <code>IntegrationEventContractTests</code> in
-          <code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Contracts/IntegrationEventContractTests.cs:3</code>,
-          <code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Contracts/IntegrationEventContractTests.cs:3</code>
-          and <code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:99</code>.
+          <code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Contracts/IntegrationEventContractTests.cs</code>,
+          <code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Contracts/IntegrationEventContractTests.cs</code>
+          and <code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs</code>.
           A failing snapshot is the prompt to take the new-type-plus-upcaster path of Decision item 3 for a
-          breaking change; every intentional change, a new <code>FooV2</code> type (reported as <code>NEW EVENT</code>,
-          <code>IntegrationEventContractTestsBase.cs:72-73</code>) or an additive member alike, then updates
-          <code>ExpectedContract</code> in the same commit (<code>IntegrationEventContractTestsBase.cs:48-52</code>). <a href="065-scaffolding-templates.html">ADR-065</a> records how the template seeds it.</li>
+          breaking change; every intentional change, a new <code>FooV2</code> type (reported as <code>NEW EVENT</code>, <code>IntegrationEventContractTestsBase.cs</code>) or an additive member alike, then updates
+          <code>ExpectedContract</code> in the same commit (<code>IntegrationEventContractTestsBase.cs</code>). <a href="065-scaffolding-templates.html">ADR-065</a> records how the template seeds it.</li>
           <li>A get-only <code>SchemaVersion</code> is informational on the wire (it round-trips out, not back in): intentional
           (version is a property of the type, not per-instance data), but it means you read it off the concrete
           type/JSON, not by mutating it.</li>
@@ -411,27 +406,26 @@
           primitive or onto a contract record in Shared instead.</li>
           </ol>
           <p><strong>Enforcement.</strong> <code>IntegrationEventPayloadPurityTestsBase</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Contracts/IntegrationEventPayloadPurityTestsBase.cs:33</code>)
-          exposes the two rules as <code>IntegrationEvents_ShouldShipFrom_SharedAssemblies</code> (<code>:38</code>) and
-          <code>IntegrationEventPayloads_ShouldNotExpose_DomainTypes</code> (<code>:41</code>), over the rule bodies in
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Contracts/IntegrationEventPayloadPurityTestsBase.cs</code>)
+          exposes the two rules as <code>IntegrationEvents_ShouldShipFrom_SharedAssemblies</code> and
+          <code>IntegrationEventPayloads_ShouldNotExpose_DomainTypes</code>, over the rule bodies in
           <code>Rules/Contracts/ArchitectureRules.IntegrationEventPurity.cs</code>
-          (<code>IntegrationEventsLiveInSharedAssemblies</code> at <code>:18</code>, <code>IntegrationEventPayloadsAreDomainFree</code> at
-          <code>:56</code>). The payload walk recurses through payload types the repo itself declares, because burying an
+          (<code>IntegrationEventsLiveInSharedAssemblies</code>, <code>IntegrationEventPayloadsAreDomainFree</code>). The payload walk recurses through payload types the repo itself declares, because burying an
           entity one level down hides the leak without removing it; it stops at framework and BCL types, which
           are not the repo&#39;s to police, and it unwraps arrays, nullables and generic collection arguments, so
           <code>IReadOnlyList&lt;OrderLine&gt;</code> is judged on <code>OrderLine</code>
-          (<code>UnwrapTypeArguments</code> at <code>.../ArchitectureRules.IntegrationEventPurity.cs:133-148</code>, called from the
-          walk at <code>:101</code>). Recursion is bounded by a visited set (<code>:94</code>), so a
+          (<code>UnwrapTypeArguments</code> at <code>.../ArchitectureRules.IntegrationEventPurity.cs</code>, called from the
+          walk). Recursion is bounded by a visited set, so a
           payload record that refers back to itself terminates. Only the residency rule is vacuous for a
-          module-less map (<code>:22-25</code>): MMCA.Common is the framework rather than a module, so its own shipped
+          module-less map: MMCA.Common is the framework rather than a module, so its own shipped
           event answers to the public API baseline rather than to a module&#39;s Shared assembly. The payload rule
           has no such guard and walks <code>OutputCacheEvictionRequested</code> in Common&#39;s own build
-          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Contracts/IntegrationEventPayloadPurityTests.cs:11-15</code>, <code>:72-75</code>).</p>
+          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Contracts/IntegrationEventPayloadPurityTests.cs</code>).</p>
           <p><strong>Why the type system alone was not enough.</strong> <code>BaseIntegrationEvent</code> still derives from
-          <code>BaseDomainEvent</code> (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/DomainEvents/BaseIntegrationEvent.cs:11</code>),
+          <code>BaseDomainEvent</code> (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/DomainEvents/BaseIntegrationEvent.cs</code>),
           which is what lets one outbox row and one dispatcher carry both kinds of event, and <code>IEventBus</code>
           already accepts only <code>IIntegrationEvent</code> on both of its overloads
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Events/IEventBus.cs:20</code>, <code>:27</code>). Those
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Events/IEventBus.cs</code>). Those
           two facts together stop a domain event from being <em>published</em> outward. What they cannot stop is a
           domain type travelling <em>inside</em> a properly typed integration event, which is a payload question
           rather than an envelope question. The compiler gates the envelope; these rules gate the payload.</p>
@@ -445,66 +439,48 @@
           <p>No decision or rationale changed; two statements and one citation were corrected against source.
           The amendment claimed both purity rules are vacuous for a module-less map; only the residency rule
           returns early when <code>map.ModuleNames.Count == 0</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Contracts/ArchitectureRules.IntegrationEventPurity.cs:22-25</code>),
-          while <code>IntegrationEventPayloadsAreDomainFree</code> (<code>:56-78</code>) walks the framework&#39;s own event. The
-          unwrapping citation moved from <code>:89</code> (the recursive walk) to <code>UnwrapTypeArguments</code> (<code>:133-148</code>). The
-          Rationale&#39;s outbox example now shows <code>&quot;SchemaVersion&quot;:1</code>, because the outbox serializer options set
-          only <code>ReferenceHandler.IgnoreCycles</code> and no naming policy
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs:17-20</code>, <code>:140</code>).</p>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Contracts/ArchitectureRules.IntegrationEventPurity.cs</code>),
+          while <code>IntegrationEventPayloadsAreDomainFree</code> walks the framework&#39;s own event. The unwrapping citation now
+          names <code>UnwrapTypeArguments</code>. The Rationale&#39;s outbox example now shows <code>&quot;SchemaVersion&quot;:1</code>, because the outbox
+          serializer options set only <code>ReferenceHandler.IgnoreCycles</code> and no naming policy
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs</code>).</p>
           <h2 id="revision-2026-10-06">Revision (2026-10-06)</h2>
           <p>No decision, rationale or content changed; one citation moved.</p>
           <ul>
-          <li>The outbox serialization call (<code>JsonSerializer.Serialize(domainEvent, type, SerializerOptions)</code>) now sits at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs:142</code>, not <code>:140</code>;
-          the Rationale citation is updated (the 2026-10-01 Revision keeps <code>:140</code> as recorded on that date). The
-          serializer options at <code>:17-20</code> are unchanged.</li>
+          <li>The outbox serializer options are unchanged.</li>
           <li>The Context&#39;s &quot;type string&quot; is, in current code, the stored name from <code>EventNameResolver.GetStorageName</code>
-          (<code>OutboxMessage.cs:141</code>): the <code>[EventName]</code> identity when the event declares one, otherwise the
+          (<code>OutboxMessage.cs</code>): the <code>[EventName]</code> identity when the event declares one, otherwise the
           assembly-qualified name. That identity is governed by
           <a href="003-outbox-dual-dispatch.html">ADR-003</a>; the Context is left as decision-time framing.</li>
           <li>All other anchors in the live sections were re-verified against current source and still hold.</li>
           </ul>
           <h2 id="revision-2026-10-21">Revision (2026-10-21)</h2>
-          <p>Re-verified against current source. The versioning policy, the upcaster rule and the payload-purity
-          amendment are unchanged; the convention base gained a rule and several anchors moved.</p>
+          <p>Re-verified against current source. The versioning policy, the upcaster rule and the payload-purity amendment
+          are unchanged; the convention base gained a rule.</p>
           <ol>
           <li><code>EventConventionTestsBase</code> now surfaces three event-shape companion rules, not two (beside the
-          SchemaVersion rule at <code>:15</code> and the two ADR-090 upcaster rules at <code>:27</code> and <code>:30</code>): beside the inherit rule
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Contracts/EventConventionTestsBase.cs:18</code>)
-          and the namespace rule (<code>:24</code>) sits <code>IntegrationEvents_ShouldDeclare_EventName</code> (<code>:21</code>), whose
+          SchemaVersion rule and the two ADR-090 upcaster rules): beside the inherit rule
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Contracts/EventConventionTestsBase.cs</code>)
+          and the namespace rule sits <code>IntegrationEvents_ShouldDeclare_EventName</code>, whose
           body <code>IntegrationEventsDeclareEventName</code> is at
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Contracts/ArchitectureRules.Events.cs:33</code>.
+          <code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Contracts/ArchitectureRules.Events.cs</code>.
           Decision item 1 now names it.</li>
           <li>The <code>MMCA.ECommerce</code> sample pins <code>MMCA.Common.Testing.Architecture</code> <code>1.142.0</code>
-          (<code>MMCA.ECommerce/Directory.Packages.props:123</code>), so in package mode it runs that release&#39;s rule
+          (<code>MMCA.ECommerce/Directory.Packages.props</code>), so in package mode it runs that release&#39;s rule
           set (no <code>[EventName]</code> rule, no upcaster rules) rather than the current one; source mode via
-          <code>local.props</code> would swap in current source (<code>MMCA.ECommerce/Directory.Build.targets:71</code>). The
+          <code>local.props</code> would swap in current source (<code>MMCA.ECommerce/Directory.Build.targets</code>). The
           Trade-offs entry now says so and no longer claims the consumer trees run identical rules.</li>
           <li>In a module-bearing map, <code>IntegrationEvents(map)</code> scans only module assemblies
-          (<code>ArchitectureRules.Events.cs:155-164</code>), so framework-shipped events are gated in Common&#39;s own
+          (<code>ArchitectureRules.Events.cs</code>), so framework-shipped events are gated in Common&#39;s own
           build and not in consumer runs; recorded as a Trade-offs entry.</li>
-          <li>The 2026-10-06 Revision&#39;s closing line (&quot;all other anchors ... still hold&quot;) did not hold: the three
-          Store event anchors below were already off. That revision is left as recorded.</li>
-          <li>Anchors re-verified against current source:<ul>
-          <li>Outbox serialization call: <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs:149</code>
-          (was <code>:142</code>); serializer options still at <code>:17-20</code>; the stored name from
-          <code>EventNameResolver.GetStorageName</code> is at <code>:148</code>.</li>
-          <li><code>IntegrationEventsResideInSharedIntegrationEventsNamespace</code>: <code>ArchitectureRules.Events.cs:44-54</code>
-          (was <code>:28-33</code>), with <code>enforceSharedLayer = map.ModuleNames.Count &gt; 0</code> at <code>:47</code>.</li>
-          <li><code>ProductVariantChanged</code>: <code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Shared/Products/IntegrationEvents/ProductVariantChanged.cs:34</code>
-          (was <code>:41</code>); <code>ProductInfoChanged</code>: <code>ProductInfoChanged.cs:27</code> (was <code>:31</code>); <code>OrderFulfilled</code>:
-          <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Shared/Orders/IntegrationEvents/OrderFulfilled.cs:24</code>
-          (was <code>:28</code>). <code>CustomerErased.cs:22</code> still holds.</li>
-          </ul>
-          </li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-11-23">Revision (2026-11-23)</h2>
-          <p>Re-verified against current source. The versioning policy, the upcaster rule and the payload-purity
-          amendment are unchanged; ADC&#39;s event count grew, a shipped companion gate is now recorded, and two
-          anchors moved.</p>
+          <p>Re-verified against current source. The versioning policy, the upcaster rule and the payload-purity amendment
+          are unchanged; ADC&#39;s event count grew and a shipped companion gate is now recorded.</p>
           <ol>
           <li>ADC ships nine integration events, not seven, all in module Shared assemblies the map registers
-          (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/AdcArchitectureMap.cs:31</code>, <code>:39</code>, <code>:47</code>):
+          (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/AdcArchitectureMap.cs</code>):
           Identity Shared carries <code>UserRegistered</code>, <code>UserDeleted</code>, <code>UserEmailVerified</code> and
           <code>TicketHolderInvited</code> (<code>Source/Modules/Identity/MMCA.ADC.Identity.Shared/Users/IntegrationEvents/</code>),
           Conference Shared carries <code>SpeakerLinkedToUser</code>, <code>SpeakerUnlinkedFromUser</code>,
@@ -512,90 +488,63 @@
           <code>AttendeeCheckedIn</code>. The Trade-offs entry now says nine; the 2026-08-14 Status sentence keeps
           &quot;seven&quot; as recorded on that date.</li>
           <li>The frozen wire-contract snapshot is recorded as a Trade-offs entry: <code>IntegrationEventContractTestsBase</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Contracts/IntegrationEventContractTestsBase.cs:18</code>)
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Contracts/IntegrationEventContractTestsBase.cs</code>)
           compares <code>ArchitectureRules.BuildIntegrationEventContract</code>
-          (<code>.../Rules/Contracts/ArchitectureRules.Events.cs:66</code>) to a committed <code>ExpectedContract</code>, and ADC,
+          (<code>.../Rules/Contracts/ArchitectureRules.Events.cs</code>) to a committed <code>ExpectedContract</code>, and ADC,
           Store and Helpdesk each subclass it
-          (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Contracts/IntegrationEventContractTests.cs:3</code>,
-          <code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Contracts/IntegrationEventContractTests.cs:3</code>,
-          <code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:99</code>).</li>
-          <li>Anchors re-verified against current source:<ul>
-          <li><code>IEventBus</code> overloads: <code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Events/IEventBus.cs:20</code>
-          and <code>:27</code> (was <code>:18</code>, <code>:25</code>); both still take only <code>IIntegrationEvent</code> /
-          <code>IEnumerable&lt;IIntegrationEvent&gt;</code>.</li>
-          </ul>
-          </li>
+          (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Contracts/IntegrationEventContractTests.cs</code>, <code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Contracts/IntegrationEventContractTests.cs</code>, <code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs</code>).</li>
+          <li>Both <code>IEventBus</code> overloads
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Events/IEventBus.cs</code>) still take only
+          <code>IIntegrationEvent</code> / <code>IEnumerable&lt;IIntegrationEvent&gt;</code>.</li>
           </ol>
           <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
           <p>Re-verified against current source. The versioning policy, the upcaster rule and the payload-purity
-          amendment are unchanged; the convention base gained three rules, the broker hop is now framework
-          code rather than MassTransit, and several anchors moved.</p>
+          amendment are unchanged; the convention base gained three rules, the broker hop is now framework code rather
+          than MassTransit.</p>
           <ol>
           <li><code>EventConventionTestsBase</code> now carries nine facts, not six: beside the SchemaVersion, inherit,
           <code>[EventName]</code> and namespace rules and the two ADR-090 upcaster rules sit <code>EventNames_ShouldBe_Unique</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Contracts/EventConventionTestsBase.cs:31</code>),
-          <code>IntegrationEvents_ShouldNotHold_Entities</code> (<code>:34</code>) and <code>InternalCommands_ShouldNotHold_Entities</code>
-          (<code>:41</code>). The class summary (<code>:3-11</code>) ties the no-entity rules to the outbox serializer refusing a
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Contracts/EventConventionTestsBase.cs</code>),
+          <code>IntegrationEvents_ShouldNotHold_Entities</code> and <code>InternalCommands_ShouldNotHold_Entities</code>. The class summary ties the no-entity rules to the outbox serializer refusing a
           reference cycle; internal commands are serialized with their own default-options instance
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/InternalCommandMessage.cs:32</code>,
-          used at <code>:174</code>), which shares that default reference handling (<code>EventConventionTestsBase.cs:37-38</code>).
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/InternalCommandMessage.cs</code>, used), which shares that default reference handling (<code>EventConventionTestsBase.cs</code>).
           Decision item 1 now names them.</li>
           <li>The broker hop no longer runs on MassTransit: the library is banned and build-gated
-          (<code>MMCA.Common/Directory.Packages.props:164-167</code>, <a href="118-message-transport-library-policy.html">ADR-118</a>).
+          (<code>MMCA.Common/Directory.Packages.props</code>, <a href="118-message-transport-library-policy.html">ADR-118</a>).
           <code>BrokerMessageBus</code> serializes with System.Text.Json
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerMessageBus.cs:83</code>) using
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerMessageBus.cs</code>) using
           <code>BrokerWire.JsonOptions</code>, which is the same instance as <code>OutboxMessage.SerializerOptions</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerWire.cs:33</code>). The framework
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerWire.cs</code>). The framework
           broker keys its subscriptions by event name, each bound to one event type
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Broker/BrokerTopology.cs:36</code>, topic
-          per event name at <code>:55</code>). Decision items 1 and 3 and the Rationale now say so. The Context&#39;s
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Broker/BrokerTopology.cs</code>, topic
+          per event name). Decision items 1 and 3 and the Rationale now say so. The Context&#39;s
           &quot;MassTransit broker path binds by .NET message type&quot; is left as decision-time framing, as the
           2026-10-06 Revision did for its &quot;type string&quot;; in current code the broker binds by event name.</li>
           <li>The outbox serializer options are now the bare System.Text.Json defaults
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs:28</code>,
-          rationale in the doc comment at <code>:16-27</code>): no naming policy, so outbox payloads keep PascalCase as
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs</code>, rationale in the doc comment): no naming policy, so outbox payloads keep PascalCase as
           the Rationale says, but <code>ReferenceHandler.IgnoreCycles</code> is gone and a reference cycle now throws at
           write time. The 2026-10-01 Revision keeps &quot;only <code>ReferenceHandler.IgnoreCycles</code>&quot; as recorded on
           that date.</li>
-          <li>Anchors re-verified against current source:<ul>
-          <li>Outbox serializer options: <code>OutboxMessage.cs:28</code> (was <code>:17-20</code>); serialization call <code>:189</code> (was
-          <code>:149</code>); <code>EventNameResolver.GetStorageName</code> at <code>:188</code> (was <code>:148</code>), inside <code>FromDomainEvent</code>
-          (<code>:180</code>).</li>
-          <li><code>EventConventionTestsBase</code> methods: SchemaVersion <code>:18</code> (was <code>:15</code>), inherit <code>:21</code> (was <code>:18</code>),
-          <code>[EventName]</code> <code>:24</code> (was <code>:21</code>), namespace <code>:44</code> (was <code>:24</code>), upcaster rules <code>:47</code> and <code>:50</code>
-          (were <code>:27</code> and <code>:30</code>).</li>
-          <li><code>IntegrationEventsResideInSharedIntegrationEventsNamespace</code>:
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Contracts/ArchitectureRules.Events.cs:184-194</code>
-          (was <code>:44-54</code>), with <code>enforceSharedLayer = map.ModuleNames.Count &gt; 0</code> at <code>:187</code> (was <code>:47</code>).
-          <code>IntegrationEventsDeclareEventName</code> still at <code>:33</code>.</li>
-          <li><code>BuildIntegrationEventContract</code>: <code>ArchitectureRules.Events.cs:206</code> (was <code>:66</code>); the
-          declaring-namespace filter at <code>:230</code> against <code>FrameworkEnvelopeNamespace</code> (<code>:215</code>), with the
-          most-derived override kept at <code>:232</code> (was <code>:84-86</code>).</li>
-          <li><code>IntegrationEvents(map)</code>: <code>ArchitectureRules.Events.cs:309-318</code> (was <code>:155-164</code>), with
-          <code>includeFrameworkLayers = map.ModuleNames.Count == 0</code> at <code>:311</code>.</li>
-          </ul>
-          </li>
+          <li><code>IntegrationEventsResideInSharedIntegrationEventsNamespace</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Contracts/ArchitectureRules.Events.cs</code>)
+          runs with <code>enforceSharedLayer = map.ModuleNames.Count &gt; 0</code>; <code>BuildIntegrationEventContract</code> keeps the
+          declaring-namespace filter against <code>FrameworkEnvelopeNamespace</code> and the most-derived override; and
+          <code>IntegrationEvents(map)</code> uses <code>includeFrameworkLayers = map.ModuleNames.Count == 0</code>.</li>
           </ol>
           <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
-          <p>Re-verified against current source. The versioning policy, the upcaster rule, the payload-purity
-          amendment and every live-section anchor are unchanged; two statements about adoption are now
-          confirmed from source rather than taken as recorded.</p>
+          <p>Re-verified against current source. The versioning policy, the upcaster rule and the payload-purity amendment
+          are unchanged; two statements about adoption are now confirmed from source rather than taken as recorded.</p>
           <ol>
           <li>Decision item 4&#39;s release half holds: <code>SchemaVersion</code> shipped in MMCA.Common 1.69.0, whose
           changelog entry records the <code>virtual int SchemaVersion</code> with default <code>1</code>
-          (<code>MMCA.Common/CHANGELOG.md:7874</code>, <code>:7877-7878</code>). The one-pass consumer sweep is a historical
+          (<code>MMCA.Common/CHANGELOG.md</code>). The one-pass consumer sweep is a historical
           event that source cannot confirm; the item stays as the policy it states.</li>
           <li>The Trade-offs claim that all three consumer trees track the current rule set holds: ADC, Store
           and Helpdesk each pin <code>MMCA.Common.Testing.Architecture</code> 1.341.0
-          (<code>MMCA.ADC/Directory.Packages.props:195</code>, <code>MMCA.Store/Directory.Packages.props:49</code>,
-          <code>MMCA.Helpdesk/Directory.Packages.props:96</code>).</li>
-          <li>Anchors re-verified against current source:<ul>
+          (<code>MMCA.ADC/Directory.Packages.props</code>, <code>MMCA.Store/Directory.Packages.props</code>, <code>MMCA.Helpdesk/Directory.Packages.props</code>).</li>
           <li>The Rationale&#39;s build-gated MassTransit ban still holds: <code>DependencyVersionTests</code> fails on any
           <code>MassTransit*</code> PackageVersion
-          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/DependencyVersionTests.cs:13-21</code>).
-          The 2026-12-06 Revision keeps its <code>Directory.Packages.props</code> anchor as recorded on that date.</li>
-          </ul>
-          </li>
+          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/DependencyVersionTests.cs</code>).</li>
           </ol>
           
         <div class="doc-foot btn-row">

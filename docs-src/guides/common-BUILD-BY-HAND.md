@@ -1289,10 +1289,9 @@ Gate the admin entry on a capability, not on a role name. `OrdersPermissions.Man
 `AddPermissions(...)` call, the [ADR-020](../adr/020-permission-based-authorization.md) model.
 `RequiredPermission` is matched against the
 caller's `permission` claims
-(`MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/NavItem.cs:20`,
-`MMCA.Common/Source/Presentation/MMCA.Common.UI/Layout/NavMenu.razor.cs:125`), which the access token
+(`MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/NavItem.cs`, `MMCA.Common/Source/Presentation/MMCA.Common.UI/Layout/NavMenu.razor.cs`), which the access token
 carries, one per permission your registry grants the token's role
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TokenService.cs:171-183`). The framework
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TokenService.cs`). The framework
 declares no role vocabulary, so `RequiredRole` would name one of your own `RoleNames` constants and
 would then have to change every time you re-cut the grants; `RequiredPermission` states what the entry
 needs and leaves who gets it to the `AddPermissions(...)` call in your module registration.
