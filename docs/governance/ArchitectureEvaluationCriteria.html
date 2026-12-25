@@ -994,46 +994,46 @@
           <h2 id="appendix-quick-scan-checklist">Appendix: Quick-Scan Checklist</h2>
           <p>A 2-minute triage before the full evaluation: any &quot;no&quot; warrants a deeper look.</p>
           <ul>
-          <li><input disabled="" type="checkbox"> Can you draw the dependency graph and is it acyclic and inward-pointing?</li>
-          <li><input disabled="" type="checkbox"> Is the domain layer free of framework references?</li>
-          <li><input disabled="" type="checkbox"> Does each service/module own its own data?</li>
-          <li><input disabled="" type="checkbox"> Is there an outbox (or equivalent) guaranteeing persist-then-publish atomicity?</li>
-          <li><input disabled="" type="checkbox"> Are authorization checks enforced server-side at the application boundary?</li>
-          <li><input disabled="" type="checkbox"> Are secrets out of source and config?</li>
-          <li><input disabled="" type="checkbox"> Do analyzers + tests gate every merge?</li>
-          <li><input disabled="" type="checkbox"> Are migrations automated and reviewed?</li>
-          <li><input disabled="" type="checkbox"> Do traces/correlation IDs span service hops?</li>
-          <li><input disabled="" type="checkbox"> Is provisioning sized from load data rather than guesswork?</li>
-          <li><input disabled="" type="checkbox"> Are ADRs present for the non-obvious decisions?</li>
-          <li><input disabled="" type="checkbox"> Can a new feature be added as one cohesive slice?</li>
-          <li><input disabled="" type="checkbox"> Is there a dead-letter path with an operational procedure, and is every multi-step workflow a saga with compensation?</li>
-          <li><input disabled="" type="checkbox"> Is there a threat model, and are internal service calls authenticated by identity rather than network position?</li>
-          <li><input disabled="" type="checkbox"> Can a release be switched on or rolled back without a redeploy (flags, slots), or is that risk explicitly accepted?</li>
-          <li><input disabled="" type="checkbox"> If a product feature calls a model, is the call behind a port with an evaluation suite gating CI?</li>
+          <li><input disabled="" type="checkbox" aria-label="Done"> Can you draw the dependency graph and is it acyclic and inward-pointing?</li>
+          <li><input disabled="" type="checkbox" aria-label="Done"> Is the domain layer free of framework references?</li>
+          <li><input disabled="" type="checkbox" aria-label="Done"> Does each service/module own its own data?</li>
+          <li><input disabled="" type="checkbox" aria-label="Done"> Is there an outbox (or equivalent) guaranteeing persist-then-publish atomicity?</li>
+          <li><input disabled="" type="checkbox" aria-label="Done"> Are authorization checks enforced server-side at the application boundary?</li>
+          <li><input disabled="" type="checkbox" aria-label="Done"> Are secrets out of source and config?</li>
+          <li><input disabled="" type="checkbox" aria-label="Done"> Do analyzers + tests gate every merge?</li>
+          <li><input disabled="" type="checkbox" aria-label="Done"> Are migrations automated and reviewed?</li>
+          <li><input disabled="" type="checkbox" aria-label="Done"> Do traces/correlation IDs span service hops?</li>
+          <li><input disabled="" type="checkbox" aria-label="Done"> Is provisioning sized from load data rather than guesswork?</li>
+          <li><input disabled="" type="checkbox" aria-label="Done"> Are ADRs present for the non-obvious decisions?</li>
+          <li><input disabled="" type="checkbox" aria-label="Done"> Can a new feature be added as one cohesive slice?</li>
+          <li><input disabled="" type="checkbox" aria-label="Done"> Is there a dead-letter path with an operational procedure, and is every multi-step workflow a saga with compensation?</li>
+          <li><input disabled="" type="checkbox" aria-label="Done"> Is there a threat model, and are internal service calls authenticated by identity rather than network position?</li>
+          <li><input disabled="" type="checkbox" aria-label="Done"> Can a release be switched on or rolled back without a redeploy (flags, slots), or is that risk explicitly accepted?</li>
+          <li><input disabled="" type="checkbox" aria-label="Done"> If a product feature calls a model, is the call behind a port with an evaluation suite gating CI?</li>
           </ul>
           <p><strong>Front-end / UI:</strong></p>
           <ul>
-          <li><input disabled="" type="checkbox"> Is UI logic out of components and in the application layer (components stay presentational)?</li>
-          <li><input disabled="" type="checkbox"> Does each piece of client state have one clear owner, with no static mutable cross-user state?</li>
-          <li><input disabled="" type="checkbox"> Is the component library/design system used consistently instead of bypassed page-by-page?</li>
-          <li><input disabled="" type="checkbox"> Are interactive elements real controls (keyboard-operable, labeled), with a stated WCAG target?</li>
-          <li><input disabled="" type="checkbox"> Do large grids/lists use server-side paging and virtualization rather than loading everything client-side?</li>
-          <li><input disabled="" type="checkbox"> Do edit forms guard against unsaved-changes loss with reliable dirty tracking?</li>
-          <li><input disabled="" type="checkbox"> Are routes guarded server-side (UI hiding is not authorization) and role flows matching the docs?</li>
-          <li><input disabled="" type="checkbox"> Is user content encoded/sanitized, with no secrets in client bundles?</li>
-          <li><input disabled="" type="checkbox"> Are there automated component + E2E tests (with shared E2E infra) gating merges?</li>
+          <li><input disabled="" type="checkbox" aria-label="Done"> Is UI logic out of components and in the application layer (components stay presentational)?</li>
+          <li><input disabled="" type="checkbox" aria-label="Done"> Does each piece of client state have one clear owner, with no static mutable cross-user state?</li>
+          <li><input disabled="" type="checkbox" aria-label="Done"> Is the component library/design system used consistently instead of bypassed page-by-page?</li>
+          <li><input disabled="" type="checkbox" aria-label="Done"> Are interactive elements real controls (keyboard-operable, labeled), with a stated WCAG target?</li>
+          <li><input disabled="" type="checkbox" aria-label="Done"> Do large grids/lists use server-side paging and virtualization rather than loading everything client-side?</li>
+          <li><input disabled="" type="checkbox" aria-label="Done"> Do edit forms guard against unsaved-changes loss with reliable dirty tracking?</li>
+          <li><input disabled="" type="checkbox" aria-label="Done"> Are routes guarded server-side (UI hiding is not authorization) and role flows matching the docs?</li>
+          <li><input disabled="" type="checkbox" aria-label="Done"> Is user content encoded/sanitized, with no secrets in client bundles?</li>
+          <li><input disabled="" type="checkbox" aria-label="Done"> Are there automated component + E2E tests (with shared E2E infra) gating merges?</li>
           </ul>
           <p><strong>Operational / governance:</strong></p>
           <ul>
-          <li><input disabled="" type="checkbox"> Has a database restore actually been tested, with defined RTO/RPO per service?</li>
-          <li><input disabled="" type="checkbox"> Do retries use backoff + idempotency, and does the broker/outbox guarantee delivery after recovery?</li>
-          <li><input disabled="" type="checkbox"> Is there a real erasure/anonymize path reconciling soft-delete with right-to-be-forgotten?</li>
-          <li><input disabled="" type="checkbox"> Is data residency verified for the region, and is PII kept out of logs/telemetry?</li>
-          <li><input disabled="" type="checkbox"> Is provisioning sized from load data, with temporary scale-ups auto-reverted?</li>
-          <li><input disabled="" type="checkbox"> Are log/trace retention and volume tuned for cost?</li>
-          <li><input disabled="" type="checkbox"> Are package versions pinned/audited, with coordinated cross-consumer upgrades and licenses honored?</li>
-          <li><input disabled="" type="checkbox"> Can the whole system be run locally with one command, and the framework developed against consumers without publishing?</li>
-          <li><input disabled="" type="checkbox"> Are architecture rules enforced by fitness functions (tests), and are ADRs + the architecture map current and matching the code?</li>
+          <li><input disabled="" type="checkbox" aria-label="Done"> Has a database restore actually been tested, with defined RTO/RPO per service?</li>
+          <li><input disabled="" type="checkbox" aria-label="Done"> Do retries use backoff + idempotency, and does the broker/outbox guarantee delivery after recovery?</li>
+          <li><input disabled="" type="checkbox" aria-label="Done"> Is there a real erasure/anonymize path reconciling soft-delete with right-to-be-forgotten?</li>
+          <li><input disabled="" type="checkbox" aria-label="Done"> Is data residency verified for the region, and is PII kept out of logs/telemetry?</li>
+          <li><input disabled="" type="checkbox" aria-label="Done"> Is provisioning sized from load data, with temporary scale-ups auto-reverted?</li>
+          <li><input disabled="" type="checkbox" aria-label="Done"> Are log/trace retention and volume tuned for cost?</li>
+          <li><input disabled="" type="checkbox" aria-label="Done"> Are package versions pinned/audited, with coordinated cross-consumer upgrades and licenses honored?</li>
+          <li><input disabled="" type="checkbox" aria-label="Done"> Can the whole system be run locally with one command, and the framework developed against consumers without publishing?</li>
+          <li><input disabled="" type="checkbox" aria-label="Done"> Are architecture rules enforced by fitness functions (tests), and are ADRs + the architecture map current and matching the code?</li>
           </ul>
           
         <div class="doc-foot btn-row">
