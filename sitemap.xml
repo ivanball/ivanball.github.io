@@ -47,7 +47,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/index.html</loc>
-    <lastmod>2026-12-24</lastmod>
+    <lastmod>2026-12-25</lastmod>
     <priority>0.8</priority>
   </url>
   <url>
@@ -92,7 +92,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/009-resilience-and-recovery-objectives.html</loc>
-    <lastmod>2026-12-18</lastmod>
+    <lastmod>2026-12-25</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -122,7 +122,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/015-architecture-fitness-functions.html</loc>
-    <lastmod>2026-12-24</lastmod>
+    <lastmod>2026-12-25</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -237,7 +237,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/038-supply-chain-provenance.html</loc>
-    <lastmod>2026-12-18</lastmod>
+    <lastmod>2026-12-25</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -822,7 +822,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/onboarding/00-primer.html</loc>
-    <lastmod>2026-12-18</lastmod>
+    <lastmod>2026-12-25</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -977,7 +977,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/onboarding/devops-cicd.html</loc>
-    <lastmod>2026-12-18</lastmod>
+    <lastmod>2026-12-25</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -1002,7 +1002,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/onboarding/CONCEPT-MAPS.html</loc>
-    <lastmod>2026-11-25</lastmod>
+    <lastmod>2026-12-25</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -1057,7 +1057,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/guides/adc-IntegrationTestReworkPlan.html</loc>
-    <lastmod>2026-10-28</lastmod>
+    <lastmod>2026-12-25</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -1137,7 +1137,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/guides/store-BusinessWorkflows.html</loc>
-    <lastmod>2026-12-24</lastmod>
+    <lastmod>2026-12-25</lastmod>
     <priority>0.6</priority>
   </url>
   <url>

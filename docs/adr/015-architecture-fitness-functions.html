@@ -351,7 +351,7 @@
           authorization and reserved log-template names), and the shipped public API baselines are re-counted
           at v1.346.0. See Revision (2026-12-18) at the end.
           Revised 2026-12-24 (MMCA.Common v1.353.0): a declared scope provider must also be registered, and two opt-in
-          bases cover hand-written loads of scoped entities and a complete architecture map; see Revision (2026-12-24).</p>
+          bases cover hand-written loads of scoped entities and a complete architecture map; see Revision (2026-12-24). The Rationale and Related name the MassTransit ban of ADR-118 instead of the retired v8 pin.</p>
           <h2 id="context">Context</h2>
           <p>The codebase rests on invariants that are easy to state and easy to erode by accident: clean-
           architecture layer flow (Domain depends on nothing above it), module isolation (no module reaches into
@@ -420,7 +420,7 @@
           <ul>
           <li><strong>Invariant over discipline.</strong> Turning &quot;do not do X&quot; into a red build is the only enforcement that
           scales. It is the same lever used by the layer rules, the resilience gate (ADR-009), the
-          event-version gate (ADR-010), and the MassTransit pin (ADR-016).</li>
+          event-version gate (ADR-010), and the MassTransit ban (<a href="118-message-transport-library-policy.html">ADR-118</a>).</li>
           <li><strong>Write once, run everywhere.</strong> The <code>IArchitectureMap</code> extension point keeps the four repos&#39; rules in lockstep
           with zero duplication; a rule change lands for all consumers at once.</li>
           <li><strong>Layers at different speeds.</strong> The MSBuild guards fail at compile time on the common case, in the
@@ -1568,7 +1568,7 @@
           <p>A consumer that writes its own handlers over scoped entities adopts the second base, and one with module
           projects adopts the third. MMCA.Common covers both with self-tests only.</p>
           <h2 id="related">Related</h2>
-          <p>ADR-009 (resilience gate), ADR-010 (event-version gate), ADR-016 (MassTransit pin gate, and the
+          <p>ADR-009 (resilience gate), ADR-010 (event-version gate), <a href="118-message-transport-library-policy.html">ADR-118</a> (the MassTransit ban gate), ADR-016 (the
           lockstep release cadence the public API baseline is pinned to), ADR-006/007/008 (the transport and
           module-isolation rules the suite enforces), ADR-053 (the dual-registry publishing this surface gate
           protects: the packages whose consumers a breaking change reaches),

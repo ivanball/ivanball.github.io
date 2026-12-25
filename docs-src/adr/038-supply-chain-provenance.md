@@ -23,7 +23,7 @@ accept-list sentence is corrected in place.
 Revised 2026-12-02: two more first-party composite actions, `aspire-cli` and `gitleaks-install`, each install one exact tool release verified against a pinned digest; the `freshness-gate` input `failure-key-job-prefix` is recorded in ADR-064 (see the Revision below).
 Revised 2026-12-06: the SBOM is now attested together with the packages and attached to the GitHub release by a `github-release` job, the accept-list is described as empty throughout (Rationale and Trade-offs still named the retired Pkcs pair), the comment-proofing of the audit accept-list is stated at its actual line-based scope, and `lint-workflows` is recorded as the eighth first-party action (see the Revision below).
 Revised 2026-12-08: `license-scan` (added in 1.339.0) is recorded as the ninth first-party action, a fail-closed licence allow-list gate that CI runs beside the audit, the local-path `uses:` lines number ten, and the CHANGELOG anchors are refreshed after the v1.339.0 to v1.341.0 releases (see the Revision below).
-Revised 2026-12-18: anchors refreshed after the v1.342.0 to v1.346.0 releases.
+Revised 2026-12-18: anchors refreshed after the v1.342.0 to v1.346.0 releases. Revised 2026-12-24: the Rationale and Related name the MassTransit ban of ADR-118 instead of the retired v8 pin.
 ## Context
 MMCA.Common is a published framework: on every `v*` tag (release.yml:3-5) it packs its NuGet packages
 and pushes them to both GitHub Packages (release.yml:234-237) and nuget.org through OIDC trusted
@@ -131,7 +131,7 @@ posture ADR-015 applies to architecture rules. Four controls, each a hard gate:
   No suppression is active today (Directory.Build.props:68-69).
 - **Build-gates-invariants, at the supply-chain layer.** SBOM, audit, and source mapping turn
   "remember to check the dependencies" into red builds, the same lever ADR-015 uses for the layer and
-  event rules and ADR-016 uses for the MassTransit pin.
+  event rules and [ADR-118](118-message-transport-library-policy.md) uses for the MassTransit ban.
 - **Reproducibility feeds the audit.** Committed lock files (Directory.Build.props:20) record the exact
   transitive graph the audit and SBOM run against, so the release ships the versions CI actually
   vetted.
@@ -635,7 +635,7 @@ and nuget.org-only source mapping. The roster of nine first-party actions and th
      `MMCA.Store/.github/workflows/deploy.yml:738`, `:752`.
 
 ## Related
-ADR-016 (lockstep versioning + the MassTransit-v8 license pin; this record extends dependency
+ADR-016 (lockstep versioning) and [ADR-118](118-message-transport-library-policy.md) (the MassTransit ban, a licensing-driven dependency rule; this record extends dependency
 governance from versioning and licensing into supply-chain provenance and integrity), ADR-015
 (architecture invariants enforced as build-gating fitness functions; the same gate-the-build posture
 applied here to dependencies), ADR-010 (integration-event schema versioning; another release-discipline

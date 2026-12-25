@@ -93,7 +93,7 @@ additions to the rule library are recorded (source-file length, entity read scop
 authorization and reserved log-template names), and the shipped public API baselines are re-counted
 at v1.346.0. See Revision (2026-12-18) at the end.
 Revised 2026-12-24 (MMCA.Common v1.353.0): a declared scope provider must also be registered, and two opt-in
-bases cover hand-written loads of scoped entities and a complete architecture map; see Revision (2026-12-24).
+bases cover hand-written loads of scoped entities and a complete architecture map; see Revision (2026-12-24). The Rationale and Related name the MassTransit ban of ADR-118 instead of the retired v8 pin.
 
 ## Context
 The codebase rests on invariants that are easy to state and easy to erode by accident: clean-
@@ -165,7 +165,7 @@ invariant is written once and inherited by every consumer.
 ## Rationale
 - **Invariant over discipline.** Turning "do not do X" into a red build is the only enforcement that
   scales. It is the same lever used by the layer rules, the resilience gate (ADR-009), the
-  event-version gate (ADR-010), and the MassTransit pin (ADR-016).
+  event-version gate (ADR-010), and the MassTransit ban ([ADR-118](118-message-transport-library-policy.md)).
 - **Write once, run everywhere.** The `IArchitectureMap` extension point keeps the four repos' rules in lockstep
   with zero duplication; a rule change lands for all consumers at once.
 - **Layers at different speeds.** The MSBuild guards fail at compile time on the common case, in the
@@ -1367,7 +1367,7 @@ A consumer that writes its own handlers over scoped entities adopts the second b
 projects adopts the third. MMCA.Common covers both with self-tests only.
 
 ## Related
-ADR-009 (resilience gate), ADR-010 (event-version gate), ADR-016 (MassTransit pin gate, and the
+ADR-009 (resilience gate), ADR-010 (event-version gate), [ADR-118](118-message-transport-library-policy.md) (the MassTransit ban gate), ADR-016 (the
 lockstep release cadence the public API baseline is pinned to), ADR-006/007/008 (the transport and
 module-isolation rules the suite enforces), ADR-053 (the dual-registry publishing this surface gate
 protects: the packages whose consumers a breaking change reaches),

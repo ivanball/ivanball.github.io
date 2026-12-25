@@ -1582,7 +1582,7 @@ is disabled, `CatalogModule.RegisterDisabledStubs` registers `DisabledProductVar
 | **SQL Server** | Primary persistence | Via EF Core + Aspire container orchestration, one database per service (`Store_Catalog`, `Store_Sales`, `Store_Identity`) |
 | **SQLite / Cosmos DB** | Alternative persistence | Configurable via `IDbContextFactory` strategy |
 | **SMTP** | Transactional email | `IEmailSender` (`SmtpEmailSender` from MMCA.Common), driven by the Identity password-reset and email-confirmation flows, the Sales internal-command handlers `SendOrderPaidEmailInternalCommandHandler`, `SendOrderShippedEmailInternalCommandHandler`, `SendOrderPaymentFailedEmailInternalCommandHandler`, `SendOrderDeliveredEmailInternalCommandHandler`, `SendOrderCancelledEmailInternalCommandHandler` and `SendGuestOrderLinkInternalCommandHandler`, and the inline `GuestOrderPlacedNotifier` |
-| **Message broker** | Cross-service integration events | MassTransit over RabbitMQ locally and Azure Service Bus in production, fed by the per-service outbox |
+| **Message broker** | Cross-service integration events | The framework's own broker transports: RabbitMQ locally and Azure Service Bus in production, fed by the per-service outbox |
 
 ---
 

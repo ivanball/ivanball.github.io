@@ -307,7 +307,7 @@
           concurrency limiter, message-size limits) are recorded, the test coverage and DR-table entries are
           corrected, and anchors are refreshed. See the Revision (2026-12-06) at the end.</p>
           <p>Revised 2026-12-08: anchors refreshed after the v1.340.0 release.</p>
-          <p>Revised 2026-12-18: anchors refreshed after the v1.346.0 release.</p>
+          <p>Revised 2026-12-18: anchors refreshed after the v1.346.0 release. Revised 2026-12-24: the Rationale names the MassTransit ban of ADR-118 instead of the retired v8 pin.</p>
           <h2 id="context">Context</h2>
           <p>The framework already supplies the <em>mechanisms</em> for surviving partial failure: a standard Polly
           resilience handler (timeout / retry / circuit breaker), the outbox for at-least-once delivery
@@ -432,7 +432,7 @@
           <h2 id="rationale">Rationale</h2>
           <ul>
           <li><strong>Invariant over discipline.</strong> A fitness function turns &quot;remember to add resilience&quot; into a build
-          gate: the same approach the framework already uses for the layer rules and the MassTransit-v8 pin.</li>
+          gate: the same approach the framework already uses for the layer rules and the MassTransit ban (<a href="118-message-transport-library-policy.html">ADR-118</a>).</li>
           <li><strong>Objectives belong to the deployer.</strong> RTO/RPO depend on the data and the business, which the
           framework can&#39;t know; it can only require that consumers decide and record them.</li>
           <li><strong>Drilled, not assumed.</strong> The single most common DR failure is discovering at 2 a.m. that the

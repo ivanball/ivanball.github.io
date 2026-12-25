@@ -830,7 +830,7 @@ dotnet-coverage collect -f cobertura -o <span class="hljs-string">&quot;coverage
           only some of them would import incompatible API surfaces, for example, an <code>Application</code> handler
           interface that references a <code>Shared</code> type that was renamed in <code>Shared</code> v2 but not yet reflected in the
           old <code>Application</code> v1. Lockstep eliminates this class of dependency mismatch entirely. This policy is
-          <strong><a href="https://ivanball.github.io/docs/adr/016-lockstep-versioning-masstransit-pin.html" target="_blank" rel="noopener">ADR-016</a></strong> (lockstep versioning + the MassTransit-v8 pin), documented in the <a href="https://ivanball.github.io/docs/guides/common-VERSIONING.html" target="_blank" rel="noopener">versioning policy</a>
+          <strong><a href="https://ivanball.github.io/docs/adr/016-lockstep-versioning-masstransit-pin.html" target="_blank" rel="noopener">ADR-016</a></strong> (lockstep versioning), documented in the <a href="https://ivanball.github.io/docs/guides/common-VERSIONING.html" target="_blank" rel="noopener">versioning policy</a>
           and in <code>MMCA.Common/CLAUDE.md</code> (&quot;consumers bump every entry together in their <code>Directory.Packages.props</code>,
           no phased rollout&quot;). The ADR&#39;s file name still carries its original MassTransit-v8 pin, which no longer
           applies: MassTransit left the framework at the ADR-118 exit, and the build gate that once capped its
