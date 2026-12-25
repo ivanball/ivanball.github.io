@@ -70,16 +70,15 @@ prints its own post-run checklist is the embodiment of that principle.
 
 ### Walkthrough
 
-**Configuration block.** Hard-codes the target subscription
-(`4513b073-3a04-4f5c-b272-bbcc329b2d49`), tenant (`c6369020-...`, QiMata Technologies), resource
-group (`acc-rg`), location (`eastus2`), UAMI name (`mmca-adc-github-deploy`) and the GitHub
-coordinates (org `ivanball`, repo `ADC`, branch `main`, environment `production`). Edit these before
-running in a different environment. The inline comment on `GITHUB_REPO` is the one that saves
-an hour: the GitHub repo is named `ADC`, not `MMCA.ADC`, and an OIDC subject built from the wrong
-repo name authenticates nothing.
+**Configuration block.** Hard-codes the target subscription ID, the tenant ID, the resource group
+(`acc-rg`), location (`eastus2`), UAMI name (`mmca-adc-github-deploy`) and the GitHub coordinates
+(org `ivanball`, repo `ADC`, branch `main`, environment `production`). Edit these before running in
+a different environment. The inline comment on `GITHUB_REPO` is the one that saves an hour: the
+GitHub repo is named `ADC`, not `MMCA.ADC`, and an OIDC subject built from the wrong repo name
+authenticates nothing.
 
 **Why UAMI instead of an App Registration.** AAD App Registration creation
-is blocked in the QiMata tenant for non-admin users (`Graph Authorization_RequestDenied`). UAMIs are
+is blocked in the tenant for non-admin users (`Graph Authorization_RequestDenied`). UAMIs are
 ARM resources, so RG-level Contributor plus role-assignment rights is sufficient to create them. The
 choice is forced by tenant policy, not preference.
 

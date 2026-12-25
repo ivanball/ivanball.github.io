@@ -212,15 +212,14 @@
           automated, repeatable, and documented. The bootstrap being a single idempotent script that also
           prints its own post-run checklist is the embodiment of that principle.</p>
           <h3 id="walkthrough">Walkthrough</h3>
-          <p><strong>Configuration block.</strong> Hard-codes the target subscription
-          (<code>4513b073-3a04-4f5c-b272-bbcc329b2d49</code>), tenant (<code>c6369020-...</code>, QiMata Technologies), resource
-          group (<code>acc-rg</code>), location (<code>eastus2</code>), UAMI name (<code>mmca-adc-github-deploy</code>) and the GitHub
-          coordinates (org <code>ivanball</code>, repo <code>ADC</code>, branch <code>main</code>, environment <code>production</code>). Edit these before
-          running in a different environment. The inline comment on <code>GITHUB_REPO</code> is the one that saves
-          an hour: the GitHub repo is named <code>ADC</code>, not <code>MMCA.ADC</code>, and an OIDC subject built from the wrong
-          repo name authenticates nothing.</p>
+          <p><strong>Configuration block.</strong> Hard-codes the target subscription ID, the tenant ID, the resource group
+          (<code>acc-rg</code>), location (<code>eastus2</code>), UAMI name (<code>mmca-adc-github-deploy</code>) and the GitHub coordinates
+          (org <code>ivanball</code>, repo <code>ADC</code>, branch <code>main</code>, environment <code>production</code>). Edit these before running in
+          a different environment. The inline comment on <code>GITHUB_REPO</code> is the one that saves an hour: the
+          GitHub repo is named <code>ADC</code>, not <code>MMCA.ADC</code>, and an OIDC subject built from the wrong repo name
+          authenticates nothing.</p>
           <p><strong>Why UAMI instead of an App Registration.</strong> AAD App Registration creation
-          is blocked in the QiMata tenant for non-admin users (<code>Graph Authorization_RequestDenied</code>). UAMIs are
+          is blocked in the tenant for non-admin users (<code>Graph Authorization_RequestDenied</code>). UAMIs are
           ARM resources, so RG-level Contributor plus role-assignment rights is sufficient to create them. The
           choice is forced by tenant policy, not preference.</p>
           <p><strong>Resource group.</strong> <code>az group create</code> is a no-op when the group already
