@@ -1,0 +1,41 @@
+name: IndexNow
+
+# Tells Bing (and the other IndexNow engines) which pages changed, once GitHub Pages
+# has published them. Copilot and other assistants answer from Bing's index, and Bing
+# finds a small site's new pages slowly by itself. Google does not take part: it reads
+# sitemap.xml through Search Console.
+#
+# The key is public by design: serving <key>.txt from the site root is what proves the
+# request comes from the site's owner.
+on:
+  workflow_run:
+    workflows: [pages-build-deployment]
+    types: [completed]
+  # A manual run submits every page in the sitemap.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  submit:
+    name: Submit changed pages
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # Changed pages are the ones carrying the newest <lastmod> in the sitemap.
+      - name: Submit
+        env:
+          HOST: ivanball.github.io
+          KEY: abd81510a72f00d383cfc0986a82f1e6
+          ALL: ${{ github.event_name == 'workflow_dispatch' }}
+        run: |
+          newest=$(grep -oP '(?<=<lastmod>)[^<]+' sitemap.xml | sort | tail -1)
+          paste <(grep -oP '(?<=<loc>)[^<]+' sitemap.xml) <(grep -oP '(?<=<lastmod>)[^<]+' sitemap.xml) \
+            | awk -F'\t' -v all="$ALL" -v newest="$newest" 'all == "true" || $2 == newest { print $1 }' > urls.txt
+          echo "Submitting $(wc -l < urls.txt) page(s)."
+          jq -Rn --arg host "$HOST" --arg key "$KEY" '{host: $host, key: $key, urlList: [inputs]}' urls.txt \
+            | curl --fail-with-body --silent --show-error --write-out 'HTTP %{http_code}\n' \
+                --header 'Content-Type: application/json; charset=utf-8' --data @- https://api.indexnow.org/indexnow

@@ -18,6 +18,7 @@
  *   - ../docs/governance/index.html + governance/*.html
  *   - ../docs/guides/index.html + guides/*.html
  *   - ../articles/index.html + articles/*.html   (under Writing, not the Reference library)
+ *   - ../feed.xml, ../sitemap.xml, ../llms.txt
  *
  * Re-run whenever the source docs change:  npm install && npm run build
  * No runtime JS dependency ships to readers: everything is pre-rendered.
@@ -42,6 +43,9 @@ const ARTICLES_SRC = path.join(DOCS_SRC, "articles");
 const SITE = "https://ivanball.github.io";
 const SRC_GITHUB = "https://github.com/ivanball/ivanball.github.io/blob/main/docs-src/";
 const MEDIUM_PROFILE = "https://medium.com/@ivanball76";
+/* The same @id on every page tells a crawler that each mention is one person. index.html holds the
+   full record (job title, profiles); the other pages point at it. */
+const AUTHOR_LD = { "@type": "Person", "@id": `${SITE}/#person`, name: "Ivan Ball-llovera", url: `${SITE}/` };
 const BUILD_DATE = new Date().toISOString().slice(0, 10);
 
 /* The seven hand-authored pages at the repo root. The generator does not own them, but it does own
@@ -104,22 +108,23 @@ function firstHeading(md) {
   const m = md.match(/^\s*#\s+(.+?)\s*#*\s*$/m);
   return m ? m[1].replace(/[`*_]/g, "").trim() : null;
 }
-/* First real paragraph, flattened + truncated, for the meta description. */
-function metaDescription(md) {
-  const lines = md.split(/\r?\n/);
-  let started = false, buf = [];
-  for (const raw of lines) {
-    const line = raw.trim();
-    if (!started) {
-      if (line.startsWith("#") || line === "" || line.startsWith(">") || line.startsWith("|") || line.startsWith("```")) continue;
-      started = true;
-    }
-    if (line === "" || line.startsWith("#") || line.startsWith("|") || line.startsWith("```")) break;
-    buf.push(line);
-  }
-  let text = buf.join(" ")
+/* The description search engines and AI assistants quote: the first paragraph that says what the
+   document is about. An ADR opens on its status history and a guide on its "As of" stamp, so an ADR
+   is read from its Decision section and stamps are skipped; taking the literal first paragraph made
+   pages describe themselves as "Accepted. Revised 2026-08-01...". */
+const DESC_SKIP = /^(?:#|>|\||```|<|!\[|-{3,}$|[*_\s]*(?:As of|Evidence as of|Status|Accepted(?! ADRs)|Superseded|Revised|Amended|Generated from)\b)/i;
+function metaDescription(md, fromHeading) {
+  const at = fromHeading ? md.search(new RegExp(`^## ${fromHeading}\\b`, "m")) : -1;
+  const blocks = md.slice(Math.max(at, 0))
+    .replace(/^```[\s\S]*?^```/gm, "")
+    .split(/\r?\n[ \t]*\r?\n|(?<=^#.*)\r?\n/m)
+    .map((b) => b.trim());
+  let text = (blocks.find((b) => b && !DESC_SKIP.test(b)) || "")
+    .replace(/^\*\*What this (?:group|chapter) (?:covers|is about)\.\*\*\s*/i, "")
     .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")   // links -> text
-    .replace(/[`*_>#]/g, "")
+    .replace(/[`*_#]/g, "")
+    .replace(/^\s*(?:-|\d+\.)\s+/, "")
+    .replace(/\s*:$/, ".")
     .replace(/\s+/g, " ")
     .trim();
   if (text.length > 155) text = text.slice(0, 152).replace(/\s+\S*$/, "") + "…";
@@ -431,7 +436,7 @@ for (const col of collections) {
     const isIndex = file === col.indexSrc;
     const label = isIndex ? "Overview" : navLabel(col, file, title);
     manifest.set(norm(absSrc), outRel);
-    docsMeta.push({ col, file, absSrc, outRel, title, label, desc: metaDescription(md), md });
+    docsMeta.push({ col, file, absSrc, outRel, title, label, desc: metaDescription(md, col.id === "adr" && !isIndex ? "Decision" : ""), md });
   }
 }
 /* An article source is also its own evidence file: a metadata blockquote under the H1
@@ -1016,7 +1021,8 @@ function articleJsonLd(a, doc) {
     mainEntityOfPage: `${SITE}/${doc.outRel}`,
     ...(a.hero ? { image: `${SITE}/${a.hero}` } : {}),
     ...(a.date ? { datePublished: a.date } : {}),
-    author: { "@type": "Person", name: "Ivan Ball-llovera", url: SITE },
+    author: AUTHOR_LD,
+    about: { "@id": `${SITE}/platform.html#mmca` },
     isPartOf: { "@type": "CreativeWorkSeries", name: "The MMCA.Common series", url: `${SITE}/articles/index.html` },
     position: a.n,
     ...(a.url ? { sameAs: a.url } : {}),
@@ -1596,7 +1602,7 @@ ${tags ? `              <ul class="tags" style="margin-bottom:0.85rem">${tags}</
           url: `${SITE}/${articleHref(a)}`,
           ...(a.hero ? { image: `${SITE}/${a.hero}` } : {}),
           ...(a.date ? { datePublished: a.date } : {}),
-          author: { "@type": "Person", name: "Ivan Ball-llovera", url: SITE },
+          author: AUTHOR_LD,
         },
       })),
   };
@@ -1861,13 +1867,68 @@ let sitemapUrls = 0;
   sitemapUrls = entries.length;
 }
 
+/* ----- llms.txt -----
+   A short map of the site in the llmstxt.org format, for an assistant or coding agent that is pointed
+   at this site. It is not a ranking signal: Google says it neither helps nor harms. Guides and
+   decisions link to their markdown source, which GitHub Pages serves as is and which costs an agent
+   far fewer tokens than the page. Articles link to the page, because their source carries the
+   maintenance ledger. */
+{
+  const line = (title, url, note) => `- [${title}](${url})${note ? `: ${note}` : ""}`;
+  const adrLines = Object.entries(ADR_CARDS).sort(([a], [b]) => a.localeCompare(b))
+    .map(([num, c]) => line(`ADR-${num}: ${c.title}`, `${SITE}/docs-src/adr/${adrByNum.get(num)}`, c.summary));
+  const guideLines = docsMeta.filter((d) => d.col.id === "guides" && d.file.startsWith("common-"))
+    .map((d) => line(d.title, `${SITE}/docs-src/guides/${d.file}`, d.desc));
+  const articleLines = publishedArticles.slice().sort((a, b) => a.n - b.n)
+    .map((a) => line(a.title, `${SITE}/${articleHref(a)}`, a.summary));
+  writeFileSync(path.join(WEBSITE_ROOT, "llms.txt"), `# Ivan Ball-llovera and the MMCA platform
+
+> Ivan Ball-llovera is a Principal Software Architect (.NET, Azure, agentic AI delivery) and the author of MMCA (Modular Monolith Clean Architecture), an open-source .NET framework for building a modular monolith now and extracting microservices later without a rewrite.
+
+MMCA ships as ${PLATFORM_FACTS.packages} NuGet packages under the MMCA.Common prefix, released together at one version under Apache 2.0. Start a new app with \`dotnet new install MMCA.Templates\`, then \`dotnet new mmca-app -n Contoso.Support\`. Commercial support (assessments, workshops, advisory) runs through Cleavestack.
+
+## Start here
+
+${[
+    line("The MMCA platform", `${SITE}/platform.html`, "what the framework is, the apps built on it, its scorecards, and common questions answered"),
+    line("How I build with AI agents", `${SITE}/ai.html`, "guardrails, hooks and verification for AI-assisted delivery"),
+    line("Resume", `${SITE}/resume.html`, "experience, skills and certifications"),
+    line("Speaking", `${SITE}/speaking.html`, "conference talks and workshops"),
+    line("MMCA.Common source", "https://github.com/ivanball/MMCA.Common", "the framework"),
+    line("MMCA.Helpdesk source", "https://github.com/ivanball/MMCA.Helpdesk", "the smallest complete app on the framework"),
+    line("Cleavestack", "https://cleavestack.com/", "the commercial home of MMCA"),
+  ].join("\n")}
+
+## Framework guides
+
+${guideLines.join("\n")}
+
+## Key architecture decisions
+
+${adrLines.join("\n")}
+${line(`All ${adrFiles.length} decision records`, `${SITE}/docs/adr/index.html`, "the full index")}
+
+## Articles
+
+${articleLines.join("\n")}
+
+## Optional
+
+${[
+    line("Onboarding guide", `${SITE}/docs/onboarding/index.html`, "every type in the codebase, by capability"),
+    line("Architecture scorecards", `${SITE}/docs/governance/index.html`, "the 34-category rubric and each repo's scores"),
+    line("Reference library", `${SITE}/docs/index.html`, "everything above, browsable"),
+  ].join("\n")}
+`);
+}
+
 console.log(`Wrote ${written} pages (${collections.map((c) => `${c.docs.length} ${c.id}`).join(", ")}). Mermaid on ${mermaidPages} page(s).`);
 if (pruned.length) console.log(`Pruned ${pruned.length} orphaned page(s) whose source is gone: ${pruned.join(", ")}`);
 console.log(`Mermaid bundle vendored: ${existsSync(mermaidDst)}. Fonts vendored: ${fontsCopied}/${FONT_FILES.length}.`);
 console.log(`Highlighted ${HIGHLIGHTED_BLOCKS} code block(s) at build time. On-this-page rail on ${tocPages} page(s).`);
 console.log(`Search index: ${SEARCH_RECORDS.length} records, ${(searchIndexBytes / 1024).toFixed(0)} KB MiniSearch index (fetched once, on first search, alongside the ${(existsSync(miniSearchDst) ? statSync(miniSearchDst).size / 1024 : 0).toFixed(0)} KB library).`);
 console.log(`Rendered ${ARTICLES.length} article cards into writing.html (${publishedArticles.length} published) and ${Object.keys(ADR_CARDS).length} featured decisions into platform.html.`);
-console.log(`Generated feed.xml (${publishedArticles.length} items) and sitemap.xml (${sitemapUrls} URLs).`);
+console.log(`Generated feed.xml (${publishedArticles.length} items), sitemap.xml (${sitemapUrls} URLs) and llms.txt.`);
 
 /* Dead cross-links: rendered as plain text, never as a broken href, so they cannot
    break a page. Reported here because a link pointing outside the published set is

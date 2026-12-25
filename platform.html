@@ -5,21 +5,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0e151f" media="(prefers-color-scheme: dark)">
-  <title>The MMCA Platform · Ivan Ball-llovera</title>
+  <title>MMCA: open-source .NET modular monolith framework · Ivan Ball-llovera</title>
   <meta name="description" content="MMCA is an open-source platform for .NET 10 and .NET 11: a 30-package framework (DDD, Clean Architecture, CQRS) plus reference apps that extract a modular monolith into microservices, proven in production on Azure.">
   <link rel="canonical" href="https://ivanball.github.io/platform.html">
   <link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
   <link rel="alternate" type="application/rss+xml" title="Ivan Ball-llovera: deep dives on enterprise .NET" href="https://ivanball.github.io/feed.xml">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Ivan Ball-llovera">
-  <meta property="og:title" content="The MMCA Platform · Ivan Ball-llovera">
+  <meta property="og:title" content="MMCA: open-source .NET modular monolith framework · Ivan Ball-llovera">
   <meta property="og:description" content="An open-source framework for .NET 10 and .NET 11 (30 packages) plus reference apps that take a modular monolith to microservices, proven in production on Azure.">
   <meta property="og:url" content="https://ivanball.github.io/platform.html">
   <meta property="og:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <meta property="og:image:alt" content="Ivan Ball-llovera, Principal Software Architect">
   <meta property="og:locale" content="en_US">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="The MMCA Platform · Ivan Ball-llovera">
+  <meta name="twitter:title" content="MMCA: open-source .NET modular monolith framework · Ivan Ball-llovera">
   <meta name="twitter:description" content="An open-source framework for .NET 10 and .NET 11 (30 packages) plus reference apps that take a modular monolith to microservices, proven in production on Azure.">
   <meta name="twitter:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <!-- BEGIN head-assets -->
@@ -35,6 +35,7 @@
   {
     "@context": "https://schema.org",
     "@type": "SoftwareSourceCode",
+    "@id": "https://ivanball.github.io/platform.html#mmca",
     "name": "MMCA",
     "alternateName": "Modular Monolith Clean Architecture",
     "description": "An open-source .NET 10 and .NET 11 framework of lockstep-versioned NuGet packages for building a modular monolith you can extract services out of later, without a rewrite: DDD, Clean Architecture, CQRS, a transactional outbox, database-per-module, and architecture fitness functions that fail the build.",
@@ -43,9 +44,10 @@
     "programmingLanguage": [{ "@type": "ComputerLanguage", "name": "C#" }],
     "runtimePlatform": [".NET 10", ".NET 11"],
     "license": "https://www.apache.org/licenses/LICENSE-2.0",
-    "sameAs": ["https://cleavestack.com/"],
+    "sameAs": ["https://github.com/ivanball/MMCA.Common", "https://www.nuget.org/packages/MMCA.Common"],
     "author": {
       "@type": "Person",
+      "@id": "https://ivanball.github.io/#person",
       "name": "Ivan Ball-llovera",
       "url": "https://ivanball.github.io/"
     },
@@ -540,8 +542,43 @@
       </div>
     </section>
 
+    <section class="section section--alt" id="questions">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow">In short</p>
+          <h2>Common questions about MMCA</h2>
+        </div>
+        <div class="grid grid--2">
+          <div class="card">
+            <h3>What is MMCA?</h3>
+            <p class="mb-0">MMCA (Modular Monolith Clean Architecture) is an open-source framework for .NET, published as the <code>MMCA.Common</code> NuGet packages. It scaffolds a modular monolith, enforces the module boundaries in the build, and lets a module move to its own service later without changing its domain code.</p>
+          </div>
+          <div class="card">
+            <h3>How is it different from starting with microservices?</h3>
+            <p class="mb-0">You ship and debug one application while the domain is still changing. Each module already has its own database and talks to the others only through contracts, so the split is a hosting decision you make when a module needs its own scale, team or release schedule.</p>
+          </div>
+          <div class="card">
+            <h3>Has a module really been extracted without a rewrite?</h3>
+            <p class="mb-0">Yes, in both production apps. MMCA.Store went from a monolith to three services, and the conference app MMCA.ADC runs as four. The module gets its own host behind a YARP gateway, calls cross over gRPC, and events move to a broker. <a href="articles/modular-monolith-to-microservices.html">How the extraction works</a>.</p>
+          </div>
+          <div class="card">
+            <h3>What does it run on?</h3>
+            <p class="mb-0">.NET 10 and .NET 11, with SQL Server, PostgreSQL, Cosmos DB or SQLite. Adapter packages cover Azure, AWS and Google Cloud; the production apps run on Azure, so that is the path proven under live traffic.</p>
+          </div>
+          <div class="card">
+            <h3>How do I try it?</h3>
+            <p class="mb-0">Run <code>dotnet new install MMCA.Templates</code>, then <code>dotnet new mmca-app -n Contoso.Support</code>. You get a complete solution with its tests passing. The <a href="docs/guides/common-GETTING-STARTED.html">getting-started guide</a> takes it from there in six steps.</p>
+          </div>
+          <div class="card">
+            <h3>What does it cost, and who maintains it?</h3>
+            <p class="mb-0">It is free under Apache 2.0. Ivan Ball-llovera writes and maintains it, and offers assessments, workshops and advisory through <a href="https://cleavestack.com/" target="_blank" rel="noopener">Cleavestack</a>.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- Start here -->
-    <section class="section section--alt">
+    <section class="section">
       <div class="container">
         <div class="section-head">
           <p class="eyebrow">Start here</p>

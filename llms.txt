@@ -1,0 +1,112 @@
+# Ivan Ball-llovera and the MMCA platform
+
+> Ivan Ball-llovera is a Principal Software Architect (.NET, Azure, agentic AI delivery) and the author of MMCA (Modular Monolith Clean Architecture), an open-source .NET framework for building a modular monolith now and extracting microservices later without a rewrite.
+
+MMCA ships as 30 NuGet packages under the MMCA.Common prefix, released together at one version under Apache 2.0. Start a new app with `dotnet new install MMCA.Templates`, then `dotnet new mmca-app -n Contoso.Support`. Commercial support (assessments, workshops, advisory) runs through Cleavestack.
+
+## Start here
+
+- [The MMCA platform](https://ivanball.github.io/platform.html): what the framework is, the apps built on it, its scorecards, and common questions answered
+- [How I build with AI agents](https://ivanball.github.io/ai.html): guardrails, hooks and verification for AI-assisted delivery
+- [Resume](https://ivanball.github.io/resume.html): experience, skills and certifications
+- [Speaking](https://ivanball.github.io/speaking.html): conference talks and workshops
+- [MMCA.Common source](https://github.com/ivanball/MMCA.Common): the framework
+- [MMCA.Helpdesk source](https://github.com/ivanball/MMCA.Helpdesk): the smallest complete app on the framework
+- [Cleavestack](https://cleavestack.com/): the commercial home of MMCA
+
+## Framework guides
+
+- [Accessibility (rubric §21)](https://ivanball.github.io/docs-src/guides/common-ACCESSIBILITY.md): The shared MMCA.Common.UI surface targets WCAG 2.1 AA. Accessibility is enforced two ways: an automated axe-core gate in CI (the bulk of coverage) and…
+- [Building on MMCA.Common by Hand](https://ivanball.github.io/docs-src/guides/common-BUILD-BY-HAND.md): This is the long-form walkthrough: every project, every file, and every load-bearing line that goes into an application on the MMCA.Common framework,…
+- [MMCA.Common Capability Catalog](https://ivanball.github.io/docs-src/guides/common-CAPABILITIES.md): Everything an adopting team gets from the MMCA.Common framework: a .NET 10 package set for building a modular monolith on DDD, Clean Architecture, and…
+- [Cost & FinOps Notes (rubric §31)](https://ivanball.github.io/docs-src/guides/common-COST.md): MMCA.Common is a library, so it cannot provision anything: right-sizing, scale rules, budgets, and per-service cost attribution live in the consumer…
+- [Build MMCA.ECommerce: a Two-Module Store from the Templates](https://ivanball.github.io/docs-src/guides/common-ECOMMERCE-SAMPLE.md): MMCA.ECommerce is the simplest e-commerce application on the MMCA.Common framework: a Products catalog module and an Orders module with line items,…
+- [Getting Started: Build a New App on MMCA.Common](https://ivanball.github.io/docs-src/guides/common-GETTING-STARTED.md): MMCA.Common is a .NET 10 framework for DDD, Clean Architecture, and CQRS, shipped as a set of lockstep-versioned NuGet packages (the authoritative list…
+- [Module Dependency Graphs](https://ivanball.github.io/docs-src/guides/common-MODULE-GRAPHS.md): How the modules of each application depend on one another, drawn as two graphs per application with one arrow per pair of modules.
+- [Resilience & Business Continuity (rubric §29)](https://ivanball.github.io/docs-src/guides/common-RESILIENCE.md): MMCA.Common is a library, so it cannot operate a deployment: restores, RTO/RPO, and SLO alerting are executed in the consumer apps' IaC (e.g.…
+- [Responsive Design & Cross-Browser Support (rubric §22)](https://ivanball.github.io/docs-src/guides/common-RESPONSIVE.md): This document is the supported-device and browser matrix for the shared MMCA.Common.UI component library. It makes the responsive contract explicit…
+- [Small Apps: the lowest floor MMCA.Common has](https://ivanball.github.io/docs-src/guides/common-SMALL-APPS.md): Two mmca-app options decide the shape of the solution rather than the shape of the sample module, and together they are the smallest thing the…
+- [Templates: scaffolding an MMCA app](https://ivanball.github.io/docs-src/guides/common-TEMPLATES.md): MMCA.Templates is a dotnet new pack that scaffolds solutions, modules, and vertical slices on the MMCA.Common framework. It exists because standing up…
+- [Versioning & Breaking-Change Policy](https://ivanball.github.io/docs-src/guides/common-VERSIONING.md): MMCA.Common publishes its NuGet packages (the authoritative list and count live in FACTS.md) versioned and released together as a single unit. They…
+
+## Key architecture decisions
+
+- [ADR-003: The transactional outbox](https://ivanball.github.io/docs-src/adr/003-outbox-dual-dispatch.md): Over a broker, events are saved in the same transaction as the data and delivered at least once. A monolith turns the same outbox on with one setting.
+- [ADR-004: Cross-service sign-in with JWKS](https://ivanball.github.io/docs-src/adr/004-authentication-dual-fetch.md): Extracted services validate the Identity service's RS256 tokens through its published keys, so no token-signing secret is shared.
+- [ADR-006: Database per service](https://ivanball.github.io/docs-src/adr/006-database-per-service.md): Each service owns its database: one context class per engine, one instance per database.
+- [ADR-008: Monolith to services behind a gateway](https://ivanball.github.io/docs-src/adr/008-service-extraction-topology.md): One service host per module behind a YARP gateway. Transport stays at the edge, which keeps the move reversible.
+- [ADR-014: CQRS decorator pipeline](https://ivanball.github.io/docs-src/adr/014-cqrs-decorator-pipeline.md): Thin handlers behind a decorator chain whose order is load-bearing and pinned by a test.
+- [ADR-015: Architecture fitness functions](https://ivanball.github.io/docs-src/adr/015-architecture-fitness-functions.md): The rules gate the build twice: a compile-time layer guard and a shared library of architecture tests.
+- [ADR-017: Request idempotency](https://ivanball.github.io/docs-src/adr/017-request-idempotency.md): One attribute replays the stored answer when a client retries with the same Idempotency-Key.
+- [ADR-035: Optimistic concurrency](https://ivanball.github.io/docs-src/adr/035-optimistic-concurrency.md): The row version is read as an ETag and returned in If-Match. A stale write gets 412, and a write without one gets 428.
+- [ADR-073: Multi-tenancy](https://ivanball.github.io/docs-src/adr/073-multi-tenancy-model.md): An opt-in tenant filter works alongside soft-delete, a write interceptor refuses cross-tenant writes, and a per-tenant connection string buys full isolation.
+- [ADR-080: Rollout with automatic rollback](https://ivanball.github.io/docs-src/adr/080-deploy-rollout-revision-rollback.md): A production deploy ends in a smoke test. If it fails, any app that is not serving returns to its last healthy revision. The database schema is never rolled back.
+- [ADR-120: A governed AI boundary](https://ivanball.github.io/docs-src/adr/120-governed-chat-client-boundary.md): Language-model calls go through one boundary that applies prompt contracts, guardrails, and usage metering.
+- [ADR-138: MCP endpoint over module queries](https://ivanball.github.io/docs-src/adr/138-mcp-endpoint-over-module-queries.md): Opt-in and read-only. Each tool declares who may call it, or the endpoint refuses to start.
+- [All 150 decision records](https://ivanball.github.io/docs/adr/index.html): the full index
+
+## Articles
+
+- [Open-sourced and graded against 34 categories](https://ivanball.github.io/articles/open-sourced-enterprise-dotnet-34-categories.html): Why I open-sourced a production .NET framework and scored it against a 34-category architecture rubric, gaps and all.
+- [Modular monolith to microservices](https://ivanball.github.io/articles/modular-monolith-to-microservices.html): The cornerstone idea: build the monolith now and extract a service later with no rewrite, via module discovery, gRPC contracts, and a YARP gateway.
+- [The 34-category architecture rubric](https://ivanball.github.io/articles/34-category-architecture-rubric.html): A two-axis rubric for scoring architecture on maturity and implementation, so 'good architecture' stops being a vibe.
+- [The Result railway in C#](https://ivanball.github.io/articles/result-railway-csharp.html): Model expected failures as Result values with a transport-agnostic error type, and keep exceptions for the genuinely exceptional.
+- [Kill the anemic domain model](https://ivanball.github.io/articles/kill-anemic-domain-model.html): Push behavior into rich aggregates with factory methods and invariants instead of bags of public setters.
+- [Specifications over LINQ spaghetti](https://ivanball.github.io/articles/specification-pattern.html): Compose queries from reusable specification objects instead of scattering LINQ across handlers.
+- [The CQRS decorator pipeline](https://ivanball.github.io/articles/cqrs-decorator-pipeline.html): Thin command and query handlers wrapped by a decorator chain whose order is load-bearing.
+- [Compose validators, don't copy them](https://ivanball.github.io/articles/validation-kit.html): A validation kit that composes FluentValidation rules instead of copy-pasting them across features.
+- [The transactional outbox](https://ivanball.github.io/articles/transactional-outbox-dotnet.html): Events that survive a crash: persist them atomically with your data, then dispatch at least once.
+- [Database-per-service inside a monolith](https://ivanball.github.io/articles/database-per-service.html): Give each module its own database and outbox before you extract it, so extraction changes hosting, not data.
+- [Polyglot persistence: one model, four engines](https://ivanball.github.io/articles/polyglot-persistence.html): SQL Server, PostgreSQL, Cosmos, and SQLite behind a single entity model, with the engine chosen by attribute.
+- [Navigation populators](https://ivanball.github.io/articles/navigation-populators.html): Eager-load relationships that cross containers and data sources without N+1 or a leaky abstraction.
+- [Optimistic concurrency: RowVersion round-trips](https://ivanball.github.io/articles/optimistic-concurrency-rowversion.html): Carry the RowVersion from database to DTO and back, so a concurrent edit fails fast as a conflict instead of silently overwriting.
+- [Self-ordering modules](https://ivanball.github.io/articles/self-ordering-modules.html): Modules declare their dependencies and load in topological order, so registration is never hand-sequenced.
+- [Event-schema versioning](https://ivanball.github.io/articles/event-schema-versioning.html): Every integration event carries a schema version; breaking changes get a new event type and an upcaster, never a silent reshape.
+- [JWKS cross-service auth](https://ivanball.github.io/articles/jwks-cross-service-auth.html): Validate another service's RS256 tokens via JWKS discovery, with no shared secret crossing a boundary.
+- [Password hashing done right](https://ivanball.github.io/articles/password-hashing.html): The non-negotiables of password storage in .NET, done correctly and tested.
+- [Idempotency in one attribute](https://ivanball.github.io/articles/idempotency-attribute.html): Dedup client retries with an Idempotency-Key header and cached replay, plus a consumer-side inbox for brokers.
+- [The self-invalidating cache](https://ivanball.github.io/articles/self-invalidating-cache.html): An opt-in caching decorator where commands invalidate and queries populate, plus an authenticated output-cache tier at the API edge.
+- [Problem Details across HTTP and gRPC](https://ivanball.github.io/articles/problem-details-http-grpc.html): One error contract mapped consistently to HTTP Problem Details and gRPC status.
+- [Notifications as a vertical slice](https://ivanball.github.io/articles/notifications-vertical-slice.html): A notifications feature built as a clean vertical slice across every layer.
+- [Live channels over one SignalR hub](https://ivanball.github.io/articles/live-channel-push.html): Sub-second ephemeral events (polls, Q&A, live counts) fanned out over the existing notification hub, with nothing persisted.
+- [Delete AutoMapper: manual DTO mapping](https://ivanball.github.io/articles/manual-dto-mapping.html): Why source-generated, per-entity mappers beat reflection-based mapping for clarity and speed.
+- [Permission-based authorization over roles](https://ivanball.github.io/articles/permission-based-authorization.html): A capability layer over RBAC: permission policies that resolve on demand from a central registry.
+- [Browser session-cookie auth for Blazor SSR](https://ivanball.github.io/articles/session-cookie-auth-blazor-ssr.html): HttpOnly session cookies and an SSR-time scheme so [Authorize] passes during prerender, with the API still the boundary.
+- [External OAuth login behind your own JWTs](https://ivanball.github.io/articles/external-oauth-login.html): Sign in with Google, GitHub or Apple without leaking provider tokens: external identity exchanged for your own JWTs at the boundary.
+- [Refresh tokens that rotate per device](https://ivanball.github.io/articles/jwt-refresh-token-rotation.html): A short-lived JWT plus a server-stored refresh session per device that rotates on every use, with reuse detection that makes a stolen token end its own session.
+- [Generic entity controllers](https://ivanball.github.io/articles/generic-entity-controllers.html): A write-once REST surface every entity inherits, plus a bounded dynamic query contract that is never open SQL.
+- [Resource-ownership authorization](https://ivanball.github.io/articles/resource-ownership-authorization.html): Beyond roles and permissions: which rows you may touch, enforced per resource.
+- [Rate limiting and brute-force protection](https://ivanball.github.io/articles/rate-limiting-brute-force-protection.html): Three controls that cover the whole API edge: a global limiter sized for ordinary traffic, an identity-keyed lockout, and a per-source throttle on anonymous credential submission.
+- [Aspire: one command](https://ivanball.github.io/articles/aspire-one-command.html): Model services, databases, and the broker as one Aspire graph that runs from laptop to Azure with one command.
+- [Extracting a module to a gRPC service](https://ivanball.github.io/articles/extract-module-to-grpc-service.html): A step-by-step extraction of an in-process module into its own gRPC service, database, and auth.
+- [Resilience and recovery objectives](https://ivanball.github.io/articles/resilience-recovery-objectives.html): Standard resilience on every outbound client, plus declared RTO/RPO and a drilled restore.
+- [Architecture fitness functions](https://ivanball.github.io/articles/architecture-fitness-functions.html): Architecture rules that fail the build: a compile-time layer guard plus a shared, metadata-based rule library.
+- [The test pyramid](https://ivanball.github.io/articles/test-pyramid.html): How the framework's tests stack up: fast unit and architecture tests at the base, E2E at the tip.
+- [Soft-delete vs the right to erasure](https://ivanball.github.io/articles/soft-delete-vs-erasure.html): Soft-delete for lifecycle, anonymization plus outbox purge for GDPR/CCPA erasure, and why both exist.
+- [A reusable Blazor UI framework](https://ivanball.github.io/articles/reusable-blazor-ui-framework.html): A shared Blazor and MudBlazor UI layer with accessibility enforced by axe in CI.
+- [i18n and theming on one preference pipeline](https://ivanball.github.io/articles/i18n-and-theming.html): A culture choice and a theme choice ride the same cookie, profile column, and login reconciliation: one persistence path, two switches.
+- [Build your first module](https://ivanball.github.io/articles/build-your-first-module.html): A hands-on walkthrough of building a new module across all five layers.
+- [Write your first fitness test](https://ivanball.github.io/articles/write-your-first-fitness-test.html): Author your first architecture fitness test and watch it fail the build on a violation.
+- [Two real apps on one framework](https://ivanball.github.io/articles/two-real-apps-case-study.html): A case study: a conference platform and an e-commerce store built on the same kernel.
+- [One Blazor UI, two hosts](https://ivanball.github.io/articles/device-capability-abstraction.html): The same Blazor components run in a browser and inside a MAUI hybrid app; small per-capability contracts reach native hardware without ever asking 'am I on mobile?'.
+- [Managed file storage: uploads you don't have to trust](https://ivanball.github.io/articles/managed-file-storage-avatars.html): Attacker-controlled bytes become safe avatars: content sniffing, metadata stripping, re-encoding, and pluggable blob storage.
+- [HTTP API versioning, proven not just claimed](https://ivanball.github.io/articles/http-api-versioning.html): Header-based versioning introduced without breaking a single caller, plus a fitness contract that proves two live versions coexist.
+- [Feature flags in the CQRS pipeline](https://ivanball.github.io/articles/feature-flags-cqrs-pipeline.html): Gate commands and queries at the front of the decorator pipeline, so a handler never checks a flag and a disabled feature is rejected before any work runs.
+- [Field-level encryption in EF Core](https://ivanball.github.io/articles/field-level-encryption-ef-core.html): An AES-256-GCM value converter that keeps a PII column ciphertext even for someone who can query the database.
+- [Security headers and CSP for Blazor](https://ivanball.github.io/articles/security-headers-csp-blazor.html): One middleware stamps hardened response headers on every host, with the Blazor CSP resolved through a pluggable provider.
+- [Observability by default](https://ivanball.github.io/articles/observability-opentelemetry.html): A shared OpenTelemetry baseline with CQRS duration metrics, correlation IDs, and outbox-poll span filtering, exported to Azure Monitor.
+- [Saga compensation and the reconciliation backstop](https://ivanball.github.io/articles/saga-compensation-reconciliation.html): Undo as a first-class event handler: give back stock a committed transaction already took, with a periodic sweep as the saga-timeout backstop.
+- [The governed LLM boundary](https://ivanball.github.io/articles/governed-llm-boundary.html): A chat completion as a governed dependency: a pipeline of delegating clients that caps, guards, and meters every call to the model.
+- [Four ways to do work later](https://ivanball.github.io/articles/durable-internal-commands.html): Channels, cron, the outbox, and durable internal commands: an ordinary CQRS command written inside your transaction and claimed by a leased worker.
+- [Finishing identity](https://ivanball.github.io/articles/identity-completions.html): A TOTP second factor, an email-confirmation gate, operator-editable permission grants and versioned Terms of Service acceptance, each arriving as an opt-in extension.
+- [One framework, three clouds](https://ivanball.github.io/articles/cloud-neutral-vendor-adapters.html): A core whose only cloud dependency is the Cosmos DB provider, one Azure, AWS or Google adapter package with one call per capability, an open broker string, and startup tripwires that name the forgotten adapter call.
+- [Borrowed and machine identities](https://ivanball.github.io/articles/borrowed-and-machine-identities.html): A read-only, time-boxed support view of another account and OAuth client-credentials tokens for programs, each an ordinary token limited by one claim, and each refusing the other.
+- [Your app as an MCP server](https://ivanball.github.io/articles/app-as-mcp-server.html): An opt-in MCP endpoint whose tools are read-only wrappers over the query path you already govern, with a switch, a permission and a rate limit per tool, and a startup refusal for hidden text.
+- [Sending webhooks without opening a door](https://ivanball.github.io/articles/outbound-webhooks.html): Standard Webhooks signatures with secret rotation, every delivery a durable internal command, an SSRF check enforced where the socket opens, and a per-receiver lane whose cooldown keeps a dead receiver from delaying anything else.
+- [The series index](https://ivanball.github.io/articles/series-index.html): The full series index and recommended reading order.
+
+## Optional
+
+- [Onboarding guide](https://ivanball.github.io/docs/onboarding/index.html): every type in the codebase, by capability
+- [Architecture scorecards](https://ivanball.github.io/docs/governance/index.html): the 34-category rubric and each repo's scores
+- [Reference library](https://ivanball.github.io/docs/index.html): everything above, browsable

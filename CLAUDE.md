@@ -76,6 +76,17 @@ The index is a real inverted index, built with **MiniSearch** at build time by `
 
 `sitemap.xml` and `feed.xml` are generated, not hand-maintained. `lastmod` comes from each source file's last git commit date (uncommitted files dated today). The feed's `lastBuildDate` is the newest article's publication instant, **not** the wall clock, so consecutive builds stay byte-identical and the freshness gate is meaningful.
 
+### Being found by AI assistants
+
+Assistants quote pages that a search index holds and that state their answer plainly. What the site does about it:
+
+- **Descriptions**: `metaDescription()` in the generator writes each docs page's `<meta name="description">`. It reads an ADR from its `## Decision` section and skips status lines and "As of" stamps, so open the Decision with a sentence that stands alone.
+- **Direct answers**: the "Common questions about MMCA" cards on `platform.html` (`#questions`) are hand-written. Keep each answer true without the text around it, and check it when a release changes the facts.
+- **One identity**: every JSON-LD mention of the author uses `@id` `https://ivanball.github.io/#person`, the framework `platform.html#mmca`, and the company `https://cleavestack.com/#organization` (defined on that site).
+- **`llms.txt`** is generated from the same data as the cards. It helps an agent that is pointed at the site; it is not a ranking signal.
+- **`indexnow.yml`** submits changed pages to Bing after each Pages deploy; run it by hand to submit all of them. The `<key>.txt` file at the root proves ownership: do not delete it.
+- `robots.txt` allows everyone on purpose, so the search bots (OAI-SearchBot, Claude-SearchBot, PerplexityBot, Bingbot) need no entry of their own.
+
 ## 2. Generated reference library (`docs/` from `docs-src/`)
 
 `docs-src/` holds the **canonical markdown** for the MMCA workspace documentation (centralized 2026-07-20; the .NET repos link to it, they do not own copies):
