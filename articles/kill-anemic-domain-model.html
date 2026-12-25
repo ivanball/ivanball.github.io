@@ -383,7 +383,8 @@
           <p>The test half is <code>EntityConventionTestsBase</code>, a shared base in <code>MMCA.Common.Testing.Architecture</code> with
           eight facts. <strong>Construction:</strong> the Domain layer must expose at least one aggregate root (so a broken
           filter fails instead of checking nothing), every root needs a public static <code>Create</code> returning
-          <code>Result&lt;TSelf&gt;</code> and no public instance constructor, and any concrete Domain or Shared type that
+          <code>Result&lt;TSelf&gt;</code> (unless it sits on a reviewed exemption list, empty today) and no public instance
+          constructor, and any concrete Domain or Shared type that
           exposes a <code>Create</code> must return <code>Result&lt;T&gt;</code> from it. <strong>Encapsulation:</strong> every concrete module-domain
           entity is sealed, and none of its public instance properties has a public setter (<code>init</code> and
           non-public setters pass; navigation properties are included, so a child collection is replaced
@@ -420,7 +421,8 @@
           costs a little ceremony.</li>
           <li><strong>Strategic DDD is downstream work, not framework work.</strong> The tactical conventions are
           machine-enforced: an <code>AggregateConventionTests</code> fitness function, merge-gated, pins that every
-          aggregate root exposes a static <code>Create</code> returning <code>Result&lt;T&gt;</code> and has no public constructors, so
+          aggregate root exposes a static <code>Create</code> returning <code>Result&lt;T&gt;</code> (the same reviewed exemption list
+          applies) and has no public constructors, so
           &quot;private constructor plus a <code>Create</code> factory&quot; is an executable check, not a convention held by
           review. What no base class can give you is the strategic half of DDD: bounded contexts and a
           ubiquitous language are realized in the apps that build modules on these classes, not in the
@@ -460,6 +462,10 @@
           </ul>
           <p><em>Tags: .NET, C Sharp, Software Architecture, Programming, Domain-Driven Design</em></p>
           
+        <aside class="callout article-next" aria-label="Next steps">
+          <p><strong>Try it:</strong> <code>dotnet new install MMCA.Templates</code>, then <code>dotnet new mmca-app -n Contoso.Support</code> creates a complete app. The framework is <a href="https://github.com/ivanball/MMCA.Common" target="_blank" rel="noopener">open source on GitHub</a>.</p>
+          <p class="mb-0"><strong>Bring it to your team:</strong> assessments, workshops and advisory run through <a href="https://cleavestack.com/start/" target="_blank" rel="noopener">Cleavestack</a>.</p>
+        </aside>
         <nav class="article-pager" aria-label="Series navigation">
           <a class="article-pager-link article-pager-link--prev" href="result-railway-csharp.html" rel="prev"><span class="article-pager-dir">← Previous</span><span class="article-pager-title">04 · The Result railway in C#</span></a>
           <a class="article-pager-link article-pager-link--next" href="specification-pattern.html" rel="next"><span class="article-pager-dir">Next →</span><span class="article-pager-title">06 · Specifications over LINQ spaghetti</span></a>

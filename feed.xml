@@ -49,7 +49,7 @@
       <link>https://ivanball.github.io/articles/cloud-neutral-vendor-adapters.html</link>
       <guid isPermaLink="true">https://medium.com/@ivanball76/one-framework-three-clouds-a-cloud-neutral-core-with-vendor-adapter-packages-65ee3a8c0801</guid>
       <pubDate>Thu, 29 Oct 2026 12:00:00 GMT</pubDate>
-      <description>A core that references no cloud SDK, one Azure, AWS or Google adapter package with one call per capability, an open broker string, and startup tripwires that name the forgotten adapter call.</description>
+      <description>A core whose only cloud dependency is the Cosmos DB provider, one Azure, AWS or Google adapter package with one call per capability, an open broker string, and startup tripwires that name the forgotten adapter call.</description>
       <category>Run &amp; extract</category>
       <category>ADR 134</category>
     </item>
@@ -361,7 +361,7 @@
       <link>https://ivanball.github.io/articles/self-invalidating-cache.html</link>
       <guid isPermaLink="true">https://medium.com/@ivanball76/the-self-invalidating-cache-that-lives-in-the-pipeline-not-your-handlers-e11548062d2f</guid>
       <pubDate>Fri, 17 Jul 2026 12:07:08 GMT</pubDate>
-      <description>A caching decorator where commands invalidate and queries populate, plus an authenticated output-cache tier at the API edge.</description>
+      <description>An opt-in caching decorator where commands invalidate and queries populate, plus an authenticated output-cache tier at the API edge.</description>
       <category>Auth &amp; the edge</category>
       <category>ADR 026</category>
       <category>ADR 040</category>

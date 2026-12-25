@@ -9,7 +9,7 @@
 > ADR-044. No em dashes.
 
 **Subtitle:** A framework is mostly horizontal layers and abstract base classes. Notifications is the
-one concrete bounded context MMCA.Common ships, and it is built as a textbook vertical slice: domain,
+one complete, ready-to-serve feature MMCA.Common ships, and it is built as a textbook vertical slice: domain,
 application ports, infrastructure adapters, and API, all owned by one feature.
 
 ---
@@ -20,7 +20,7 @@ project, and they are full of base classes and interfaces. That is fine, and it 
 leaves a question unanswered for anyone trying to learn the framework: what does a complete feature
 built on this thing actually look like, top to bottom?
 
-MMCA.Common answers that by shipping exactly one concrete bounded context: Notifications. It is the
+MMCA.Common answers that by shipping one complete, ready-to-serve feature: Notifications. It is the
 worked example. And the way it is organized is the point of this article, because it is built as a
 vertical slice rather than smeared across the horizontal layers.
 
@@ -252,7 +252,9 @@ For this durable-push slice it contributes a `ReceiveNotification` method-name c
 listener that `SignalRPushNotificationSender` targets. Connection-to-user mapping is handled by SignalR's
 `IUserIdProvider` (a `ClaimBasedUserIdProvider`). `SignalRPushNotificationSender` then pushes out of band
 through `IHubContext<NotificationHub>`. It never holds a hub connection itself; it addresses
-`Clients.User(id)`, `Clients.Users(batch)`, or `Clients.All`. Large audiences are chunked into batches of
+`Clients.User(id)`, `Clients.Users(batch)`, or `Clients.All`. With tenancy on, the user ids are
+tenant-qualified and a broadcast goes to the tenant's own group instead of `Clients.All`, so every send
+stays inside the sending tenant. Large audiences are chunked into batches of
 100 user IDs so a single send does not overwhelm the connection manager.
 
 The hub is not method-less, though. Per ADR-039 the same hub also hosts a live-channel layer on the one
@@ -462,7 +464,7 @@ documentation.
 
 ---
 
-**What we covered:** why MMCA.Common ships notifications as the one concrete bounded context, how a
+**What we covered:** why MMCA.Common ships notifications as its one complete, ready-to-serve feature, how a
 vertical slice beats a horizontal layer cut for cohesion, the end-to-end send flow (deduplicate, count
 recipients, then persist the audit row and queue the first delivery page in one `ITransactional`
 transaction, followed by a keyset walk over the recipients in durable internal commands, each page
@@ -485,7 +487,12 @@ example, or `dotnet add package MMCA.Common.API` and try it.*
 
 *Tags: .NET, C Sharp, Software Architecture, SignalR, Vertical Slice*
 
-*Notes: **2026-12-11 run (v1.344.0; paths under `MMCA.Common/`):** five claims restated. (1) Native
+*Notes: 2026-12-24: "one concrete bounded context" became "one complete, ready-to-serve feature", because
+the Domain package also ships `WebhookSubscription`, `MachineClient` and `FeatureFlagOverride`, whose
+controllers are abstract bases (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Webhooks/WebhookSubscriptionsControllerBase.cs:40`,
+`.../MachineClients/MachineClientsControllerBase.cs:45`, `.../Administration/FeatureFlagsControllerBase.cs:38`);
+tenant-scoped sends added (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/Push/SignalRPushNotificationSender.cs:35-81`).
+**2026-12-11 run (v1.344.0; paths under `MMCA.Common/`):** five claims restated. (1) Native
 counts are per platform only where the provider can attribute them: the FCM adapter returns no Android
 or Apple counts, only `Unit = Message` and `FirstFailure`
 (`Source/Hosting/MMCA.Common.Gcp/Notifications/FcmNativePushSender.cs:86`-`:88`; contract

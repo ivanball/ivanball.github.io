@@ -177,8 +177,8 @@
           copy-pasted into every handler with subtle drift, and the order they run in is whatever order someone
           typed them.</p>
           <p>That is the problem the CQRS decorator pipeline solves. A handler holds only its use-case logic. Logging,
-          caching, validation, and transactions live in decorators that wrap the handler uniformly, in a known
-          order, and the handler never knows they are there.</p>
+          validation, and transactions (and caching, on a host that opts in) live in decorators that wrap the
+          handler uniformly, in a known order, and the handler never knows they are there.</p>
           <h2 id="why-it-matters">Why it matters</h2>
           <p>The scattered approach fails in two specific ways.</p>
           <p>First, <strong>drift</strong>. When the transaction boilerplate lives in every handler, one handler eventually forgets
@@ -325,13 +325,13 @@ Validating -&gt; Timeout -&gt; Concrete Handler</code></pre>
           <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-comment">// Open a DB transaction around this command.</span>
 <span class="hljs-function"><span class="hljs-keyword">public</span> <span class="hljs-keyword">sealed</span> <span class="hljs-keyword">record</span> <span class="hljs-title">PlaceOrderCommand</span>(<span class="hljs-params">...</span>) : ITransactional</span>;
 
-<span class="hljs-comment">// Evict cached reads under &quot;Catalog:Products&quot; after this command succeeds.</span>
+<span class="hljs-comment">// Evict cached reads under &quot;Catalog:Products&quot; after this command succeeds (host opt-in: AddQueryCaching).</span>
 <span class="hljs-function"><span class="hljs-keyword">public</span> <span class="hljs-keyword">sealed</span> <span class="hljs-keyword">record</span> <span class="hljs-title">UpdateProductCommand</span>(<span class="hljs-params">...</span>) : ICacheInvalidating</span>
 {
     <span class="hljs-keyword">public</span> <span class="hljs-built_in">string</span> CachePrefix =&gt; <span class="hljs-string">&quot;Catalog:Products&quot;</span>;
 }
 
-<span class="hljs-comment">// Read-through cache this query under a stable key.</span>
+<span class="hljs-comment">// Read-through cache this query under a stable key (same host opt-in).</span>
 <span class="hljs-function"><span class="hljs-keyword">public</span> <span class="hljs-keyword">sealed</span> <span class="hljs-keyword">record</span> <span class="hljs-title">GetProductQuery</span>(<span class="hljs-params">...</span>) : IQueryCacheable</span>
 {
     <span class="hljs-keyword">public</span> <span class="hljs-built_in">string</span> CacheKey =&gt; <span class="hljs-string">$&quot;Catalog:Products:<span class="hljs-subst">{ProductId}</span>&quot;</span>;
@@ -427,8 +427,9 @@ JWKS + OIDC discovery -&gt; controllers</code></pre>
           <li><strong>Authentication immediately before tenant resolution.</strong> The claim-first tenant strategy reads the
           request principal, which carries the token&#39;s claims only once authentication has run.</li>
           <li><strong>Authentication before the rate limiter.</strong> The global partition keys on the authenticated
-          principal and routes anonymous traffic down a no-limiter branch, so an unpopulated user makes every
-          request look anonymous and the per-user cap never engages.</li>
+          principal and by default meters anonymous traffic per client address, so an unpopulated user makes
+          every request look anonymous: signed-in users behind one address share the anonymous allowance and
+          the per-user cap never engages.</li>
           <li><strong>Forwarded headers before the HTTPS redirect.</strong> The redirect decision has to see the proxy-reported
           scheme from <code>X-Forwarded-Proto</code> rather than the internal transport scheme.</li>
           <li><strong>Authentication before the soft-deleted-user check, and before the view-as guard.</strong> Both read the
@@ -530,6 +531,10 @@ JWKS + OIDC discovery -&gt; controllers</code></pre>
           </ul>
           <p><em>Tags: .NET, C Sharp, Software Architecture, CQRS, Design Patterns</em></p>
           
+        <aside class="callout article-next" aria-label="Next steps">
+          <p><strong>Try it:</strong> <code>dotnet new install MMCA.Templates</code>, then <code>dotnet new mmca-app -n Contoso.Support</code> creates a complete app. The framework is <a href="https://github.com/ivanball/MMCA.Common" target="_blank" rel="noopener">open source on GitHub</a>.</p>
+          <p class="mb-0"><strong>Bring it to your team:</strong> assessments, workshops and advisory run through <a href="https://cleavestack.com/start/" target="_blank" rel="noopener">Cleavestack</a>.</p>
+        </aside>
         <nav class="article-pager" aria-label="Series navigation">
           <a class="article-pager-link article-pager-link--prev" href="specification-pattern.html" rel="prev"><span class="article-pager-dir">← Previous</span><span class="article-pager-title">06 · Specifications over LINQ spaghetti</span></a>
           <a class="article-pager-link article-pager-link--next" href="validation-kit.html" rel="next"><span class="article-pager-dir">Next →</span><span class="article-pager-title">08 · Compose validators, don&#39;t copy them</span></a>

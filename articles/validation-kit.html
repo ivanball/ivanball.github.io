@@ -322,17 +322,20 @@
           it look like an email, does the password match the complexity regex. These are properties of the request
           shape alone. The kit&#39;s fragments need no database, no other entity, no business context, and they are
           exactly what you want to reject at the edge with a 400 before opening a transaction.</p>
-          <p>The domain factory enforces <strong>business invariants</strong>: rules that depend on state the validator cannot see.
-          &quot;This email is already registered.&quot; &quot;A session cannot be scheduled outside its parent event&#39;s window.&quot; &quot;A
-          discount cannot exceed the order total.&quot; Those need other data, so they belong in the domain where that
-          data lives, returned as a <code>Result</code> failure from the factory method.</p>
-          <p>Put the structural check in the validator and the business invariant in the domain factory, and each lives
-          in exactly one place. The anti-pattern is smearing one altitude across both layers: re-doing a regex check
+          <p>The domain enforces <strong>business invariants</strong>: rules that depend on state the validator cannot see. In Store,
+          a cart accepts changes only while it is active, an order with no lines cannot start a payment, and an
+          inventory item cannot be decreased by more than is available. Those need the aggregate&#39;s own data, so they
+          belong in the domain where that data lives, returned as a <code>Result</code> failure from the factory or the method
+          that makes the change. A rule that needs other rows lives one layer up: whether an email is already
+          registered is checked by the authentication service before the user factory runs, and a uniqueness check on
+          a create can run in its request mapper.</p>
+          <p>Put the structural check in the validator and the business invariant in the domain, and each has one
+          obvious home. The anti-pattern is smearing one altitude across both layers: re-doing a regex check
           inside the factory, or pulling a business invariant out of the domain into a validator. The pipeline does
           not forbid the second (the validating decorator runs validators one at a time precisely because a validator
-          may reach the database through a scoped repository), but a rule that needs other data already has a home
-          in the domain factory, next to that data. The kit&#39;s job is to make the cheap structural layer composable
-          and consistent, so the domain factory is free to focus on the rules only it can enforce.</p>
+          may reach the database through a scoped repository), but a rule over aggregate state already has a home
+          in the domain, next to that state. The kit&#39;s job is to make the cheap structural layer composable
+          and consistent, so the domain is free to focus on the rules only it can enforce.</p>
           <h2 id="trade-offs-honestly">Trade-offs, honestly</h2>
           <ul>
           <li><strong>It is a FluentValidation dependency.</strong> The kit is a thin composition layer over FluentValidation 12,
@@ -350,7 +353,7 @@
           <code>RequiredStringRules&lt;T&gt;</code> and <code>EmailRules&lt;T&gt;</code> over its <code>CustomerInvariants</code> constants. The kit removes
           the reason to copy; it does not detect a copy.</li>
           <li><strong>This layer is structural only.</strong> A fragment validates shape, never cross-entity or stateful rules.
-          That is correct (those belong in the domain factory), but it means the validator is not the whole
+          That is correct (those belong in the domain or the application service), but it means the validator is not the whole
           story, and a reviewer must check both altitudes to know a command is fully guarded.</li>
           <li><strong>It overlaps the domain factory at the edges.</strong> &quot;Required&quot; and &quot;max length&quot; can be expressed both as a
           validator fragment and as a domain invariant. Where a shared constant exists the two agree by
@@ -396,6 +399,10 @@
           </ul>
           <p><em>Tags: .NET, C Sharp, Validation, Software Architecture, FluentValidation</em></p>
           
+        <aside class="callout article-next" aria-label="Next steps">
+          <p><strong>Try it:</strong> <code>dotnet new install MMCA.Templates</code>, then <code>dotnet new mmca-app -n Contoso.Support</code> creates a complete app. The framework is <a href="https://github.com/ivanball/MMCA.Common" target="_blank" rel="noopener">open source on GitHub</a>.</p>
+          <p class="mb-0"><strong>Bring it to your team:</strong> assessments, workshops and advisory run through <a href="https://cleavestack.com/start/" target="_blank" rel="noopener">Cleavestack</a>.</p>
+        </aside>
         <nav class="article-pager" aria-label="Series navigation">
           <a class="article-pager-link article-pager-link--prev" href="cqrs-decorator-pipeline.html" rel="prev"><span class="article-pager-dir">← Previous</span><span class="article-pager-title">07 · The CQRS decorator pipeline</span></a>
           <a class="article-pager-link article-pager-link--next" href="transactional-outbox-dotnet.html" rel="next"><span class="article-pager-dir">Next →</span><span class="article-pager-title">09 · The transactional outbox</span></a>

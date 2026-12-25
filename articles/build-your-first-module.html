@@ -178,7 +178,7 @@
           that declares its own dependencies so the host can assemble everything in the right order.</p>
           <p>The framework ships a <code>dotnet new</code> pack, so you type none of that plumbing (ADR-065). Hand-rolling it
           costs a day before you write a line of business logic, and ADR-065 measures that starting cost against
-          the framework&#39;s reference app: 13 projects, 207 files, and 17,794 lines of plumbing, an 804-line
+          the framework&#39;s reference app: 13 projects, 217 files, and 18,860 lines of plumbing, an 804-line
           <code>.editorconfig</code> and the 100-line <code>Directory.Packages.props</code> that carries every package pin among
           them, several of those lines load-bearing in ways nothing tells you about until much later.</p>
           <p>That changes what a tutorial like this is for. Step 0 gets you a green solution in a few minutes.
@@ -217,8 +217,9 @@ dotnet test  <span class="hljs-literal">--solution</span> Contoso.Support.slnx  
           explains.</p>
           <p>Get that green <strong>before</strong> you change anything. It is the line you bisect against later, and if it is
           not green that is a template bug rather than yours: the pack is generated from the framework&#39;s runnable
-          reference app, and a <code>template-smoke</code> CI job generates three solutions from it (two module shapes and
-          one SQLite solution without an AppHost) and builds and tests each in package mode.</p>
+          reference app, and a <code>template-smoke</code> CI job generates five solutions from it (several module shapes, one
+          SQLite solution without an AppHost, and the sign-in, broker and notification options) and builds and
+          tests each in package mode.</p>
           <p>One thing the scaffold deliberately does not hand over, because a rename or a shape flag invalidates
           it and no fixed value is right for every name you could pick: <strong>declaration order, plus one
           constructor shape</strong>. Two analyzer rules, and only two, ship dropped to <code>suggestion</code> in a marked
@@ -292,8 +293,9 @@ dotnet test  <span class="hljs-literal">--solution</span> Contoso.Support.slnx  
           invariants live.</p>
           <h2 id="step-2-raise-a-domain-event-with-adddomainevent">Step 2: raise a domain event with <code>AddDomainEvent</code></h2>
           <p>State changes that other parts of the system care about are announced as <strong>domain events</strong>. You do not
-          publish them directly; you record them on the aggregate, and the framework turns them into durable
-          outbox rows in the same transaction that saves the data.</p>
+          publish them directly; you record them on the aggregate, and the framework dispatches them once the
+          save succeeds. With the transactional outbox on, it also writes them as durable rows in the same
+          transaction that saves the data.</p>
           <p>Add a business method that mutates state and records the event:</p>
           <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-comment">// On the Coupon aggregate (representative)</span>
 <span class="hljs-function"><span class="hljs-keyword">public</span> Result <span class="hljs-title">Deactivate</span>()</span>
@@ -309,12 +311,15 @@ dotnet test  <span class="hljs-literal">--solution</span> Contoso.Support.slnx  
 }</code></pre>
           <p>The sequence is always: the aggregate mutates its own state, then calls <code>AddDomainEvent(...)</code>, and the
           event sits in the aggregate&#39;s collection until <code>SaveChanges</code> runs. At save time the framework stamps the
-          audit fields, captures the domain events, serializes them to <code>OutboxMessage</code> rows, commits data and
-          outbox in one transaction, then dispatches in-process and marks the rows processed. You write one line;
-          the durability comes for free. A domain event like this one stays inside the process; only an
-          integration event (<code>IIntegrationEvent</code>) is left on the outbox for <code>OutboxProcessor</code> to publish through
-          <code>IMessageBus</code>, in-process in the monolith and over a broker once a module is extracted (the
-          transactional-outbox article covers that machine in full).</p>
+          audit fields, captures the events, commits the data, then dispatches the events in-process. That is
+          the generated monolith&#39;s default, and it has a limit: a handler that fails is logged and nothing
+          retries it. Under a message broker, or with <code>MessageBus:EnableOutbox=true</code>, the captured events are also
+          serialized to <code>OutboxMessage</code> rows that commit in one transaction with the data, so a crash or a failed
+          handler leaves a row for <code>OutboxProcessor</code> to retry. The aggregate code is the same one line either way.
+          A domain event like this one stays inside the process. An integration event (<code>IIntegrationEvent</code>)
+          dispatches in-process too while the outbox is off; with the outbox on it is left for <code>OutboxProcessor</code>
+          to publish through <code>IMessageBus</code>, over a broker once a module is extracted (the transactional-outbox
+          article covers that machine in full).</p>
           <p><code>AddDomainEvent</code> lives on <code>AuditableAggregateRootEntity&lt;TId&gt;</code>, so any aggregate can raise events, and
           nothing in the Domain layer knows or cares how they will eventually be delivered.</p>
           <h2 id="step-3-write-the-command-and-its-handler">Step 3: write the command and its handler</h2>
@@ -358,9 +363,9 @@ dotnet test  <span class="hljs-literal">--solution</span> Contoso.Support.slnx  
           save the handler&#39;s work, so the handler still calls <code>SaveChangesAsync</code> before it returns: a change
           still tracked at commit throws an <code>InvalidOperationException</code> and rolls the unit back rather than being
           silently discarded. A handler that does
-          not need a transaction (a single <code>SaveChanges</code> whose atomicity the outbox already guarantees) simply
+          not need a transaction (a single <code>SaveChanges</code>, which is already atomic) simply
           does not implement the marker. There is a sibling marker, <code>ICacheInvalidating</code>, that exposes a
-          <code>CachePrefix</code> to evict on success the same way.</p>
+          <code>CachePrefix</code> to evict after the command, in a host that opts in to caching.</p>
           <h2 id="step-4-add-a-fluentvalidation-validator">Step 4: add a FluentValidation validator</h2>
           <p>Input validation does not belong in the handler. Write a <code>FluentValidation</code> validator for the command,
           and the pipeline runs it automatically before the handler ever executes:</p>
@@ -432,7 +437,7 @@ dotnet test  <span class="hljs-literal">--solution</span> Contoso.Support.slnx  
     loggerFactory.CreateLogger&lt;ModuleLoader&gt;());
 <span class="hljs-comment">// ...CORS, API versioning, rate limiting, compression and authentication sit here</span>
 services.AddCommonExceptionHandlers();                  <span class="hljs-comment">// ProblemDetails exception handlers</span>
-services.AddInfrastructure(builder.Configuration);      <span class="hljs-comment">// repos, UoW, DbContexts, caching, outbox</span>
+services.AddInfrastructure(builder.Configuration);      <span class="hljs-comment">// repos, UoW, DbContexts, caching, event bus (outbox if enabled)</span>
 services.AddStronglyTypedIds(identifierAssemblies);     <span class="hljs-comment">// one Shared assembly per module (ADR-115)</span>
 <span class="hljs-comment">// ...the opt-ins (AddAuditTrail, AddScheduledJobs, AddMultiTenancy, AddWebhooks) sit here</span>
 services.AddAPI(moduleHost.ModulesSettings);            <span class="hljs-comment">// controllers, idempotency, feature flags, error localization</span>
@@ -451,8 +456,8 @@ services.AddModuleHealthChecks(moduleHost.ModuleLoader); <span class="hljs-comme
           <li><strong><code>ScanModuleApplicationServices&lt;TMarker&gt;()</code></strong> runs once per module, from inside that module&#39;s own
           registration, which <code>ModuleLoader</code> reaches through the module&#39;s <code>Register</code>. It auto-registers that
           module&#39;s domain-event and integration-event handlers (singleton), DTO and request mappers, DTO
-          projectors and update appliers (scoped), command and query handlers (scoped), and FluentValidation
-          validators. This is why you did not register the validator from Step 4 or the handler from Step 3 by
+          projectors and update appliers (scoped), command and query handlers (scoped), row scope providers
+          (scoped), and FluentValidation validators. This is why you did not register the validator from Step 4 or the handler from Step 3 by
           hand: convention scanning found them by the marker type&#39;s assembly.</li>
           <li><strong><code>AddApplicationDecorators()</code> must be last</strong> of the Application registrations. It wraps every
           already-registered handler through the framework&#39;s own <code>TryDecorateWith</code>, then <strong>seals</strong> the
@@ -492,9 +497,9 @@ Queries:  FeatureGate -&gt; Authorization -&gt; Logging -&gt; Caching -&gt; Vali
           the recorded duration.</li>
           <li><strong>Caching</strong> is in the chain because the generated host opts in with <code>AddQueryCaching()</code> (Step 6).
           It runs for queries that implement <code>IQueryCacheable</code> (supplying <code>CacheKey</code> + <code>CacheDuration</code>), and
-          invalidates for commands that implement <code>ICacheInvalidating</code> (on success, outside the transaction
-          boundary). A host without the opt-in has no caching pair at all: both markers are inert, and every
-          other position stays where it is.</li>
+          invalidates for commands that implement <code>ICacheInvalidating</code> (outside the transaction boundary, and
+          never after a <code>Result.Failure</code>). A host without the opt-in has no caching pair at all: both markers
+          are inert, and every other position stays where it is.</li>
           <li><strong>Validating</strong> runs FluentValidation on both sides. On a command it runs before the transaction
           opens. On a query it sits inside Caching by design, because a cached entry was already validated
           when it was produced, so a cache hit skips the validator along with the handler.</li>
@@ -505,8 +510,9 @@ Queries:  FeatureGate -&gt; Authorization -&gt; Logging -&gt; Caching -&gt; Vali
           <li><strong>Transactional</strong> opens a DB transaction only when the command implements <code>ITransactional</code>, and rolls
           back on an exception. A business failure (<code>Result.Failure</code>) also rolls the transaction back:
           <code>ExecuteInTransactionAsync</code> inspects the returned value and, on <code>Result { IsFailure: true }</code>, calls
-          <code>RollbackTransaction()</code> and skips the commit, choosing atomicity over partial persistence. Cache
-          invalidation runs only on success, so a failed command evicts nothing either way.</li>
+          <code>RollbackTransaction()</code> and skips the commit, choosing atomicity over partial persistence. A
+          <code>Result.Failure</code> evicts no cache entries, because it persisted nothing; an exception still evicts,
+          because the commit outcome is unknown and a needless eviction costs only a cache miss.</li>
           </ul>
           <p>Your <code>CreateCouponCommand</code> from Step 3 implemented <code>ITransactional</code>, so it now runs inside a transaction
           automatically. You never wrote <code>BeginTransaction</code>. That is the payoff of the shape: the handler stays
@@ -631,6 +637,10 @@ dotnet new mmca<span class="hljs-literal">-query</span> <span class="hljs-litera
           </ul>
           <p><em>Tags: .NET, C Sharp, Domain Driven Design, CQRS, Software Architecture</em></p>
           
+        <aside class="callout article-next" aria-label="Next steps">
+          <p><strong>Try it:</strong> <code>dotnet new install MMCA.Templates</code>, then <code>dotnet new mmca-app -n Contoso.Support</code> creates a complete app. The framework is <a href="https://github.com/ivanball/MMCA.Common" target="_blank" rel="noopener">open source on GitHub</a>.</p>
+          <p class="mb-0"><strong>Bring it to your team:</strong> assessments, workshops and advisory run through <a href="https://cleavestack.com/start/" target="_blank" rel="noopener">Cleavestack</a>.</p>
+        </aside>
         <nav class="article-pager" aria-label="Series navigation">
           <a class="article-pager-link article-pager-link--prev" href="i18n-and-theming.html" rel="prev"><span class="article-pager-dir">← Previous</span><span class="article-pager-title">38 · i18n and theming on one preference pipeline</span></a>
           <a class="article-pager-link article-pager-link--next" href="write-your-first-fitness-test.html" rel="next"><span class="article-pager-dir">Next →</span><span class="article-pager-title">40 · Write your first fitness test</span></a>

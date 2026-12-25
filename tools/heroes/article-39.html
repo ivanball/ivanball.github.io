@@ -5,7 +5,7 @@
   <p class="lede">A <b>dotnet new</b> pack writes the solution in a few minutes. The seven steps after it are the reasoning behind code you already have, which is what you need before you change it.</p>
   <div class="stats">
     <div class="stat"><b class="fg-green">13</b><span>projects generated,<br>green on first build</span></div>
-    <div class="stat" style="padding:0 26px"><b class="fg-purple">17,794</b><span>lines of plumbing<br>you no longer type</span></div>
+    <div class="stat" style="padding:0 26px"><b class="fg-purple">~18,000</b><span>lines of plumbing<br>you no longer type</span></div>
     <div class="stat" style="padding:0 0 0 26px"><b class="fg-yellow">7</b><span>steps worth<br>understanding</span></div>
   </div>
 </div>
@@ -21,7 +21,7 @@
   </div>
   <div class="card bar teal" style="display:flex; align-items:center; gap:18px; padding:7px 18px">
     <span class="c" style="font-size:14px; width:22px">02</span>
-    <div><div class="t" style="font-size:15.5px; line-height:21px">AddDomainEvent on state change</div><div style="font-size:13px; line-height:18px">recorded, then turned into a durable outbox row</div></div>
+    <div><div class="t" style="font-size:15.5px; line-height:21px">AddDomainEvent on state change</div><div style="font-size:13px; line-height:18px">recorded, then dispatched after the save (outbox opt-in)</div></div>
   </div>
   <div class="card bar blue" style="display:flex; align-items:center; gap:18px; padding:7px 18px">
     <span class="c" style="font-size:14px; width:22px">03</span>
@@ -41,7 +41,7 @@
   </div>
   <div class="card" style="padding:9px 18px">
     <div class="label" style="font-size:13px; margin-bottom:5px">07 &middot; Command pipeline, all by marker</div>
-    <div style="font-size:13.5px; line-height:20px"><span class="fg-pink">ViewAs</span> &rarr; <span class="fg-blue">FeatureGate</span> &rarr; <span class="fg-orange">Authorization</span> &rarr; <span class="fg-teal">Logging</span> &rarr; <span class="fg-blue">Caching</span> &rarr;<br><span class="fg-yellow">Validating</span> &rarr; <span class="fg-red">Timeout</span> &rarr; <span class="fg-purple">Transactional</span> &rarr; <span class="fg-green">Handler</span></div>
+    <div style="font-size:13.5px; line-height:20px"><span class="fg-pink">ViewAs</span> &rarr; <span class="fg-blue">FeatureGate</span> &rarr; <span class="fg-orange">Authorization</span> &rarr; <span class="fg-teal">Logging</span> &rarr; <span class="fg-blue">[Caching]</span> &rarr;<br><span class="fg-yellow">Validating</span> &rarr; <span class="fg-red">Timeout</span> &rarr; <span class="fg-purple">Transactional</span> &rarr; <span class="fg-green">Handler</span></div>
   </div>
   <div class="note green" style="margin-top:4px">The template is generated from the runnable reference app. <b>Get it green before you change anything.</b></div>
 </div>

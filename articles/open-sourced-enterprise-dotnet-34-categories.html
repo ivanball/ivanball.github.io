@@ -205,7 +205,7 @@ Shared           (Result pattern, errors, DTOs, value objects)</code></pre>
           feature inherits the rules instead of copying them; <code>AI.Anthropic</code> and <code>AI.OpenAI</code> are provider adapters
           that each register one provider factory, so the governed package never names a vendor; and <code>AI.Testing</code>
           ships the replay harness that pins prompt contracts. <code>Azure</code>, <code>Azure.Startup</code>, <code>Aws</code>, and <code>Gcp</code> are the
-          cloud vendor adapters (ADR-134): the core packages reference no cloud SDK, and each of <code>Azure</code>, <code>Aws</code>, and
+          cloud vendor adapters (ADR-134): the core packages reference no cloud SDK apart from the Cosmos DB engine provider, and each of <code>Azure</code>, <code>Aws</code>, and
           <code>Gcp</code>, built on <code>Infrastructure</code> and <code>Aspire</code>, adds one registration call per vendor capability (file storage,
           push, secrets and, for AWS and Azure, a broker transport), while <code>Azure.Startup</code> carries the Azure start-up
           pieces (Key Vault configuration, the Azure Monitor exporter, the DataProtection key ring) with no persistence
@@ -225,8 +225,8 @@ Shared           (Result pattern, errors, DTOs, value objects)</code></pre>
           <code>ServiceHost</code>, the four <code>AI</code> packages, the <code>Azure</code>, <code>Azure.Startup</code>, <code>Aws</code>, and <code>Gcp</code> adapters, and six
           <code>Testing.*</code> packages) are opt-in for the surface you need.</p>
           <p>Starting from nothing is a different command, because a package reference is not an application. A
-          solution on this framework is twelve projects and roughly 9,000 lines of C# and Razor before any business
-          logic, so the framework ships a <code>dotnet new</code> pack that writes all of it:</p>
+          solution on this framework is thirteen projects and about 18,000 lines of C# and Razor, tests and
+          migrations included, before any business logic of your own, so the framework ships a <code>dotnet new</code> pack that writes all of it:</p>
           <pre class="doc-pre" tabindex="0" data-lang="PowerShell"><code class="language-powershell hljs">dotnet new install MMCA.Templates
 dotnet new mmca<span class="hljs-literal">-app</span> <span class="hljs-literal">-n</span> Contoso.Support <span class="hljs-literal">--module</span> Orders <span class="hljs-literal">--aggregate</span> Order</code></pre>
           <p>That generates a warning-free build under five analyzers and a passing test run including the
@@ -247,7 +247,7 @@ dotnet new mmca<span class="hljs-literal">-app</span> <span class="hljs-literal"
           </ol>
           <p>Those fitness functions do not live as copy-pasted test code in each repo. They live once, in a
           shipped package, <code>MMCA.Common.Testing.Architecture</code>, which exposes a reusable rule library and abstract
-          test bases (<strong>218 test methods across 87 base classes</strong>). MMCA.Common&#39;s own build executes 1,020 fitness
+          test bases (<strong>226 test methods across 90 base classes</strong>). MMCA.Common&#39;s own build executes 1,140 fitness
           tests built on them. MMCA.ADC and MMCA.Store subclass the same bases and supply their own architecture
           map, and so does MMCA.Helpdesk, the reference app the templates are staged from, so the rules are
           literally identical in every codebase that runs them.</p>
@@ -260,12 +260,13 @@ dotnet new mmca<span class="hljs-literal">-app</span> <span class="hljs-literal"
           <li><strong>Database-per-service</strong>, even inside the monolith. Every entity resolves to a physical data source;
           a host with no extra configuration behaves exactly like a single-database monolith, and the same code
           runs against per-service databases once you split them (ADR-006).</li>
-          <li>A transport-agnostic <strong><code>IMessageBus</code></strong>, selected by configuration. The outbox drains integration
-          events through it <strong>in-process</strong> today (<code>InProcessMessageBus</code>) and over a <strong>broker</strong> the day a module
-          becomes its own service (<code>BrokerMessageBus</code>), while application code publishes through <code>IEventBus</code> and
+          <li>A transport-agnostic <strong><code>IMessageBus</code></strong>, selected by configuration. In a monolith, integration events
+          dispatch <strong>in-process</strong>; the day a module becomes its own service, the outbox drains them over a
+          <strong>broker</strong> (<code>BrokerMessageBus</code>). Application code publishes through <code>IEventBus</code> either way and
           never names the transport. Application, Domain, and Shared are forbidden from referencing the broker
           library directly, and a fitness test enforces it.</li>
-          <li>A transactional <strong>outbox</strong> so that split never loses an event (its own deep-dive later in the series).</li>
+          <li>A transactional <strong>outbox</strong>, on by default under a broker and opt-in for a monolith, so an event survives
+          a crash between the save and the publish (its own deep-dive later in the series).</li>
           <li><strong>gRPC contracts</strong>, <strong>JWKS cross-service auth</strong>, and <strong>Aspire hosting</strong> extensions for the extracted
           topology (ADRs 004, 007, 008, 012).</li>
           </ul>
@@ -276,7 +277,7 @@ dotnet new mmca<span class="hljs-literal">-app</span> <span class="hljs-literal"
           <p>I graded MMCA.Common against a 34-category architecture rubric (backend, front-end, and
           operational/governance categories), scoring each category on two axes: <strong>Maturity</strong> (how well-governed
           the process is) and <strong>Implementation</strong> (how much substance is actually executed). It sits at a
-          <strong>maturity index of 97.3% and an implementation index of 85.1%</strong> across all 34 categories
+          <strong>maturity index of 97.3% and an implementation index of 85.2%</strong> across all 34 categories
           (internationalization ships in the framework as en-US plus Spanish under ADR-027, which supersedes the
           single-locale ADR-011, so it scores on both axes like every other category; nothing is excluded as
           N/A). Then I published the full evaluation on the framework&#39;s documentation site, with every category&#39;s
@@ -293,7 +294,7 @@ dotnet new mmca<span class="hljs-literal">-app</span> <span class="hljs-literal"
           Implementation 8, for exactly that reason: the principles are applied throughout, and SRP, DIP and the
           throw half of LSP are enforced automatically, but OCP, ISP and the type-sniffing half of LSP have no
           automated gate. Its Implementation 8 is held by named code gaps (nineteen live sites that dispatch by
-          sniffing for an optional capability interface, a base context that resolves nine service types through
+          sniffing for an optional capability interface, a base context that resolves ten service types through
           <code>GetService</code>, one SQL Server-named unique-violation detector serving every engine, a few very large
           classes). Messaging holds at Implementation 8 the same way: the shared receive pipeline dead-letters a
           poison message but never replays it, and the library ships no alert on its fault counter (the reference
@@ -317,7 +318,7 @@ dotnet new mmca<span class="hljs-literal">-app</span> <span class="hljs-literal"
           <li><strong>MMCA.Store</strong>, an e-commerce app with Catalog, Sales, and Identity modules and Stripe integration.</li>
           </ul>
           <p>Both run on the same framework version, swept in lockstep when the framework releases. The test suite
-          is more than <strong>15,000 fast tests</strong> per target framework in a correct pyramid with no Docker or database
+          is about <strong>16,700 fast tests</strong> per target framework in a correct pyramid with no Docker or database
           dependency, held above an 11,250-test zero-discovery floor on each framework leg by CI, so the inner
           loop stays quick and a filter regression that silently drops tests fails the build.</p>
           <h2 id="what-this-series-covers">What this series covers</h2>
@@ -326,7 +327,7 @@ dotnet new mmca<span class="hljs-literal">-app</span> <span class="hljs-literal"
           <li>The <code>Result&lt;T&gt;</code> railway that retired exceptions-as-control-flow.</li>
           <li>The transactional outbox, in full.</li>
           <li>Database-per-service inside a monolith.</li>
-          <li>The CQRS decorator pipeline (logging, caching, transactions, without touching a handler).</li>
+          <li>The CQRS decorator pipeline (logging, validation, transactions and opt-in caching, without touching a handler).</li>
           <li>Navigation populators that replace EF <code>Include</code> chains.</li>
           <li>JWKS cross-service auth without a shared secret.</li>
           <li>Architecture fitness functions you can add to your own codebase this week.</li>
@@ -347,6 +348,10 @@ dotnet new mmca<span class="hljs-literal">-app</span> <span class="hljs-literal"
           <hr>
           <p><em>Tags: .NET, C Sharp, Software Architecture, Microservices, Open Source</em></p>
           
+        <aside class="callout article-next" aria-label="Next steps">
+          <p><strong>Try it:</strong> <code>dotnet new install MMCA.Templates</code>, then <code>dotnet new mmca-app -n Contoso.Support</code> creates a complete app. The framework is <a href="https://github.com/ivanball/MMCA.Common" target="_blank" rel="noopener">open source on GitHub</a>.</p>
+          <p class="mb-0"><strong>Bring it to your team:</strong> assessments, workshops and advisory run through <a href="https://cleavestack.com/start/" target="_blank" rel="noopener">Cleavestack</a>.</p>
+        </aside>
         <nav class="article-pager" aria-label="Series navigation">
           <a class="article-pager-link article-pager-link--next" href="modular-monolith-to-microservices.html" rel="next"><span class="article-pager-dir">Next →</span><span class="article-pager-title">02 · Modular monolith to microservices</span></a>
         </nav>

@@ -77,8 +77,8 @@ alongside it (which an MMCA consumer already has).
 
 The key design idea: the rule *bodies* ship in the package once. You do not copy them. You supply a tiny
 map of your assemblies and subclass the bases, and you inherit roughly the same suite that runs across
-MMCA.Common, MMCA.Store, MMCA.ADC and MMCA.Helpdesk (218 test methods across 87 abstract `*TestsBase`
-classes; the framework's own build executes 1020 of them).
+MMCA.Common, MMCA.Store, MMCA.ADC and MMCA.Helpdesk (226 test methods across 90 abstract `*TestsBase`
+classes; the framework's own build executes 1,140 of them).
 
 > **If you scaffolded with `dotnet new mmca-app`, steps 1 through 4 are already done.** The generated
 > solution ships the architecture-test project, the `IArchitectureMap`, and the reference app's set of
@@ -98,7 +98,7 @@ dotnet add package MMCA.Common.Testing.Architecture
 
 The package brings its own rule engine (`ArchitectureTypes`, which reads your compiled assemblies
 through `System.Reflection.Metadata` and needs no third-party package), the `ArchitectureRules` rule
-library, the diagnostic helpers, and the 87 abstract `*TestsBase` classes. You will not write rule
+library, the diagnostic helpers, and the 90 abstract `*TestsBase` classes. You will not write rule
 logic; you will point the rules at your assemblies and subclass the bases.
 
 ## Step 2: implement `IArchitectureMap`, one anchor type per layer
@@ -309,7 +309,9 @@ holds in two unrelated production systems.
 
 *Tags: .NET, C Sharp, Software Architecture, Testing, Clean Architecture*
 
-*Notes: verified facts (re-verified 2026-12-11 against MMCA.Common v1.344.0, `MMCA.Common/FACTS.md:14`,
+*Notes: 2026-12-24: fitness counts 226 methods, 90 bases, 1,140 executed (`MMCA.Common/FACTS.md:98,101`); the 65
+sealed subclasses were recounted on the default `mmca-app` output of `MMCA.Templates` 1.105.0 and stand. Prior
+entry: verified facts (re-verified 2026-12-11 against MMCA.Common v1.344.0, `MMCA.Common/FACTS.md:14`,
 snapshot "As of: 2026-12-11" at `:4`). Changed in the 2026-12-11 run: fitness counts 186 -> **218** test
 methods across 74 -> **87** abstract `*TestsBase` classes (`MMCA.Common/FACTS.md:98`) and 767 -> **1020**
 executed by MMCA.Common's own build (`:101`), swept in the key-design-idea paragraph and Step 1. Scaffold

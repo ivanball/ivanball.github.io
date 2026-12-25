@@ -210,9 +210,9 @@ unsupported ones through `INavigationPopulator` batch loading, and why that same
 cross-source relationship degrade automatically when a module's data moves to its own source, with no
 query rewrite.
 
-**Next in the series:** optimistic concurrency, where a database-managed RowVersion round-trips from the
-row into the DTO and back through the client so two concurrent edits surface as a 409 instead of a silent
-lost update.
+**Next in the series:** optimistic concurrency, where a database-managed RowVersion goes out as an
+`ETag` and comes back in a required `If-Match` header, so on a guarded action a stale edit is refused with a
+412 instead of a silent lost update.
 
 *MMCA.Common is Apache-2.0 licensed and open source. Star the repo, read the 2-minute ADR-002 behind this
 pattern, or `dotnet add package MMCA.Common.API` and try it.*
@@ -221,7 +221,9 @@ pattern, or `dotnet add package MMCA.Common.API` and try it.*
 
 *Tags: .NET, C Sharp, Software Architecture, Entity Framework Core, Microservices*
 
-*Notes: verified type/behavior names: `NavigationAttribute`/`[Navigation]`, `IsCollection`,
+*Notes: 2026-12-24: the "Next in the series" teaser names the 412 a stale guarded write gets
+(`MMCA.Common.API/Concurrency/SupportsIfMatchAttribute.cs:179-204`), not a 409. Earlier:
+verified type/behavior names: `NavigationAttribute`/`[Navigation]`, `IsCollection`,
 `NavigationMetadataProvider`, `IDataSourceService.HaveIncludeSupport`, `SupportedIncludes`/
 `UnsupportedIncludes`, `EntityQueryPipeline` (Path 1 `AsSplitQuery`, Path 2 populator delegate),
 `NavigationLoader` (`WHERE FK IN (...)` expression-tree batch load), `INavigationPopulator<TEntity>`,

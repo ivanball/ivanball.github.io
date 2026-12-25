@@ -182,18 +182,21 @@ it look like an email, does the password match the complexity regex. These are p
 shape alone. The kit's fragments need no database, no other entity, no business context, and they are
 exactly what you want to reject at the edge with a 400 before opening a transaction.
 
-The domain factory enforces **business invariants**: rules that depend on state the validator cannot see.
-"This email is already registered." "A session cannot be scheduled outside its parent event's window." "A
-discount cannot exceed the order total." Those need other data, so they belong in the domain where that
-data lives, returned as a `Result` failure from the factory method.
+The domain enforces **business invariants**: rules that depend on state the validator cannot see. In Store,
+a cart accepts changes only while it is active, an order with no lines cannot start a payment, and an
+inventory item cannot be decreased by more than is available. Those need the aggregate's own data, so they
+belong in the domain where that data lives, returned as a `Result` failure from the factory or the method
+that makes the change. A rule that needs other rows lives one layer up: whether an email is already
+registered is checked by the authentication service before the user factory runs, and a uniqueness check on
+a create can run in its request mapper.
 
-Put the structural check in the validator and the business invariant in the domain factory, and each lives
-in exactly one place. The anti-pattern is smearing one altitude across both layers: re-doing a regex check
+Put the structural check in the validator and the business invariant in the domain, and each has one
+obvious home. The anti-pattern is smearing one altitude across both layers: re-doing a regex check
 inside the factory, or pulling a business invariant out of the domain into a validator. The pipeline does
 not forbid the second (the validating decorator runs validators one at a time precisely because a validator
-may reach the database through a scoped repository), but a rule that needs other data already has a home
-in the domain factory, next to that data. The kit's job is to make the cheap structural layer composable
-and consistent, so the domain factory is free to focus on the rules only it can enforce.
+may reach the database through a scoped repository), but a rule over aggregate state already has a home
+in the domain, next to that state. The kit's job is to make the cheap structural layer composable
+and consistent, so the domain is free to focus on the rules only it can enforce.
 
 ## Trade-offs, honestly
 
@@ -212,7 +215,7 @@ and consistent, so the domain factory is free to focus on the rules only it can 
   `RequiredStringRules<T>` and `EmailRules<T>` over its `CustomerInvariants` constants. The kit removes
   the reason to copy; it does not detect a copy.
 - **This layer is structural only.** A fragment validates shape, never cross-entity or stateful rules.
-  That is correct (those belong in the domain factory), but it means the validator is not the whole
+  That is correct (those belong in the domain or the application service), but it means the validator is not the whole
   story, and a reviewer must check both altitudes to know a command is fully guarded.
 - **It overlaps the domain factory at the edges.** "Required" and "max length" can be expressed both as a
   validator fragment and as a domain invariant. Where a shared constant exists the two agree by
@@ -263,7 +266,14 @@ guide, or `dotnet add package MMCA.Common.Application` and try it.*
 
 *Tags: .NET, C Sharp, Validation, Software Architecture, FluentValidation*
 
-*Notes: re-verified 2026-12-11 against MMCA.Common v1.344.0 (`MMCA.Common/FACTS.md:14`), paths
+*Notes: 2026-12-24: the business-invariant examples are rules the code enforces: active cart
+(`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/ShoppingCarts/ShoppingCartInvariants.cs:24`, called at
+`ShoppingCart.cs:106,131,165,206,232`), non-empty order before payment (`Orders/Order.Payment.cs:45`), sufficient inventory
+(`Inventory/InventoryItem.cs:183`); email uniqueness sits in the authentication service
+(`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Registration.cs:47-52`). The "outside its
+parent event's window" example is gone: ADC creates the session and answers with an `X-Warning` header
+(`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Sessions/SessionsController.cs:263-268`).
+Re-verified 2026-12-11 against MMCA.Common v1.344.0 (`MMCA.Common/FACTS.md:14`), paths
 relative to `MMCA.Common/Source/Core/MMCA.Common.Application/` unless prefixed. Rule fragments, all
 ten, in `Validation/CommonValidationRules.cs`: `RequiredStringRules<T>` (:77), `OptionalStringRules<T>`
 (:92), `EmailRules<T>` (:115), `AbsoluteUrlRules<T>` (:159), `PositiveIntRules<T>` (:177),

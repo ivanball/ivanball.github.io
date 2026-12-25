@@ -210,7 +210,9 @@
           <code>users:view-as</code>, so staff cannot view each other. A host that enabled view-as but registered no
           <code>IViewAsSubjectResolver</code> refuses every grant with <code>ViewAs.NotConfigured</code>.</p>
           <p>The <code>ViewAsGrant</code> row is written <strong>before</strong> the token is minted, so no token exists without its audit
-          record, and each new grant sweeps rows older than <code>ViewAs:RetentionDays</code> (default 90, <code>[Range(1, 3650)]</code>) instead of running a hosted service in every process.</p>
+          record, and each new grant sweeps rows older than <code>ViewAs:RetentionDays</code> (default 90, <code>[Range(1, 3650)]</code>). On a host that runs both <code>AddAuditTrail</code> and the job scheduler, as ADC&#39;s Identity service
+          does, the daily <code>audit-trail-cleanup</code> job deletes them too, so old grants go even when nobody starts a
+          new view.</p>
           <p><strong>The token is minted by the raw signer.</strong> <code>ViewAsService</code> calls
           <code>ITokenService.GenerateShortLivedAccessToken</code> directly, not the <code>MintAccessToken</code> step the sign-in
           workflow uses, so the token carries no <code>sid</code> and no <code>mfa</code> claim and opens no refresh session. It
@@ -241,8 +243,7 @@
           which fails open, and the remarks on the class give the reason: the exposure here is one staff user&#39;s
           support session, so an outage costs a support view, never a write in someone else&#39;s name.</p>
           <p>The command layer is <code>ViewAsCommandDecorator</code>, listed first in the command pipeline that
-          <code>AddApplicationDecorators</code> declares outermost first, so it runs first:
-          the outermost decorator of the standard command pipeline, wrapped only by the optional MiniProfiler
+          <code>AddApplicationDecorators</code> declares outermost first, so it runs first. It is wrapped only by the optional MiniProfiler
           decorator that <code>AddApplicationProfiling</code> adds when <code>UseMiniProfiler</code> is on. While the caller carries <code>act_sub</code> it returns <code>Auth.ViewAsReadOnly</code>
           (Forbidden) and the command does no feature-flag lookup, permission check, logging, validation or
           transaction work. Queries carry no view-as decorator.</p>
@@ -457,6 +458,10 @@
           Next: Article 55, &quot;Your App as an MCP Server: Read-Only Tools Over the Queries You Already Govern.&quot;</em></p>
           <p><em>Tags: .NET, C Sharp, Authentication, Security, OAuth</em></p>
           
+        <aside class="callout article-next" aria-label="Next steps">
+          <p><strong>Try it:</strong> <code>dotnet new install MMCA.Templates</code>, then <code>dotnet new mmca-app -n Contoso.Support</code> creates a complete app. The framework is <a href="https://github.com/ivanball/MMCA.Common" target="_blank" rel="noopener">open source on GitHub</a>.</p>
+          <p class="mb-0"><strong>Bring it to your team:</strong> assessments, workshops and advisory run through <a href="https://cleavestack.com/start/" target="_blank" rel="noopener">Cleavestack</a>.</p>
+        </aside>
         <nav class="article-pager" aria-label="Series navigation">
           <a class="article-pager-link article-pager-link--prev" href="cloud-neutral-vendor-adapters.html" rel="prev"><span class="article-pager-dir">← Previous</span><span class="article-pager-title">53 · One framework, three clouds</span></a>
           <a class="article-pager-link article-pager-link--next" href="app-as-mcp-server.html" rel="next"><span class="article-pager-dir">Next →</span><span class="article-pager-title">55 · Your app as an MCP server</span></a>

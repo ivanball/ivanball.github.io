@@ -199,8 +199,8 @@
           <p>The durable record (the committed outbox row) decouples &quot;it happened&quot; from &quot;everyone has been told.&quot;
           The broker can be down for an hour; when it comes back, the backlog drains.</p>
           <h2 id="how-mmcacommon-does-it-you-just-record-intent">How MMCA.Common does it: you just record intent</h2>
-          <p>The reason this pattern is often skipped is that wiring it by hand is tedious. In MMCA.Common it is
-          automatic. Your aggregate records a domain event, and the framework does the rest.</p>
+          <p>The reason this pattern is often skipped is that wiring it by hand is tedious. In MMCA.Common, once
+          the outbox is on, it is automatic. Your aggregate records a domain event, and the framework does the rest.</p>
           <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-comment">// Inside your aggregate. You only declare that something happened:</span>
 AddDomainEvent(<span class="hljs-keyword">new</span> OrderCancelled(Id, CustomerId, reason));
 <span class="hljs-comment">// SaveChanges does the rest: with the outbox on, your data row and the OutboxMessage row,</span>
@@ -216,8 +216,8 @@ AddDomainEvent(<span class="hljs-keyword">new</span> OrderCancelled(Id, Customer
           <p>That commit is the whole guarantee. With the outbox on (the default for a broker transport; the
           in-process default is covered under ADR-100 below), the data and the outbox rows are written under one
           commit, so they cannot diverge. With it off, no rows are written and every captured event, integration
-          events included, is dispatched in-process. The in-process dispatch is a fast path for <strong>pure domain events</strong> only: an
-          <code>IIntegrationEvent</code> still gets its outbox row, but it is deliberately not dispatched in-process, so its
+          events included, is dispatched in-process. With the outbox on, the in-process dispatch is a fast path for <strong>pure domain
+          events</strong> only: an <code>IIntegrationEvent</code> gets its outbox row, but it is deliberately not dispatched in-process, so its
           row stays unprocessed and only <code>OutboxProcessor</code> publishes it through <code>IMessageBus</code> (the registered
           transport decides delivery). That is what keeps an integration event broker-correct once the module is
           extracted. (Source: the SaveChanges flow in <code>MMCA.Common/CLAUDE.md</code> and
@@ -283,9 +283,11 @@ AddDomainEvent(<span class="hljs-keyword">new</span> OrderCancelled(Id, Customer
           exception or the log line instead of being reconstructed by database archaeology afterwards. With a
           single transactional source, which is what every production host runs today, that one source is the
           ambiguous outcome and the other two groups are empty.</p>
-          <p>Recovery then belongs to the caller, and both halves of it are already in this series. A request
-          marked <code>[Idempotent]</code> replays safely (Article 18), and if the commit did land, whatever it wrote to
-          the outbox is delivered by the processor anyway. The in-process dispatch deferred by the transaction
+          <p>Recovery then belongs to the caller, and the rule is to verify before resending. <code>[Idempotent]</code>
+          (Article 18) does not cover this case: it stores only 2xx answers, so a resend under the same key runs
+          the command again. The API answers a coded 500 (<code>Transaction.CommitOutcomeUnknown</code>), so a client can
+          tell an unknown outcome from an ordinary failure, read the resource back, and decide. If the commit
+          did land, whatever it wrote to the outbox is delivered by the processor anyway. The in-process dispatch deferred by the transaction
           is dropped rather than flushed, so no handler acts on state that may not exist. This is an edge case
           the framework ships a named exception for, not a headline feature, but it is the honest footnote to
           &quot;that commit is the whole guarantee.&quot;</p>
@@ -363,8 +365,8 @@ AddDomainEvent(<span class="hljs-keyword">new</span> OrderCancelled(Id, Customer
           The reference apps run RabbitMQ in development and Azure Service Bus in production, selected by config.</li>
           </ul>
           <p><code>MessageBusSettings</code> selects the mode. Your aggregate code, your handler code, none of it changes when
-          you extract the module. The outbox is what makes that switch safe: the same durable record is drained
-          to an in-process handler today and to a broker tomorrow. This is the dual-dispatch design recorded in
+          you extract the module. The outbox is what makes that switch safe: a monolith that turns it on drains
+          the same durable record to an in-process handler today and to a broker tomorrow. This is the dual-dispatch design recorded in
           <strong>ADR-003</strong>.</p>
           <p>Which transport you get is a separate decision, and <strong>ADR-066</strong> records it: <code>MessageBus:Provider</code>
           is a string with three built-in values (<code>InProcess</code>, <code>RabbitMq</code>, <code>PostgreSql</code>), and any other value
@@ -429,9 +431,12 @@ AddDomainEvent(<span class="hljs-keyword">new</span> OrderCancelled(Id, Customer
           the host&#39;s queue after the next <code>MessageBus:RedeliveryIntervalsSeconds</code> step (default one minute, ten
           minutes, one hour), the right tool for a dependency that will come back, but not within seconds.
           Third, once the redeliveries are spent too, the dead-letter: one Error log line naming the event type,
-          the message id and the queue, and one increment of <code>broker.fault.count</code>, tagged by <code>event_type</code> and
-          <code>queue</code>, on a meter named <code>MMCA.Common.Broker</code>. A delivery that no retry can fix skips straight to the
-          dead-letter: a body that does not deserialize, or an event name the host has no subscription for.</p>
+          the message id and the queue, and one increment of <code>broker.fault.count</code>. That counter lives on a meter
+          named <code>MMCA.Common.Broker</code>, is tagged by <code>event_type</code>, <code>queue</code> and <code>reason</code>, and covers every message the
+          framework dead-letters. A delivery that no retry can fix skips straight to the dead-letter: a body that
+          does not deserialize, an event name the host has no subscription for, an origin that fails verification
+          where origin signing is enforced, or an event older than the inbox retention window, whose
+          inbox rows may already be purged.</p>
           <p>Because the pipeline logs and counts at the moment it dead-letters, there is no fault consumer and no
           fault topic: <code>RegisterIntegrationEventConsumer&lt;TEvent&gt;()</code> takes no arguments, and with one queue per
           host each service only ever sees its own failures. The pipeline never throws for a handler or payload
@@ -448,8 +453,7 @@ AddDomainEvent(<span class="hljs-keyword">new</span> OrderCancelled(Id, Customer
           inbox and every idempotent handler have to stay correct across that span rather than across a retry
           burst. And the counter only observes: a dead-lettered message sits in the transport&#39;s dead-letter
           location until a human replays or discards it. Both reference applications alert on the Service Bus
-          dead-letter count of their host queues, which catches every dead-letter cause rather than only the
-          counted one, but there is no automated replay path.</p>
+          dead-letter count of their host queues, but there is no automated replay path.</p>
           <h2 id="the-write-that-skips-the-whole-pipeline">The write that skips the whole pipeline</h2>
           <p>Everything above depends on one assumption: that writes go through <code>SaveChangesAsync</code>. There is a
           write that does not, and it is worth knowing before you reach for it, because the pipeline failing
@@ -507,7 +511,9 @@ AddDomainEvent(<span class="hljs-keyword">new</span> OrderCancelled(Id, Customer
           failed handler and the ones after it. The framework&#39;s persisting handlers derive from
           <code>ScopedIntegrationEventHandlerBase</code>, which stages the handler&#39;s inbox row in the scope it opens
           before the subclass runs, so the subclass&#39;s first save commits the row in the same transaction as
-          its own writes and a crash cannot separate them. If the subclass throws after saving, the base
+          its own writes to the inbox&#39;s database, and a crash cannot separate them. A subclass that saves more
+          than once wraps the saves in <code>IUnitOfWork.ExecuteInTransactionAsync</code>; otherwise a crash between two
+          saves loses the later ones, because the first one already marked the message. If the subclass throws after saving, the base
           revokes that row so the redelivery runs it again. The honest residual is narrower but real: a
           handler that never saves on that scope has its row written after it returns, so a crash in that
           window redelivers the event, and a handler that saves and then fails runs again over what its
@@ -529,7 +535,7 @@ AddDomainEvent(<span class="hljs-keyword">new</span> OrderCancelled(Id, Customer
           backoff, and a failed consume walks through in-process retries and then redeliveries a minute, ten
           minutes and an hour apart. That is the correct trade for durability, but size the backoff and the
           redelivery intervals for your workload.</li>
-          <li><strong>It is per-source and best-effort sequential.</strong> There is no two-phase commit across sources; the
+          <li><strong>It is per source and best-effort sequential.</strong> There is no two-phase commit across sources; the
           outbox is the cross-source consistency mechanism, not distributed transactions.</li>
           </ul>
           <p>None of these are reasons to skip it. They are the reasons to configure it deliberately.</p>
@@ -558,6 +564,10 @@ AddDomainEvent(<span class="hljs-keyword">new</span> OrderCancelled(Id, Customer
           </ul>
           <p><em>Tags: .NET, C Sharp, Microservices, Distributed Systems, Software Architecture</em></p>
           
+        <aside class="callout article-next" aria-label="Next steps">
+          <p><strong>Try it:</strong> <code>dotnet new install MMCA.Templates</code>, then <code>dotnet new mmca-app -n Contoso.Support</code> creates a complete app. The framework is <a href="https://github.com/ivanball/MMCA.Common" target="_blank" rel="noopener">open source on GitHub</a>.</p>
+          <p class="mb-0"><strong>Bring it to your team:</strong> assessments, workshops and advisory run through <a href="https://cleavestack.com/start/" target="_blank" rel="noopener">Cleavestack</a>.</p>
+        </aside>
         <nav class="article-pager" aria-label="Series navigation">
           <a class="article-pager-link article-pager-link--prev" href="validation-kit.html" rel="prev"><span class="article-pager-dir">← Previous</span><span class="article-pager-title">08 · Compose validators, don&#39;t copy them</span></a>
           <a class="article-pager-link article-pager-link--next" href="database-per-service.html" rel="next"><span class="article-pager-dir">Next →</span><span class="article-pager-title">10 · Database-per-service inside a monolith</span></a>

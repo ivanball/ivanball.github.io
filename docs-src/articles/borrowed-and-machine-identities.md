@@ -72,7 +72,9 @@ machine client's service account, a locked account, and any account whose role i
 
 The `ViewAsGrant` row is written **before** the token is minted, so no token exists without its audit
 record, and each new grant sweeps rows older than `ViewAs:RetentionDays` (default 90, `[Range(1,
-3650)]`) instead of running a hosted service in every process.
+3650)]`). On a host that runs both `AddAuditTrail` and the job scheduler, as ADC's Identity service
+does, the daily `audit-trail-cleanup` job deletes them too, so old grants go even when nobody starts a
+new view.
 
 **The token is minted by the raw signer.** `ViewAsService` calls
 `ITokenService.GenerateShortLivedAccessToken` directly, not the `MintAccessToken` step the sign-in
@@ -107,8 +109,7 @@ which fails open, and the remarks on the class give the reason: the exposure her
 support session, so an outage costs a support view, never a write in someone else's name.
 
 The command layer is `ViewAsCommandDecorator`, listed first in the command pipeline that
-`AddApplicationDecorators` declares outermost first, so it runs first:
-the outermost decorator of the standard command pipeline, wrapped only by the optional MiniProfiler
+`AddApplicationDecorators` declares outermost first, so it runs first. It is wrapped only by the optional MiniProfiler
 decorator that `AddApplicationProfiling` adds when `UseMiniProfiler` is on. While the caller carries `act_sub` it returns `Auth.ViewAsReadOnly`
 (Forbidden) and the command does no feature-flag lookup, permission check, logging, validation or
 transaction work. Queries carry no view-as decorator.
@@ -349,7 +350,10 @@ Next: Article 55, "Your App as an MCP Server: Read-Only Tools Over the Queries Y
 
 *Tags: .NET, C Sharp, Authentication, Security, OAuth*
 
-*Notes: verified 2026-12-11 against MMCA.Common v1.344.0 (`MMCA.Common/FACTS.md:14`); the
+*Notes: 2026-12-24: old view-as grants are also deleted by the daily audit cleanup job
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailCleanupJob.cs:12-17`,
+`:71`, `:78-83`), which ADC Identity runs
+(`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:199`, `:203`). Verified 2026-12-11 against MMCA.Common v1.344.0 (`MMCA.Common/FACTS.md:14`); the
 2026-12-11 refresh re-read every changed claim and moved line anchor at its path:line (the
 registration wording, the ADC adoption anchors, the `[RefuseMachineClients]` anchors and the Store
 OpenAPI anchor); the remaining anchors were confirmed by the same run's audit. Earlier verification:

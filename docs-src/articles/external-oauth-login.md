@@ -103,67 +103,72 @@ completion redirect hands back, so the client can prove the code belongs to the 
 server never interprets that value. Each challenge also accepts an optional RFC 7636 `code_challenge`
 (method `S256` only), which rides the same authentication properties; when one is present, the token
 pair is later stashed under a key that only the matching `code_verifier` reproduces.
-`CompleteAsync` authenticates the `ExternalLogin` cookie, pulls
-`(provider, providerKey, email, firstName, lastName, emailVerified)` off the external principal (the
+`CompleteAsync` authenticates the `ExternalLogin` cookie, reads an `ExternalIdentity`
+`(Provider, ProviderKey, Email, FirstName, LastName, EmailVerified)` off the external principal (the
 key and email from the standard name-identifier and email claims; the name from the given-name and
 surname claims, falling back to GitHub's display-name claim, then the standard name claim, and finally
 a `User` placeholder, which a single-token name also gets; Apple's name is added from its callback form
-when the ticket is created; `emailVerified` from the one `email_verified` claim, read fail-closed so an
+when the ticket is created; `EmailVerified` from the one `email_verified` claim, read fail-closed so an
 absent or unparseable value counts as unverified), and calls
 `IAuthenticationService.ExternalLoginAsync`. On success it signs the external cookie straight out,
 mints a 32-byte opaque code, stashes the token pair server-side in the cache under a two-minute TTL,
 and redirects to the UI carrying that code and the client's state (the web redirect also carries the
 non-secret `returnUrl`), never a token. The UI then POSTs the code back to `ExchangeAsync` out of band
-to collect the tokens.
+to collect the tokens. An account with a second factor enrolled takes the same redirect: what waits on
+the server under the code is the external identity instead of a token pair, and the exchange asks for the
+factor.
 
 ```csharp
-// OAuthControllerBase.CompleteAsync (trimmed): swap the external identity for a local JWT pair,
-// then hand the UI only a single-use code, never the tokens.
+// Condensed from OAuthControllerBase: ConfigureAwait and some guards are left out.
+// CompleteAsync: swap the external identity for a local JWT pair, then hand the UI only a
+// single-use code, never the tokens.
 var (returnUrl, clientState) = ReadChallengeState(authenticateResult.Properties);  // stashed at challenge time
 var mobileReturnUrl = OAuthReturnUrls.GetAllowedMobileReturnUrl(configuration, returnUrl);  // native scheme, or null for web
-var codeChallenge = authenticateResult.Properties?.GetString(CodeChallengeItemKey);        // S256 challenge, if one was sent
-if (OAuthReturnUrls.ChallengeRefusal(mobileReturnUrl, codeChallenge, InvalidCodeChallengeMarker, InvalidCodeChallengeErrorCode) is { } refusal)
+var codeChallenge = authenticateResult.Properties?.GetString(OAuthProofKey.ChallengeItemKey);  // S256 challenge, if one was sent
+if (OAuthReturnUrls.ChallengeRefusal(mobileReturnUrl, codeChallenge, OAuthProofKey.InvalidChallengeMarker, OAuthProofKey.InvalidChallengeErrorCode) is { } refusal)
 {
     return Redirect(OAuthReturnUrls.ErrorRedirectUrl(uiBaseUrl, mobileReturnUrl, refusal));  // no token pair is minted
 }
-var (providerName, providerKey, email, firstName, lastName, emailVerified) = ExtractClaims(authenticateResult.Principal);
-var result = await authenticationService.ExternalLoginAsync(
-    providerName, providerKey, email, firstName, lastName, emailVerified);   // by provider, guarded link, or create
-if (result.IsFailure)
+if (ExternalIdentity.FromClaims(authenticateResult.Principal) is not { } identity)
+{
+    return Redirect(OAuthReturnUrls.ErrorRedirectUrl(uiBaseUrl, mobileReturnUrl, "missing_claims"));
+}
+// SignInAsync calls ExternalLoginAsync with the identity, the code, and the caller's IP and user agent.
+var result = await SignInAsync(identity, twoFactorCode: null, CancellationToken.None);   // by provider, guarded link, or create
+if (result.IsFailure && !WaitingExternalSignIns.IsCodeRequired(result.Errors))
 {
     return Redirect(OAuthReturnUrls.ErrorRedirectUrl(uiBaseUrl, mobileReturnUrl, GetErrorCode(result.Errors)));
 }
-var response = result.Value;
 
 await HttpContext.SignOutAsync(ExternalLoginScheme);          // the external principal dies with the exchange
 
-// Stash the minted token pair server-side under a short TTL; the redirect carries only the opaque
-// code plus the client's own state, so the client can prove the code belongs to the flow it started.
-var exchangeCode = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
-await cacheService.SetAsync(   // "oauth-exchange:" + code, or "oauth-exchange-pkce:" + challenge + ":" + code; 2 minutes
-    ExchangeCacheKey(exchangeCode, codeChallenge), response, OAuthExchangeCodeLifetime, HttpContext.RequestAborted);
+// Mints a 32-byte code and stashes the token pair under it for 2 minutes, or, when the account needs
+// its second factor, the identity for 5 minutes. The redirect carries only the opaque code plus the
+// client's own state, so the client can prove the code belongs to the flow it started.
+var exchangeCode = await StashUnderSingleUseCodeAsync(result, identity, codeChallenge);
 // Web target normally; the allow-listed native scheme when mobileReturnUrl is non-null (ADR-043).
 return Redirect(BuildSuccessRedirectUrl(uiBaseUrl, mobileReturnUrl, exchangeCode, returnUrl, clientState));
 
-// OAuthControllerBase.ExchangeAsync (POST, [NonIdempotent], auth-ip rate limit, out of band): burn the code on first use.
+// ExchangeAsync (POST, [NonIdempotent], auth-ip rate limit, out of band).
 if (string.IsNullOrWhiteSpace(request.Code)) { return InvalidCode(); }
-string? codeChallenge = null;
-if (!string.IsNullOrEmpty(request.CodeVerifier))
-{
-    if (!IsWellFormedCodeVerifier(request.CodeVerifier)) { return InvalidCode(); }  // 43 to 128 unreserved chars
-    codeChallenge = ComputeCodeChallenge(request.CodeVerifier);                      // base64url SHA-256, no padding
-}
+// No verifier: true with a null challenge. A malformed one (not 43 to 128 unreserved chars): false.
+if (!OAuthProofKey.TryComputeChallenge(request.CodeVerifier, out var codeChallenge)) { return InvalidCode(); }
+// "oauth-exchange:" + code, or "oauth-exchange-pkce:" + challenge + ":" + code
 var cacheKey = ExchangeCacheKey(request.Code, codeChallenge);  // a missing or wrong verifier spells a different key
-// The read and the burn are one critical section under a distributed lock, on every host.
+// The read, the second-factor try and the burn are one critical section under a distributed lock.
 var handle = await distributedLock.TryAcquireAsync(
-    $"lock:{cacheKey}", RedeemLockTimeToLive, RedeemLockWait, cancellationToken);  // 10 s lease, 5 s wait
+    $"lock:{cacheKey}", RedeemLockTimeToLive, RedeemLockWait, cancellationToken);  // 30 s lease, 5 s wait
 if (handle is null) { return InvalidCode(); }                 // contended redeem => 400, never a second success
-await using (handle) { return await RedeemExchangeCodeAsync(cacheKey, cancellationToken); }
+await using (handle) { return await RedeemExchangeCodeAsync(cacheKey, request.TwoFactorCode, cancellationToken); }
 
-// OAuthControllerBase.RedeemExchangeCodeAsync: the shared store, not a local copy, so a code
-// burned on another replica is a miss here.
+// RedeemExchangeCodeAsync: the shared store, not a local copy, so a code burned on another replica
+// is a miss here.
 var response = await cacheService.GetFromSharedStoreAsync<AuthenticationResponse>(cacheKey, cancellationToken);
-if (string.IsNullOrEmpty(response.AccessToken)) { return InvalidCode(); }  // missing/replayed/expired => 400
+if (string.IsNullOrEmpty(response.AccessToken))
+{
+    // A sign-in waiting for its second factor, or nothing at all (missing/replayed/expired => 400).
+    return await RedeemWaitingSignInAsync(cacheKey, twoFactorCode, cancellationToken);
+}
 await cacheService.RemoveAsync(cacheKey, cancellationToken);              // single-use
 return Ok(response);
 ```
@@ -176,9 +181,13 @@ burned on one replica is a miss on every other. That alone leaves a race: two re
 before either removes would both hand out the token pair. So the base's only constructor, a
 four-parameter primary constructor, takes a non-nullable `IDistributedLock` (`AddCaching` always
 registers one, Redis-backed when a multiplexer is present), every redeem runs the read and the burn
-inside one lock on `lock:{cacheKey}` (a ten-second lease, a five-second wait), and a redeem that cannot
-take the lock is answered as an invalid code. The code is burned on first read, so a leaked or replayed
-code buys nothing. A blank, missing, replayed, expired, or contended code returns HTTP 400, and so do a
+inside one lock on `lock:{cacheKey}` (a thirty-second lease, a five-second wait), and a redeem that cannot
+take the lock is answered as an invalid code. A completed sign-in's code is burned on first read, so a
+replayed code buys nothing. When the account has a second factor, the exchange answers
+`Authentication.TwoFactorRequired` and the code waits up to five minutes and five wrong codes for the
+factor, checked under the same lockout and failure count as a password sign-in; the right factor burns
+it, and the leaked code alone yields no tokens. A blank, missing, replayed, expired, or contended code
+returns HTTP 400, and so do a
 malformed code verifier and a missing or wrong verifier for a flow whose challenge carried a
 `code_challenge` (a verifier sent for a flow that had none is refused the same way); a refused
 verifier leaves the code redeemable by its owner until it expires. The exchange is rate limited per
@@ -246,9 +255,9 @@ and password because that provider's sign-in is not available for the account (t
 no resource of its own for this code, so a browser shows the generic refusal: try again or use
 another sign-in method). The assertion proves only the provider's side of the
 address, so only an account nobody can already sign into with a password is claimable by an email
-match; everyone else proves possession first. Once all three pass, `User.LinkExternalProvider`
-attaches the provider to the existing account and marks its email confirmed, since the link only ever
-follows a verified assertion.
+match; everyone else proves possession first. All three guards live in `User.LinkExternalProvider`; once they
+pass, it attaches the provider to the existing account and marks its email confirmed, since the link
+only ever follows a verified assertion.
 
 When no account owns the email at all, the flow *creates* one through `User.CreateExternal`, an
 `Attendee` with empty password hash and salt. The assertion does not gate the create (GitHub's OAuth
@@ -274,9 +283,10 @@ spot when this sign-in's provider asserted the account's own address as verified
 Organizer, ContentEditor or speaker-linked account is refused with `Authentication.EmailNotConfirmed`,
 and an attendee signs in unconfirmed. A brand-new account cannot be locked and is an attendee, so it
 skips both. Whichever of the three paths runs, the exchange finishes through the
-shared `IssueTokensAsync` workflow, which opens a refresh *session* for the device (hashed at rest, a
-per-user cap, a rotation chain) rather than stamping a plaintext refresh token on the aggregate, and
-hands back the same `AuthenticationResponse` shape a password login returns. A brand-new external user
+shared `IssueTokensAsync` workflow, which settles an enrolled second factor first, then opens a refresh
+*session* for the device (hashed at rest, a per-user cap, a rotation chain) rather than stamping a
+plaintext refresh token on the aggregate, and hands back the same `AuthenticationResponse` shape a
+password login returns. A brand-new external user
 also publishes a post-commit `UserRegistered` integration event, and the one field that differs from
 the local registration path decides what happens next: the external event carries the provider's
 `emailVerified` assertion, while local registration hard-codes it to `false`, so the downstream
@@ -286,7 +296,7 @@ hand. An invitation sign-in link also counts as proof: its redemption raises `Us
 
 The split of responsibility is the point. The handshake, the cookie, and the code exchange are generic
 and live in the framework's `OAuthControllerBase`. The `User` factory, the default role, the claim
-set, and the link guards are app-specific and live in the subclass. The interface member
+set, and the link guards are app-specific and live in the app's service subclass and its `User`. The interface member
 `ExternalLoginAsync` has no default body, and `AuthenticationServiceBase` declares it abstract, so
 every app answers it explicitly (an app with no external sign-in implements it as a refusal) and a
 signature change is a compile error in every app, never a silent bypass.
@@ -301,8 +311,8 @@ The pattern buys real safety, and ADR-036 is candid about what it costs.
   controller, or configure a `ClientId` without the matching UI flags, and you get a broken or
   invisible button. Auditing the whole inventory is on the adopter.
 - **The link guards are ADC-level, not framework-provided.** Linking on a bare email match would let
-  an unverified address attach to an existing account, so ADC runs all three refusals in its own
-  override: already linked elsewhere, not provider-verified, and still holding a local password.
+  an unverified address attach to an existing account, so ADC runs all three refusals on its own `User`
+  aggregate: already linked elsewhere, not provider-verified, and still holding a local password.
   The framework maps Google's `email_verified` (or legacy `verified_email`) and Apple's
   `email_verified` onto one claim that counts as a verified assertion, and a generic OIDC provider's
   counts only when the operator marks it `TrustEmail` and the token asserts it; GitHub's OAuth flow
@@ -311,7 +321,7 @@ The pattern buys real safety, and ADR-036 is candid about what it costs.
   assertion is still not enough on its own: an account that signs in with a password is refused too,
   and the refusal sends that person back to the password they already hold (the API message says so
   outright; the login page shows its generic "use another sign-in method" text). Those guards live in
-  ADC's override, not the framework: the framework hands every app the same `emailVerified` assertion
+  ADC's code, not the framework: the framework hands every app the same `emailVerified` assertion
   but applies no rule to it, and a non-adopting app supplies its own refusal for the abstract member,
   so the check is ADC's own edge, not a framework guarantee.
 - **Not exactly-once account creation across the redirect.** The exchange commits the `User` before
@@ -394,7 +404,14 @@ revoke-on-reuse forced re-login.
 
 *Tags: .NET, C Sharp, OAuth, Security, Software Architecture*
 
-*Notes: re-verified 2026-12-11 against MMCA.Common v1.344.0 (`MMCA.Common/FACTS.md:14`; ADC, Store and
+*Notes: 2026-12-24: checked against `main` (v1.354.0). The code sample is condensed from the current
+`OAuthControllerBase.cs` (`CompleteAsync` `:198-241`, `StashUnderSingleUseCodeAsync` `:251-264`,
+`SignInAsync` `:267-278`, `ExchangeAsync` `:338-371`, `RedeemExchangeCodeAsync` `:373-389`,
+`RedeemWaitingSignInAsync` `:391-401`); redeem lock 30 s / 5 s (`:89-90`); second-factor wait of 5 minutes
+and 5 wrong codes (`WaitingExternalSignIns.cs:32`, `:38`); identity record (`ExternalIdentity.cs:16-55`);
+proof key helpers (`OAuthProofKey.cs:72-91`); the factor is checked under the password lockout
+(`AuthenticationServiceBase.SignInGates.cs:114-138`); the three link guards sit on ADC's `User`
+(`User.ExternalLogin.cs:25-72`). Older anchors below are from the earlier passes. Re-verified 2026-12-11 against MMCA.Common v1.344.0 (`MMCA.Common/FACTS.md:14`; ADC, Store and
 Helpdesk all pin 1.344.0; FACTS records 30 published packages; the body states no package count). Prior
 passes: 2026-11-25 at v1.319.0, 2026-10-29, 2026-10-22 at v1.250.0, 2026-10-08 at v1.233.0, 2026-10-02 at
 v1.221.0; their change history is superseded by the anchors below.

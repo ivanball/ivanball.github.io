@@ -224,8 +224,9 @@ genuinely idempotent inbox consumer (dedup by `MessageId` via `IInboxStore`):
   `ScopedIntegrationEventHandlerBase`, which opens a DI scope of its own per delivery and, before the
   subclass runs, stages that handler's inbox row in that scope. A subclass that saves on the scope
   commits the row in the same transaction as its own writes, as long as those writes go to the same
-  physical database as the inbox; a handler writing elsewhere is back to two transactions, and the
-  loop's record after it returns covers it. The row rides the scope's first successful save, so when a
+  physical database as the inbox; a handler that also writes elsewhere has one transaction per database,
+  and the one holding the inbox row commits last, so a crash in between redelivers the message. A subclass
+  that never saves is recorded by the loop after it returns. The row rides the scope's first successful save, so when a
   subclass saves and then throws, the base revokes its row before the rethrow and the redelivery runs
   that handler again.
 - The posture is resolved from the transport. `MessageBusSettings.EnableInbox` is a nullable bool left
@@ -238,7 +239,8 @@ genuinely idempotent inbox consumer (dedup by `MessageId` via `IInboxStore`):
 The retry half is wired too: the framework's own receive pipeline, shared by every broker transport, runs
 the consumer again after a failure, each attempt in a fresh DI scope with an exponentially growing delay,
 up to `MessageBusSettings.RetryLimit` retries (default 5), then asks the transport for a second-level
-redelivery and dead-letters the message only once those are spent too. The consumer rethrows on handler
+redelivery and dead-letters a failing message only once those are spent too (one it does not recognize,
+cannot read or cannot trust, or one older than the inbox keeps its rows, is dead-lettered at once). The consumer rethrows on handler
 failure so that pipeline sees it. So the honest framing is: the HTTP write path is idempotent-by-attribute (the
 scorecard credits the filter under §9 and §10, where the §10 row, scored Implementation 8, lists the
 filter taking a distributed lock with the stripe as fallback among its evidence, while §29 covers the Polly
@@ -246,7 +248,9 @@ handlers and the outbox's graceful degradation), and the broker consumer path de
 `MessageId` by default on any broker transport. That dedup is at-least-once-with-dedup, not
 exactly-once: a crash after a handler's own commit and before its row is recorded redelivers the message
 to that handler (only a base-class handler saving on the inbox's database closes that window, because its
-row commits with its writes), so handlers must stay safe to repeat with the inbox on. The remaining discipline is treating the explicit opt-out as a decision with a
+row commits with its writes, and one that saves more than once must do it inside
+`ExecuteInTransactionAsync`, since the first save commits the row and a crash between two saves would lose
+the later one), so handlers must stay safe to repeat with the inbox on. The remaining discipline is treating the explicit opt-out as a decision with a
 cost, and writing every handler to be safe to repeat.
 
 ## Trade-offs, honestly
@@ -337,7 +341,7 @@ what the filter does when the cache or
 lock itself is down, how this ties to the outbox's at-least-once delivery, and the consumer-side inbox
 that handles the same duplicate problem on the broker, on by default for any broker transport.
 
-**Next in the series:** the self-invalidating cache that lives in the same pipeline, where a write
+**Next in the series:** the self-invalidating query cache a host can opt in to, where a write
 evicts the reads it staled instead of leaving them stale.
 
 *MMCA.Common is Apache-2.0 licensed and open source. Star the repo, read the API-hosting chapter of the
@@ -346,7 +350,14 @@ onboarding guide, or `dotnet add package MMCA.Common.API` and try it.*
 
 *Tags: .NET, C Sharp, Web API, Distributed Systems, Resilience*
 
-*Notes: re-verified 2026-12-11 against MMCA.Common v1.344.0 (`MMCA.Common/FACTS.md:4,14`). **Corrected this
+*Notes: 2026-12-24: a handler writing to several databases has one transaction per database, inbox database last
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/ScopedContextSet.cs:55-61`,
+`.../Persistence/Inbox/EfInboxRecorder.cs:17-23`); several saves need `ExecuteInTransactionAsync`
+(`MMCA.Common/Source/Core/MMCA.Common.Application/DomainEvents/ScopedIntegrationEventHandlerBase.cs:55-58`); unknown,
+unreadable, origin-rejected and past-horizon messages are dead-lettered without a retry
+(`.../Messaging/Consumers/BrokerReceivePipeline.cs:117-145`, `:170-206`); the next-in-series line names the query cache as a
+host opt-in.
+Re-verified 2026-12-11 against MMCA.Common v1.344.0 (`MMCA.Common/FACTS.md:4,14`). **Corrected this
 pass (2026-12-11):** (A) The inbox bullets describe the per-handler key. The row is keyed on (`MessageId`,
 `Consumer`) with the unique `IX_InboxMessages_MessageId_Consumer`
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.FrameworkTables.cs:157-159`,

@@ -108,7 +108,7 @@ entry with a factory that throws a tagged miss: a hit never calls it, and the th
 not found, so a cached `0` or `false` still counts as a hit.
 `GetFromSharedStoreAsync` reads the shared store and never a process-local copy, for values whose change
 on one replica must be visible on every other replica at once: single-use records (an OAuth exchange
-code, a password-reset, email-confirmation or sign-in-link token, a passkey challenge, the last accepted
+code, an external sign-in waiting for its second factor, a password-reset, email-confirmation or sign-in-link token, a passkey challenge, the last accepted
 second-factor time step) and the three flags whose set or removal must be seen everywhere (the login
 lockout flag, the soft-deleted-user marker and the view-as ended marker). ADC's sign-in-link invitation
 sent marker reads through it too. The memory store answers it exactly as `GetAsync`, since it has no tier
@@ -345,7 +345,8 @@ out of that shape:
 
 The stampede stripe locks the same scoped key, so one tenant never waits on another tenant's lock. And the
 honest limit: this lives in the decorators, so code that resolves `ICacheService` directly gets no tenant
-prefix at all. Today's direct consumers (OAuth exchange state, idempotency records, password-reset,
+prefix at all. The direct consumers that hold per-subject records (OAuth exchange state, an
+external sign-in waiting for its second factor, idempotency records, password-reset,
 email-confirmation and sign-in-link tokens, passkey challenges, the last accepted second-factor time step,
 the lockout flag, the soft-deleted and view-as ended markers, ADC's sign-in-link invitation sent marker)
 are keyed by subject already (a user, a grant, an invitation, a hashed recipient address), and Store's
@@ -452,12 +453,12 @@ sharp enough to earn the section that follows.
 
 Tier 2 sits in front of the handler instead of inside the pipeline. `MMCA.Common.API` always calls
 `app.UseOutputCache()` but ships no policies: each host opts in. A read-heavy public service (ADC's
-Conference service, Store's Catalog) declares named short-TTL policies on its `[AllowAnonymous]` GET
+Conference service, Store's Catalog and Sales services) declares named short-TTL policies on its `[AllowAnonymous]` GET
 controllers, so an anonymous agenda or speaker read is served straight from the output cache and never
 reaches a query handler. Store's Catalog runs three such policies, `CategoriesCache` and
 `ProductImagesCache` at 5 minutes and `ProductsCache` at 60 seconds, because a product payload carries
 each variant's effective price, which moves on the clock when a discount window opens or closes with no
-mutation to evict on; ADC's Conference service runs eleven output-cache policies, nine at 5 minutes and
+mutation to evict on. Store's Sales runs one, for best sellers, at 5 minutes. ADC's Conference service runs eleven output-cache policies, nine at 5 minutes and
 two (`NowNextCache` and `BookmarkCountsCache`) at 60 seconds where the payload turns over faster, all over
 a deny-by-default `NoCache` base policy the composed service host adds, so only an endpoint that names a
 policy is cached. This is also the lever ADR-019 leans on: the global rate limiter partitions by
@@ -473,7 +474,7 @@ authenticated identity. The framework UI attaches a Bearer token to *every* outg
 including reads of these `[AllowAnonymous]`, user-independent endpoints. So the default caches the traffic
 that does not matter (anonymous) and skips the traffic that does (logged-in): on a conference day, when
 every attendee is signed in, 100% of the agenda, session, and speaker reads bypass the cache and hit a
-Basic-tier SQL database. Anonymous load evidence cannot see that gap: ADC's read-load k6 script and the
+small SQL database (Standard S2 in conference mode, Basic otherwise). Anonymous load evidence cannot see that gap: ADC's read-load k6 script and the
 startup warmup requests are anonymous, exactly the slice the default policy still caches. The signed-in
 case is what ADC's conference-day attendee script measures: each virtual user signs in once and sends a
 Bearer token on its schedule and bookmark reads, the traffic shape that decides whether the edge tier
@@ -548,12 +549,13 @@ ADC is the first worked case. Bookmark counts are owned by Engagement and served
 bookmark handler subscribes to the *domain* event the aggregate raises on create, reactivate and delete
 alike (the delete path runs on the framework's generic `DeleteEntityCommand` and has no handler of its
 own to hook), and only raises a coalescing signal. A hosted `BookmarkCacheEvictionProcessor` drains
-that signal, publishes the eviction carrying the tag `conference:sessions` inside
+that signal, publishes the eviction carrying the tag `conference:bookmark-counts` inside
 `BestEffort.ExecuteAsync`, then waits a ten-second pacing window before reading again. Conference
 registers both halves: the handler in its service collection and the consumer inside its broker
 configuration. An isolated star lands in about a broker round trip; a burst of stars at a session
 changeover collapses into one trailing broadcast per window per replica, because one eviction per star
-would keep that whole tag permanently cold under conference-day load. The 60-second TTL on `BookmarkCountsCache` is the backstop for
+would keep the counts permanently cold under conference-day load. Only the counts entry carries that tag, so
+a star leaves the cached session, speaker and event reads warm. The 60-second TTL on `BookmarkCountsCache` is the backstop for
 a dropped or delayed message, not the mechanism that clears the entry.
 
 Store runs the same path from the other kind of caller. Catalog's `CustomerErasedHandler` consumes
@@ -632,8 +634,8 @@ shape to copy when the mutation that stales a cached read arrives as a message.
   per-user endpoint must never move onto it, and the bypass by role or by permission covers role- and
   permission-shaped variance only, never per-user variance. The store behind it is the other thing to get
   right: `AddOutputCache` defaults to per-replica memory, so under scale-out a tag eviction reaches only
-  the replica that handled the mutation. Both deployed adopters opt in with `UseRedisOutputCaching = true`
-  on the composed service host, which then calls the framework's `builder.AddRedisOutputCaching()`; that
+  the replica that handled the mutation. Three deployed services (ADC Conference, Store Catalog and
+  Store Sales) opt in with `UseRedisOutputCaching = true` on the composed service host, which then calls the framework's `builder.AddRedisOutputCaching()`; that
   registers a Redis-backed output-cache store when the Redis connection string is set and no-ops
   otherwise, and ADR-040 makes the shared store the expected posture
   wherever a service runs more than one replica; the in-memory store is the single-replica case.
@@ -657,8 +659,9 @@ shape to copy when the mutation that stales a cached read arrives as a message.
   allocation-ceiling or ratio regression, so it is a real latency-regression gate, not just a runs-clean
   smoke. It is a required merge gate too: its context is in the branch's required status checks, so a
   regression it catches blocks the merge. One caveat still keeps it from covering this design: the harness
-  lives outside the `.slnx`, and its three suites benchmark the specification compiled-cache and
-  composition, the query filter/sort/shape pipeline, and `JwtTokenInfo`, not these cache decorators. The caching design is sound, but
+  lives outside the `.slnx`, and its four suites benchmark the specification compiled-cache and
+  composition, the query filter/sort/shape pipeline, `JwtTokenInfo` and the default command pipeline (which
+  has no opt-in caching), not these cache decorators. The caching design is sound, but
   its effect on the cache path is still not measured.
 
 None of these are reasons to scatter invalidation back into handlers. They are the reasons to design your
@@ -711,7 +714,8 @@ guide, or `dotnet add package MMCA.Common.API` and try it.*
 
 *Tags: .NET, C Sharp, Caching, Software Architecture, Performance*
 
-*Notes: re-verified 2026-12-11 against MMCA.Common v1.344.0 (`MMCA.Common/FACTS.md:14`; ADC, Store and
+*Notes: 2026-12-24: bookmark eviction tag is `conference:bookmark-counts` (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Caching/ConferenceCacheTags.cs:47-52`); three services opt into Redis output caching (`MMCA.Store.Sales.Service/Program.cs:77,83-85`, `MMCA.Store.Catalog.Service/Program.cs:54`, `MMCA.ADC.Conference.Service/Program.cs:135`); a waiting external sign-in is a direct cache consumer read from the shared store (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authentication/WaitingExternalSignIns.cs:29,79`); four benchmark suites (`MMCA.Common/Tests/Performance/MMCA.Common.Benchmarks/CommandPipelineBenchmarks.cs:27`); databases run S2 in conference mode, Basic otherwise (`MMCA.ADC/infra/main.bicep:1586-1591`).
+re-verified 2026-12-11 against MMCA.Common v1.344.0 (`MMCA.Common/FACTS.md:14`; ADC, Store and
 Helpdesk pin 1.344.0), 30 published packages.
 **Structural pass 2026-12-11** (run wf_8bed0277-173, verdict Needs-structural-change). Paths under
 `MMCA.Common/Source/Core/` unless rooted otherwise. (a) Caching decorators are a host opt-in:

@@ -259,8 +259,7 @@
           the framework&#39;s (<code>UserEmailLookup</code>, over the app&#39;s <code>IEmailIdentifiedUser.Email</code>). The ADC and Store
           Identity modules are thin sealed subclasses that supply the app-specific hooks (the claim set in
           <code>CreateAccessToken</code>, the user factory, extra login gates, the post-registration side effect) and
-          re-label it &quot;dual-fetch pattern&quot; in their class doc comments (<code>AuthenticationService.cs:23</code> in ADC,
-          <code>:21</code> in Store). It is shared framework login code, not a
+          re-label it &quot;dual-fetch pattern&quot; in the class doc comments of their <code>AuthenticationService</code>. It is shared framework login code, not a
           per-app copy, but it is not part of ADR-004&#39;s cross-service validation design.</p>
           <h2 id="jwt-algorithm-pinning-the-attack-you-would-otherwise-ship">JWT algorithm pinning: the attack you would otherwise ship</h2>
           <p>Switching to asymmetric keys opens a specific, classic attack, and the framework closes it explicitly.</p>
@@ -405,7 +404,7 @@
           overlay cookie, the culture switcher offering the pseudo-locale, and the MiniProfiler results
           routes) read a nullable environment and treat null as not Development. One mapping carries a
           configuration escape: the OpenAPI document maps only in Development or when
-          <code>OpenApi:ExposeOutsideDevelopment</code> is true (default false, <code>OpenApiEndpointExtensions.cs:71-72</code>), so
+          <code>OpenApi:ExposeOutsideDevelopment</code> is true (default false, <code>OpenApiEndpointExtensions.cs</code>), so
           Staging and Production answer 404 unless a host opts in, and that opt-in is a bare boolean that
           logs no startup warning (it exposes API description, not data). And the inventory is manual:
           nothing fails a build when a new environment-conditional branch skips the rule.</p>
@@ -496,6 +495,10 @@
           </ul>
           <p><em>Tags: .NET, C Sharp, Software Architecture, Microservices, Authentication</em></p>
           
+        <aside class="callout article-next" aria-label="Next steps">
+          <p><strong>Try it:</strong> <code>dotnet new install MMCA.Templates</code>, then <code>dotnet new mmca-app -n Contoso.Support</code> creates a complete app. The framework is <a href="https://github.com/ivanball/MMCA.Common" target="_blank" rel="noopener">open source on GitHub</a>.</p>
+          <p class="mb-0"><strong>Bring it to your team:</strong> assessments, workshops and advisory run through <a href="https://cleavestack.com/start/" target="_blank" rel="noopener">Cleavestack</a>.</p>
+        </aside>
         <nav class="article-pager" aria-label="Series navigation">
           <a class="article-pager-link article-pager-link--prev" href="event-schema-versioning.html" rel="prev"><span class="article-pager-dir">← Previous</span><span class="article-pager-title">15 · Event-schema versioning</span></a>
           <a class="article-pager-link article-pager-link--next" href="password-hashing.html" rel="next"><span class="article-pager-dir">Next →</span><span class="article-pager-title">17 · Password hashing done right</span></a>

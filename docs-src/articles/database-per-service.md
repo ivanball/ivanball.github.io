@@ -209,9 +209,9 @@ scope that merely resolved nothing is refused on any insert, update, or delete o
 an insert with no tenant to supply is refused in both. Reads through the repository are narrowed the same way: its `ignoreQueryFilters: true`
 drops the named `SoftDelete` filter only, through one shared array used at all eight call sites, so a
 soft-delete-inclusive repository read still carries the tenant filter. Outside the repository, EF's own
-parameterless `IgnoreQueryFilters()` on a raw `Table` surface would drop the tenant filter along with
+parameterless `IgnoreQueryFilters()` on the raw `TableNoTracking` query would drop the tenant filter along with
 soft-delete, and a build gate holds that line: the `NoParameterlessIgnoreQueryFilters` architecture
-rule, run through `SoftDeleteEnforcementTestsBase` by both Common's and Helpdesk's architecture tests,
+rule, run through `SoftDeleteEnforcementTestsBase` by the architecture tests of all four repos,
 fails any call that does not name the filter it drops, outside an allow-list the subclass declares
 (empty by default). The framework source has no such call site; the feature-flag override store, for
 one, drops `SoftDelete` by name.
@@ -280,7 +280,9 @@ ADR-006 lists the bill in plain terms, and it is a real bill.
   the ambiguous outcome and the other two lists are empty. This is the central trade: you give up
   atomicity across sources to get autonomy.
 - **Eventual consistency across sources.** Once data is split, consistency between services flows
-  through the outbox and broker, not a shared transaction. Reads can observe a window where one
+  through the outbox and broker, not a shared transaction. The outbox is on by default only with a broker, so
+  a host that splits its databases while still dispatching in process sets `MessageBus:EnableOutbox` to get
+  that durability. Reads can observe a window where one
   service is ahead of another. That is correct for the architecture, but it is a behavior your
   product logic has to expect.
 - **Referential integrity across services is the application's responsibility.** The compensating
@@ -338,7 +340,11 @@ design, or install it and watch the single-database case behave like a plain mon
 
 *Tags: .NET, C Sharp, Software Architecture, Data Engineering, EF Core*
 
-*Notes: 2026-12-11 evidence refresh (re-verified 2026-12-11 against MMCA.Common v1.344.0; findings
+*Notes: 2026-12-24: the raw repository query is `TableNoTracking` (`IRepository.cs:281`), all four repos subclass
+`SoftDeleteEnforcementTestsBase` (`MMCA.ADC.Architecture.Tests/Domain/SoftDeleteEnforcementTests.cs:10`,
+`MMCA.Store.Architecture.Tests/Domain/SoftDeleteEnforcementTests.cs:12`), and the outbox default is stated
+(`Messaging/MessageBusSettings.cs:187`). Earlier:
+2026-12-11 evidence refresh (re-verified 2026-12-11 against MMCA.Common v1.344.0; findings
 `Docs/Planning/Sessions/update-medium-2026-12-11/findings/10.md`, run wf_8bed0277-173, verdict
 Needs-edit). Paths under `Infrastructure/` mean `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/`,
 and `Bases/` means `MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/`. Fixed this run:

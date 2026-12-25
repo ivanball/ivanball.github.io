@@ -226,7 +226,7 @@
           broker. A monolith on <code>InProcess</code> dispatches synchronously by default and gets the same durable
           record, and at-least-once delivery across a crash, by setting <code>MessageBus:EnableOutbox=true</code>.</p>
           <h3 id="3-grpc-contracts-for-synchronous-calls-adr-007">3. gRPC contracts for synchronous calls (ADR-007)</h3>
-          <p>The third leak is the synchronous call between modules: &quot;how many bookmarks does this session have?&quot;
+          <p>The third leak is the synchronous call between modules: &quot;how many bookmarks do these sessions have?&quot;
           needs an answer, not a fire-and-forget event. In the monolith that is a direct interface call. Across
           a process boundary it is gRPC, exposed through <code>MMCA.Common.Grpc</code>.</p>
           <p>The convention is what makes extraction a registration change. It is a repo-level build block that
@@ -269,13 +269,15 @@
           <h2 id="what-the-boundary-looks-like-in-code">What the boundary looks like in code</h2>
           <p>The whole thesis fits in one DI swap. The same handler depends on the same interface; only the
           registration line differs between the two topologies.</p>
-          <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-comment">// Application code depends on the interface. It never sees the transport.</span>
-<span class="hljs-function"><span class="hljs-keyword">public</span> <span class="hljs-keyword">sealed</span> <span class="hljs-keyword">class</span> <span class="hljs-title">GetSessionBookmarkCountHandler</span>(<span class="hljs-params">
+          <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-comment">// Application code depends on the interface. It never sees the transport. (Condensed from MMCA.ADC.)</span>
+<span class="hljs-function"><span class="hljs-keyword">public</span> <span class="hljs-keyword">sealed</span> <span class="hljs-keyword">class</span> <span class="hljs-title">GetSessionBookmarkCountsHandler</span>(<span class="hljs-params">
     IUnitOfWork unitOfWork,
-    IBookmarkCountService bookmarkCountService</span>) : IQueryHandler&lt;GetSessionBookmarkCountQuery, Result&lt;<span class="hljs-built_in">int</span>&gt;&gt;</span>
+    IBookmarkCountService bookmarkCountService</span>)
+    : IQueryHandler&lt;GetSessionBookmarkCountsQuery, Result&lt;IReadOnlyDictionary&lt;SessionIdentifierType, <span class="hljs-built_in">int</span>&gt;&gt;&gt;</span>
 {
-    <span class="hljs-comment">// ... var count = await bookmarkCountService.GetBookmarkCountForSessionAsync(query.SessionId, cancellationToken);</span>
-    <span class="hljs-comment">//     return Result.Success(count);   // the interface returns a plain Task&lt;int&gt;; the handler returns Result&lt;int&gt;</span>
+    <span class="hljs-comment">// ... keep only the requested sessions this speaker is assigned to, then count them in one call:</span>
+    <span class="hljs-comment">//     var counts = await bookmarkCountService.GetBookmarkCountsForSessionsAsync(authorizedSessionIds, cancellationToken);</span>
+    <span class="hljs-comment">//     return Result.Success(counts);   // the interface returns a plain dictionary; the handler wraps it in a Result</span>
 }
 
 <span class="hljs-comment">// MONOLITH host: the real in-process implementation is registered (peer module enabled).</span>
@@ -284,7 +286,7 @@
 <span class="hljs-comment">// EXTRACTED host: it names only the Conference assembly, so no Engagement registration exists here,</span>
 <span class="hljs-comment">// and the .Contracts DI helper adds the gRPC adapter (Replace, so it would also win over an in-process registration):</span>
 services.Replace(ServiceDescriptor.Scoped&lt;IBookmarkCountService, BookmarkCountServiceGrpcAdapter&gt;());
-<span class="hljs-comment">//   -&gt; same interface, now a gRPC call. GetSessionBookmarkCountHandler does not change.</span></code></pre>
+<span class="hljs-comment">//   -&gt; same interface, now a gRPC call. GetSessionBookmarkCountsHandler does not change.</span></code></pre>
           <p>The transport choice is one line at the composition edge. Everything above it is untouched.</p>
           <h2 id="trade-offs-honestly">Trade-offs, honestly</h2>
           <p>Reversibility is not free, and the ADRs are candid about the bill.</p>
@@ -340,6 +342,10 @@ services.Replace(ServiceDescriptor.Scoped&lt;IBookmarkCountService, BookmarkCoun
           </ul>
           <p><em>Tags: .NET, C Sharp, Software Architecture, Microservices, Modular Monolith</em></p>
           
+        <aside class="callout article-next" aria-label="Next steps">
+          <p><strong>Try it:</strong> <code>dotnet new install MMCA.Templates</code>, then <code>dotnet new mmca-app -n Contoso.Support</code> creates a complete app. The framework is <a href="https://github.com/ivanball/MMCA.Common" target="_blank" rel="noopener">open source on GitHub</a>.</p>
+          <p class="mb-0"><strong>Bring it to your team:</strong> assessments, workshops and advisory run through <a href="https://cleavestack.com/start/" target="_blank" rel="noopener">Cleavestack</a>.</p>
+        </aside>
         <nav class="article-pager" aria-label="Series navigation">
           <a class="article-pager-link article-pager-link--prev" href="open-sourced-enterprise-dotnet-34-categories.html" rel="prev"><span class="article-pager-dir">← Previous</span><span class="article-pager-title">01 · Open-sourced and graded against 34 categories</span></a>
           <a class="article-pager-link article-pager-link--next" href="34-category-architecture-rubric.html" rel="next"><span class="article-pager-dir">Next →</span><span class="article-pager-title">03 · The 34-category architecture rubric</span></a>

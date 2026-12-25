@@ -334,10 +334,12 @@ builder.Services.AddBrokerMessaging(builder.Configuration);
           <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-comment">// AppHost Program.cs</span>
 <span class="hljs-keyword">var</span> broker = builder.AddRabbitMQ(<span class="hljs-string">&quot;broker&quot;</span>);
 
-<span class="hljs-keyword">var</span> engagementService = builder.AddProject&lt;Projects.MMCA_App_Engagement_Service&gt;(<span class="hljs-string">&quot;engagement&quot;</span>)
+<span class="hljs-keyword">var</span> engagementService = builder.AddDotnetProject(
+        <span class="hljs-string">&quot;engagement&quot;</span>, <span class="hljs-string">&quot;../MMCA.App.Engagement.Service/MMCA.App.Engagement.Service.csproj&quot;</span>)
     .WithBroker(broker);      <span class="hljs-comment">// .WithReference(broker).WaitFor(broker) + MessageBus__Provider=RabbitMq</span>
 
-<span class="hljs-keyword">var</span> conferenceService = builder.AddProject&lt;Projects.MMCA_App_Conference_Service&gt;(<span class="hljs-string">&quot;conference&quot;</span>)
+<span class="hljs-keyword">var</span> conferenceService = builder.AddDotnetProject(
+        <span class="hljs-string">&quot;conference&quot;</span>, <span class="hljs-string">&quot;../MMCA.App.Conference.Service/MMCA.App.Conference.Service.csproj&quot;</span>)
     .WithBroker(broker);
 
 <span class="hljs-comment">// gRPC edge: Conference calls Engagement. WithReference injects services__engagement__http__0</span>
@@ -357,7 +359,7 @@ engagementService.WithReference(conferenceService).WaitFor(conferenceService);</
           security headers, static files, the route table, and the edge concerns in step 8, among others. You add the service&#39;s routes to the
           gateway&#39;s table and reference it for discovery, and in the local AppHost you wire JWKS discovery so
           the new service resolves keys through that same gateway:</p>
-          <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-keyword">var</span> gateway = builder.AddProject&lt;Projects.MMCA_App_Gateway&gt;(<span class="hljs-string">&quot;gateway&quot;</span>)
+          <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-keyword">var</span> gateway = builder.AddDotnetProject(<span class="hljs-string">&quot;gateway&quot;</span>, <span class="hljs-string">&quot;../MMCA.App.Gateway/MMCA.App.Gateway.csproj&quot;</span>)
     .WithMmcaGateway(<span class="hljs-number">6001</span>, engagementService, conferenceService);
 <span class="hljs-comment">// a reference to and a wait on each service, external endpoints, an /alive startup probe,</span>
 <span class="hljs-comment">// and the https endpoint pinned to port 6001</span>
@@ -408,10 +410,12 @@ app.MapReverseProxy();</code></pre>
           with no application container.</li>
           <li><strong>An edge limiter that counts anonymous callers.</strong> <code>AddGatewayRateLimiting</code> installs a per-client-IP
           fixed window (120 requests per 60 seconds by default) chained with a process-wide concurrency cap
-          (200 in flight), both rejecting with 429. The anonymous posture is the deliberate inverse of the
-          service-tier limiter&#39;s: ADR-019 exempts anonymous traffic partly because public reads are served
-          from the output cache, and that cache lives <em>behind</em> the proxy, so a flood is paid for in full at the
-          edge before anything can be served cheaply. The two limiters answer different failures: the window
+          (200 in flight), both rejecting with 429. The service tier also meters
+          anonymous callers (300 a minute per client address by default), and a service behind a gateway sets
+          <code>RateLimiting:AnonymousPermitLimit</code> to 0, as ADC&#39;s and Store&#39;s do, because the edge has already counted
+          the same traffic and a client address that does not survive the internal hop would make every visitor look
+          like one client. The edge is the place to count: the output cache that makes public reads cheap lives
+          <em>behind</em> the proxy, so a flood is paid for in full at the edge before anything can be served cheaply. The two limiters answer different failures: the window
           answers one noisy source, the concurrency cap answers total in-flight work no matter how many sources
           produced it. Three kinds of request take the no-limiter partition on both limiters. <code>/health</code>,
           <code>/alive</code> and <code>/.well-known</code> are always bypassed, because throttling them takes out the probes and
@@ -578,6 +582,10 @@ app.MapReverseProxy();</code></pre>
           </ul>
           <p><em>Tags: .NET, C Sharp, Microservices, gRPC, Software Architecture</em></p>
           
+        <aside class="callout article-next" aria-label="Next steps">
+          <p><strong>Try it:</strong> <code>dotnet new install MMCA.Templates</code>, then <code>dotnet new mmca-app -n Contoso.Support</code> creates a complete app. The framework is <a href="https://github.com/ivanball/MMCA.Common" target="_blank" rel="noopener">open source on GitHub</a>.</p>
+          <p class="mb-0"><strong>Bring it to your team:</strong> assessments, workshops and advisory run through <a href="https://cleavestack.com/start/" target="_blank" rel="noopener">Cleavestack</a>.</p>
+        </aside>
         <nav class="article-pager" aria-label="Series navigation">
           <a class="article-pager-link article-pager-link--prev" href="aspire-one-command.html" rel="prev"><span class="article-pager-dir">← Previous</span><span class="article-pager-title">31 · Aspire: one command</span></a>
           <a class="article-pager-link article-pager-link--next" href="resilience-recovery-objectives.html" rel="next"><span class="article-pager-dir">Next →</span><span class="article-pager-title">33 · Resilience and recovery objectives</span></a>

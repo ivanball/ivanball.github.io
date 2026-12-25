@@ -227,8 +227,8 @@
           </ul>
           <p>The key design idea: the rule <em>bodies</em> ship in the package once. You do not copy them. You supply a tiny
           map of your assemblies and subclass the bases, and you inherit roughly the same suite that runs across
-          MMCA.Common, MMCA.Store, MMCA.ADC and MMCA.Helpdesk (218 test methods across 87 abstract <code>*TestsBase</code>
-          classes; the framework&#39;s own build executes 1020 of them).</p>
+          MMCA.Common, MMCA.Store, MMCA.ADC and MMCA.Helpdesk (226 test methods across 90 abstract <code>*TestsBase</code>
+          classes; the framework&#39;s own build executes 1,140 of them).</p>
           <blockquote>
           <p><strong>If you scaffolded with <code>dotnet new mmca-app</code>, steps 1 through 4 are already done.</strong> The generated
           solution ships the architecture-test project, the <code>IArchitectureMap</code>, and the reference app&#39;s set of
@@ -243,7 +243,7 @@
           <pre class="doc-pre" tabindex="0" data-lang="PowerShell"><code class="language-powershell hljs">dotnet add package MMCA.Common.Testing.Architecture</code></pre>
           <p>The package brings its own rule engine (<code>ArchitectureTypes</code>, which reads your compiled assemblies
           through <code>System.Reflection.Metadata</code> and needs no third-party package), the <code>ArchitectureRules</code> rule
-          library, the diagnostic helpers, and the 87 abstract <code>*TestsBase</code> classes. You will not write rule
+          library, the diagnostic helpers, and the 90 abstract <code>*TestsBase</code> classes. You will not write rule
           logic; you will point the rules at your assemblies and subclass the bases.</p>
           <h2 id="step-2-implement-iarchitecturemap-one-anchor-type-per-layer">Step 2: implement <code>IArchitectureMap</code>, one anchor type per layer</h2>
           <p>This is the only real work, and it is small. <code>IArchitectureMap</code> is the single extension point every rule is
@@ -420,6 +420,10 @@ dotnet test <span class="hljs-literal">--project</span> Tests/Architecture/MyApp
           </ul>
           <p><em>Tags: .NET, C Sharp, Software Architecture, Testing, Clean Architecture</em></p>
           
+        <aside class="callout article-next" aria-label="Next steps">
+          <p><strong>Try it:</strong> <code>dotnet new install MMCA.Templates</code>, then <code>dotnet new mmca-app -n Contoso.Support</code> creates a complete app. The framework is <a href="https://github.com/ivanball/MMCA.Common" target="_blank" rel="noopener">open source on GitHub</a>.</p>
+          <p class="mb-0"><strong>Bring it to your team:</strong> assessments, workshops and advisory run through <a href="https://cleavestack.com/start/" target="_blank" rel="noopener">Cleavestack</a>.</p>
+        </aside>
         <nav class="article-pager" aria-label="Series navigation">
           <a class="article-pager-link article-pager-link--prev" href="build-your-first-module.html" rel="prev"><span class="article-pager-dir">← Previous</span><span class="article-pager-title">39 · Build your first module</span></a>
           <a class="article-pager-link article-pager-link--next" href="two-real-apps-case-study.html" rel="next"><span class="article-pager-dir">Next →</span><span class="article-pager-title">41 · Two real apps on one framework</span></a>

@@ -306,7 +306,7 @@
           querystring. This is <em>untrusted</em> and is handled completely separately. Each CLR type gets an
           <code>IFilterStrategy</code> (<code>StringFilterStrategy</code>, a generic <code>NumericFilterStrategy&lt;TNumber&gt;</code> shared by <code>int</code>,
           <code>long</code> and <code>decimal</code>, <code>DateTimeFilterStrategy</code>, and so on,
-          plus one built on first use for a strongly typed identifier column) that knows which operators it
+          plus ones built on first use for strongly typed identifier and enum columns) that knows which operators it
           supports, and a <code>QueryFilterService</code> registry dispatches by type. It runs in two phases:
           <code>ValidateFilters</code> checks every key and operator <em>before</em> the query (so a bad filter is a 400, not a SQL
           exception), and <code>ApplyFilters</code> builds the <code>.Where()</code> chain. Validation checks the response DTO&#39;s field
@@ -444,8 +444,8 @@
           that keeps the Application layer free of EF Core, the ISP-split read contract (<code>IEntityReader</code> and
           <code>IEntityQuerier</code> under <code>IReadRepository</code>) with a build gate that bans raw queryables from Application
           code.</p>
-          <p><strong>Next in the series:</strong> the CQRS decorator pipeline, where logging, caching, validation, and
-          transactions wrap every command and query without touching a handler.</p>
+          <p><strong>Next in the series:</strong> the CQRS decorator pipeline, where logging, validation, transactions, and (on a
+          host opt-in) caching wrap commands and queries without touching a handler.</p>
           <p><em>MMCA.Common is Apache-2.0 licensed and open source. Star the repo, read the querying chapter, or
           <code>dotnet add package MMCA.Common.API</code> and try it.</em></p>
           <ul>
@@ -454,6 +454,10 @@
           </ul>
           <p><em>Tags: .NET, C Sharp, Software Architecture, Programming, Entity Framework</em></p>
           
+        <aside class="callout article-next" aria-label="Next steps">
+          <p><strong>Try it:</strong> <code>dotnet new install MMCA.Templates</code>, then <code>dotnet new mmca-app -n Contoso.Support</code> creates a complete app. The framework is <a href="https://github.com/ivanball/MMCA.Common" target="_blank" rel="noopener">open source on GitHub</a>.</p>
+          <p class="mb-0"><strong>Bring it to your team:</strong> assessments, workshops and advisory run through <a href="https://cleavestack.com/start/" target="_blank" rel="noopener">Cleavestack</a>.</p>
+        </aside>
         <nav class="article-pager" aria-label="Series navigation">
           <a class="article-pager-link article-pager-link--prev" href="kill-anemic-domain-model.html" rel="prev"><span class="article-pager-dir">← Previous</span><span class="article-pager-title">05 · Kill the anemic domain model</span></a>
           <a class="article-pager-link article-pager-link--next" href="cqrs-decorator-pipeline.html" rel="next"><span class="article-pager-dir">Next →</span><span class="article-pager-title">07 · The CQRS decorator pipeline</span></a>

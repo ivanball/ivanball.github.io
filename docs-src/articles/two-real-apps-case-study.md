@@ -39,8 +39,8 @@ sessions, speakers, rooms, categories, and the questions attendees ask. It carri
 - **Notification** (a thin SignalR module hosting the real-time notification hub).
 
 It is deployed to Azure Container Apps, one container image per deployable (the four services, the
-Gateway, and the web UI), and a merge to `main` is the deploy: ten required checks (the build and test
-suites on both framework lines, integration, coverage, supply chain, the security scans, and the
+Gateway, and the web UI), and a merge to `main` is the deploy: eleven required checks (the build and test
+suites on both framework lines, integration, coverage, the coverage risk ratchet, supply chain, the security scans, and the
 cross-service broker round-trip among them) gate the pull request against the exact tree that merges, and the merge push runs the
 chromium end-to-end tier when the diff touches the UI, refuses to deploy when a scheduled tier such as
 the load run or the nightly cross-service run has no recent success, then builds the images and rolls the release out. That is a harder claim than "it builds": the framework is carrying a six-image
@@ -206,7 +206,7 @@ which only a deployed app can supply.
 That is not a weakness to hide; it is the reason the two apps exist. The framework supplies the base
 classes, the enforced layering, and the extraction points. The apps supply the proof that those things
 hold up against two different real domains and two different production deployments. The
-framework's two-axis evaluation scores it at roughly 97% maturity and 85% implementation (97.3% and 85.1%
+framework's two-axis evaluation scores it at roughly 97% maturity and 85% implementation (97.3% and 85.2%
 exactly), with implementation
 the weaker axis precisely because some of the most important "does this actually model a domain well"
 evidence lives downstream, in the consumers, where it should.
@@ -237,7 +237,8 @@ honest part), or `dotnet add package MMCA.Common.API` and build your own third a
 
 *Tags: .NET, Software Architecture, Microservices, DDD, Open Source*
 
-*Notes: re-verified 2026-12-11 against MMCA.Common v1.344.0 (`MMCA.Common/FACTS.md:14`, snapshot dated
+*Notes: 2026-12-24: eleven required checks on ADC, `coverage-risk` among them (`MMCA.ADC/CONTRIBUTING.md:86,110`);
+Implementation 85.2% (`common-ArchitectureScorecard.md:10`). Prior entry: re-verified 2026-12-11 against MMCA.Common v1.344.0 (`MMCA.Common/FACTS.md:14`, snapshot dated
 2026-12-11 at `:4`); prior passes 2026-11-25, 2026-10-29, 2026-10-22, 2026-10-08 and 2026-10-02.
 2026-12-11 entry, changed claims: both pipelines run without Caching, because the Caching decorators are
 conditional at `MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:178` and `:190`

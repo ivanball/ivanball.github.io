@@ -85,7 +85,7 @@ record, and at-least-once delivery across a crash, by setting `MessageBus:Enable
 
 ### 3. gRPC contracts for synchronous calls (ADR-007)
 
-The third leak is the synchronous call between modules: "how many bookmarks does this session have?"
+The third leak is the synchronous call between modules: "how many bookmarks do these sessions have?"
 needs an answer, not a fire-and-forget event. In the monolith that is a direct interface call. Across
 a process boundary it is gRPC, exposed through `MMCA.Common.Grpc`.
 
@@ -137,13 +137,15 @@ The whole thesis fits in one DI swap. The same handler depends on the same inter
 registration line differs between the two topologies.
 
 ```csharp
-// Application code depends on the interface. It never sees the transport.
-public sealed class GetSessionBookmarkCountHandler(
+// Application code depends on the interface. It never sees the transport. (Condensed from MMCA.ADC.)
+public sealed class GetSessionBookmarkCountsHandler(
     IUnitOfWork unitOfWork,
-    IBookmarkCountService bookmarkCountService) : IQueryHandler<GetSessionBookmarkCountQuery, Result<int>>
+    IBookmarkCountService bookmarkCountService)
+    : IQueryHandler<GetSessionBookmarkCountsQuery, Result<IReadOnlyDictionary<SessionIdentifierType, int>>>
 {
-    // ... var count = await bookmarkCountService.GetBookmarkCountForSessionAsync(query.SessionId, cancellationToken);
-    //     return Result.Success(count);   // the interface returns a plain Task<int>; the handler returns Result<int>
+    // ... keep only the requested sessions this speaker is assigned to, then count them in one call:
+    //     var counts = await bookmarkCountService.GetBookmarkCountsForSessionsAsync(authorizedSessionIds, cancellationToken);
+    //     return Result.Success(counts);   // the interface returns a plain dictionary; the handler wraps it in a Result
 }
 
 // MONOLITH host: the real in-process implementation is registered (peer module enabled).
@@ -152,7 +154,7 @@ public sealed class GetSessionBookmarkCountHandler(
 // EXTRACTED host: it names only the Conference assembly, so no Engagement registration exists here,
 // and the .Contracts DI helper adds the gRPC adapter (Replace, so it would also win over an in-process registration):
 services.Replace(ServiceDescriptor.Scoped<IBookmarkCountService, BookmarkCountServiceGrpcAdapter>());
-//   -> same interface, now a gRPC call. GetSessionBookmarkCountHandler does not change.
+//   -> same interface, now a gRPC call. GetSessionBookmarkCountsHandler does not change.
 ```
 
 The transport choice is one line at the composition edge. Everything above it is untouched.
@@ -217,7 +219,12 @@ install it and try the split for yourself.*
 
 *Tags: .NET, C Sharp, Software Architecture, Microservices, Modular Monolith*
 
-*Notes: re-verified 2026-12-11 against MMCA.Common v1.344.0 (`MMCA.Common/FACTS.md:14`). Anchors marked
+*Notes: 2026-12-24: the code sample is the batched handler
+(`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Speakers/UseCases/GetSessionBookmarkCounts/GetSessionBookmarkCountsHandler.cs:21-24`)
+over `GetBookmarkCountsForSessionsAsync`
+(`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Shared/UserSessionBookmarks/IBookmarkCountService.cs:27`);
+the `Replace` line is `MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Contracts/DependencyInjection.cs:46`. Prior entry:
+re-verified 2026-12-11 against MMCA.Common v1.344.0 (`MMCA.Common/FACTS.md:14`). Anchors marked
 "audit-confirmed" were confirmed by an audit and not re-opened by this apply step; anchors marked "carried"
 were read in the 2026-11-25 run and not re-opened in this one; every other anchor was read in this run.
 Messaging: application code publishes through `IEventBus` and `IMessageBus` is only the transport the outbox

@@ -3,8 +3,8 @@
 > Series: MMCA.Common · Article #57 (index / hub) · Pillar P6 · Rubric: all ·
 > Status: grounded in the 57 slug-named article files in this folder (each article's own H1 and
 > `Article #N` header) and `Website/assets/data/articles.js` (one row per article, `n` 1 to 57).
-> No em dashes. Every entry links to the article's site page, the canonical copy; articles 1 to 49 and
-> this index also have a Medium copy, while articles 50 to 56 are published on the site only.
+> No em dashes. Every entry links to the article's site page, the canonical copy; every
+> article also has a Medium copy, linked from its site page.
 
 **Subtitle:** A single map of the whole series. Start at the top if MMCA.Common is new to you, or jump
 straight to the pattern you came for.
