@@ -6,21 +6,21 @@
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0e151f" media="(prefers-color-scheme: dark)">
   <title>MMCA.Common + MMCA.ADC, Onboarding Guide · MMCA · Ivan Ball-llovera</title>
-  <meta name="description" content="A teaching guide for an experienced .NET engineer who is new to this codebase. It walks every first-party type, explaining not just what each type is…">
+  <meta name="description" content="A teaching guide for an experienced .NET engineer who is new to this codebase. It walks every first-party type (individual test classes are rolled up…">
   <link rel="canonical" href="https://ivanball.github.io/docs/onboarding/index.html">
   <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
   <link rel="alternate" type="application/rss+xml" title="Ivan Ball-llovera: deep dives on enterprise .NET" href="https://ivanball.github.io/feed.xml">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="Ivan Ball-llovera">
   <meta property="og:title" content="MMCA.Common + MMCA.ADC, Onboarding Guide">
-  <meta property="og:description" content="A teaching guide for an experienced .NET engineer who is new to this codebase. It walks every first-party type, explaining not just what each type is…">
+  <meta property="og:description" content="A teaching guide for an experienced .NET engineer who is new to this codebase. It walks every first-party type (individual test classes are rolled up…">
   <meta property="og:url" content="https://ivanball.github.io/docs/onboarding/index.html">
   <meta property="og:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <meta property="og:image:alt" content="Ivan Ball-llovera, Principal Software Architect">
   <meta property="og:locale" content="en_US">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="MMCA.Common + MMCA.ADC, Onboarding Guide">
-  <meta name="twitter:description" content="A teaching guide for an experienced .NET engineer who is new to this codebase. It walks every first-party type, explaining not just what each type is…">
+  <meta name="twitter:description" content="A teaching guide for an experienced .NET engineer who is new to this codebase. It walks every first-party type (individual test classes are rolled up…">
   <meta name="twitter:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Platform","item":"https://ivanball.github.io/platform.html"},{"@type":"ListItem","position":2,"name":"Reference","item":"https://ivanball.github.io/docs/index.html"},{"@type":"ListItem","position":3,"name":"Onboarding Guide","item":"https://ivanball.github.io/docs/onboarding/index.html"},{"@type":"ListItem","position":4,"name":"Overview","item":"https://ivanball.github.io/docs/onboarding/index.html"}]}</script>
   <script>(function(){try{var t=localStorage.getItem('mmca-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);if(localStorage.getItem('mmca-rail')==='hidden')document.documentElement.setAttribute('data-rail','hidden');if(localStorage.getItem('mmca-cites')==='shown')document.documentElement.setAttribute('data-cites','shown');}catch(e){}})();</script>
@@ -92,7 +92,6 @@
         <a href="../../docs/onboarding/index.html">Onboarding Guide</a>
         <span aria-hidden="true">/</span>
         <span class="current">Overview</span>
-        <button class="rail-toggle cite-toggle" type="button" data-cites-toggle aria-pressed="false">Citations</button>
         <button class="rail-toggle" type="button" data-rail-toggle aria-expanded="true" aria-controls="doc-rail">On this page</button>
       </nav>
       <div class="doc-layout doc-layout--toc">
@@ -150,15 +149,17 @@
           <p class="eyebrow doc-kicker">Onboarding guide</p>
           <h1 id="mmcacommon--mmcaadc-onboarding-guide">MMCA.Common + MMCA.ADC, Onboarding Guide</h1>
           <p>A teaching guide for an experienced .NET engineer who is <strong>new to this codebase</strong>. It walks every
-          first-party type, explaining not just <em>what</em> each type is but <em>how</em> it works and <em>why</em> it was built
-          that way, introducing each project-specific concept the first time it appears, and connecting the
-          code to a 34-category architecture-evaluation rubric as it goes.</p>
+          first-party type (individual test classes are rolled up by project), explaining not just <em>what</em> each
+          type is but <em>how</em> it works and <em>why</em> it was built that way, introducing each project-specific concept
+          the first time it appears, and connecting the code to a 34-category architecture-evaluation rubric as
+          it goes.</p>
           <blockquote>
-          <p><strong>Ground rule for this guide:</strong> every statement is traceable to source actually read, cited as
-          <code>path/File.cs:line</code>. Where the source can&#39;t settle a question, the text says so explicitly
+          <p><strong>Ground rule for this guide:</strong> every statement is traceable to source actually read. The text
+          points at code by file path and member name and carries no line numbers, because line numbers go
+          stale with every edit (the generated type inventory keeps them, and is rebuilt on each refresh). Where the source can&#39;t settle a question, the text says so explicitly
           (&quot;Not determinable from source: …&quot;) rather than guessing. The existing docs
-          (<code>Architecture/ArchitecturalAnalysis.md</code>, <code>ADRs/</code>, per-project <code>CLAUDE.md</code>) are used as a map and cross-check,
-          but <strong>source code is ground truth</strong>, where a doc and the code disagree, the code wins and the
+          (the <a href="https://ivanball.github.io/docs/adr/" target="_blank" rel="noopener">ADRs</a>, the published guides, per-project <code>AGENTS.md</code>)
+          are used as a map and cross-check, but <strong>source code is ground truth</strong>, where a doc and the code disagree, the code wins and the
           discrepancy is noted.</p>
           </blockquote>
           <blockquote>
@@ -174,16 +175,19 @@
           <p>The guide has <strong>two organizing axes that work together</strong>.</p>
           <ol>
           <li><p><strong>Primary axis, functional grouping.</strong> Every type lives in exactly <strong>one</strong> functional group: the
-          capability or cross-cutting concern it most exists to serve. The 28 group chapters
-          (<code>group-01-*.md</code> … <code>group-28-*.md</code>) are sequenced roughly topologically, foundational,
+          capability or cross-cutting concern it most exists to serve. The 29 group chapters
+          (<code>group-01-*.md</code> … <code>group-29-*.md</code>) are sequenced roughly topologically, foundational,
           widely-depended-on concerns first (Result → domain blocks → querying → events → CQRS → …), then the
-          ASP.NET/UI/Aspire edges, then the <code>MMCA.ADC</code> business modules that build on all of it, then the test
+          ASP.NET/UI/Aspire edges, then the <code>MMCA.ADC</code> business modules that build on all of it, then three
+          more <code>MMCA.Common</code> chapters (device capabilities, AI, cloud adapters), then the test
           infrastructure. The full assignment of every type to its group is
           <a href="00-group-taxonomy.html"><code>00-group-taxonomy.md</code></a>.</p>
           </li>
-          <li><p><strong>Secondary axis, dependency leveling within a group.</strong> Inside each chapter, the per-type sections
-          run in ascending <strong>Level</strong> (a longest-path topological layering over first-party dependencies), so
-          you meet a type only after the first-party types it depends on.</p>
+          <li><p><strong>Secondary axis, dependency leveling within a group.</strong> A chapter is built from topic runs
+          (one folder or feature at a time). Inside a run, the per-type sections go in ascending <strong>Level</strong> (a
+          longest-path topological layering over first-party dependencies), so you usually meet a type after
+          the first-party types it depends on. The Level starts low again where the next run begins, and a few
+          runs keep a sibling family together instead.</p>
           </li>
           </ol>
           <p><strong>First-party type</strong> = any type declared in <code>MMCA.Common</code> or <code>MMCA.ADC</code> source. The .NET BCL and
@@ -193,25 +197,28 @@
 Level(C) = 1 + max(Level(D)) over all first-party D that C depends on</code></pre>
           <p>When a type must reference a first-party type whose home group appears <strong>later</strong>, that forward
           reference is allowed (functional cohesion can outrank strict progressive disclosure) and is
-          cross-linked. Thirty-six dependency <strong>cycles</strong> exist (mutually-dependent types, e.g. an aggregate root and
-          its child entity with bidirectional EF navigations); each is kept whole within a single group and
-          called out where it occurs. They are listed in the
-          <a href="00-dependency-manifest.html#cycles">dependency manifest</a>. Three of them are
-          name-collision artifacts rather than real dependencies: the identically-named pairs
-          <code>SelfHttpWarmupTask</code><span class="cite"><span> (<code>MMCA.ADC.Engagement.Service/SelfHttpWarmupTask.cs:23</code> and
-          <code>MMCA.ADC.Identity.Service/SelfHttpWarmupTask.cs:23</code>)</span></span>, <code>Priority</code><span class="cite"><span>
-          (<code>MMCA.Common.Infrastructure.Tests/Persistence/Conversions/EnumerationValueConverterTests.cs:89</code> and
-          <code>MMCA.Common.Shared.Tests/ValueObjects/EnumerationTests.cs:122</code>)</span></span>, and <code>GateTestContext</code><span class="cite"><span>
-          (<code>MMCA.Common.Infrastructure.Tests/Persistence/AuditTrail/AuditTrailModelGateTests.cs:76</code> and
-          <code>MMCA.Common.Infrastructure.Tests/Scheduling/SchedulerModelGateTests.cs:71</code>)</span></span> are distinct types the
-          globally-unique-name fallback described below cannot tell apart, so each resolves to the other.</p>
+          cross-linked. The <a href="00-dependency-manifest.html#cycles">dependency manifest</a> lists 91 dependency
+          <strong>cycles</strong> (mutually-dependent types, e.g. an aggregate root and its child entity with bidirectional EF
+          navigations). The types of one cycle share a Level, and all but three cycles sit whole inside a single
+          group. The largest exception is the 24-type persistence cycle around <code>ApplicationDbContext</code>: 22 of its
+          types are in chapter 7, while <code>InProcessDispatch</code> and <code>OutboxFinalizer</code> are in chapter 4. The other two
+          are the <code>Speaker</code> and <code>Session</code> cycles of chapter 17, which each pick up a same-named test type from
+          chapter 29.</p>
+          <p>Sixteen of the 91 are name-collision artifacts rather than real dependencies: each is a pair of
+          identically-named types that the globally-unique-name fallback described below cannot tell apart, so
+          each resolves to the other. Examples are <code>SelfHttpWarmupTask</code>
+          (<code>MMCA.ADC.Engagement.Service/SelfHttpWarmupTask.cs</code> and <code>MMCA.ADC.Identity.Service/SelfHttpWarmupTask.cs</code>),
+          <code>Priority</code> (<code>MMCA.Common.Infrastructure.Tests/Persistence/Conversions/EnumerationValueConverterTests.cs</code>
+          and <code>MMCA.Common.Shared.Tests/ValueObjects/EnumerationTests.cs</code>), and <code>GateTestContext</code>
+          (<code>MMCA.Common.Infrastructure.Tests/Persistence/AuditTrail/AuditTrailModelGateTests.cs</code> and
+          <code>MMCA.Common.Infrastructure.Tests/Scheduling/SchedulerModelGateTests.cs</code>).</p>
           <h3 id="how-the-inventory--leveling-were-computed">How the inventory &amp; leveling were computed</h3>
           <p>The type inventory and dependency graph are produced <strong>mechanically</strong> by a small Roslyn syntactic
-          parser (<code>Tools/invtool/</code>), so the type list, namespaces, and <code>file:line</code> are exact and reproducible. Edges
-          are resolved by <strong>namespace-aware name matching</strong>; ~96% bind by namespace visibility, the rest by a
-          globally-unique-name fallback (943 edges), and 119 references are dropped as ambiguous. The functional grouping is
+          parser (<code>Tools/invtool/</code>), so the type list, namespaces, and <code>file</code> are exact and reproducible. Edges
+          are resolved by <strong>namespace-aware name matching</strong>; ~95% bind by namespace visibility, the rest by a
+          globally-unique-name fallback (1,704 edges), and 329 references are dropped as ambiguous. The functional grouping is
           then applied mechanically (<code>Tools/invtool/classify.ps1</code> → <code>00-group-taxonomy.md</code>), so every one of the
-          <strong>8,885</strong> distinct type nodes maps to exactly one group with no silent drops. See the
+          <strong>9,406</strong> distinct type nodes maps to exactly one group with no silent drops. See the
           <a href="00-dependency-manifest.html#edge-resolution--accuracy">manifest&#39;s accuracy note</a> for residual caveats.</p>
           <hr>
           <h2 id="chapters">Chapters</h2>
@@ -229,15 +236,19 @@ Level(C) = 1 + max(Level(D)) over all first-party D that C depends on</code></pr
           </tr>
           <tr>
           <td><a href="00-inventory.html"><code>00-inventory.md</code></a></td>
-          <td>Phase 0, every in-scope type (8,885 distinct), mechanically extracted, with <code>file:line</code></td>
+          <td>Phase 0, every in-scope type (9,406 distinct), mechanically extracted, with <code>file</code></td>
           </tr>
           <tr>
           <td><a href="00-dependency-manifest.html"><code>00-dependency-manifest.md</code></a></td>
-          <td>Phase 1a, per-type first-party deps + computed Level; the 54 cycles</td>
+          <td>Phase 1a, per-type first-party deps + computed Level; the 91 cycles</td>
           </tr>
           <tr>
           <td><a href="00-group-taxonomy.html"><code>00-group-taxonomy.md</code></a></td>
           <td>Phase 1b, the ordered groups + every type&#39;s group assignment (the primary axis)</td>
+          </tr>
+          <tr>
+          <td><a href="CONCEPT-MAPS.html"><code>CONCEPT-MAPS.md</code></a></td>
+          <td>Mermaid diagrams of the relationships between the concepts, patterns and groups</td>
           </tr>
           </tbody></table></div>
           <h3 id="group-chapters-primary-axis">Group chapters (primary axis)</h3>
@@ -254,7 +265,7 @@ Level(C) = 1 + max(Level(D)) over all first-party D that C depends on</code></pr
           <td>1</td>
           <td><a href="group-01-result-error-handling.html">Result &amp; Error Handling</a></td>
           <td>19</td>
-          <td>The <code>Result</code>/<code>Error</code> railway returned instead of throwing, incl. its own JSON round-trip converter, plus the <code>Shared.Serialization</code> CSV reader and writer (<code>CsvWriter</code> moved here from <code>MMCA.Common.API</code> in v1.327.0)</td>
+          <td>The <code>Result</code>/<code>Error</code> railway returned instead of throwing, incl. its own JSON round-trip converter, the offset and keyset collection envelopes, plus the <code>Shared.Serialization</code> CSV reader and writer</td>
           </tr>
           <tr>
           <td>2</td>
@@ -266,19 +277,19 @@ Level(C) = 1 + max(Level(D)) over all first-party D that C depends on</code></pr
           <td>3</td>
           <td><a href="group-03-querying-specifications.html">Querying: Specifications, Filtering &amp; the Entity Query Service</a></td>
           <td>46</td>
-          <td>Specification pattern (incl. cross-source), dynamic filter/sort/page (incl. IN-list value parsing), the generic query pipeline</td>
+          <td>Specification pattern (incl. cross-source), dynamic filter/sort/page (incl. IN-list value parsing), field selection, change-feed reads, the generic query pipeline</td>
           </tr>
           <tr>
           <td>4</td>
           <td><a href="group-04-events-outbox.html">Domain &amp; Integration Events + Outbox Dual-Dispatch</a></td>
           <td>100</td>
-          <td>Event contracts, dispatcher, transactional outbox/inbox (incl. the async <code>OutboxFinalizer</code>), message buses, <code>OutboxSettings</code>, outbound webhooks (subscriptions + signed delivery, <a href="https://ivanball.github.io/docs/adr/142-outbound-webhooks-and-delivery-lane.html" target="_blank" rel="noopener">ADR-142</a>) and the process-manager primitive (<a href="https://ivanball.github.io/docs/adr/143-process-manager-primitive.html" target="_blank" rel="noopener">ADR-143</a>), all over the framework&#39;s own broker transports (<a href="https://ivanball.github.io/docs/adr/118-message-transport-library-policy.html" target="_blank" rel="noopener">ADR-118</a>)</td>
+          <td>Event contracts, dispatcher, transactional outbox/inbox (incl. the set-based <code>OutboxFinalizer</code>), message buses, <code>OutboxSettings</code>, outbound webhooks (subscriptions + signed delivery, <a href="https://ivanball.github.io/docs/adr/142-outbound-webhooks-and-delivery-lane.html" target="_blank" rel="noopener">ADR-142</a>) and the process-manager primitive (<a href="https://ivanball.github.io/docs/adr/143-process-manager-primitive.html" target="_blank" rel="noopener">ADR-143</a>). The framework&#39;s own broker transports that carry integration events (<a href="https://ivanball.github.io/docs/adr/118-message-transport-library-policy.html" target="_blank" rel="noopener">ADR-118</a>) are in chapters 14 and 28</td>
           </tr>
           <tr>
           <td>5</td>
           <td><a href="group-05-cqrs-pipeline.html">CQRS: Commands, Queries &amp; the Decorator Pipeline</a></td>
-          <td>75</td>
-          <td>Handler abstraction + the logging/transaction/caching/feature-gate/idempotency decorators (incl. the cache-stampede lock)</td>
+          <td>84</td>
+          <td>Handler abstraction + the view-as/feature-gate/authorization/logging/caching/validation/timeout/transaction decorators (incl. the cache-stampede lock), the optional profiling pair, and the generic create/update/delete/restore handlers</td>
           </tr>
           <tr>
           <td>6</td>
@@ -289,140 +300,140 @@ Level(C) = 1 + max(Level(D)) over all first-party D that C depends on</code></pr
           <tr>
           <td>7</td>
           <td><a href="group-07-persistence-ef-core.html">Persistence &amp; EF Core</a></td>
-          <td>207</td>
-          <td><code>SQLServerDbContext</code> over abstract <code>ApplicationDbContext</code>, interceptors (incl. the per-context deferred-dispatch queue), repositories, engine-aware entity config, data-source routing, the per-engine <code>IDataSourceEngine</code> strategy behind the <code>DataSourceEngines</code> registry (<a href="https://ivanball.github.io/docs/adr/130-per-engine-data-source-strategy.html" target="_blank" rel="noopener">ADR-130</a>), conventions (incl. the soft-delete unique-index convention), the <code>IModelContributor</code> optional-table contributors (<a href="https://ivanball.github.io/docs/adr/148-model-contributors-for-optional-framework-tables.html" target="_blank" rel="noopener">ADR-148</a>), factories, and the persistence/audit-trail/connection-string/data-source/tenancy settings classes (regrouped here from the module-system chapter on 2026-09-05)</td>
+          <td>214</td>
+          <td>The abstract <code>ApplicationDbContext</code> with one sealed context per engine (SQL Server, PostgreSQL, SQLite, Cosmos), save interceptors (incl. the per-context work deferred until commit), repositories, engine-aware entity config, data-source routing, the per-engine <code>IDataSourceEngine</code> strategy behind the <code>DataSourceEngines</code> registry (<a href="https://ivanball.github.io/docs/adr/130-per-engine-data-source-strategy.html" target="_blank" rel="noopener">ADR-130</a>), conventions (incl. the soft-delete unique-index convention), the <code>IModelContributor</code> optional-table contributors (<a href="https://ivanball.github.io/docs/adr/148-model-contributors-for-optional-framework-tables.html" target="_blank" rel="noopener">ADR-148</a>), the internal-command job queue, factories, and the persistence/audit-trail/connection-string/data-source/tenancy settings classes</td>
           </tr>
           <tr>
           <td>8</td>
           <td><a href="group-08-auth.html">Authentication &amp; Authorization</a></td>
-          <td>286</td>
-          <td>JWT/JWKS dual-fetch, the shared <code>AuthenticationServiceBase&lt;TUser&gt;</code> login workflow (<code>IAuthUser</code>) with refresh-session issue, rotation and reuse detection in <code>AuthSessionIssuer</code>, current-user/claims, versioned password hashing with rehash on sign-in (<a href="https://ivanball.github.io/docs/adr/133-versioned-password-hash-work-factor.html" target="_blank" rel="noopener">ADR-133</a>) + the shared <code>PasswordComplexity</code> rules, cookie sessions + the <code>ISessionCookieStore</code> family behind the same-origin proxy, role policies + the permission-based authorization mechanism (registry, <code>[HasPermission]</code>), the <code>RoleValue</code> base, the external-auth-broker contract (<a href="https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html" target="_blank" rel="noopener">ADR-042</a>/043), the JWT/JWKS settings (<code>JwtSettings</code>, <code>JwksSettings</code>, <code>JwtSigningAlgorithm</code>), passkeys as an opt-in sign-in (<a href="https://ivanball.github.io/docs/adr/139-passkeys-webauthn-opt-in-sign-in.html" target="_blank" rel="noopener">ADR-139</a>) read-only view-as support grants (<a href="https://ivanball.github.io/docs/adr/137-read-only-view-as-support-access.html" target="_blank" rel="noopener">ADR-137</a>), and the shared JWT algorithm list + key-material loader behind the key-strength floor (<a href="https://ivanball.github.io/docs/adr/149-crypto-agility-for-token-signing.html" target="_blank" rel="noopener">ADR-149</a>)</td>
+          <td>289</td>
+          <td>JWT issue and JWKS-based validation, the shared <code>AuthenticationServiceBase&lt;TUser&gt;</code> login workflow (<code>IAuthUser</code>) with refresh-session issue, rotation and reuse detection in <code>AuthSessionIssuer</code>, current-user/claims, versioned password hashing with rehash on sign-in (<a href="https://ivanball.github.io/docs/adr/133-versioned-password-hash-work-factor.html" target="_blank" rel="noopener">ADR-133</a>) + the shared <code>PasswordComplexity</code> rules, cookie sessions + the <code>ISessionCookieStore</code> family, role policies + the permission-based authorization mechanism (registry, <code>[HasPermission]</code>), the <code>RoleValue</code> base, the JWT/JWKS settings (<code>JwtSettings</code>, <code>JwksSettings</code>, <code>JwtSigningAlgorithm</code>), two-factor sign-in, emailed sign-in links, machine clients, passkeys as an opt-in sign-in (<a href="https://ivanball.github.io/docs/adr/139-passkeys-webauthn-opt-in-sign-in.html" target="_blank" rel="noopener">ADR-139</a>), read-only view-as support grants (<a href="https://ivanball.github.io/docs/adr/137-read-only-view-as-support-access.html" target="_blank" rel="noopener">ADR-137</a>), and the shared JWT algorithm list + key-material loader behind the key-strength floor (<a href="https://ivanball.github.io/docs/adr/149-crypto-agility-for-token-signing.html" target="_blank" rel="noopener">ADR-149</a>). Some <code>MMCA.Common.Shared</code> helpers are homed here too: strongly-typed ids, the <code>.ics</code> calendar builder, HTTP header and ETag helpers</td>
           </tr>
           <tr>
           <td>9</td>
           <td><a href="group-09-caching.html">Caching</a></td>
           <td>16</td>
-          <td>The cache abstraction (incl. the shared-store read that skips the local tier for single-use auth records) + its invalidation-aware decorator integration, <code>CacheSettings</code>, plus the in-memory and Redis fixed-window counter stores behind <code>ICounterStore</code></td>
+          <td>The cache abstraction (incl. the shared-store read that skips the local tier for single-use auth records), its in-memory and hybrid implementations, <code>CacheSettings</code>, plus the in-memory and Redis fixed-window counter stores that implement <code>ICounterStore</code> (the contract is in chapter 5, with the caching decorators)</td>
           </tr>
           <tr>
           <td>10</td>
           <td><a href="group-10-notifications.html">Notifications (Push + In-App Inbox + Email)</a></td>
-          <td>63</td>
-          <td>Push (SignalR), in-app inbox, email, recipient providers, the <a href="https://ivanball.github.io/docs/adr/039-live-channel-push.html" target="_blank" rel="noopener">ADR-039</a> hub-channel live publisher, <a href="https://ivanball.github.io/docs/adr/044-native-push-delivery.html" target="_blank" rel="noopener">ADR-044</a> native OS-level push (shipped inert; the vendor senders live in chapter 28), ADC Notification module + its cross-service gRPC live-channel plumbing + extractable-host Kestrel config</td>
+          <td>64</td>
+          <td>Push (SignalR), in-app inbox, email, recipient providers, the <a href="https://ivanball.github.io/docs/adr/039-live-channel-push.html" target="_blank" rel="noopener">ADR-039</a> hub-channel live publisher, the device-registration side of <a href="https://ivanball.github.io/docs/adr/044-native-push-delivery.html" target="_blank" rel="noopener">ADR-044</a> native OS-level push (the vendor senders live in chapter 28), ADC Notification module + its cross-service gRPC live-channel and export plumbing</td>
           </tr>
           <tr>
           <td>11</td>
           <td><a href="group-11-navigation-populators.html">Navigation Metadata &amp; Populators</a></td>
-          <td>15</td>
+          <td>14</td>
           <td>EF-decoupled cross-container/cross-source eager loading (<a href="https://ivanball.github.io/docs/adr/002-navigation-populators.html" target="_blank" rel="noopener">ADR-002</a>)</td>
           </tr>
           <tr>
           <td>12</td>
           <td><a href="group-12-api-hosting-mapping.html">API Hosting, Middleware, Idempotency &amp; DTO/Contract Mapping</a></td>
-          <td>165</td>
-          <td>Controller bases (incl. OAuth + service-info + API versioning, <a href="https://ivanball.github.io/docs/adr/046-http-api-versioning.html" target="_blank" rel="noopener">ADR-046</a>), middleware (incl. soft-deleted-user revocation, <a href="https://ivanball.github.io/docs/adr/047-soft-deleted-user-session-revocation.html" target="_blank" rel="noopener">ADR-047</a>), startup, model binders, JSON converters, feature mgmt, idempotency, mapping, edge error localization (i18n), authenticated output caching (<a href="https://ivanball.github.io/docs/adr/040-authenticated-output-caching-for-public-reads.html" target="_blank" rel="noopener">ADR-040</a>), app-association/deep-link endpoints (<a href="https://ivanball.github.io/docs/adr/043-mobile-deep-links-and-native-oauth-callback.html" target="_blank" rel="noopener">ADR-043</a>), runtime feature-flag overrides, the per-module <code>MmcaServiceHost</code> builder the remaining-window rate limiter with its shared Redis counter script, and the start-up JWT/JWKS key-strength validators (<a href="https://ivanball.github.io/docs/adr/149-crypto-agility-for-token-signing.html" target="_blank" rel="noopener">ADR-149</a>)</td>
+          <td>173</td>
+          <td>Controller bases (incl. OAuth + service-info + API versioning, <a href="https://ivanball.github.io/docs/adr/046-http-api-versioning.html" target="_blank" rel="noopener">ADR-046</a>), middleware (incl. soft-deleted-user revocation, <a href="https://ivanball.github.io/docs/adr/047-soft-deleted-user-session-revocation.html" target="_blank" rel="noopener">ADR-047</a>), startup, model binding, JSON converter registration, feature mgmt, idempotency, mapping, edge error localization (i18n), authenticated output caching (<a href="https://ivanball.github.io/docs/adr/040-authenticated-output-caching-for-public-reads.html" target="_blank" rel="noopener">ADR-040</a>), app-association/deep-link endpoints (<a href="https://ivanball.github.io/docs/adr/043-mobile-deep-links-and-native-oauth-callback.html" target="_blank" rel="noopener">ADR-043</a>), runtime feature-flag overrides, the one-call <code>AddMmcaServiceHost</code> service-host composition, the in-process and Redis fixed-window rate limiters, and the start-up JWT/JWKS key-strength validators (<a href="https://ivanball.github.io/docs/adr/149-crypto-agility-for-token-signing.html" target="_blank" rel="noopener">ADR-149</a>)</td>
           </tr>
           <tr>
           <td>13</td>
           <td><a href="group-13-grpc-contracts.html">gRPC &amp; Inter-Service Contracts</a></td>
-          <td>20</td>
-          <td>Typed gRPC clients/servers, interceptors, the <code>GrpcWireFormat</code> UTC/decimal wire helpers, Result-over-the-wire (<a href="https://ivanball.github.io/docs/adr/007-grpc-extraction.html" target="_blank" rel="noopener">ADR-007</a>)</td>
+          <td>21</td>
+          <td>Typed gRPC clients/servers, interceptors, service-to-service tokens, the <code>GrpcWireFormat</code> UTC/decimal wire helpers, Result-over-the-wire (<a href="https://ivanball.github.io/docs/adr/007-grpc-extraction.html" target="_blank" rel="noopener">ADR-007</a>)</td>
           </tr>
           <tr>
           <td>14</td>
           <td><a href="group-14-module-system-composition.html">Module System, Composition &amp; Configuration</a></td>
-          <td>170</td>
-          <td><code>IModule</code> + Kahn-ordered loader, DI composition roots, data-source attributes, options-binding plumbing (the per-subsystem settings classes live with their subsystems since 2026-09-05), the <code>ApplicationNamespace</code> keyspace resolver (<a href="https://ivanball.github.io/docs/adr/135-application-namespace-keyspace-isolation.html" target="_blank" rel="noopener">ADR-135</a>), plus the host-level infrastructure services: the provider-neutral file storage (<a href="https://ivanball.github.io/docs/adr/045-managed-file-storage-and-avatars.html" target="_blank" rel="noopener">ADR-045</a>) and native-push (<a href="https://ivanball.github.io/docs/adr/044-native-push-delivery.html" target="_blank" rel="noopener">ADR-044</a>) registrations and their inert defaults (the vendor implementations live in chapter 28), <code>TenantContext</code>, the upcasting/fault integration-event consumers and <code>PeriodicBackgroundService</code>, and the framework&#39;s own assembly scanning and decoration (<code>ServiceCollectionDecoration</code>, which replaced Scrutor in v1.324.0)</td>
+          <td>174</td>
+          <td><code>IModule</code> + Kahn-ordered loader, DI composition roots, data-source attributes, module/broker/SMTP/scheduler/push settings (the persistence, auth, caching and outbox settings live with their subsystems), the <code>ApplicationNamespace</code> keyspace resolver (<a href="https://ivanball.github.io/docs/adr/135-application-namespace-keyspace-isolation.html" target="_blank" rel="noopener">ADR-135</a>), the shared user use-case handler bases, the broker transport abstraction with its RabbitMQ and PostgreSQL implementations, origin signing, the job scheduler, plus the host-level infrastructure services: the inert defaults for file storage (<a href="https://ivanball.github.io/docs/adr/045-managed-file-storage-and-avatars.html" target="_blank" rel="noopener">ADR-045</a>) and native push (<a href="https://ivanball.github.io/docs/adr/044-native-push-delivery.html" target="_blank" rel="noopener">ADR-044</a>) (the vendor implementations live in chapter 28), <code>TenantContext</code>, the upcasting integration-event consumer and <code>PeriodicBackgroundService</code>, and the framework&#39;s own assembly scanning and decoration (<code>ServiceCollectionDecoration</code>)</td>
           </tr>
           <tr>
           <td>15</td>
           <td><a href="group-15-common-ui-framework.html">Common UI Framework</a></td>
-          <td>331</td>
-          <td>Reusable MudBlazor building blocks: data-grid list page base, theme, common pages/services, the Blazor Server UI-host hardening kit (circuit limits + UI rate limiting), i18n culture bootstrap + day/dark <code>ThemeService</code>, user-preference readers/writers, pseudo-localization gate, OAuth UI settings + token storage (Web/WASM), hub-channel subscriptions (<a href="https://ivanball.github.io/docs/adr/039-live-channel-push.html" target="_blank" rel="noopener">ADR-039</a>), the shared <code>DetailPageBase</code>, the email-confirmation page + UI service and the client-config endpoint (extracted from ADC in v1.211.0), the same-origin API proxy + session handoff in MMCA.Common.UI.Web (<a href="https://ivanball.github.io/docs/adr/131-same-origin-api-proxy.html" target="_blank" rel="noopener">ADR-131</a>), the installable-web-app service worker (<a href="https://ivanball.github.io/docs/adr/136-installable-web-app-service-worker.html" target="_blank" rel="noopener">ADR-136</a>)</td>
+          <td>346</td>
+          <td>Reusable MudBlazor building blocks: data-grid list page base, theme, common pages/services, the Blazor Server UI-host hardening kit (circuit limits + UI rate limiting), i18n culture bootstrap + day/dark <code>ThemeService</code>, user-preference readers/writers, pseudo-localization, OAuth UI settings + token storage, hub-channel subscriptions (<a href="https://ivanball.github.io/docs/adr/039-live-channel-push.html" target="_blank" rel="noopener">ADR-039</a>), the shared <code>DetailPageBase</code> and <code>EditableDetailPageBase</code>, the administration, two-factor and email-confirmation screens, the offline write queue, the client-config endpoint, the same-origin API proxy + session handoff in MMCA.Common.UI.Web (<a href="https://ivanball.github.io/docs/adr/131-same-origin-api-proxy.html" target="_blank" rel="noopener">ADR-131</a>), the installable-web-app service worker (<a href="https://ivanball.github.io/docs/adr/136-installable-web-app-service-worker.html" target="_blank" rel="noopener">ADR-136</a>)</td>
           </tr>
           <tr>
           <td>16</td>
           <td><a href="group-16-aspire-orchestration.html">Aspire Orchestration &amp; Service Defaults</a></td>
           <td>92</td>
-          <td>AppHost wiring, ServiceDefaults, warmup, telemetry, security helpers, the shared <code>HttpResilienceDefaults</code> Polly source of truth, the shared <code>HealthCheckTags</code> liveness/readiness vocabulary, the shared MailDev ports</td>
+          <td>AppHost wiring, ServiceDefaults, warmup, telemetry, security headers, the edge kit and the YARP building blocks of <code>MMCA.Common.Gateway</code>, the shared <code>HttpResilienceDefaults</code> Polly source of truth, the shared <code>HealthCheckTags</code> liveness/readiness vocabulary, the shared MailDev ports</td>
           </tr>
           <tr>
           <td>17</td>
           <td><a href="group-17-conference-domain.html">ADC Conference, Domain Model &amp; Module Contracts</a></td>
-          <td>118</td>
-          <td>Event/Session/Speaker/Category/Question/Partner aggregates + domain events + invariants + Shared contracts (incl. <code>ConferencePermissions</code>, the current/next-event selector + live-validation contracts)</td>
+          <td>121</td>
+          <td>Event/Session/Speaker/Category/Question/Sponsor/Partner/Activity/SessionAsset/SessionAiScore aggregates + domain events + invariants + Shared contracts (incl. <code>ConferencePermissions</code>, the current-event selector + live-validation contracts)</td>
           </tr>
           <tr>
           <td>18</td>
           <td><a href="group-18-conference-application.html">ADC Conference, Application &amp; Use Cases</a></td>
           <td>360</td>
-          <td>Conference CQRS handlers, validators (incl. the per-field session validation-rule family), DTOs, specs, Sessionize import, decision-support analytics, batch bookmark-count query, event-filtering-by-role handlers, calendar (.ics) export slice (<a href="https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html" target="_blank" rel="noopener">ADR-042</a>)</td>
+          <td>Conference CQRS handlers, validators (incl. the per-field session validation-rule family), DTO mappers, specs, Sessionize import, decision-support analytics, the session bookmark-count query, the <code>GetPublic*Filter</code> visibility handlers, calendar (.ics) export slice (<a href="https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html" target="_blank" rel="noopener">ADR-042</a>)</td>
           </tr>
           <tr>
           <td>19</td>
           <td><a href="group-19-conference-infrastructure.html">ADC Conference, Infrastructure &amp; Persistence</a></td>
           <td>28</td>
-          <td>Conference DbContext registration, EF configs, seeding, infra services</td>
+          <td>EF configs (the module declares no <code>DbContext</code> of its own), seeding, the Sessionize client and the AI session scorer</td>
           </tr>
           <tr>
           <td>20</td>
           <td><a href="group-20-conference-api-grpc.html">ADC Conference, API, gRPC Contracts &amp; Service Host</a></td>
-          <td>72</td>
-          <td>REST controllers, <code>.Contracts</code> gRPC, the extractable service host (incl. its Kestrel config), the gRPC adapters (incl. cross-service live-validation), localized error resources</td>
+          <td>74</td>
+          <td>REST controllers, the read-only MCP tools, <code>.Contracts</code> gRPC, the extractable service host, the gRPC adapters (incl. cross-service live-validation), localized error resources</td>
           </tr>
           <tr>
           <td>21</td>
           <td><a href="group-21-conference-ui.html">ADC Conference, UI</a></td>
-          <td>171</td>
-          <td>Conference Blazor pages + UI services (incl. the Partner management pages), the single canonical ADC Home page (bound to the Conference DTOs through the UI services), the AI-scoring poll recovery tracker, calendar/QR export UI, OfflineBanner, PresenterLayout on Common theme providers</td>
+          <td>172</td>
+          <td>Conference Blazor pages + UI services (incl. the Partner management pages), the ADC landing page <code>ADCHome</code> (plugged into the Common Home page through <code>IHomePageContent</code>), the AI-scoring poll tracker, session materials, calendar/QR export UI</td>
           </tr>
           <tr>
           <td>22</td>
           <td><a href="group-22-engagement-module.html">ADC Engagement Module (Session Bookmarks)</a></td>
           <td>372</td>
-          <td>The attendee-activity slice of the Engagement bounded context, four capability families: the session-bookmark aggregate, the QR badge check-in surface (organizer scanning, manual fallback, attendee self-service, attendance rollup), the points economy (append-only ledger + opt-in public leaderboard), and the feedback UI; plus use cases, persistence, API/contracts/service, the durable live-channel publish queue (<a href="https://ivanball.github.io/docs/adr/039-live-channel-push.html" target="_blank" rel="noopener">ADR-039</a>), the cross-service user-engagement export slice (gRPC); the live-layer UI services (<code>SessionLiveUIService</code>, <code>LivePollUIService</code>, <code>SessionQuestionUIService</code>, <code>LiveEventService</code>, <code>SessionLookupService</code>) and the live-poll EF configurations sit here too (regrouped from the live-layer chapter on 2026-09-05)</td>
+          <td>The attendee-activity slice of the Engagement bounded context, five capability families: the session-bookmark aggregate, the QR badge check-in surface (organizer scanning, manual fallback, attendee self-service, attendance rollup), the points economy (append-only ledger + opt-in public leaderboard), the ticket roster (upload, invites, account linking, insights), and the attendee-facing pages (feedback, badge, points); plus use cases, persistence, API/contracts/service, the bounded in-process live-channel publish queue (<a href="https://ivanball.github.io/docs/adr/039-live-channel-push.html" target="_blank" rel="noopener">ADR-039</a>), the cross-service user-engagement export slice (gRPC); the live-layer UI services (<code>SessionLiveUIService</code>, <code>LivePollUIService</code>, <code>SessionQuestionUIService</code>, <code>LiveEventService</code>, <code>SessionLookupService</code>) and the live-poll EF configurations sit here too</td>
           </tr>
           <tr>
           <td>23</td>
           <td><a href="group-23-engagement-live-layer.html">ADC Engagement Live Layer (Real-Time Polls &amp; Session Q&amp;A)</a></td>
           <td>83</td>
-          <td>Event-wide live polls with voting + moderated per-session Q&amp;A with upvoting, over the <a href="https://ivanball.github.io/docs/adr/039-live-channel-push.html" target="_blank" rel="noopener">ADR-039</a> hub-channel transport and the cross-service gRPC live-channel adapter (HappeningNow / SessionLive / PresenterView)</td>
+          <td>Live polls (event-wide or scoped to one session) with voting + moderated per-session Q&amp;A with upvoting, over the <a href="https://ivanball.github.io/docs/adr/039-live-channel-push.html" target="_blank" rel="noopener">ADR-039</a> hub-channel transport (HappeningNow / SessionLive / PresenterView); the gRPC live-channel adapter is in chapter 10</td>
           </tr>
           <tr>
           <td>24</td>
           <td><a href="group-24-identity-module.html">ADC Identity Module (Users, Profiles, GDPR Export/Erasure)</a></td>
           <td>145</td>
-          <td>The Identity bounded context end-to-end (incl. <code>IdentityPermissions</code>, user culture/theme preferences, the <a href="https://ivanball.github.io/docs/adr/045-managed-file-storage-and-avatars.html" target="_blank" rel="noopener">ADR-045</a> user-avatar photo slice end to end, the external-login email verifier + extractable-host Kestrel config; <code>AuthenticationService</code> now extends Common&#39;s shared base)</td>
+          <td>The Identity bounded context end-to-end (incl. <code>IdentityPermissions</code>, user culture/theme preferences, the <a href="https://ivanball.github.io/docs/adr/045-managed-file-storage-and-avatars.html" target="_blank" rel="noopener">ADR-045</a> user-avatar photo slice end to end, sign-in links, user and role administration, data-subject export and erasure; <code>AuthenticationService</code> extends Common&#39;s shared base)</td>
           </tr>
           <tr>
           <td>25</td>
           <td><a href="group-25-adc-host-composition.html">ADC Application Host, UI Shell &amp; Cross-Module Composition</a></td>
-          <td>18</td>
-          <td>Blazor Web/WASM/WinUI shells, host pages/services, security (the circuit/rate-limit hardening kit now lives in the Common UI chapter), app composition, device-capability DI wiring, one-time preference migrator (the shared ADC Home page now lives in the Conference UI chapter)</td>
+          <td>17</td>
+          <td>The Blazor Web/WASM/MAUI heads and how they compose the modules. The typed sections are the MAUI head: bootstrap chain and per-OS entry points, app actions, the Android now-next widget, the OAuth callback activity. The circuit/rate-limit hardening kit is in chapter 15 and the ADC home page in chapter 21</td>
           </tr>
           <tr>
           <td>26</td>
           <td><a href="group-26-device-capability-layer.html">Device Capability Abstraction Layer (Native Contracts, MAUI, Browser &amp; Fallback Adapters)</a></td>
-          <td>128</td>
-          <td>Per-capability interface contracts (biometric, geolocation, speech, push registration, clipboard/share/haptics, external auth/links, connectivity/battery, deep links, sensitive-file save) + their MAUI-native, browser-JS-interop, and inert-fallback implementations, selected per host at DI composition time (<a href="https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html" target="_blank" rel="noopener">ADR-042</a>/043/044/045)</td>
+          <td>133</td>
+          <td>Per-capability interface contracts (biometric, geolocation, speech, barcode scanning, media pick, push registration, clipboard/share/haptics, external auth/links, passkeys, connectivity/battery, deep links, sensitive-file save) + their MAUI-native, browser-JS-interop, and inert-fallback implementations, selected per host at DI composition time (<a href="https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html" target="_blank" rel="noopener">ADR-042</a>/043/044/045)</td>
           </tr>
           <tr>
           <td>27</td>
           <td><a href="group-27-common-ai-integration.html">Common AI Integration</a></td>
-          <td>56</td>
-          <td>The optional, provider-agnostic <code>MMCA.Common.AI</code> package plus its Anthropic adapter: the provider settings + validator + factory contract, one composition entry point that builds the delegating-client pipeline, the bounding and usage-metering chat clients over <code>IChatClient</code>, token estimation as a static on the bounding client, the usage meter, the IChatGuardrail verdict contract + its GuardrailChatClient decorator, the shipped content-policy guardrail, the chat tool policy, request redaction, the golden-replay evaluation base, and the hashed, versioned prompt contract (<a href="https://ivanball.github.io/docs/adr/120-governed-chat-client-boundary.html" target="_blank" rel="noopener">ADR-120</a>); plus the opt-in <code>MMCA.Common.Mcp</code> server and its tool governance (<a href="https://ivanball.github.io/docs/adr/138-mcp-endpoint-over-module-queries.html" target="_blank" rel="noopener">ADR-138</a>)</td>
+          <td>57</td>
+          <td>The optional, provider-agnostic <code>MMCA.Common.AI</code> package plus its Anthropic and OpenAI adapters: the provider settings + validator + factory contract, one composition entry point that builds the delegating-client pipeline, the bounding, prompt-tagging and usage-metering chat clients over <code>IChatClient</code>, token estimation as a static on the bounding client, the usage meter, the <code>IChatGuardrail</code> verdict contract + its <code>GuardrailChatClient</code> decorator, the shipped content-policy and PII-redaction guardrails, the chat tool policy, request redaction, the golden-replay evaluation base in <code>MMCA.Common.AI.Testing</code>, and the hashed, versioned prompt contract (<a href="https://ivanball.github.io/docs/adr/120-governed-chat-client-boundary.html" target="_blank" rel="noopener">ADR-120</a>); plus the opt-in <code>MMCA.Common.Mcp</code> server and its tool governance (<a href="https://ivanball.github.io/docs/adr/138-mcp-endpoint-over-module-queries.html" target="_blank" rel="noopener">ADR-138</a>)</td>
           </tr>
           <tr>
           <td>28</td>
           <td><a href="group-28-common-cloud-provider-adapters.html">Common Cloud Provider Adapters (AWS, Azure, GCP)</a></td>
           <td>123</td>
-          <td>The opt-in vendor adapter packages <code>MMCA.Common.Azure</code>, <code>MMCA.Common.Aws</code> and <code>MMCA.Common.Gcp</code> behind the cloud-neutral core (<a href="https://ivanball.github.io/docs/adr/134-cloud-neutral-core-vendor-adapters.html" target="_blank" rel="noopener">ADR-134</a>): broker transports (Service Bus, SQS/SNS), native push (Notification Hubs, SNS, FCM), file storage (Blob, S3, GCS), secrets as configuration (Key Vault, Secrets Manager, Secret Manager), database IAM auth (RDS, Cloud SQL), the DataProtection key ring and telemetry exporters, one registration call per capability</td>
+          <td>The opt-in vendor adapter packages <code>MMCA.Common.Azure</code> (with <code>MMCA.Common.Azure.Startup</code>), <code>MMCA.Common.Aws</code> and <code>MMCA.Common.Gcp</code> behind the cloud-neutral core (<a href="https://ivanball.github.io/docs/adr/134-cloud-neutral-core-vendor-adapters.html" target="_blank" rel="noopener">ADR-134</a>): broker transports (Service Bus, SQS/SNS), native push (Notification Hubs, SNS, FCM), file storage (Blob, S3, GCS), secrets as configuration (Key Vault, Secrets Manager, Secret Manager), database identity auth (Entra ID for PostgreSQL, RDS, Cloud SQL), Entra ID auth for Redis, the DataProtection key ring and telemetry exporters, one registration call per capability</td>
           </tr>
           <tr>
           <td>29</td>
           <td><a href="group-29-testing-infrastructure.html">Testing &amp; Quality Infrastructure</a></td>
-          <td>5,550</td>
-          <td>All test projects + reusable Testing/Testing.E2E/Testing.UI/<strong>Testing.Architecture</strong> bases (incl. the handler + decorator-pipeline test bases, the shared production-host/graceful-shutdown bases, the observability-convention fitness base, and the Gallery auth stubs) + architecture-fitness tests + Gallery + the BenchmarkDotNet perf-smoke suite + the weekly <code>MMCA.Common.LoadTests</code> load tier, plus the shared <code>Tests/Shared</code> bases compiled into several test projects</td>
+          <td>6,013</td>
+          <td>The test projects (the ADC AppHost outage tier is in chapter 16) + reusable Testing/Testing.E2E/Testing.UI/<strong>Testing.Architecture</strong> bases (incl. the handler + decorator-pipeline test bases, the shared production-host/graceful-shutdown bases, the observability-convention fitness base, and the Gallery auth stubs) + architecture-fitness tests + Gallery + the BenchmarkDotNet perf-smoke suite + the weekly <code>MMCA.Common.LoadTests</code> load tier, plus the shared <code>Tests/Shared</code> bases compiled into several test projects</td>
           </tr>
           </tbody></table></div>
           <h3 id="devops--operations-chapters">DevOps &amp; operations chapters</h3>
@@ -435,7 +446,7 @@ Level(C) = 1 + max(Level(D)) over all first-party D that C depends on</code></pr
           </thead>
           <tbody><tr>
           <td><a href="devops-cicd.html"><code>devops-cicd.md</code></a></td>
-          <td>CI/CD workflows (the lockstep package release, count in <a href="https://github.com/ivanball/MMCA.Common/blob/main/FACTS.md" target="_blank" rel="noopener">FACTS.md</a>; the automated Claude review + MAUI audit workflows; ADC deploy/e2e/cost-guard/load-test/cutover)</td>
+          <td>CI/CD workflows (the lockstep package release, count in <a href="https://github.com/ivanball/MMCA.Common/blob/main/FACTS.md" target="_blank" rel="noopener">FACTS.md</a>; ADC deploy/e2e/cost-guard/load-test/secret-scan/nuget-audit; the MAUI audit; a cross-workflow summary)</td>
           </tr>
           <tr>
           <td><a href="devops-iac.html"><code>devops-iac.md</code></a></td>
@@ -447,7 +458,7 @@ Level(C) = 1 + max(Level(D)) over all first-party D that C depends on</code></pr
           </tr>
           <tr>
           <td><a href="devops-runbooks.html"><code>devops-runbooks.md</code></a></td>
-          <td>Operational scripts, SQL, and runbooks (disaster recovery, post-cutover downgrade)</td>
+          <td>Operational scripts and runbooks (Azure bootstrap, disaster recovery and its drill, alert triage, passwordless SQL, Play Store captures, mobile release) and the history of the database-per-service cutover</td>
           </tr>
           <tr>
           <td><a href="devops-testing.html"><code>devops-testing.md</code></a></td>
@@ -469,11 +480,12 @@ Level(C) = 1 + max(Level(D)) over all first-party D that C depends on</code></pr
           </tbody></table></div>
           <hr>
           <h2 id="legend-how-to-read-a-type-section">Legend, how to read a type section</h2>
-          <p>Every type gets one section using this template:</p>
+          <p>Every type gets one section using this template (test classes are the exception, rolled up by project in
+          <a href="group-29-testing-infrastructure.html">chapter 29</a>):</p>
           <blockquote>
           <h3 id="typename">{TypeName}</h3>
           <blockquote>
-          <p>{Assembly} · <code>{namespace}</code> · <code>{file:line}</code> · Level {n} · {kind}</p>
+          <p>{Assembly} · <code>{namespace}</code> · <code>{file}</code> · Level {n} · {kind}</p>
           </blockquote>
           <ul>
           <li><strong>What it is</strong>: one or two plain-language sentences.</li>
@@ -481,8 +493,8 @@ Level(C) = 1 + max(Level(D)) over all first-party D that C depends on</code></pr
           <li><strong>Concept introduced</strong>: taught from first principles the first time a pattern appears; otherwise
           cross-references where it was introduced. Relevant rubric categories are tagged inline as
           <code>[Rubric §N, Name]</code>.</li>
-          <li><strong>Walkthrough</strong>: members in teaching order (fields → constructor/factory → key methods), with
-          line numbers and the <em>mechanism</em>.</li>
+          <li><strong>Walkthrough</strong>: members in teaching order (fields → constructor/factory → key methods), named
+          by member, with the <em>mechanism</em>.</li>
           <li><strong>Why it&#39;s built this way</strong>: design rationale; cites the relevant ADR when one applies.</li>
           <li><strong>Where it&#39;s used</strong>: a forward pointer to consumers.</li>
           <li><strong>Caveats / not-in-source</strong>: anything uncertain, stated explicitly.</li>
@@ -494,21 +506,25 @@ Level(C) = 1 + max(Level(D)) over all first-party D that C depends on</code></pr
           (see <a href="00-group-taxonomy.html"><code>00-group-taxonomy.md</code></a>); within a chapter, links are same-page anchors.</li>
           <li><strong>Sibling families.</strong> Near-identical types (per-entity <code>Add*/Remove*/Update*</code> commands, <code>*DTOMapper</code>,
           <code>*Validator</code> families) may share one <code>### A, B, C</code> section that teaches the shared shape once, with a
-          per-member <code>File:Line</code> table so every type stays individually cited.</li>
+          per-member <code>File</code> table so every type stays individually listed.</li>
           <li><strong><code>[Rubric §N, Name]</code> tags.</strong> These connect the code to the 34-category rubric introduced in the
           <a href="00-primer.html#6-the-34-category-architecture-evaluation-lens">primer</a>. A tag <em>explains</em> the category
           and how this code embodies (or under-uses) it, it does <strong>not</strong> score it. Scoring lives in the
-          separate <code>ArchitectureEvaluation-*.md</code> reports.</li>
+          separate per-repo scorecards, published under
+          <a href="https://ivanball.github.io/docs/governance/" target="_blank" rel="noopener">governance</a>.</li>
           </ul>
           <hr>
           <h2 id="suggested-reading-paths">Suggested reading paths</h2>
           <ul>
           <li><strong>Framework-first (recommended).</strong> <a href="00-primer.html">Primer</a> → group-01 → upward. You meet the
-          <code>MMCA.Common</code> foundations before the <code>MMCA.ADC</code> features that build on them; this matches dependency
-          order across and within groups.</li>
+          <code>MMCA.Common</code> foundations before the <code>MMCA.ADC</code> features that build on them; this roughly matches
+          dependency order across and within groups. Chapters 26 to 28 are framework
+          chapters too: read them when you need devices, AI or a cloud vendor.</li>
           <li><strong>&quot;I need to touch the ADC Conference module.&quot;</strong> Primer → skim group-01/02/05 (Result, domain blocks,
           CQRS) → then <a href="group-17-conference-domain.html">Conference Domain</a> →
-          <a href="group-18-conference-application.html">Application</a> → <a href="group-21-conference-ui.html">UI</a>.</li>
+          <a href="group-18-conference-application.html">Application</a> →
+          <a href="group-19-conference-infrastructure.html">Infrastructure</a> → <a href="group-20-conference-api-grpc.html">API</a> →
+          <a href="group-21-conference-ui.html">UI</a>.</li>
           <li><strong>Capability deep-dive.</strong> Jump straight to the group for the concern you care about, persistence,
           auth, events/outbox, notifications, navigation populators, etc. Each chapter opens with a
           &quot;how this capability is implemented&quot; overview before the per-type sections.</li>
@@ -522,14 +538,16 @@ Level(C) = 1 + max(Level(D)) over all first-party D that C depends on</code></pr
           </ul>
           <hr>
           <h2 id="the-companion-projects-context">The companion projects (context)</h2>
-          <pre class="doc-pre" tabindex="0"><code class="">MMCA.Common , shared framework, published as 15 NuGet packages (DDD/Clean Arch/CQRS base classes)
-   ├── consumed by MMCA.ADC   (Atlanta Developers Conference app, the focus of this guide)
-   └── consumed by MMCA.Store  (e-commerce app, out of scope here)</code></pre>
-          <p>This guide covers <strong>MMCA.Common</strong> (the framework) and <strong>MMCA.ADC</strong> (one consumer). <code>MMCA.Store</code> is out
-          of scope. The dependency arrow is why the Common framework groups (1–16) come before the ADC
-          business-module groups (17–25); the late-added Common Device Capability layer (26) and Common AI
-          Integration (27), both framework concerns appended after the business modules, and the test
-          infrastructure (28) come last.</p>
+          <pre class="doc-pre" tabindex="0"><code class="">MMCA.Common , shared framework, published as 30 NuGet packages (DDD/Clean Arch/CQRS base classes)
+   ├── consumed by MMCA.ADC      (Atlanta Developers Conference app, the focus of this guide)
+   ├── consumed by MMCA.Store    (e-commerce app, out of scope here)
+   └── consumed by MMCA.Helpdesk (runnable reference app, out of scope here)</code></pre>
+          <p>The package list and count are owned by
+          <a href="https://github.com/ivanball/MMCA.Common/blob/main/FACTS.md" target="_blank" rel="noopener">FACTS.md</a>. This guide covers <strong>MMCA.Common</strong>
+          (the framework) and <strong>MMCA.ADC</strong> (one consumer). <code>MMCA.Store</code> and <code>MMCA.Helpdesk</code> are out of scope. The
+          dependency arrow is why the Common framework groups (1–16) come before the ADC business-module groups
+          (17–25). Three more framework chapters follow the business modules: the Device Capability layer (26),
+          Common AI Integration (27) and the Cloud Provider Adapters (28). The test infrastructure (29) comes last.</p>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/onboarding/index.html">← Back to Onboarding Guide</a>

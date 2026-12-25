@@ -3,7 +3,8 @@
 This audit reconciles the written guide against the mechanically-extracted inventory, logs every
 deliberate exception, verifies the grouping/ordering rules, proves all 34 rubric categories are
 explained, and lists what could not be determined from source. All counts are reproducible from
-`Tools/invtool/` (`classify.ps1`, `plan.ps1`, `verify.ps1`).
+`Tools/invtool/` (`classify.ps1`, `plan.ps1`, `verify.ps1`). Sections 1 to 6 describe the guide as it
+is now; the dated regeneration notes in section 1 are a log, and each one is true of its own date only.
 
 ---
 
@@ -11,28 +12,28 @@ explained, and lists what could not be determined from source. All counts are re
 
 | Quantity | Count | Source |
 |----------|------:|--------|
-| `.cs` files scanned | 5,902 | `00-inventory.md` |
-|, in-scope | 5,694 | |
-|, generated/excluded | 208 | logged exception section 2.1 |
-| Type declaration rows (incl. partial-class fragments) | 8,334 | `00-inventory.md` |
-| **Distinct type nodes (partials collapsed)** | **8,100** | the master checklist |
-| -> mapped to a functional group | 8,100 | `classify.ps1` (0 unmapped) |
-| -> individually sectioned (named in a chapter) | 4,055 | `verify.ps1` |
-| -> rolled up by project (G25 test classes) | 4,045 | logged exception section 2.2 |
-| Distinct `###` sections written across 29 chapters | 3,968 | covering the 4,055 (sibling families share a section, section 2.3) |
+| `.cs` files scanned | 6,593 | `00-inventory.md` |
+|, in-scope | 6,368 | |
+|, generated/excluded | 225 | logged exception section 2.1 |
+| Type declaration rows (incl. partial-class fragments) | 9,746 | `00-inventory.md` |
+| **Distinct type nodes (partials collapsed)** | **9,406** | the master checklist |
+| -> mapped to a functional group | 9,406 | `classify.ps1` (0 unmapped) |
+| -> individually sectioned (named in a chapter) | 4,535 | `verify.ps1` |
+| -> rolled up by project (G25 test classes) | 4,871 | logged exception section 2.2 |
+| `###` sections written across 29 chapters | 4,421 | covering the 4,535 (sibling families share a section, section 2.3) |
 | Chapter overviews written | 29 | one per group |
 
-**Cross-check result** (2026-11-25 sweep): `verify.ps1` confirms **0** of the 4,055 individually-sectioned types are
-missing from their group chapter, every one appears as a `###` heading or in a sibling-family
-`File:Line` table. 8,100 = 4,055 individually-sectioned + 4,045 rolled-up. Nothing dropped, nothing
+**Cross-check result** (2026-12-25 pass): `verify.ps1` confirms **0** of the 4,535 individually-sectioned
+types are missing from their group chapter: every one is named in a `###` heading or in a table cell of
+its own. 9,406 = 4,535 individually sectioned + 4,871 rolled up. Nothing is dropped and nothing is
 double-counted (each type maps to exactly one group).
 
-> **Caveat on what `verify.ps1` proves.** Its check is name presence: a type counts as covered when
-> its name appears as a `###` heading, in a sibling-family `File:Line` cell, **or anywhere in the
-> chapter text**. A type that is only named in passing therefore passes. A stricter check (heading or
-> table cell only) run at the v1.135.0 pass reported **64** types that are cross-linked from other
-> sections but have no section of their own, so those anchors resolve nowhere. They are listed in §5
-> as an open item, not a silent omission (not re-measured at the v1.142.0 pass).
+> **Caveat on what `verify.ps1` proves.** Its coverage check matches the bare type name, as a heading or
+> as a whole table cell; a type named only in passing does not count. Two types that share a name inside
+> one chapter satisfy the check together, so it can miss a gap between them. It also proves that every
+> full file path names a tracked file, that every in-guide link lands on a heading the site renders, and
+> that no page carries a source line number. It proves nothing about whether a sentence is true: that
+> takes a reading of the source, and the latest note below says what the last full reading covered.
 
 > **Regeneration note (re-verified against current source, polyglot-persistence update).** This audit
 > was regenerated after the **polyglot-persistence framework enhancement** (MMCA.Common commit
@@ -83,15 +84,14 @@ double-counted (each type maps to exactly one group).
 > regenerated again at **framework v1.83.0** (MMCA.Common `b9a6a28`; MMCA.ADC `17dce5a`; FACTS.md is the
 > source of truth for the version / 13-package / 23-ADR figures). The net change since the permission pass
 > (**+2** distinct nodes: 1,867 to 1,869) is entirely in **G25 (+2):** `FixedTimeProvider` (the injected-`TimeProvider`
-> test clock in `MarkAllNotificationsReadHandlerTests.cs:65`) and `RateLimitPartitionTests`
-> (`MMCA.Common.API.Tests/Startup/RateLimitPartitionTests.cs:16`, [ADR-019](https://ivanball.github.io/docs/adr/019-rate-limiting.html)). Both are per-project test types
+> test clock in `MarkAllNotificationsReadHandlerTests.cs`) and `RateLimitPartitionTests`
+> ([ADR-019](https://ivanball.github.io/docs/adr/019-rate-limiting.html)). Both are per-project test types
 > and roll up by project (768 to 770), so the individually-sectioned count is unchanged at 1,099. No type was
 > added, removed, or regrouped outside G25.
 > - **Two moved declaration citations** were re-verified and corrected: `BaseDomainEvent`
->   (`MMCA.Common/Source/Core/MMCA.Common.Domain/DomainEvents/BaseDomainEvent.cs` `:10` to `:18`, an `<remarks>`
->   block now documenting the creation-time `DateOccurred` default as a deliberate choice, comment-only,
->   commit `b99f46c`) and `OpenApiEndpointExtensions`
->   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/OpenApiEndpointExtensions.cs` `:16` to `:18`),
+>   (`MMCA.Common/Source/Core/MMCA.Common.Domain/DomainEvents/BaseDomainEvent.cs` to, an `<remarks>`
+>   block now documenting the creation-time `DateOccurred` default as a deliberate choice, comment-only, >   commit `b99f46c`) and `OpenApiEndpointExtensions`
+>   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/OpenApiEndpointExtensions.cs` to),
 >   which gained an opt-in **Scalar OpenAPI UI** helper (`MapCommonScalarUi`, behind the non-production guard,
 >   commit `706df4d`); the G12 section now documents it.
 > - **Four ADRs finalized since the last pass (020-023) are now cross-referenced** where their patterns are
@@ -121,20 +121,20 @@ double-counted (each type maps to exactly one group).
 > clustered around the post-v1.83 ADRs (`verify.ps1`: 0 missing; rubric 34/34):
 > - **i18n / multi-locale ([ADR-027](https://ivanball.github.io/docs/adr/027-multi-locale-i18n.html), supersedes [ADR-011](https://ivanball.github.io/docs/adr/011-single-locale-i18n.html)).** Server-side edge error localization keyed by
 >   `Error.Code`: **G12 (+5)** `ErrorLocalizer` / `IErrorLocalizer` / `ErrorResourceSource`
->   (`MMCA.Common.API/Localization/`), `ErrorResources` (`MMCA.Common.API/Resources/ErrorResources.cs:9`),
->   and `SupportedCultures` (`MMCA.Common.Shared/Globalization/SupportedCultures.cs:9`, re-homed from the
+>   (`MMCA.Common.API/Localization/`), `ErrorResources` (`MMCA.Common.API/Resources/ErrorResources.cs`),
+>   and `SupportedCultures` (`MMCA.Common.Shared/Globalization/SupportedCultures.cs`, re-homed from the
 >   `Shared`-to-G08 catch-all into G12 beside the edge localizer via a new classifier rule). Per-module
 >   localized error resources: **G20 (+1)** `ConferenceErrorResources`, **G22 (+1)** `EngagementErrorResources`,
 >   **G23 (+1)** `IdentityErrorResources`. Culture bootstrap + forwarding in **G15**: `MmcaCultureBootstrap`,
 >   `CultureDelegatingHandler`, `SharedResource`, the `IUserPreferenceReader/Writer` + `ApiUserPreferenceReader/Writer`
 >   pair, `UserPreferences` / `UserPreferencesRequest` (`MMCA.Common.UI/`).
-> - **Day/Dark theme ([ADR-028](https://ivanball.github.io/docs/adr/028-dark-theme-mode.html)).** **G15** `ThemeService` (`MMCA.Common.UI/Services/ThemeService.cs:16`) plus the
+> - **Day/Dark theme ([ADR-028](https://ivanball.github.io/docs/adr/028-dark-theme-mode.html)).** **G15** `ThemeService` (`MMCA.Common.UI/Services/ThemeService.cs`) plus the
 >   per-user preference plumbing above; **G23 (+6)** `ChangePreferences{Command,Handler,Request}` /
 >   `GetUserPreferences{Query,Handler}` / `UserPreferencesResponse` persist `PreferredCulture` / `PreferredTheme`.
 >   *Honest adoption note:* the `AddUserPreferences` EF migration is **not yet applied to the production ADC /
 >   Store Identity databases**, so the Profile preferences endpoint errors in prod until it is (stated in G23).
 > - **PII redaction (§30 / [ADR-005](https://ivanball.github.io/docs/adr/005-soft-delete-vs-erasure.html)).** **G02 (+2)** `PiiRedactor` + its private nested `RedactableProperty`
->   (`MMCA.Common.Domain/Privacy/PiiRedactor.cs:24,123`, commit `b2b0aae`) mask `[Pii]`-marked members for
+>   (`MMCA.Common.Domain/Privacy/PiiRedactor.cs`, commit `b2b0aae`) mask `[Pii]`-marked members for
 >   log/telemetry-safe output; a new classifier rule routes `MMCA.Common.Domain.Privacy.*` to G02 beside the
 >   existing `PiiAttribute` / `IAnonymizable`.
 > - **G25 (+12 net, 874 total).** New reusable/fitness infra sectioned in full: `LocalizationResourceTestsBase`
@@ -167,9 +167,9 @@ double-counted (each type maps to exactly one group).
 > two-to-one merge, 0 regrouped**, clustered around the move-to-Common extraction Waves 2-3 and the i18n
 > pseudo-localization gate:
 > - **Shared authentication workflow ([ADR-032](https://ivanball.github.io/docs/adr/032-password-hashing.html), Wave 3, MMCA.Common commit `69dfd53`).** **G08 (+4, 54 total):**
->   `AuthenticationServiceBase<TUser>` (`MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:34`),
->   `IAuthUser` (`MMCA.Common.Domain/Auth/IAuthUser.cs:10`), `OwnerOrAdminFilterOptions`
->   (`MMCA.Common.API/Authorization/OwnerOrAdminFilterOptions.cs:11`), plus `AuthenticationValidators` moved in
+>   `AuthenticationServiceBase<TUser>` (`MMCA.Common.Application/Auth/AuthenticationServiceBase.cs`),
+>   `IAuthUser` (`MMCA.Common.Domain/Auth/IAuthUser.cs`), `OwnerOrAdminFilterOptions`
+>   (`MMCA.Common.API/Authorization/OwnerOrAdminFilterOptions.cs`), plus `AuthenticationValidators` moved in
 >   from ADC Identity.Application (byte-identical body). ADC's `AuthenticationService` is now a thin subclass
 >   supplying per-app hooks (its G23 section was rewritten accordingly). One new classifier prefix rule,
 >   `MMCA.Common.Domain.Auth → G08` (user-approved 2026-07-04), resolved the only unmapped type.
@@ -231,24 +231,22 @@ double-counted (each type maps to exactly one group).
 >   2026-07-10 in `Tools/invtool/classify.ps1`): the [ADR-039](https://ivanball.github.io/docs/adr/039-live-channel-push.html) hub-channel trio `ILiveChannelPublisher` /
 >   `NullLiveChannelPublisher` / `SignalRLiveChannelPublisher` from the G07 fallback to **G10** (exact
 >   structural sibling of the push-sender trio); the Result JSON round-trip trio `ResultJsonConverterFactory` /
->   `ResultConverter` / `PropertyReader` (`MMCA.Common.Shared/Serialization/ResultJsonConverterFactory.cs:15,35,95`)
+>   `ResultConverter` / `PropertyReader` (`MMCA.Common.Shared/Serialization/ResultJsonConverterFactory.cs`)
 >   from the G08 `Shared` catch-all to **G01** (the three form a 3-node cycle with `Result` itself); and
->   `HttpResilienceDefaults` (`MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:10`) to **G16**, since
->   its only consumers are ServiceDefaults (`MMCA.Common.Aspire/Extensions.cs:45-78`) and the typed gRPC
->   client (`MMCA.Common.Grpc/DependencyInjection.cs:87-108`), which re-apply the same Polly values.
+>   `HttpResilienceDefaults` (`MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs`) to **G16**, since
+>   its only consumers are ServiceDefaults (`MMCA.Common.Aspire/Extensions.cs`) and the typed gRPC
+>   client (`MMCA.Common.Grpc/DependencyInjection.cs`), which re-apply the same Polly values.
 > - **Per-group adds:** G04 +1 `OutboxFinalizer`
->   (`MMCA.Common.Infrastructure/Persistence/Outbox/OutboxFinalizer.cs:12`, the v1.110.0 async outbox
+>   (`MMCA.Common.Infrastructure/Persistence/Outbox/OutboxFinalizer.cs`, the v1.110.0 async outbox
 >   finalize); G05 +1 `QueryCacheKeyLocks` (nested in `CachingQueryDecorator.cs`, cache-stampede lock);
->   G12 +2 [ADR-040](https://ivanball.github.io/docs/adr/040-authenticated-output-caching-for-public-reads.html) authenticated output caching (`OutputCacheOptionsExtensions.cs:6`,
->   `PublicEndpointOutputCachePolicy.cs:35`); G15 +1 `ChannelSubscription` (nested in
+>   G12 +2 [ADR-040](https://ivanball.github.io/docs/adr/040-authenticated-output-caching-for-public-reads.html) authenticated output caching (`OutputCacheOptionsExtensions.cs`, >   `PublicEndpointOutputCachePolicy.cs`); G15 +1 `ChannelSubscription` (nested in
 >   `NotificationHubService.cs`, a new L2 cycle); G17 +7 two-event-home + live-validation contracts
 >   (`MMCA.ADC.Conference.Shared/Events/`: `CurrentEventSelector`, `CurrentEventDefaults`, `EventLiveInfo`,
 >   `SessionLiveInfo`, `IEventLiveValidationService`, `DisabledEventLiveValidationService`,
->   `QuestionModerationDefault`); G18 +3 (`EventLiveValidationService.cs:18` + the `GetSpeakersByEventFilter`
->   query/handler); G20 +3 cross-service live-validation gRPC (`EventLiveValidationServiceGrpcAdapter.cs:23`,
->   `GrpcErrorTrailerParser.cs:14`, `EventLiveValidationGrpcService.cs:22`); G10 +6 (adds
->   `LiveChannelPublisherGrpcAdapter.cs:20`, `LiveChannelGrpcService.cs:19`, the new Notification.Contracts
->   `DependencyInjection.cs:14`, plus the 3 regrouped in); G01 +3 and G16 +1 regrouped in; G26 +89 (the new
+>   `QuestionModerationDefault`); G18 +3 (`EventLiveValidationService.cs` + the `GetSpeakersByEventFilter`
+>   query/handler); G20 +3 cross-service live-validation gRPC (`EventLiveValidationServiceGrpcAdapter.cs`, >   `GrpcErrorTrailerParser.cs`, `EventLiveValidationGrpcService.cs`); G10 +6 (adds
+>   `LiveChannelPublisherGrpcAdapter.cs`, `LiveChannelGrpcService.cs`, the new Notification.Contracts
+>   `DependencyInjection.cs`, plus the 3 regrouped in); G01 +3 and G16 +1 regrouped in; G26 +89 (the new
 >   chapter); G25 +229 rolled-up test classes (the v1.106.0 unit/integration/E2E programs plus the live-layer
 >   suites), including the new individually-sectioned `UserPreferencesTestsBase` (Testing.E2E), lifting the
 >   sectioned G25 infrastructure count 120 -> 121.
@@ -257,16 +255,15 @@ double-counted (each type maps to exactly one group).
 >   duplicated 23 headings between re-authored and stale parts. Thirteen stale parts (G17 p01/p03/p04/p05,
 >   G18 p04/p06-p13) were re-authored to the new boundaries; final `verify.ps1` reports 0 missing and the two
 >   chapters have no same-type duplicate headings (the remaining `### StatusBucket` pair is two distinct
->   nested enums: `GetCategoryDistributionHandler.cs:94` and `GetSessionSelectionDashboardHandler.cs:308`).
+>   nested enums: `GetCategoryDistributionHandler.cs` and `GetSessionSelectionDashboardHandler.cs`).
 >   G12's p02-p05 part/unit misalignment (chapter-complete, duplicate-free) is pre-existing and catches up on
 >   the next G12-touching pass, per the same convention as the v1.103.1 G18 note.
 > - **Corrections made while re-verifying** (spot-checks + re-author passes): the G15 overview's claim that
 >   `LayoutSettings` is validated on start was fixed (only `ApiSettings` has
->   `.ValidateDataAnnotations().ValidateOnStart()`, `MMCA.Common.UI/DependencyInjection.cs:29-32`;
->   `LayoutSettings` is bind-only with defaults, `:34-36`); the `Speaker` section's claim that category-item
->   adds have no duplicate guard was fixed (the guard exists at `Speaker.cs:296-303`; the unguarded add is
->   `AddSpeakerQuestionAnswer`, `:353`); the `Event` walkthrough was refreshed including the new
->   `QuestionModerationDefault` field (`Event.cs:54`, BR-233).
+>   `.ValidateDataAnnotations().ValidateOnStart()`, `MMCA.Common.UI/DependencyInjection.cs`; >   `LayoutSettings` is bind-only with defaults); the `Speaker` section's claim that category-item
+>   adds have no duplicate guard was fixed (the guard exists at `Speaker.cs`; the unguarded add is
+>   `AddSpeakerQuestionAnswer`); the `Event` walkthrough was refreshed including the new
+>   `QuestionModerationDefault` field (`Event.cs`, BR-233).
 > - **ADR cross-references:** [ADR-039](https://ivanball.github.io/docs/adr/039-live-channel-push.html) (hub channels) is now cited in G10/G15 and throughout the new
 >   live-layer chapter; [ADR-040](https://ivanball.github.io/docs/adr/040-authenticated-output-caching-for-public-reads.html) (authenticated output caching) in G12/G20. **[ADR-041](https://ivanball.github.io/docs/adr/041-observability-and-telemetry.html) (observability) is not
 >   yet cross-referenced anywhere in the guide**; its natural home is the devops-aspire chapter, which is
@@ -309,17 +306,17 @@ double-counted (each type maps to exactly one group).
 >   chapter shifts to slot 27 (`group-28-testing-infrastructure.md`, its file name unchanged from the prior
 >   append-only-ID artifact, so no part renames or link rewrites were needed).
 > - **[ADR-045](https://ivanball.github.io/docs/adr/045-managed-file-storage-and-avatars.html) managed file storage / avatars (G07 +13, 70 -> 83).** `IFileStorageService`
->   (`MMCA.Common.Application/Interfaces/Infrastructure/IFileStorageService.cs:11`), `AzureBlobFileStorageService`
+>   (`MMCA.Common.Application/Interfaces/Infrastructure/IFileStorageService.cs`), `AzureBlobFileStorageService`
 >   / `NullFileStorageService` (`MMCA.Common.Infrastructure/Services/`), `IImageProcessor` /
 >   `ImageSharpImageProcessor` (decode, auto-orient, exact-square crop, strip metadata, re-encode JPEG),
 >   `ImageContentSniffer` (moved in from ADC's `SetUserAvatar` slice), `FileStorageSettings`, plus [ADR-044](https://ivanball.github.io/docs/adr/044-native-push-delivery.html)'s
 >   `INativePushSender` / `IPushDeviceRegistrar` + Azure/Null impls landing in the same infrastructure group.
 > - **[ADR-044](https://ivanball.github.io/docs/adr/044-native-push-delivery.html) native push (G10 +8, 45 -> 53), shipped inert.** `AzureNotificationHubNativePushSender`
->   (`MMCA.Common.Infrastructure/Services/AzureNotificationHubNativePushSender.cs:14`), `DeviceInstallationRequest`
->   (`MMCA.Common.Shared/Notifications/PushNotifications/DeviceInstallationRequest.cs:12`), the OS-level FCM/APNs
+>   (`MMCA.Common.Infrastructure/Services/AzureNotificationHubNativePushSender.cs`), `DeviceInstallationRequest`
+>   (`MMCA.Common.Shared/Notifications/PushNotifications/DeviceInstallationRequest.cs`), the OS-level FCM/APNs
 >   third leg + `DevicesController` control plane. Honest security note captured while spot-checking: the class
 >   XML-doc claims ownership "is stamped server-side" without qualification, but only `PUT`/`UpsertAsync` stamps
->   the caller's `UserId`; `DeleteAsync` (`DevicesController.cs:50-56`) is scoped only by the client-generated
+>   the caller's `UserId`; `DeleteAsync` (`DevicesController.cs`) is scoped only by the client-generated
 >   (non-enumerable) `installationId` with no ownership check. The G10 overview now describes the code's actual
 >   behavior, not the comment's overclaim (code wins, per the guide's ground rule).
 > - **Other per-group adds:** G08 +2 (external-auth-broker contract `IExternalAuthBroker` /
@@ -343,9 +340,9 @@ double-counted (each type maps to exactly one group).
 > - **Corrections made while re-verifying** (adversarial spot-checks on the authored overviews): the G08 auth
 >   overview's 7 `MMCA.Common.API` citations were pointing at `Source/Core/` instead of the real
 >   `Source/Presentation/MMCA.Common.API` layer (corrected; the section parts had it right), and its
->   `TokenService` algorithm re-check citation was split to `:130` (the `ValidAlgorithms` pin passed into
->   `ValidateToken`) + `:139-140` (the post-return header re-check); the G10 DevicesController DELETE
->   overclaim above; a G10 `[ApiVersion]` citation range widened `:29-30` -> `:28-30`.
+>   `TokenService` algorithm re-check citation was split to (the `ValidAlgorithms` pin passed into
+>   `ValidateToken`) + (the post-return header re-check); the G10 DevicesController DELETE
+>   overclaim above; a G10 `[ApiVersion]` citation range widened ->.
 > - Cycles **16** (unchanged this pass, re-verified via invtool). Edge resolution: **8,596** namespace-visible
 >   (~97%), **237** globally-unique fallback, **26** dropped ambiguous. **[ADR-041](https://ivanball.github.io/docs/adr/041-observability-and-telemetry.html) (observability)** remains not
 >   cross-referenced in the guide; its natural home is the devops-aspire chapter, outside this pass's scope
@@ -360,34 +357,33 @@ double-counted (each type maps to exactly one group).
 > change is **+26 production types added, 1 removed, 8 types moved G24 -> G21, 0 confident type-level
 > regroups**, plus a **+64 net test-only rollup**. No new functional group was needed (`classify.ps1`:
 > **0 unmapped**).
-> - **G02 +1 (27 -> 28):** `IRowVersioned` (`MMCA.Common.Domain/Interfaces/IRowVersioned.cs:11`), the
+> - **G02 +1 (27 -> 28):** `IRowVersioned` (`MMCA.Common.Domain/Interfaces/IRowVersioned.cs`), the
 >   opt-in optimistic-concurrency marker consumed by `EFRepository` and the audit interceptor ([ADR-035](https://ivanball.github.io/docs/adr/035-optimistic-concurrency.html)
 >   cited from the source doc comment; the ADR text itself was not opened this pass).
 > - **G03 +1 (25 -> 26):** `FilterValueParser`
->   (`MMCA.Common.Application/Services/Filtering/FilterValueParser.cs:8`), which ships the IN-operator
+>   (`MMCA.Common.Application/Services/Filtering/FilterValueParser.cs`), which ships the IN-operator
 >   dynamic-filter feature by parsing comma-delimited value lists (int/Guid lists skip unparseable
 >   entries; the string-list path only splits + trims).
 > - **G07 +2 (83 -> 85):** `SoftDeleteUniqueIndexConvention`
->   (`.../Persistence/Conventions/SoftDeleteUniqueIndexConvention.cs:24`) and `DeferredDispatch`
->   (`.../Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:275`), the latter a new **6th
+>   (`.../Persistence/Conventions/SoftDeleteUniqueIndexConvention.cs`) and `DeferredDispatch`
+>   (`.../Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs`), the latter a new **6th
 >   member** of the L6 persistence cycle (see section 3).
 > - **G18 +9 (202 -> 211):** the batch `GetSessionBookmarkCountsQuery`/`Handler` bookmark-count perf slice
 >   (`Speakers/UseCases/GetSessionBookmarkCounts/`, commit `fa420f65`), the six per-field
->   `Session*Rules<T>` validation-rule family (`Sessions/Validation/SessionValidationRules.cs:37-99`:
+>   `Session*Rules<T>` validation-rule family (`Sessions/Validation/SessionValidationRules.cs`:
 >   Description/Status/LiveUrl/RecordingUrl/AccessibilityInfo/ResourceLinks) and `SessionRoomScheduling`
->   (`Sessions/Validation/SessionRoomScheduling.cs:14`).
+>   (`Sessions/Validation/SessionRoomScheduling.cs`).
 > - **G21 +10 (79 -> 89):** the **8 ADC Home-page view-model types moved in from G24** (see moves below)
 >   plus `ScorePollSignal` / `ScorePollTracker`
->   (`Pages/SessionSelection/ScorePollTracker.cs:6,31`, commit `adee5058`), the AI-scoring poll recovery
+>   (`Pages/SessionSelection/ScorePollTracker.cs`, commit `adee5058`), the AI-scoring poll recovery
 >   state machine.
 > - **G22 +5 (67 -> 72):** the durable [ADR-039](https://ivanball.github.io/docs/adr/039-live-channel-push.html) live-channel publish queue, `LiveChannelPublishWorkItem` /
 >   `ILiveChannelPublishQueue` / `LiveChannelPublishQueue` (`Engagement.Application/Live/`) +
->   `LiveChannelPublishProcessor` (`Engagement.Infrastructure/Live/LiveChannelPublishProcessor.cs:21`,
->   commit `bf99b92a`).
+>   `LiveChannelPublishProcessor` (`Engagement.Infrastructure/Live/LiveChannelPublishProcessor.cs`, >   commit `bf99b92a`).
 > - **G23/Identity +4 (78 -> 82):** the external-login lifetime fix `IExternalLoginEmailVerifier`
->   (`Identity.Application/Users/IExternalLoginEmailVerifier.cs:11`) + `HttpContextExternalLoginEmailVerifier`
->   (`Identity.API/Authentication/HttpContextExternalLoginEmailVerifier.cs:17`, commit `cf69cb8e`) and
->   `ListPageActions` (`Identity.UI/Common/ListPageActions.cs:13`).
+>   (`Identity.Application/Users/IExternalLoginEmailVerifier.cs`) + `HttpContextExternalLoginEmailVerifier`
+>   (`Identity.API/Authentication/HttpContextExternalLoginEmailVerifier.cs`, commit `cf69cb8e`) and
+>   `ListPageActions` (`Identity.UI/Common/ListPageActions.cs`).
 > - **G10/G20/G22/G23 shared add:** a same-shaped `KestrelConfiguration` was added once per extractable
 >   ADC service host (Notification/Conference/Engagement/Identity, 4 total), sectioned in the module's
 >   chapter (counted in each group's delta above; G10 53 -> 54, G20 40 -> 41).
@@ -431,7 +427,7 @@ double-counted (each type maps to exactly one group).
 > removed, 0 regrouped**, plus a **+2 net test-only rollup**. No new functional group was needed
 > (`classify.ps1`: **0 unmapped**).
 > - **G03 +1 (26 -> 27):** `LongFilterStrategy`
->   (`MMCA.Common.Application/Services/Filtering/LongFilterStrategy.cs:14`), the v1.122.0 long-typed
+>   (`MMCA.Common.Application/Services/Filtering/LongFilterStrategy.cs`), the v1.122.0 long-typed
 >   dynamic-filter strategy (comparisons plus IN/BETWEEN/IS EMPTY), joining the
 >   Bool/DateTime/Decimal/Guid/Int/String sibling family. The chapter also repaired a pre-existing
 >   gap: `EntityQueryParameters<TEntity>`, `ParameterReplacer`, `IEntityQueryPipeline`,
@@ -445,19 +441,18 @@ double-counted (each type maps to exactly one group).
 >   `IEventBus` directly and the chapter overview was rewritten to drop the adapter pattern.
 > - **G18 (no count change):** `GetNowNextQuery` now implements `IQueryCacheable` ([ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html) Wave 8:
 >   `CacheKey` under the Session-aggregate prefix, 30s `CacheDuration`); its citation moved
->   `GetNowNextQuery.cs:11 -> :23` and its computed Level moved 0 -> 7, relocating its section within
+>   `GetNowNextQuery.cs -> :23` and its computed Level moved 0 -> 7, relocating its section within
 >   the chapter (old unit p05 -> p14).
 > - **G25/Testing +2 net (1,242 -> 1,244, all rolled up):** +`LongFilterStrategyTests`,
->   +`GetNowNextQueryCacheTests`, +`WarningCountingLogger` (nested,
->   `DistributedCacheServiceTests.cs:116`); -`IntegrationEventPublisherTests`;
+>   +`GetNowNextQueryCacheTests`, +`WarningCountingLogger` (nested, >   `DistributedCacheServiceTests.cs`); -`IntegrationEventPublisherTests`;
 >   `RecordingIntegrationEventPublisher` renamed in place to `RecordingEventBus`
->   (`TestSupport.cs:266`, retargeted from the deleted contract to `IEventBus`, net-zero). Extractor
->   artifact honestly recorded: the new nested `Item` fixture in `LongFilterStrategyTests.cs:8`
+>   (`TestSupport.cs`, retargeted from the deleted contract to `IEventBus`, net-zero). Extractor
+>   artifact honestly recorded: the new nested `Item` fixture in `LongFilterStrategyTests.cs`
 >   collides by name+namespace with the sibling files' existing fixture, so declaration rows rose +2
 >   while distinct nodes rose +1 for that hunk.
 > - Citation-line-only shifts corrected across G03/G04/G09/G14/G25 (e.g.
->   `DistributedCacheService.cs:14 -> :17`, Infrastructure `DependencyInjection.cs:35 -> :37` after
->   losing the adapter registration, `InProcessMessageBus.cs:20 -> :19`). Cycles **16** (unchanged,
+>   `DistributedCacheService.cs -> :17`, Infrastructure `DependencyInjection.cs -> :37` after
+>   losing the adapter registration, `InProcessMessageBus.cs -> :19`). Cycles **16** (unchanged,
 >   same membership, re-verified via invtool). Edge resolution: **8,871** namespace-visible (~96%),
 >   **331** globally-unique fallback, **27** dropped ambiguous (rounded figures unchanged).
 > - **Post-author verification record:** an adversarial spot-check flagged and corrected two authored
@@ -478,43 +473,43 @@ double-counted (each type maps to exactly one group).
 > rubric 34/34). The change is **+23 production types added, 0 removed, 0 regrouped, 0 moved**, plus a
 > **+26 test-only rollup**. No new functional group was needed (`classify.ps1`: **0 unmapped**).
 > - **G03 +2 (27 -> 29):** `DynamicQueryConfig`
->   (`MMCA.Common.Application/Services/Filtering/DynamicQueryConfig.cs:18`) and `PagingMath`
->   (`MMCA.Common.Application/Services/Query/PagingMath.cs:20`), the extracted page-size clamp shared
+>   (`MMCA.Common.Application/Services/Filtering/DynamicQueryConfig.cs`) and `PagingMath`
+>   (`MMCA.Common.Application/Services/Query/PagingMath.cs`), the extracted page-size clamp shared
 >   by the query pipeline and the controller base.
 > - **G07 +5 (85 -> 90):** the `ExecuteUpdateAsync` set-builder pair `IUpdatePropertySetter<TEntity>`
->   (`MMCA.Common.Application/Interfaces/Infrastructure/IUpdatePropertySetter.cs:13`) and
+>   (`MMCA.Common.Application/Interfaces/Infrastructure/IUpdatePropertySetter.cs`) and
 >   `UpdatePropertySetterBuilder<TEntity>`
->   (`MMCA.Common.Infrastructure/Persistence/Repositories/UpdatePropertySetterBuilder.cs:14`);
->   `PeriodicBackgroundService` (`MMCA.Common.Infrastructure/Services/PeriodicBackgroundService.cs:20`);
+>   (`MMCA.Common.Infrastructure/Persistence/Repositories/UpdatePropertySetterBuilder.cs`);
+>   `PeriodicBackgroundService` (`MMCA.Common.Infrastructure/Services/PeriodicBackgroundService.cs`);
 >   and two nested types now surfaced by the extractor, `DetectChangesScope`
->   (`MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:170`) and
+>   (`MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs`) and
 >   `AggregateCapture`
->   (`MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:303`).
+>   (`MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs`).
 > - **G08 +3 (56 -> 59):** `AllowMissingOwnerAttribute`
->   (`MMCA.Common.API/Authorization/AllowMissingOwnerAttribute.cs:21`) and the striped async lock
+>   (`MMCA.Common.API/Authorization/AllowMissingOwnerAttribute.cs`) and the striped async lock
 >   `KeyedSemaphoreStripe` + its nested `Releaser`
->   (`MMCA.Common.Shared/Concurrency/KeyedSemaphoreStripe.cs:22` and `:78`).
+>   (`MMCA.Common.Shared/Concurrency/KeyedSemaphoreStripe.cs`).
 > - **G09 +2 (4 -> 6):** `CacheKeyPrefixOptions` and `CacheKeyNamespace`
->   (`MMCA.Common.Infrastructure/Caching/CacheKeyPrefix.cs:28` and `:41`), doubling the caching chapter.
-> - **G12 +1 (56 -> 57):** `ConcurrencyTokenRequest` (`MMCA.Common.Shared/DTOs/ConcurrencyTokenRequest.cs:12`),
+>   (`MMCA.Common.Infrastructure/Caching/CacheKeyPrefix.cs`), doubling the caching chapter.
+> - **G12 +1 (56 -> 57):** `ConcurrencyTokenRequest` (`MMCA.Common.Shared/DTOs/ConcurrencyTokenRequest.cs`),
 >   the shared row-version DTO the v1.125.0 sweep swapped every lifecycle-transition record onto
 >   ([ADR-035](https://ivanball.github.io/docs/adr/035-entity-lifecycle-toggles.html)).
 > - **G17 +1 (85 -> 86)** and **G22 +1 (72 -> 73):** the per-module transition requests built on that
->   DTO, `EventTransitionRequest` (`MMCA.ADC.Conference.Shared/Events/EventTransitionRequest.cs:14`) and
->   `LifecycleTransitionRequest` (`MMCA.ADC.Engagement.Shared/LifecycleTransitionRequest.cs:15`).
+>   DTO, `EventTransitionRequest` (`MMCA.ADC.Conference.Shared/Events/EventTransitionRequest.cs`) and
+>   `LifecycleTransitionRequest` (`MMCA.ADC.Engagement.Shared/LifecycleTransitionRequest.cs`).
 > - **G18 +5 (211 -> 216):** the AI session-scoring queue `ISessionScoringQueue` /
->   `SessionScoringEnqueueResult` (`.../DecisionSupport/ScoreEventSessions/ISessionScoringQueue.cs:31`
->   and `:4`) + `SessionScoringQueue` (`.../ScoreEventSessions/SessionScoringQueue.cs:17`), and the
+>   `SessionScoringEnqueueResult` (`.../DecisionSupport/ScoreEventSessions/ISessionScoringQueue.cs`
+>) + `SessionScoringQueue` (`.../ScoreEventSessions/SessionScoringQueue.cs`), and the
 >   server-side speaker filter `GetSessionsBySpeakerFilterQuery` / `GetSessionsBySpeakerFilterHandler`
->   (`.../GetSessionsBySpeakerFilter/GetSessionsBySpeakerFilterQuery.cs:11`, `...Handler.cs:21`) that
+>   (`.../GetSessionsBySpeakerFilter/GetSessionsBySpeakerFilterQuery.cs`, `...Handler.cs`) that
 >   replaced the client-side virtual filter.
 > - **G19 +1 (27 -> 28):** `SessionScoringProcessor`
->   (`MMCA.ADC.Conference.Infrastructure/Services/SessionScoringProcessor.cs:31`), the background
+>   (`MMCA.ADC.Conference.Infrastructure/Services/SessionScoringProcessor.cs`), the background
 >   drain for that queue.
 > - **Chapter 23 / G26 +2 (92 -> 94):** the atomic counter handlers `LivePollVoteChangedHandler`
->   (`MMCA.ADC.Engagement.Application/LivePolls/DomainEventHandlers/LivePollVoteChangedHandler.cs:31`)
+>   (`MMCA.ADC.Engagement.Application/LivePolls/DomainEventHandlers/LivePollVoteChangedHandler.cs`)
 >   and `SessionQuestionUpvoteChangedHandler`
->   (`MMCA.ADC.Engagement.Application/SessionQuestions/DomainEventHandlers/SessionQuestionUpvoteChangedHandler.cs:32`).
+>   (`MMCA.ADC.Engagement.Application/SessionQuestions/DomainEventHandlers/SessionQuestionUpvoteChangedHandler.cs`).
 > - **G25/Testing +26 net (1,244 -> 1,270, all rolled up; individually-sectioned reusable infrastructure
 >   stays at 150):** new suites across `MMCA.Common.Application.Tests`, `MMCA.Common.Infrastructure.Tests`,
 >   `MMCA.Common.Shared.Tests`, `MMCA.Common.Benchmarks`, `MMCA.ADC.Conference.Application.Tests` and
@@ -533,10 +528,10 @@ double-counted (each type maps to exactly one group).
 >   restored into their new home unit and re-verified line by line against current source, which
 >   surfaced one genuine drift corrected in the restored text: the bookmark-count endpoint's output-cache
 >   policy is now `BookmarkCountsCache`, not `ConferencePublicCache`
->   (`MMCA.ADC.Conference.API/Controllers/SpeakersController.cs:264`). A second spot-check corrected a
+>   (`MMCA.ADC.Conference.API/Controllers/SpeakersController.cs`). A second spot-check corrected a
 >   loose anchor in the group-08 overview: 75-octet folding and the CRLF writes both live in
->   `IcsCalendarBuilder.AppendLine` (`MMCA.Common.Shared/Calendars/IcsCalendarBuilder.cs:83-104`), not at
->   `:22`. Final run: **0 missing, rubric 34/34**.
+>   `IcsCalendarBuilder.AppendLine` (`MMCA.Common.Shared/Calendars/IcsCalendarBuilder.cs`), not at
+>. Final run: **0 missing, rubric 34/34**.
 
 > **Regeneration note (re-verified against current source, v1.131.0 full drift sweep).** Regenerated
 > 2026-07-28 at **framework v1.131.0** (MMCA.Common `2c52aa9`, clean, prior-documented `3dff29b`;
@@ -551,25 +546,25 @@ double-counted (each type maps to exactly one group).
 > ("Bump MMCA.Common to v1.131.0 and adopt the shared health-check and test bases", #77) and the
 > framework work it consumes.
 > - **G16 +1 (16 -> 17):** `HealthCheckTags`
->   (`MMCA.Common.Aspire/HealthCheckTags.cs:6`), the shared liveness/readiness tag vocabulary the
+>   (`MMCA.Common.Aspire/HealthCheckTags.cs`), the shared liveness/readiness tag vocabulary the
 >   service hosts now register against. The chapter repacked from one sections unit to two, which
 >   relocated the existing `HttpResilienceDefaults` section into the new `p02` unit unchanged.
 > - **G22 +1 (73 -> 74)** and **G23 +1 (82 -> 83):** `SelfHttpWarmupTask`, one per extractable service
->   host (`MMCA.ADC.Engagement.Service/SelfHttpWarmupTask.cs:19` and
->   `MMCA.ADC.Identity.Service/SelfHttpWarmupTask.cs:19`). They are two distinct classes that share a
+>   host (`MMCA.ADC.Engagement.Service/SelfHttpWarmupTask.cs` and
+>   `MMCA.ADC.Identity.Service/SelfHttpWarmupTask.cs`). They are two distinct classes that share a
 >   name, taught in their own service chapters. The Conference service has no equivalent today.
 > - **G25 +5 (1,270 -> 1,275), of which +4 are individually sectioned:** the shared host bases
->   `ProductionHostApplicationFactory<TEntryPoint>` (`MMCA.Common.Testing/ProductionHostApplicationFactory.cs:22`)
->   and `GracefulShutdownTestsBase<TEntryPoint>` (`MMCA.Common.Testing/GracefulShutdownTestsBase.cs:24`),
+>   `ProductionHostApplicationFactory<TEntryPoint>` (`MMCA.Common.Testing/ProductionHostApplicationFactory.cs`)
+>   and `GracefulShutdownTestsBase<TEntryPoint>` (`MMCA.Common.Testing/GracefulShutdownTestsBase.cs`),
 >   the fitness base `ObservabilityConventionTestsBase`
->   (`MMCA.Common.Testing.Architecture/Bases/ObservabilityConventionTestsBase.cs:30`) and its own
+>   (`MMCA.Common.Testing.Architecture/Bases/ObservabilityConventionTestsBase.cs`) and its own
 >   suite `ObservabilityConventionTestsBaseTests`
->   (`MMCA.Common.Architecture.Tests/ObservabilityConventionTestsBaseTests.cs:14`); plus two rolled-up
+>   (`MMCA.Common.Architecture.Tests/ObservabilityConventionTestsBaseTests.cs`); plus two rolled-up
 >   suites, `AuthControllerBaseRateLimitTests`
->   (`MMCA.Common.API.Tests/Controllers/AuthControllerBaseRateLimitTests.cs:16`) and
->   `InfrastructureHealthChecksTests` (`MMCA.Common.Aspire.Tests/Health/InfrastructureHealthChecksTests.cs:16`).
+>   (`MMCA.Common.API.Tests/Controllers/AuthControllerBaseRateLimitTests.cs`) and
+>   `InfrastructureHealthChecksTests` (`MMCA.Common.Aspire.Tests/Health/InfrastructureHealthChecksTests.cs`).
 >   The one **removal** this pass is ADC's local `GatewayApplicationFactory`
->   (`MMCA.ADC.Gateway.Tests/GatewayApplicationFactory.cs:12`), deleted in `01551f14` and functionally
+>   (`MMCA.ADC.Gateway.Tests/GatewayApplicationFactory.cs`), deleted in `01551f14` and functionally
 >   superseded by the shared generic base above; because the shapes differ (local concrete factory vs
 >   shared generic base) it is tracked as remove + add, not a move, per the earlier
 >   `AnonymousAuthenticationStateProvider` precedent. Reusable-infrastructure sections rose 150 -> 154;
@@ -603,14 +598,14 @@ double-counted (each type maps to exactly one group).
 >   overview attributed the design-time migrations factory's configuration-assembly handle to the
 >   Application-layer `AssemblyReference`; the factory actually uses
 >   `MMCA.ADC.Engagement.Infrastructure.AssemblyReference`
->   (`MMCA.ADC/Source/Hosting/MMCA.ADC.Migrations.SqlServer.Engagement/DesignTimeSQLServerDbContextFactory.cs:27`),
+>   (`MMCA.ADC/Source/Hosting/MMCA.ADC.Migrations.SqlServer.Engagement/DesignTimeSQLServerDbContextFactory.cs`),
 >   which is the correct layer because the `IEntityTypeConfiguration` classes live in Infrastructure.
 >   (2) The group-12 `ApiControllerBase` section claimed the shared `internal static` `ErrorHttpMapping`
 >   members let `UnhandledResultFailureFilter` produce a "byte-identical" body. Only the status code
 >   and the `errors` extension are shared; `Title`/`Detail` deliberately differ ("Unhandled result
 >   failure" / "The action returned a Result.Failure that was not mapped to an HTTP error response."
->   at `MMCA.Common.API/Middleware/UnhandledResultFailureFilter.cs:41-42` against "Operation failed" /
->   "One or more errors occurred." at `MMCA.Common.API/Controllers/ApiControllerBase.cs:43-44`), so a
+>   at `MMCA.Common.API/Middleware/UnhandledResultFailureFilter.cs` against "Operation failed" /
+>   "One or more errors occurred." at `MMCA.Common.API/Controllers/ApiControllerBase.cs`), so a
 >   response that fell through the filter stays distinguishable from one the controller mapped on
 >   purpose. Final run after both corrections: **0 missing, rubric 34/34**.
 > - **One code-side fix landed out of this sweep.** Authoring the group-16 chapter surfaced a stale
@@ -624,7 +619,7 @@ double-counted (each type maps to exactly one group).
 >   the type's body, so the group-16 overview and section were re-cited against `006812e`
 >   (`OnEnd` `:24 -> :27`, parent-chain walk `:34 -> :37`, the both-names match `:36-37 -> :39-40`, the
 >   `Recorded` clear `:42 -> :45`, the null guard `:26-30 -> :29-33`, the two constants
->   `:20-21 -> :23-24`, the comment itself `:17-19 -> :17-22`). The type's own declaration line (`:15`)
+>   `:20-21 -> :23-24`, the comment itself `:17-19 -> :17-22`). The type's own declaration line
 >   is above the comment and did not move, so the generated inventory, taxonomy and node set are
 >   unaffected and were not re-extracted. The chapter prose also repeated the false
 >   "no project references" reason in two places; both now state the Infrastructure-specific one.
@@ -640,12 +635,11 @@ double-counted (each type maps to exactly one group).
 > per-chapter output rather than inferred. The delta traces to the bug-hunt remediation waves in both
 > repos (MMCA.Common #177/#179/#180, MMCA.ADC #88 to #94) and releases v1.132.0 through v1.135.0.
 > - **34 new individually-sectioned types, +60 rolled-up test types, 2 removed.** G05 +1
->   (`IDistributedLock`, `MMCA.Common.Application/Interfaces/IDistributedLock.cs:30`); G07 +1
->   (`TransactionCommitAmbiguousException`,
->   `MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/TransactionCommitAmbiguousException.cs:22`);
+>   (`IDistributedLock`, `MMCA.Common.Application/Interfaces/IDistributedLock.cs`); G07 +1
+>   (`TransactionCommitAmbiguousException`, >   `MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/TransactionCommitAmbiguousException.cs`);
 >   G14 +4 (the distributed-lock implementations and their handles, `Infrastructure/Concurrency/`);
 >   G15 +3 (`ICultureApplier`, `EndpointCultureApplier`, `ChannelReferenceCounter`); G17 +1
->   (`ConferenceReadAudience`, `Conference.Shared/Authorization/ConferenceReadAudience.cs:23`);
+>   (`ConferenceReadAudience`, `Conference.Shared/Authorization/ConferenceReadAudience.cs`);
 >   G18 +13 (the six `GetPublic*Filter` query/handler pairs, `PublicConferenceVisibility`,
 >   `PublicSessionStatusSpecification`, `LocalityLookupEntry`); G20 +2 (`PublicLookupReader`,
 >   `CurrentUserServiceExtensions`); G21 +1 (`SessionSelectionFilterOptions`) and **-2**
@@ -664,12 +658,12 @@ double-counted (each type maps to exactly one group).
 >   successor without removing the predecessor, so seven chapters taught the same type twice: the
 >   assembled corpus held **42** duplicate headings, 28 of them in group-07 alone, where `p02`'s 13
 >   sections were a strict subset of `p03`'s 14 and `p04`'s 15 a subset of `p05`'s 16. The stale copies
->   were the losers on evidence (`p02` cited `ApplicationDbContext.cs:34` and `class`; `p03` cites `:35`
->   and `class (abstract)`), so four fully-redundant part files were deleted and the individual
+>   were the losers on evidence (`p02` cited `ApplicationDbContext.cs` and `class`; `p03` cites
+> and `class (abstract)`), so four fully-redundant part files were deleted and the individual
 >   duplicates removed from `group-04-p02`, `group-19-p01`, `group-23-p07` and `group-24-p02`. One
 >   deletion was caught and reverted: `group-25-p03` also held the **WinUI** `App`
->   (`MMCA.ADC.UI/Platforms/Windows/App.xaml.cs:8`), a distinct type from `p01`'s `App`
->   (`MMCA.ADC.UI/App.xaml.cs:7`), so a name-based subset test wrongly read it as redundant; that
+>   (`MMCA.ADC.UI/Platforms/Windows/App.xaml.cs`), a distinct type from `p01`'s `App`
+>   (`MMCA.ADC.UI/App.xaml.cs`), so a name-based subset test wrongly read it as redundant; that
 >   section was restored. A (section + citation) pair check across the whole corpus now reports **0**
 >   duplicates.
 > - **137 section-header citations corrected mechanically** from the fresh inventory across 35 parts
@@ -679,19 +673,19 @@ double-counted (each type maps to exactly one group).
 >   sections were the ones whose declaration line had moved furthest, and several described behaviour
 >   that has since inverted: `SafeDomainEventHandler<TDomainEvent>` was documented as swallowing handler
 >   exceptions when the current code uses an exception filter that logs and **rethrows**
->   (`SafeDomainEventHandler.cs:63-67`); `WarmupHostedService` was documented as having no per-task
+>   (`SafeDomainEventHandler.cs`); `WarmupHostedService` was documented as having no per-task
 >   deadline, with the hang called out as an open gap, when a `WaitAsync(_taskTimeout, ...)` timeout and
->   a fourth `LogTaskTimedOut` message now exist (`WarmupHostedService.cs:69`, `:105`);
+>   a fourth `LogTaskTimedOut` message now exist (`WarmupHostedService.cs`);
 >   `QueryCacheKeyLocks` was documented as a `ConcurrentDictionary<string, SemaphoreSlim>` keyed exactly
->   when it is now a fixed-width `KeyedSemaphoreStripe` that buckets keys (`CachingQueryDecorator.cs:123`);
+>   when it is now a fixed-width `KeyedSemaphoreStripe` that buckets keys (`CachingQueryDecorator.cs`);
 >   `MemoryCacheService`'s claimed load-bearing write ordering no longer exists; `SpeakerLocalityHelper`'s
 >   `FindLocalityCategory` is now the plural `FindLocalityCategories` returning every match
->   (`SpeakerLocalityHelper.cs:88`); and `ConferenceTrackInfo` described twelve tracks with names that
->   appear nowhere in source against the real eight (`ADCHome.razor.cs:254-268`). `PropertyAccessor` and
+>   (`SpeakerLocalityHelper.cs`); and `ConferenceTrackInfo` described twelve tracks with names that
+>   appear nowhere in source against the real eight (`ADCHome.razor.cs`). `PropertyAccessor` and
 >   `AggregateCapture` were citation-stale throughout. All eight were rewritten against current source.
 > - **The 20th cycle is genuine, unlike the 19th.** `CommitFailingDbContext` and `FailingDatabaseFacade`
->   (`MMCA.Common.Infrastructure.Tests/Persistence/DbContextFactoryCommitAmbiguityTests.cs:175` and
->   `:230`) really do reference each other: the context holds the facade and the facade takes the context.
+>   (`MMCA.Common.Infrastructure.Tests/Persistence/DbContextFactoryCommitAmbiguityTests.cs` and
+>) really do reference each other: the context holds the facade and the facade takes the context.
 >   Both are rolled-up test doubles, so no chapter section is affected. Edge resolution: **9,543**
 >   namespace-visible (~96%), **348** globally-unique fallback (338 to 348), **28** dropped ambiguous
 >   (unchanged).
@@ -718,7 +712,7 @@ double-counted (each type maps to exactly one group).
 >   (`MMCA.Common.Application/Users/`), the preference/erasure domain contracts (`IErasableUser`,
 >   `IPasswordChangeableUser`, `IUserPreferences`) in G08 (`MMCA.Common.Domain/Auth/`),
 >   `OwnedByUserSpecification<TEntity, TIdentifierType>` in G03
->   (`MMCA.Common.Domain/Specifications/OwnedByUserSpecification.cs:20`), and
+>   (`MMCA.Common.Domain/Specifications/OwnedByUserSpecification.cs`), and
 >   `UserAccountAuthControllerBase` in G12. The ADC Identity originals (`ChangePreferencesRequest`,
 >   `GetUserPreferencesQuery`, `UserPreferencesResponse`, the non-generic `SoftDeletedUserValidator`)
 >   were deleted from G23, and the Conference `OwnEventQuestionAnswerSpecification` /
@@ -738,8 +732,8 @@ double-counted (each type maps to exactly one group).
 >   (`CrossServiceFixtureBase`, `DependencyInjectionAssert`, `TestPolling`,
 >   `ModuleConformanceTestsBase<TModule>`, `WebVitalsBudget`).
 > - **The 21st cycle is genuine and test-only.** `RecordingDistributedLock` and its nested `Handle`
->   (`MMCA.ADC.Conference.Infrastructure.Tests/Services/SessionScoringProcessorTests.cs:197` and
->   `:235`) reference each other; both are rolled-up test doubles, so no chapter section is affected.
+>   (`MMCA.ADC.Conference.Infrastructure.Tests/Services/SessionScoringProcessorTests.cs` and
+>) reference each other; both are rolled-up test doubles, so no chapter section is affected.
 >   Edge resolution: **9,964** namespace-visible (~97%), **358** globally-unique fallback (348 to
 >   358), **28** dropped ambiguous (unchanged).
 > - **Method note: this pass re-authored to the new rosters, then deduplicated.** 53 approved units
@@ -750,12 +744,11 @@ double-counted (each type maps to exactly one group).
 >   emptied three part files entirely (`group-07-...-p07`, `group-26-...-p09`, `group-27-...-p07`,
 >   removed). A duplicate scan against the prior corpus now reports only legitimate same-name
 >   families (e.g. the five per-assembly Identity `DependencyInjection` classes, the fifth being the
->   newly added `MMCA.ADC.Identity.API/DependencyInjection.cs:18`).
+>   newly added `MMCA.ADC.Identity.API/DependencyInjection.cs`).
 > - **Spot-checks.** All 15 re-authored overviews plus the G25 rollup were adversarially spot-checked:
 >   14 CONFIRMED, one DRIFTED on a citation nit (the G10 overview called all four notification
->   defaults no-ops; `IEmailSender`'s default is the real `SmtpEmailSender`,
->   `MMCA.Common.Infrastructure/DependencyInjection.cs:234`, and `INotificationRecipientProvider`'s
->   no-op default lives at `MMCA.Common.Application/Notifications/DependencyInjection.cs:67`); the
+>   defaults no-ops; `IEmailSender`'s default is the real `SmtpEmailSender`, >   `MMCA.Common.Infrastructure/DependencyInjection.cs`, `INotificationRecipientProvider`'s
+>   no-op default lives at `MMCA.Common.Application/Notifications/DependencyInjection.cs`); the
 >   sentence was corrected in place and re-verified against source.
 
 > **Regeneration note (re-verified against current source, v1.152.0 full drift sweep).** Regenerated at
@@ -793,10 +786,10 @@ double-counted (each type maps to exactly one group).
 >   globally-unique fallback (358 to 481), **28** dropped ambiguous (unchanged). Cycles 21 to 26;
 >   three of the 26 are now identical-name fallback artifacts rather than real dependencies (the
 >   `SelfHttpWarmupTask` service pair, plus the new test pairs `Priority` at
->   `MMCA.Common.Infrastructure.Tests/Persistence/Conversions/EnumerationValueConverterTests.cs:89` /
->   `MMCA.Common.Shared.Tests/ValueObjects/EnumerationTests.cs:122` and `GateTestContext` at
->   `MMCA.Common.Infrastructure.Tests/Persistence/AuditTrail/AuditTrailModelGateTests.cs:76` /
->   `MMCA.Common.Infrastructure.Tests/Scheduling/SchedulerModelGateTests.cs:71`). The largest new
+>   `MMCA.Common.Infrastructure.Tests/Persistence/Conversions/EnumerationValueConverterTests.cs` /
+>   `MMCA.Common.Shared.Tests/ValueObjects/EnumerationTests.cs` and `GateTestContext` at
+>   `MMCA.Common.Infrastructure.Tests/Persistence/AuditTrail/AuditTrailModelGateTests.cs` /
+>   `MMCA.Common.Infrastructure.Tests/Scheduling/SchedulerModelGateTests.cs`). The largest new
 >   genuine cycle is the eight-member G07 interceptor SCC around `ApplicationDbContext` (now including
 >   `AuditTrailSaveChangesInterceptor` and `TenantSaveChangesInterceptor`).
 > - **Method note: this pass re-authored 118 units, then deduplicated against unit rosters.** The
@@ -810,8 +803,8 @@ double-counted (each type maps to exactly one group).
 >   repack re-author.
 > - **Spot-checks.** All 16 authored overview/rollup parts were adversarially spot-checked: 15
 >   CONFIRMED, one DRIFTED on a citation nit (the G02 overview cited the PII-erasure fitness rule at
->   `ArchitectureRules.Governance.cs:50`, a shared helper; the rule method
->   `EntitiesWithPiiImplementAnonymizable` lives at `ArchitectureRules.Governance.cs:11`); the
+>   `ArchitectureRules.Governance.cs`, a shared helper; the rule method
+>   `EntitiesWithPiiImplementAnonymizable` lives at `ArchitectureRules.Governance.cs`); the
 >   citation was corrected in place, alongside one cosmetic line-count fix in the G05 overview flagged
 >   by an otherwise-CONFIRMED check.
 
@@ -822,30 +815,29 @@ double-counted (each type maps to exactly one group).
 > re-author and no node-count change (the type inventory was already current from the v1.152.0 sweep).
 > - **devops-cicd (3 fixes):** the integration-tests gate now guards roughly 390 `[Fact]` methods
 >   (was 330), the three freshness jobs grant two read privileges, `actions: read` plus
->   `contents: read` (`deploy.yml:553-555/610-612/667-669`), and the Testcontainers-tier description
->   cite moved to `cross-service-tests.yml:6-10`.
+>   `contents: read` (`deploy.yml/610-612/667-669`), and the Testcontainers-tier description
+>   cite moved to `cross-service-tests.yml`.
 > - **devops-iac:** new coverage for the post-08-02 pure-insertion bicep additions: the daily ACR
->   purge task (`foundation.bicep:83-108`, a third foundation resource), the two
->   `Telemetry__Disable*Metrics` env vars on all six apps (`main.bicep:231-238`), the private
->   DataProtection key-ring container (`main.bicep:821-827`) with Identity/UI wiring (`:1134-1135`,
->   `:1780-1781`) and the explicitly-not-implemented Key Vault Crypto User follow-up, the
->   `KeyVault__Uri` config source on five apps (Gateway excluded, `:937-939`), and the
+>   purge task (`foundation.bicep`, a third foundation resource), the two
+>   `Telemetry__Disable*Metrics` env vars on all six apps (`main.bicep`), the private
+>   DataProtection key-ring container (`main.bicep`) with Identity/UI wiring (>) and the explicitly-not-implemented Key Vault Crypto User follow-up, the
+>   `KeyVault__Uri` config source on five apps (Gateway excluded), and the
 >   `Scheduler__PollingIntervalSeconds` / `Outbox__DeadLetterRetentionDays` settings; every
 >   `main.bicep`/`foundation.bicep` cite was re-derived (insertion offsets of +15 to +101).
 > - **devops-aspire:** the Gateway's three forwarder configs with explicit activity timeouts and the
->   two new `Gateway:*` knobs (`Gateway/Program.cs:75-110`), the eighth `MMCA.Common.Aspire.Hosting`
->   extension `WithE2eRegistrationThrottleLift` (`Extensions.cs:176-191`, replacing the inline AppHost
+>   two new `Gateway:*` knobs (`Gateway/Program.cs`), the eighth `MMCA.Common.Aspire.Hosting`
+>   extension `WithE2eRegistrationThrottleLift` (`Extensions.cs`, replacing the inline AppHost
 >   throttle lift), a new subsection for `AddCommonKeyVaultConfiguration` / `AddCommonDataProtection` /
 >   `AddScheduledJobs` (each no-ops when its config key is absent), the four-meter OTel list, and a
 >   full AppHost/Extensions cite sweep.
 > - **devops-runbooks:** the restore-drill narrative was inverted to match source: the DR doc now
 >   documents three automated paths with the weekly cron as the enforcing one, and a six-row drill
->   ledger, latest 2026-08-10 (`DISASTER-RECOVERY.md:120-175`); the stale OPERATIONS.md 3-day-window
+>   ledger, latest 2026-08-10 (`DISASTER-RECOVERY.md`); the stale OPERATIONS.md 3-day-window
 >   caution was dropped (fixed at source in ADC `1dd53f8d`); roughly 20 `main.bicep` cites re-anchored.
 > - **devops-testing:** all 45 per-project rows re-derived from the regenerated inventory (methodology
 >   unchanged: distinct inventory nodes), roll-ups now 875 Common + 658 ADC = 1,533 types (was 1,246);
 >   FACTS-owned fitness numbers moved to 100 methods / 32 bases / 78 executed by Common's own build
->   (`FACTS.md:44,47-48`), with `ModuleConformanceTestsBase` and its Common-repo test class newly
+>   (`FACTS.md`), with `ModuleConformanceTestsBase` and its Common-repo test class newly
 >   covered; the shipped-package roll-up is now 95 (was 89).
 
 > **Regeneration note (re-verified against current source, 2026-08-18 full drift sweep).** Regenerated
@@ -861,10 +853,10 @@ double-counted (each type maps to exactly one group).
 > - **Governance event, two classifier rules approved 2026-08-18 (no new group needed).**
 >   `MMCA.Common.Domain.IntegrationEvents` maps to G04, created for the first framework-shipped
 >   concrete integration event, `OutputCacheEvictionRequested`
->   (`MMCA.Common.Domain/IntegrationEvents/OutputCacheEvictionRequested.cs:23`, a frozen-contract
+>   (`MMCA.Common.Domain/IntegrationEvents/OutputCacheEvictionRequested.cs`, a frozen-contract
 >   candidate per its ADR-010 versioning remarks); and `MMCA.ADC.Gateway` maps to G16, created for the
 >   first first-party type in the Gateway host, `Http2ForwardingConfigFilter`
->   (`MMCA.ADC.Gateway/Http2ForwardingConfigFilter.cs:23`, the `ForwardHttp2` h2c rollback switch),
+>   (`MMCA.ADC.Gateway/Http2ForwardingConfigFilter.cs`, the `ForwardHttp2` h2c rollback switch),
 >   placed with the gateway edge teaching in group-16. Both were unmapped refusals; neither is a
 >   cohesive new subsystem, so the chapter count stays at 27.
 > - **Framework edge hardening dominates the Common delta (G12 +11, G16 +9).** Optimistic HTTP
@@ -901,7 +893,7 @@ double-counted (each type maps to exactly one group).
 > - **Authoring pass and verification:** 24 units re-authored across 12 chapters. Adversarial
 >   spot-checks returned CONFIRMED on all sampled units after one repair: the G16 overview claimed
 >   every `GatewayRateLimitingSettings` property carries `[Range]`, but `BypassPathPrefixes`
->   (`MMCA.Common.Aspire/Gateway/GatewayRateLimitingSettings.cs:74`) does not; the prose now says the
+>   (`MMCA.Common.Aspire/Gateway/GatewayRateLimitingSettings.cs`) does not; the prose now says the
 >   three numeric properties. The v1.135.0 backlog of sections with corrected citations but unverified
 >   bodies remains open outside the parts re-authored here.
 
@@ -912,17 +904,15 @@ double-counted (each type maps to exactly one group).
 > **2,001**, roll-ups 1,575 to **1,667**, `###` sections 1,834 to **1,910**, cycles 30 to **34**.
 > - **Password-reset vertical (G08 +8, G12 +5, G14 +2, [ADR-091](https://ivanball.github.io/docs/adr/091-cache-backed-password-reset.html)):** the cache-backed
 >   forgot/reset-password flow: `ForgotPasswordHandlerBase<TUser, TCommand>`
->   (`MMCA.Common.Application/Users/UseCases/ForgotPassword/ForgotPasswordHandlerBase.cs:35`) and its
->   Reset sibling, `PasswordResetTokenService` (`MMCA.Common.Infrastructure/Auth/PasswordResetTokenService.cs:26`),
->   `PasswordResetSettings` (`MMCA.Common.Application/Auth/PasswordResetSettings.cs:10`), and
+>   (`MMCA.Common.Application/Users/UseCases/ForgotPassword/ForgotPasswordHandlerBase.cs`) and its
+>   Reset sibling, `PasswordResetTokenService` (`MMCA.Common.Infrastructure/Auth/PasswordResetTokenService.cs`),
+>   `PasswordResetSettings` (`MMCA.Common.Application/Auth/PasswordResetSettings.cs`), and
 >   `PasswordResetAuthControllerBase<TForgotPasswordCommand, TResetPasswordCommand>`
->   (`MMCA.Common.API/Controllers/PasswordResetAuthControllerBase.cs:43`).
+>   (`MMCA.Common.API/Controllers/PasswordResetAuthControllerBase.cs`).
 > - **Event upcasting (G03 +1, G05 +2, [ADR-090](https://ivanball.github.io/docs/adr/090-event-upcaster-registration.html)):** `IEventUpcaster<in TSource, out TTarget>`
->   and `EventUpcasterRegistry` (`MMCA.Common.Application/Services/EventUpcasterRegistry.cs:30`).
+>   and `EventUpcasterRegistry` (`MMCA.Common.Application/Services/EventUpcasterRegistry.cs`).
 > - **ADC Conference application (G18 +33):** the session-selection decision-support vertical
->   (`GetContentSimilarity`, `GetSessionSelectionDashboard`, `GetSpeakerSessionOverlap`,
->   `GetCategoryDistribution` under `MMCA.ADC.Conference.Application/Sessions/UseCases/DecisionSupport/`,
->   incl. `IAiScoringService` at `.../ScoreEventSessions/IAiScoringService.cs:40`), calendar export
+>   (`GetContentSimilarity`, `GetSessionSelectionDashboard`, `GetSpeakerSessionOverlap`, >   `GetCategoryDistribution` under `MMCA.ADC.Conference.Application/Sessions/UseCases/DecisionSupport/`, >   incl. `IAiScoringService` at `.../ScoreEventSessions/IAiScoringService.cs`), calendar export
 >   (`ExportEventCalendarQuery`/`ExportSessionCalendarQuery`), and new sponsor/category/question
 >   update use-cases; G17 +4, G19 +1, G20 +1, G21 +9, G23/Identity +5, G26/Live +1, G15 +2, G07 +2
 >   ride the same waves.
@@ -953,7 +943,7 @@ double-counted (each type maps to exactly one group).
 > **Regeneration note (re-verified against current source, 2026-09-02 full drift sweep).** Regenerated
 > at MMCA.Common `5f4d9e2` + MMCA.ADC `2b77dc07` (both clean; prior pass `0110aee` / `96f0919a`, ten
 > Common releases v1.161 to v1.181 in between). Net change: **+537** distinct nodes (3,668 to **4,205**),
-> 593 added and 56 removed by name, **813** relocated (same type, new `file:line`), 0 regrouped;
+> 593 added and 56 removed by name, **813** relocated (same type, new `file`), 0 regrouped;
 > `classify.ps1` reports 0 unmapped and the per-group counts sum to 4,205. Individually-sectioned types
 > 2,001 to **2,273**, roll-ups 1,667 to **1,932**, `###` sections 1,910 to **2,188**, cycles 34 to **36**,
 > edges 15,334 by namespace / 586 by unique-name fallback / 38 dropped.
@@ -962,12 +952,12 @@ double-counted (each type maps to exactly one group).
 >   by design. Approved 2026-09-02: one prefix rule `MMCA.Common.Gateway` to **G16**, the same home the
 >   2026-08-18 decision gave the ADC gateway host types (that namespace now holds 0 types, its
 >   `Http2ForwardingConfigFilter` having moved into the package). No new group. Members: `GatewaySettings`
->   and its six nested settings records (`MMCA.Common.Gateway/GatewaySettings.cs:12`),
->   `GatewayReverseProxyExtensions` (`GatewayReverseProxyExtensions.cs:26`), `ForwardedHeadersExtensions`
->   (`ForwardedHeadersExtensions.cs:23`), the two `Configuration/*ConfigFilter` types,
->   `RateLimiting/GatewayRoutePolicyExtensions.cs:27` and `Transforms/GatewayTraceHeaderTransformProvider.cs:18`.
+>   and its six nested settings records (`MMCA.Common.Gateway/GatewaySettings.cs`),
+>   `GatewayReverseProxyExtensions` (`GatewayReverseProxyExtensions.cs`), `ForwardedHeadersExtensions`
+>   (`ForwardedHeadersExtensions.cs`), the two `Configuration/*ConfigFilter` types,
+>   `RateLimiting/GatewayRoutePolicyExtensions.cs` and `Transforms/GatewayTraceHeaderTransformProvider.cs`.
 > - **Multi-device refresh sessions (G08 +11, G07 +3, [ADR-097](https://ivanball.github.io/docs/adr/097-multi-device-refresh-sessions.html)):**
->   `RefreshSession` (`MMCA.Common.Domain/Auth/RefreshSession.cs:31`), `IRefreshSessionStore`,
+>   `RefreshSession` (`MMCA.Common.Domain/Auth/RefreshSession.cs`), `IRefreshSessionStore`,
 >   `SessionStampingTokenService`, `RefreshSessionSettings`, `EFRefreshSessionStore` and
 >   `RefreshSessionCleanupService`; `AuthorizationPolicies` removed. PBKDF2-only hashing
 >   ([ADR-102](https://ivanball.github.io/docs/adr/102-pbkdf2-only-password-hashing.html)) is a body change to `PasswordHasher`, not a type change.
@@ -984,7 +974,7 @@ double-counted (each type maps to exactly one group).
 >   `IPushNotificationSettings`) and the `DefaultEngineDbContextFactories` family removed.
 > - **Move-to-Common wave (G15 +27, G16 +12, G27 +3):** `IPublicLinkBuilder`, `NavigationPublicLinkBuilder`,
 >   `InfiniteScrollSentinel`, `ListPageActions`, `MauiPublicLinkBuilder` and `ConcurrencyETag`
->   (`MMCA.Common.Shared/Http/ConcurrencyETag.cs:24`) left their ADC chapters for the Common ones;
+>   (`MMCA.Common.Shared/Http/ConcurrencyETag.cs`) left their ADC chapters for the Common ones;
 >   `IUiReadCache`/`UiReadCache`, the toast/dialog services and `ModelValidation` are new in G15; the h2c
 >   health-check family, `BrokerSelection` and `ServiceBusEmulatorResource` are new in G16.
 > - **ADC Conference UI (G21 +44):** per-entity `*CreateModel`/`*EditModel`/`*FormModel` families,
@@ -1005,8 +995,8 @@ double-counted (each type maps to exactly one group).
 >   spend limit, 72 in the resumed wave; 11 unchanged units reused as-is) plus the five devops chapters and
 >   the concept maps, all against real source with `path:line` citations. `verify.ps1`: **0 missing**,
 >   rubric **34/34**. Adversarial spot-checks: G18-p19 CONFIRMED; G20-p00 DRIFTED on four `Program.cs`
->   walkthrough lines off by one to two (corrected to `:163`, `:166-168`, `:273-277`, `:280`); G18-p18
->   DRIFTED on an invented `Checkbox` question type (corrected to `Text`; `QuestionInvariants.cs:118-129`
+>   walkthrough lines off by one to two (corrected to); G18-p18
+>   DRIFTED on an invented `Checkbox` question type (corrected to `Text`; `QuestionInvariants.cs`
 >   switches only on Rating, Text and Email).
 
 > **Regeneration note (re-verified against current source, 2026-09-05 full drift sweep).** Regenerated
@@ -1018,20 +1008,20 @@ double-counted (each type maps to exactly one group).
 > types 2,273 to **2,286**, roll-ups 1,932 to **1,971**, `###` sections 2,188 to **2,204**, cycles 36
 > to **37**, edges 15,415 by namespace / 589 by unique-name fallback / 42 dropped.
 > - **Per-group movement** (25 of 27 groups moved; G01 and G06 are unchanged):
->   - **G02 Domain Building Blocks** (36): `Money` body (`Money.cs:21`, a doc-comment cref only); 10 relocated by the v1.184.0 namespace split.
+>   - **G02 Domain Building Blocks** (36): `Money` body (`Money.cs`, a doc-comment cref only); 10 relocated by the v1.184.0 namespace split.
 >   - **G03 Querying** (38), **G05 CQRS pipeline** (57), **G11 Navigation** (12), **G12 API hosting** (81), **G20 Conference API/gRPC** (44), **G21 Conference UI** (146, 126 relocated) and **G27 Device capability layer** (99, 83 relocated): citation-only drift from the namespace split, fixed by `fixcites.ps1` with no author.
->   - **G04 Events + Outbox** (37): `IntegrationEventConsumerExtensions` body (`IntegrationEventConsumerExtensions.cs:12`); `OutboxSettings` regrouped in from G14.
->   - **G07 Persistence & EF Core** (122): `DomainEventSaveChangesInterceptor` body (`DomainEventSaveChangesInterceptor.cs:46`); the 11 persistence/audit-trail/connection-string/data-source/tenancy settings types regrouped in from G14; 13 host-level services (file storage, image processing, native push, `TenantContext`, the upcasting/fault consumers, `PeriodicBackgroundService`) regrouped out to G14.
+>   - **G04 Events + Outbox** (37): `IntegrationEventConsumerExtensions` body (`IntegrationEventConsumerExtensions.cs`); `OutboxSettings` regrouped in from G14.
+>   - **G07 Persistence & EF Core** (122): `DomainEventSaveChangesInterceptor` body (`DomainEventSaveChangesInterceptor.cs`); the 11 persistence/audit-trail/connection-string/data-source/tenancy settings types regrouped in from G14; 13 host-level services (file storage, image processing, native push, `TenantContext`, the upcasting/fault consumers, `PeriodicBackgroundService`) regrouped out to G14.
 >   - **G08 Auth** (90): `JwtSettings`, `JwksSettings`, `JwtSigningAlgorithm` regrouped in from G14. **G09 Caching** (9): `CacheSettings` regrouped in from G14.
->   - **G10 Notifications** (57): `NotificationHub` body (`NotificationHub.cs:17`). **G13 gRPC contracts** (6): `DependencyInjection` body (`DependencyInjection.cs:25`).
->   - **G14 Module system** (69): `DeleteUserHandlerBase<TUser, TCommand>` (`DeleteUserHandlerBase.cs:58`), two `DependencyInjection` roots (`:27`, `:53`) and `UserUseCaseLog` (`UserUseCaseLog.cs:11`) body-changed; 16 settings types out to G04/G07/G08/G09, 13 host-level services in from G07 (net 72 to 69).
->   - **G15 Common UI** (117): `AuthenticatedServiceBase` (`AuthenticatedServiceBase.cs:15`; namespace now `MMCA.Common.UI.Services.Api`, tokens via `...Services.Auth.Tokens`) and `ResultUiExtensions` (`ResultUiExtensions.cs:63`) body-changed.
->   - **G16 Aspire** (60): added `HealthEndpointPaths` (`HealthEndpointPaths.cs:8`), `ProbeTelemetryFilter` (`ProbeTelemetryFilter.cs:27`) and `ProbeTelemetryFilterProcessor` (`ProbeTelemetryFilterProcessor.cs:20`), the probe-telemetry suppression; `DownstreamServiceHealthCheck` (`:39`) and `Extensions` (`Extensions.cs:29`) body-changed.
->   - **G17 Conference domain** (99): `Event` (`Event.cs:24`), `SessionAiScore` (`SessionAiScore.cs:13`) and `SessionAiScoreDTO` (`SessionAiScoreDTO.cs:6`) body-changed (model + prompt versioning persisted per score, ADR-111).
->   - **G18 Conference application** (303): `IAiScoringService` (`IAiScoringService.cs:6`, now carries `ModelId` + `PromptVersion`), `ScoreEventSessionsHandler` (`:18`), `GetSessionSelectionDashboardHandler` (`:16`) and `EventDTOMapper` (`EventDTOMapper.cs:15`) body-changed.
->   - **G19 Conference infrastructure** (37): added `AnthropicOutputConfig` (`AnthropicScoringService.cs:452`), `AnthropicJsonSchemaFormat` (`:458`), `AnthropicUsage` (`:488`) and `ScoringInstruments` (`:326`) (schema-constrained output + token metering); `AnthropicScoringService` (`:19`) and its request/response records, `EventConfiguration` (`:12`) and `SessionAiScoreConfiguration` (`:11`) body-changed.
+>   - **G10 Notifications** (57): `NotificationHub` body (`NotificationHub.cs`). **G13 gRPC contracts** (6): `DependencyInjection` body (`DependencyInjection.cs`).
+>   - **G14 Module system** (69): `DeleteUserHandlerBase<TUser, TCommand>` (`DeleteUserHandlerBase.cs`), two `DependencyInjection` roots and `UserUseCaseLog` (`UserUseCaseLog.cs`) body-changed; 16 settings types out to G04/G07/G08/G09, 13 host-level services in from G07 (net 72 to 69).
+>   - **G15 Common UI** (117): `AuthenticatedServiceBase` (`AuthenticatedServiceBase.cs`; namespace now `MMCA.Common.UI.Services.Api`, tokens via `...Services.Auth.Tokens`) and `ResultUiExtensions` (`ResultUiExtensions.cs`) body-changed.
+>   - **G16 Aspire** (60): added `HealthEndpointPaths` (`HealthEndpointPaths.cs`), `ProbeTelemetryFilter` (`ProbeTelemetryFilter.cs`) and `ProbeTelemetryFilterProcessor` (`ProbeTelemetryFilterProcessor.cs`), the probe-telemetry suppression; `DownstreamServiceHealthCheck` and `Extensions` (`Extensions.cs`) body-changed.
+>   - **G17 Conference domain** (99): `Event` (`Event.cs`), `SessionAiScore` (`SessionAiScore.cs`) and `SessionAiScoreDTO` (`SessionAiScoreDTO.cs`) body-changed (model + prompt versioning persisted per score, ADR-111).
+>   - **G18 Conference application** (303): `IAiScoringService` (`IAiScoringService.cs`, now carries `ModelId` + `PromptVersion`), `ScoreEventSessionsHandler`, `GetSessionSelectionDashboardHandler` and `EventDTOMapper` (`EventDTOMapper.cs`) body-changed.
+>   - **G19 Conference infrastructure** (37): added `AnthropicOutputConfig` (`AnthropicScoringService.cs`), `AnthropicJsonSchemaFormat`, `AnthropicUsage` and `ScoringInstruments` (schema-constrained output + token metering); `AnthropicScoringService` and its request/response records, `EventConfiguration` and `SessionAiScoreConfiguration` body-changed.
 >   - **G22 Engagement module** (193) / **G26 Engagement live layer** (85): 14 types regrouped from the live layer into the module chapter (the `SessionLive`/`LivePoll`/`SessionQuestion`/`LiveEvent` UI services, the `SessionLookupService` family and the three live-poll EF configurations).
->   - **G23 Identity module** (90): `DeleteUserHandler` body (`DeleteUserHandler.cs:28`). **G24 ADC host** (17): `AppDelegate` (`AppDelegate.cs:20`) and `MauiProgram` (`MauiProgram.cs:37`) body-changed.
+>   - **G23 Identity module** (90): `DeleteUserHandler` body (`DeleteUserHandler.cs`). **G24 ADC host** (17): `AppDelegate` (`AppDelegate.cs`) and `MauiProgram` (`MauiProgram.cs`) body-changed.
 >   - **G25 Testing** (2,315): +61 / -22 by name (nested fakes and specs re-homed per test class, e.g. `BetaSpecification`, `FakeEntity`, `DriftedTests`; the new 11-type `MMCA.ADC.Conference.Scoring.Evaluation.Tests` project with `GoldenReplayTests`, `PromptContractTests`, `LiveJudgeTests`; per-repo `FolderWidthTests` subclasses, ADR-109; the probe-telemetry tests), 80 body-changed; the per-project rollup counts moved for five projects (Common Infrastructure 380 to 403, Aspire 41 to 44, Shared 44 to 45, ADC Conference Infrastructure 14 to 15, Scoring.Evaluation 0 to 11).
 > - **Handled mechanically (no re-authoring):** 6,742 citation remaps over 193 part files (209 flagged for an author: 119 inside a modified range, 80 ambiguous basenames, 10 in deleted files); 624 section blockquotes rewritten for the relocated types that carry their own section (the other relocated types are rolled-up test classes with no blockquote); 867 section repacks (57 flagged); after authoring, 170 cross-links to the 43 regrouped types retargeted by script, one stray leftover part (live-layer p08, three sections already moved) removed, and a duplicate rollup narrative that the unit split had left in testing p08 removed.
 > - **Authoring pass:** 66 units re-authored (9 overview, 1 rollup, 56 sections) across 19 groups plus 4 devops chapters, all against real source with `path:line` citations; 1,154 tool calls in total against 15,266 on the 2026-09-02 sweep. Adversarial spot-checks: G04-p00, G07-p00, G08-p00, G09-p00, G14-p00, G16-p00 all CONFIRMED.
@@ -1043,7 +1033,7 @@ double-counted (each type maps to exactly one group).
 > - **Same-day follow-up pass (2026-09-05, second PR):**
 >   - **Rubric v2 retag** ([ADR-110](https://ivanball.github.io/docs/adr/110-rubric-v2-category-realignment.html)): the 297 section-16 Maintainability tags became section 15 Best Practices & Code Quality (289) or section 34 Architecture Governance & Documentation (8, where the sentence is about coupling, tech debt or shotgun surgery); the 137 section-10 Cross-Cutting tags moved to the category that absorbed their criterion, chosen by the tag's own sentence (12 Performance & Scalability 49, 29 Resilience 27, 17 DevOps & Deployment 20, 6 CQRS & Event-Driven 19, 9 API & Contract Design 12, 13 Observability 10); 35 outbox/bus/consumer sections in groups 04 and 14 gained `[Rubric §10, Messaging & Integration Architecture]` and 25 AI session-scoring sections gained `[Rubric §16, AI-Native Application Architecture]`; the primer's Part A list, the concept-map rubric diagram, the matrix below and the authoring spec now carry the v2 names. `verify.ps1` still reports 34/34.
 >   - **devops-iac bicep cites:** an evidence-verifier sample (44 of 221 `main.bicep` cites) found every single-line pinpoint cite in the six-app section landing one line early on the preceding comment; 61 cites were corrected (26 comment-landing singles, 27 shorthand `:N` numbers, 8 verifier-specific items incl. one wrong parameter mapping), all against the committed f2623329.
->   - **Flagged citations:** of the 209 flagged at the gate, 100 had already been fixed by the sweep's authors, 6 were resolved by the new `fixcites.ps1 -Residual` text-match pass, and the remaining 92 went to 36 per-part author agents (one part each, 15-call budget): about a third were genuinely stale and were corrected (line shifts after the namespace split, a file moved from `Services/` to `Sessions/Scoring/`, the soft-deleted-user marker write that moved from ADC's `DeleteUserHandler` into `DeleteUserHandlerBase.cs:142-144`), the rest were baseline-absent false positives confirmed correct against today's source; a handful of sentences also had their pre-split namespace text corrected.
+>   - **Flagged citations:** of the 209 flagged at the gate, 100 had already been fixed by the sweep's authors, 6 were resolved by the new `fixcites.ps1 -Residual` text-match pass, and the remaining 92 went to 36 per-part author agents (one part each, 15-call budget): about a third were genuinely stale and were corrected (line shifts after the namespace split, a file moved from `Services/` to `Sessions/Scoring/`, the soft-deleted-user marker write that moved from ADC's `DeleteUserHandler` into `DeleteUserHandlerBase.cs`), the rest were baseline-absent false positives confirmed correct against today's source; a handful of sentences also had their pre-split namespace text corrected.
 >   - **Same-name headings:** the renderer already dedups repeated heading slugs (`dependencyinjection`, `dependencyinjection-1`, ...) in document order; the new `fixlinks.ps1` computes those effective anchors from the assembled part order, records them in `_typemap.tsv` (now one row per type instance with a `Namespace` column), and retargets cross-links by namespace proximity: 68 links rewritten, 33 typemap anchors suffixed, 76 confirmed already on the right instance, 58 left on the first instance (26 from overview parts, which carry no namespace, and 32 equidistant ties).
 >   - **Pipeline additions** (all dry-run by default): `fixcites.ps1 -Residual`, `fixlinks.ps1`, `repack.ps1` stray-part deletion and orphan-narrative cleanup, `devops-staleness.ps1` test-count diff (`_testcounts.json`) feeding the devops-testing author, `plan.ps1` typemap `Namespace` column.
 
@@ -1051,33 +1041,33 @@ double-counted (each type maps to exactly one group).
 > at MMCA.Common `3a98862` + MMCA.ADC `be87e1fc` (both clean; prior pass `f994eb1` / `977a9776`,
 > sixteen Common releases in between: v1.187.0 to v1.202.0). Net change: **+555** distinct nodes
 > (4,263 to **4,818**), 595 added and 40 removed by name, **100** relocated (same type, new
-> `file:line`), 367 body-only, 0 regrouped; `classify.ps1` reports 0 unmapped and the per-group counts
+> `file`), 367 body-only, 0 regrouped; `classify.ps1` reports 0 unmapped and the per-group counts
 > sum to 4,818. Individually-sectioned types 2,286 to **2,568**, roll-ups 1,971 to **2,250**, `###`
 > sections 2,204 to **2,482**, cycles 37 to **44**, edges 17,598 by namespace / 724 by unique-name
 > fallback / 101 dropped.
 > - **Per-group movement** (24 of 28 groups moved; G01, G06, G11 and G13 are unchanged):
->   - **G02 Domain Building Blocks** (36): `AuditableAggregateRootEntity<TIdentifierType>` body (`AuditableAggregateRootEntity.cs:13`, a doc-comment change; the author verified no section edit was needed).
->   - **G03 Querying** (42): added `QueryTagScope` and its nested `AmbientScope` (`QueryTagScope.cs:20`, `:61`) plus `QueryFieldContract` (`QueryFieldContract.cs:34`), the v1.192.0 query tags, and `StronglyTypedIdFilterStrategy<TSelf, TValue>` (`StronglyTypedIdFilterStrategy.cs:24`, ADR-115); `EntityQueryService` (`:32`), `EntityQueryPipeline`, `EntityQueryParameters`, `QueryFieldService` and `QueryFilterService` body-changed.
->   - **G04 Events + Outbox** (38): added `OutboxOrigin` (`OutboxOrigin.cs:29`, the v1.195.0 outbox-origin column); `BrokerEventBus` (`:31`), `BrokerMessageBus` (`:43`), `InProcessEventBus`, `IntegrationEventConsumer<TEvent>` (`:38`), `OutboxMessage` and `OutboxProcessor` (`:56`) body-changed.
->   - **G05 CQRS pipeline** (61): added `AuthorizationGate` (`AuthorizationGate.cs:19`, the v1.201.0 permission-claim gate), `IRequiresMfa` (`IRequiresMfa.cs:28`, ADR-116), `ISharedQueryCache` (`ISharedQueryCache.cs:21`) and `UserCacheKey` (`UserCacheKey.cs:26`); the authorization, caching and logging decorators, `IQueryCacheable` and `MutateEntityHandlerCore` (`MutateEntityHandlerBase.cs:52`) body-changed.
->   - **G07 Persistence & EF Core** (161): +40 / -1 by name. The internal-command job queue (`InternalCommandProcessor.cs:47`, `InternalCommandScheduler.cs:39`, `InternalCommandDispatcher.cs:21`, cleanup, metrics, administration and settings, ADR-114); the PostgreSQL engine (`PostgreSQLDbContext.cs:23`, `EntityTypeConfigurationPostgreSQL.cs:22`, ADR-113); the strongly typed id converter, comparer and model configuration (`StronglyTypedIdValueConverter.cs:28`, `:56`, `:80`, `StronglyTypedIdModelConfiguration.cs:21`, ADR-115); `RestrictDeleteByDefaultConvention` (`RestrictDeleteByDefaultConvention.cs:41`, ADR-119); the stored permission grants (`EFPermissionGrantStore.cs:34`, `PermissionGrantCache.cs:35`, `PermissionGrantRefreshService.cs:31`, `PermissionGrantModelGate.cs:19`, ADR-116); `EFRawSqlQueryExecutor` (`EFRawSqlQueryExecutor.cs:22`); `SensitiveDataLoggingGate` (`SensitiveDataLoggingGate.cs:24`, ADR-122); the upload guards `DocumentContentSniffer`, `FileUploadOptions` and `BlobNames` (`DocumentContentSniffer.cs:49`, v1.199.0); `EfCoreConcurrencyConflictDetector`, `UtcDateTimeConverter`, `QueryTags`. `ValReturn<T>` removed. 28 body-changed, among them `ApplicationDbContext` (`:46`), `DbContextFactory` (`:46`), `EFRepository` (`:23`), `KeysetQueryBuilder` (`:22`) and `DesignTimeDbContextOptions` (`:11`).
->   - **G08 Auth** (152): +63 / -1 by name. Two-factor contracts (`ITwoFactorService.cs:16`, `ITwoFactorStore.cs:24`, `ITwoFactorAuthenticator.cs:24`, `RecoveryCodeSet`), email confirmation (`EmailConfirmationTokenService.cs:35`, its requests, validators, errors and settings), stored permission grants and role administration (`PermissionGrant.cs:24`, `IPermissionGrantStore.cs:16`, `IPermissionCatalog.cs:24`, `IRoleAdministrationService.cs:29`, `StoredPermissionRoleAdministrationService.cs:45`, `LayeredPermissionRegistry.cs:30`, `AdministrationPermissions.cs:15`), user administration contracts (`IUserAdministrationService.cs:24`, `IUserAdminDTO.cs:15`, `SetUserRolesRequest`), the feature-flag lifecycle (`FeatureFlagRegistry.cs:35`, `FeatureFlagAttribute.cs:32`, `FeatureFlagLifetime.cs:9`), fallback authorization (`FallbackAuthorizationHandler.cs:15`), `IStronglyTypedId<TSelf, TValue>` and `StronglyTypedId` (`IStronglyTypedId.cs:60`, `StronglyTypedId.cs:19`), `RefreshSessionRevocation`, `MessageHeaders`, `AuthErrorCodes`. `RoleNames` removed from Common (the role vocabulary is app-owned since v1.201.0; it now lives in ADC Identity, G23). 18 body-changed, among them `TokenService` (`TokenService.cs:26`, one `permission` claim per effective permission), `AuthenticationServiceBase<TUser>` (`:74`), `OwnerOrAdminFilterOptions` (`:13`, `BypassRole` required), `PermissionRegistry` and `UnconfiguredPermissionRegistry`.
->   - **G09 Caching** (9): `CacheKeyNamespace` and `CacheKeyPrefixOptions` body (`CacheKeyPrefix.cs:50`, `:31`).
->   - **G10 Notifications** (59): added `LiveChannelJoinAuthorizer` (`LiveChannelJoinAuthorizer.cs:43`) and `NotificationPermissionGrants` (`NotificationPermissionGrants.cs:26`); `NotificationHub` (`:25`), `SmtpEmailSender` (`:15`, transport security per ADR-122), `NotificationFeatures` and `DependencyInjection` body-changed.
->   - **G12 API hosting** (85): added `UsersAdminControllerBase<TUserDto>` (`UsersAdminControllerBase.cs:49`) and `RolesAdminControllerBase` (`RolesAdminControllerBase.cs:61`) (ADR-116) plus `StronglyTypedIdSchemaTransformer` and `StronglyTypedIdParameterTransformer` (`StronglyTypedIdSchemaTransformer.cs:24`, `:74`); 8 body-changed, among them `MiddlewarePipelineBuilder` (`:16`), `OAuthControllerBase` (`:35`), `RateLimitingSettings` (`:21`) and `WebApplicationBuilderExtensions` (`:33`).
->   - **G14 Module system** (86): added the internal-command contracts (`IInternalCommand.cs:38`, `IInternalCommandScheduler.cs:16`, `IInternalCommandAdministration.cs:17`, `InternalCommandDeadLetter`, `InternalCommandNameAttribute.cs:25`), `AmbientOrigin` and `ConsumerOriginRestore` (`AmbientOrigin.cs:19`, `ConsumerOriginRestore.cs:24`), `ApplicationNamespace` (`ApplicationNamespace.cs:28`), the two-factor and email-confirmation handler bases (`BeginTwoFactorEnrollmentHandlerBase.cs:35`, `ConfirmTwoFactorEnrollmentHandlerBase.cs:29`, `DisableTwoFactorHandlerBase.cs:29`, `RegenerateRecoveryCodesHandlerBase.cs:30`, `ConfirmEmailHandlerBase.cs:33`, `SendEmailConfirmationHandlerBase.cs:40`), `ImpersonatingCurrentUserService` and `ScopedUserOverride` (`ImpersonatingCurrentUserService.cs:20`, `ScopedUserOverride.cs:24`), `SmtpTransportSecurity` (`SmtpTransportSecurity.cs:26`, ADR-122); 16 body-changed, among them the user use-case handler bases (`DeleteUserHandlerBase.cs:58`, `ExportUserDataHandlerBase.cs:49`, `ChangePasswordHandlerBase.cs:36`) and both `DependencyInjection` roots (`:27`, `:62`).
->   - **G15 Common UI** (133): added the role and user administration UI (`RoleAdminList.razor.cs:27`, `RoleAdminEdit.razor.cs:35`, `UserAdminList.razor.cs:47`, their `RoleAdminService` / `UserAdminService<TUserDto>` clients, service contracts and resources), `TrustedCallerHandler` (`TrustedCallerHandler.cs:35`, v1.191.0), `OAuthFlowStateStore` (`OAuthFlowStateStore.cs:20`) and `BiometricGate` (`BiometricGate.razor.cs:17`); 12 body-changed, among them `NavItem` (`NavItem.cs:20`, `RequiredPermission`), `NotificationUIModule` (`:15`, gated on the manage permission), `AuthUIService` (`:44`), `MudToastService` (`:19`, live-region toasts, v1.194.0), `MMCATheme` and `LayoutSettings`.
->   - **G16 Aspire** (65): added `CachedHealthReportProvider` and `HealthReportCacheOptions` (`CachedHealthReportProvider.cs:25`, `HealthReportCacheOptions.cs:28`) and ADC's `AdcAppHostFixture` / `AdcAppHostCollection` / `AdcAppHostSmokeTests` (`AdcAppHostFixture.cs:28`, `AdcAppHostSmokeTests.cs:32`, on the new `MMCA.Common.Testing.Aspire` base, ADR-117); `AppHostCompositionSmokeTests` removed; `SecurityHeadersMiddleware` (`SecurityHeaders.cs:145`), `GatewayRateLimitingExtensions` (`:43`), `OutboxPollFilterProcessor` (`:17`) and both `Extensions` roots body-changed.
->   - **G17 Conference domain** (107): added the `SessionAsset` aggregate with its kind, invariants, limits, event and DTO (`SessionAsset.cs:23`, `SessionAssetChanged.cs:13`, `SessionAssetInvariants.cs:13`, ADR-123), `ConferencePermissionGrants` (`ConferencePermissionGrants.cs:27`) and `SessionizeCodeFormat` (`SessionizeCodeFormat.cs:27`); `Session` (`:22`), `SessionDTO`, `ConferencePermissions`, `ConferenceFeatures` and the cascade-deletion domain service body-changed.
->   - **G18 Conference application** (335): +38 / -6 by name. The session-asset use cases (`UploadSessionAssetHandler.cs:35`, `AddSessionAssetLinkHandler.cs:20`, `UpdateSessionAssetHandler.cs:20`, `DeleteSessionAssetHandler.cs:21`, `GetSessionAssetsHandler.cs:27`, the validation rule sets, `SessionAssetAccessService.cs:22`), `ScoreEventSessionsInternalCommand` and its handler (`ScoreEventSessionsInternalCommand.cs:26`, `ScoreEventSessionsInternalCommandHandler.cs:39`: scoring moved from the in-process queue onto an internal command, ADR-114), `DeleteSessionAssetBlobInternalCommand` (`:29`), `SessionScoringRunner` (`SessionScoringRunner.cs:17`), `ISessionScoresCacheEvictor`, and per-aggregate `EntityQueryService` subclasses; removed `ScoreEventSessionsCommand` / `ScoreEventSessionsHandler`, `ISessionScoringQueue` / `SessionScoringQueue`, `SessionScoringWorkItem` and `SessionScoringEnqueueResult`. 11 body-changed, among them `DeleteEventHandler` (`:22`), `DeleteSessionHandler` (`:25`), `RefreshFromSessionizeHandler` (`:20`) and `UserRegisteredHandler` (`:54`).
->   - **G19 Conference infrastructure** (27): +2 / -12 by name. The hand-rolled Anthropic request/response records (`AnthropicRequest`, `AnthropicResponse`, `AnthropicMessage`, `AnthropicContentBlock`, `AnthropicOutputConfig`, `AnthropicJsonSchemaFormat`, `AnthropicUsage`), `ScoringInstruments`, `SessionScoringProcessor`, `SessionScoringSweepJob`, `SessionScoringCandidate` and `SessionScoreStamp` are gone: the model call now goes through `MMCA.Common.AI` (ADR-120) and the sweep through an internal command (ADR-114). Added `SessionAssetConfiguration` (`SessionAssetConfiguration.cs:18`) and `OutputCacheSessionScoresCacheEvictor` (`:17`); `AnthropicScoringService` (`:30`), `ModuleApplicationDbContext` (`:21`), `SessionConfiguration` and `SessionizeService` body-changed.
->   - **G20 Conference API** (45): added `SessionAssetsController` (`SessionAssetsController.cs:51`); `SessionSelectionController` (`:31`), `EventQuestionAnswersController` (`:57`), `SessionQuestionAnswersController` (`:78`) and `DependencyInjection` body-changed.
->   - **G21 Conference UI** (153): added `SessionAssetsPanel` (`SessionAssetsPanel.razor.cs:31`), `SessionAssetsDownloadList` (`:18`), `SessionAssetService` (`SessionAssetService.cs:26`), `ISessionAssetUIService`, `SessionAssetDisplay` and the two asset request records; `SpeakerDetail` (`:24`), `PublicSpeakerDetail` (`:22`) and `DependencyInjection` body-changed.
->   - **G22 Engagement module** (194): added `EngagementPermissionGrants` (`EngagementPermissionGrants.cs:24`); `EngagementFeatures` and `DependencyInjection` body-changed. **G26 Engagement live layer** (85): 9 body-changed (`LivePollsController.cs:45`, `SessionQuestionsController.cs:37`, `SubmitQuestionHandler.cs:31`, `CreateLivePollHandler.cs:20`, `GetPollResultsHandler.cs:23`, `LivePollAuthorization.cs:12`, `SessionLive.razor.cs:27`, ...), the permission-marker adoption.
->   - **G23 Identity module** (113): added `RoleNames` (`RoleNames.cs:20`, moved here from Common Auth), `AdminRolesController` (`AdminRolesController.cs:36`), `UsersAdminController` (`:25`), `UserAdministrationService` (`:38`), `UserAdminDTO`, the `RoleList` / `RoleEdit` / `UserDetail` pages (`RoleList.razor.cs:27`, `RoleEdit.razor.cs:16`, `UserDetail.razor.cs:22`), email confirmation end to end (`ConfirmEmail.razor.cs:23`, `EmailConfirmationController.cs:34`, `EmailConfirmationService.cs:21`, `SendEmailConfirmationHandler.cs:27`, `ConfirmEmailHandler.cs:21`), `DeleteAvatarBlobInternalCommand` and its handler (`:17`, `:21`), `IdentityPermissionGrants`, `TokenPermissionGrants` (`TokenPermissionGrants.cs:34`) and `AuthenticationServiceSettings`; 21 body-changed, among them `User` (`User.cs:34`), `AuthController` (`:33`), `AuthenticationService` (`:46`), `DeleteUserHandler` (`:29`), `SetUserAvatarHandler` (`:26`), `IdentityUIModule` and `UserList`.
->   - **G24 ADC host** (22): added `BoundedCircuitHandler` with `BlazorCircuitLimitSettings` / `BlazorCircuitLimitExtensions` (`BoundedCircuitHandler.cs:37`, `BlazorCircuitLimitSettings.cs:17`) and `UiRateLimitingSettings` / `UiRateLimitingExtensions` (`UiRateLimitingSettings.cs:33`), the v1.188.0 security hardening; `App` (`App.xaml.cs:9`) and `MainActivity` (`:35`) body-changed.
->   - **G27 Device capability layer** (103): added `IAppLifecycleNotifier`, `AppLifecycleNotifier`, `AppResumedEventArgs` and `WindowLifecycleExtensions` (`IAppLifecycleNotifier.cs:13`, `AppLifecycleNotifier.cs:9`, `WindowLifecycleExtensions.cs:22`); the three local-cache stores, `ILocalCacheStore`, `DeepLinkDispatcher`, `MauiExternalAuthBroker` (`:20`) and `DependencyInjection` body-changed.
->   - **G28 Common AI Integration** (8): a new group, all eight types added: `AiSettings` and `AiProvider` (`AiSettings.cs:31`, `:11`), `AiServiceCollectionExtensions` (`DependencyInjection.cs:49`), `BoundedChatClient` (`BoundedChatClient.cs:51`), `UsageRecordingChatClient` (`UsageRecordingChatClient.cs:21`), `AiUsageMeter` (`AiUsageMeter.cs:20`), `IAiTokenEstimator` (`IAiTokenEstimator.cs:14`) and `PromptContract` (`PromptContract.cs:23`), the v1.192.0 `MMCA.Common.AI` package (ADR-120).
+>   - **G02 Domain Building Blocks** (36): `AuditableAggregateRootEntity<TIdentifierType>` body (`AuditableAggregateRootEntity.cs`, a doc-comment change; the author verified no section edit was needed).
+>   - **G03 Querying** (42): added `QueryTagScope` and its nested `AmbientScope` (`QueryTagScope.cs`) plus `QueryFieldContract` (`QueryFieldContract.cs`), the v1.192.0 query tags, and `StronglyTypedIdFilterStrategy<TSelf, TValue>` (`StronglyTypedIdFilterStrategy.cs`, ADR-115); `EntityQueryService`, `EntityQueryPipeline`, `EntityQueryParameters`, `QueryFieldService` and `QueryFilterService` body-changed.
+>   - **G04 Events + Outbox** (38): added `OutboxOrigin` (`OutboxOrigin.cs`, the v1.195.0 outbox-origin column); `BrokerEventBus`, `BrokerMessageBus`, `InProcessEventBus`, `IntegrationEventConsumer<TEvent>`, `OutboxMessage` and `OutboxProcessor` body-changed.
+>   - **G05 CQRS pipeline** (61): added `AuthorizationGate` (`AuthorizationGate.cs`, the v1.201.0 permission-claim gate), `IRequiresMfa` (`IRequiresMfa.cs`, ADR-116), `ISharedQueryCache` (`ISharedQueryCache.cs`) and `UserCacheKey` (`UserCacheKey.cs`); the authorization, caching and logging decorators, `IQueryCacheable` and `MutateEntityHandlerCore` (`MutateEntityHandlerBase.cs`) body-changed.
+>   - **G07 Persistence & EF Core** (161): +40 / -1 by name. The internal-command job queue (`InternalCommandProcessor.cs`, `InternalCommandScheduler.cs`, `InternalCommandDispatcher.cs`, cleanup, metrics, administration and settings, ADR-114); the PostgreSQL engine (`PostgreSQLDbContext.cs`, `EntityTypeConfigurationPostgreSQL.cs`, ADR-113); the strongly typed id converter, comparer and model configuration (`StronglyTypedIdValueConverter.cs`, `StronglyTypedIdModelConfiguration.cs`, ADR-115); `RestrictDeleteByDefaultConvention` (`RestrictDeleteByDefaultConvention.cs`, ADR-119); the stored permission grants (`EFPermissionGrantStore.cs`, `PermissionGrantCache.cs`, `PermissionGrantRefreshService.cs`, `PermissionGrantModelGate.cs`, ADR-116); `EFRawSqlQueryExecutor` (`EFRawSqlQueryExecutor.cs`); `SensitiveDataLoggingGate` (`SensitiveDataLoggingGate.cs`, ADR-122); the upload guards `DocumentContentSniffer`, `FileUploadOptions` and `BlobNames` (`DocumentContentSniffer.cs`, v1.199.0); `EfCoreConcurrencyConflictDetector`, `UtcDateTimeConverter`, `QueryTags`. `ValReturn<T>` removed. 28 body-changed, among them `ApplicationDbContext`, `DbContextFactory`, `EFRepository`, `KeysetQueryBuilder` and `DesignTimeDbContextOptions`.
+>   - **G08 Auth** (152): +63 / -1 by name. Two-factor contracts (`ITwoFactorService.cs`, `ITwoFactorStore.cs`, `ITwoFactorAuthenticator.cs`, `RecoveryCodeSet`), email confirmation (`EmailConfirmationTokenService.cs`, its requests, validators, errors and settings), stored permission grants and role administration (`PermissionGrant.cs`, `IPermissionGrantStore.cs`, `IPermissionCatalog.cs`, `IRoleAdministrationService.cs`, `StoredPermissionRoleAdministrationService.cs`, `LayeredPermissionRegistry.cs`, `AdministrationPermissions.cs`), user administration contracts (`IUserAdministrationService.cs`, `IUserAdminDTO.cs`, `SetUserRolesRequest`), the feature-flag lifecycle (`FeatureFlagRegistry.cs`, `FeatureFlagAttribute.cs`, `FeatureFlagLifetime.cs`), fallback authorization (`FallbackAuthorizationHandler.cs`), `IStronglyTypedId<TSelf, TValue>` and `StronglyTypedId` (`IStronglyTypedId.cs`, `StronglyTypedId.cs`), `RefreshSessionRevocation`, `MessageHeaders`, `AuthErrorCodes`. `RoleNames` removed from Common (the role vocabulary is app-owned since v1.201.0; it now lives in ADC Identity, G23). 18 body-changed, among them `TokenService` (`TokenService.cs`, one `permission` claim per effective permission), `AuthenticationServiceBase<TUser>`, `OwnerOrAdminFilterOptions` (`BypassRole` required), `PermissionRegistry` and `UnconfiguredPermissionRegistry`.
+>   - **G09 Caching** (9): `CacheKeyNamespace` and `CacheKeyPrefixOptions` body (`CacheKeyPrefix.cs`).
+>   - **G10 Notifications** (59): added `LiveChannelJoinAuthorizer` (`LiveChannelJoinAuthorizer.cs`) and `NotificationPermissionGrants` (`NotificationPermissionGrants.cs`); `NotificationHub`, `SmtpEmailSender` (transport security per ADR-122), `NotificationFeatures` and `DependencyInjection` body-changed.
+>   - **G12 API hosting** (85): added `UsersAdminControllerBase<TUserDto>` (`UsersAdminControllerBase.cs`) and `RolesAdminControllerBase` (`RolesAdminControllerBase.cs`) (ADR-116) plus `StronglyTypedIdSchemaTransformer` and `StronglyTypedIdParameterTransformer` (`StronglyTypedIdSchemaTransformer.cs`); 8 body-changed, among them `MiddlewarePipelineBuilder`, `OAuthControllerBase`, `RateLimitingSettings` and `WebApplicationBuilderExtensions`.
+>   - **G14 Module system** (86): added the internal-command contracts (`IInternalCommand.cs`, `IInternalCommandScheduler.cs`, `IInternalCommandAdministration.cs`, `InternalCommandDeadLetter`, `InternalCommandNameAttribute.cs`), `AmbientOrigin` and `ConsumerOriginRestore` (`AmbientOrigin.cs`, `ConsumerOriginRestore.cs`), `ApplicationNamespace` (`ApplicationNamespace.cs`), the two-factor and email-confirmation handler bases (`BeginTwoFactorEnrollmentHandlerBase.cs`, `ConfirmTwoFactorEnrollmentHandlerBase.cs`, `DisableTwoFactorHandlerBase.cs`, `RegenerateRecoveryCodesHandlerBase.cs`, `ConfirmEmailHandlerBase.cs`, `SendEmailConfirmationHandlerBase.cs`), `ImpersonatingCurrentUserService` and `ScopedUserOverride` (`ImpersonatingCurrentUserService.cs`, `ScopedUserOverride.cs`), `SmtpTransportSecurity` (`SmtpTransportSecurity.cs`, ADR-122); 16 body-changed, among them the user use-case handler bases (`DeleteUserHandlerBase.cs`, `ExportUserDataHandlerBase.cs`, `ChangePasswordHandlerBase.cs`) and both `DependencyInjection` roots.
+>   - **G15 Common UI** (133): added the role and user administration UI (`RoleAdminList.razor.cs`, `RoleAdminEdit.razor.cs`, `UserAdminList.razor.cs`, their `RoleAdminService` / `UserAdminService<TUserDto>` clients, service contracts and resources), `TrustedCallerHandler` (`TrustedCallerHandler.cs`, v1.191.0), `OAuthFlowStateStore` (`OAuthFlowStateStore.cs`) and `BiometricGate` (`BiometricGate.razor.cs`); 12 body-changed, among them `NavItem` (`NavItem.cs`, `RequiredPermission`), `NotificationUIModule` (gated on the manage permission), `AuthUIService`, `MudToastService` (live-region toasts, v1.194.0), `MMCATheme` and `LayoutSettings`.
+>   - **G16 Aspire** (65): added `CachedHealthReportProvider` and `HealthReportCacheOptions` (`CachedHealthReportProvider.cs`, `HealthReportCacheOptions.cs`) and ADC's `AdcAppHostFixture` / `AdcAppHostCollection` / `AdcAppHostSmokeTests` (`AdcAppHostFixture.cs`, `AdcAppHostSmokeTests.cs`, on the new `MMCA.Common.Testing.Aspire` base, ADR-117); `AppHostCompositionSmokeTests` removed; `SecurityHeadersMiddleware` (`SecurityHeaders.cs`), `GatewayRateLimitingExtensions`, `OutboxPollFilterProcessor` and both `Extensions` roots body-changed.
+>   - **G17 Conference domain** (107): added the `SessionAsset` aggregate with its kind, invariants, limits, event and DTO (`SessionAsset.cs`, `SessionAssetChanged.cs`, `SessionAssetInvariants.cs`, ADR-123), `ConferencePermissionGrants` (`ConferencePermissionGrants.cs`) and `SessionizeCodeFormat` (`SessionizeCodeFormat.cs`); `Session`, `SessionDTO`, `ConferencePermissions`, `ConferenceFeatures` and the cascade-deletion domain service body-changed.
+>   - **G18 Conference application** (335): +38 / -6 by name. The session-asset use cases (`UploadSessionAssetHandler.cs`, `AddSessionAssetLinkHandler.cs`, `UpdateSessionAssetHandler.cs`, `DeleteSessionAssetHandler.cs`, `GetSessionAssetsHandler.cs`, the validation rule sets, `SessionAssetAccessService.cs`), `ScoreEventSessionsInternalCommand` and its handler (`ScoreEventSessionsInternalCommand.cs`, `ScoreEventSessionsInternalCommandHandler.cs`: scoring moved from the in-process queue onto an internal command, ADR-114), `DeleteSessionAssetBlobInternalCommand`, `SessionScoringRunner` (`SessionScoringRunner.cs`), `ISessionScoresCacheEvictor`, and per-aggregate `EntityQueryService` subclasses; removed `ScoreEventSessionsCommand` / `ScoreEventSessionsHandler`, `ISessionScoringQueue` / `SessionScoringQueue`, `SessionScoringWorkItem` and `SessionScoringEnqueueResult`. 11 body-changed, among them `DeleteEventHandler`, `DeleteSessionHandler`, `RefreshFromSessionizeHandler` and `UserRegisteredHandler`.
+>   - **G19 Conference infrastructure** (27): +2 / -12 by name. The hand-rolled Anthropic request/response records (`AnthropicRequest`, `AnthropicResponse`, `AnthropicMessage`, `AnthropicContentBlock`, `AnthropicOutputConfig`, `AnthropicJsonSchemaFormat`, `AnthropicUsage`), `ScoringInstruments`, `SessionScoringProcessor`, `SessionScoringSweepJob`, `SessionScoringCandidate` and `SessionScoreStamp` are gone: the model call now goes through `MMCA.Common.AI` (ADR-120) and the sweep through an internal command (ADR-114). Added `SessionAssetConfiguration` (`SessionAssetConfiguration.cs`) and `OutputCacheSessionScoresCacheEvictor`; `AnthropicScoringService`, `ModuleApplicationDbContext`, `SessionConfiguration` and `SessionizeService` body-changed.
+>   - **G20 Conference API** (45): added `SessionAssetsController` (`SessionAssetsController.cs`); `SessionSelectionController`, `EventQuestionAnswersController`, `SessionQuestionAnswersController` and `DependencyInjection` body-changed.
+>   - **G21 Conference UI** (153): added `SessionAssetsPanel` (`SessionAssetsPanel.razor.cs`), `SessionAssetsDownloadList`, `SessionAssetService` (`SessionAssetService.cs`), `ISessionAssetUIService`, `SessionAssetDisplay` and the two asset request records; `SpeakerDetail`, `PublicSpeakerDetail` and `DependencyInjection` body-changed.
+>   - **G22 Engagement module** (194): added `EngagementPermissionGrants` (`EngagementPermissionGrants.cs`); `EngagementFeatures` and `DependencyInjection` body-changed. **G26 Engagement live layer** (85): 9 body-changed (`LivePollsController.cs`, `SessionQuestionsController.cs`, `SubmitQuestionHandler.cs`, `CreateLivePollHandler.cs`, `GetPollResultsHandler.cs`, `LivePollAuthorization.cs`, `SessionLive.razor.cs`, ...), the permission-marker adoption.
+>   - **G23 Identity module** (113): added `RoleNames` (`RoleNames.cs`, moved here from Common Auth), `AdminRolesController` (`AdminRolesController.cs`), `UsersAdminController`, `UserAdministrationService`, `UserAdminDTO`, the `RoleList` / `RoleEdit` / `UserDetail` pages (`RoleList.razor.cs`, `RoleEdit.razor.cs`, `UserDetail.razor.cs`), email confirmation end to end (`ConfirmEmail.razor.cs`, `EmailConfirmationController.cs`, `EmailConfirmationService.cs`, `SendEmailConfirmationHandler.cs`, `ConfirmEmailHandler.cs`), `DeleteAvatarBlobInternalCommand` and its handler, `IdentityPermissionGrants`, `TokenPermissionGrants` (`TokenPermissionGrants.cs`) and `AuthenticationServiceSettings`; 21 body-changed, among them `User` (`User.cs`), `AuthController`, `AuthenticationService`, `DeleteUserHandler`, `SetUserAvatarHandler`, `IdentityUIModule` and `UserList`.
+>   - **G24 ADC host** (22): added `BoundedCircuitHandler` with `BlazorCircuitLimitSettings` / `BlazorCircuitLimitExtensions` (`BoundedCircuitHandler.cs`, `BlazorCircuitLimitSettings.cs`) and `UiRateLimitingSettings` / `UiRateLimitingExtensions` (`UiRateLimitingSettings.cs`), the v1.188.0 security hardening; `App` (`App.xaml.cs`) and `MainActivity` body-changed.
+>   - **G27 Device capability layer** (103): added `IAppLifecycleNotifier`, `AppLifecycleNotifier`, `AppResumedEventArgs` and `WindowLifecycleExtensions` (`IAppLifecycleNotifier.cs`, `AppLifecycleNotifier.cs`, `WindowLifecycleExtensions.cs`); the three local-cache stores, `ILocalCacheStore`, `DeepLinkDispatcher`, `MauiExternalAuthBroker` and `DependencyInjection` body-changed.
+>   - **G28 Common AI Integration** (8): a new group, all eight types added: `AiSettings` and `AiProvider` (`AiSettings.cs`), `AiServiceCollectionExtensions` (`DependencyInjection.cs`), `BoundedChatClient` (`BoundedChatClient.cs`), `UsageRecordingChatClient` (`UsageRecordingChatClient.cs`), `AiUsageMeter` (`AiUsageMeter.cs`), `IAiTokenEstimator` (`IAiTokenEstimator.cs`) and `PromptContract` (`PromptContract.cs`), the v1.192.0 `MMCA.Common.AI` package (ADR-120).
 >   - **G25 Testing** (2,643): +341 / -19 by name (the new `MMCA.Common.Testing.Aspire` package and its own tests, `MMCA.Common.AI.Tests`, `MMCA.Common.Infrastructure.PostgreSQL.Tests`, and the internal-command, permission-grant, strongly-typed-id, two-factor and email-confirmation test classes: Common Infrastructure +90, Application +54, Architecture +34, API +15, Shared +13, ADC Conference Application +21; removed the ADC scoring queue / processor / sweep tests and their fakes), 181 body-changed, 56 line-shifted; the per-project rollup counts moved for 26 projects (reconciled in `devops-testing`, see below).
 > - **Handled mechanically (no re-authoring):** 3,387 citation remaps over 176 part files; 0 relocations rewritten (this delta had none); 854 section repacks with 41 flagged (13 testing-family splits across the renumbered `group-28` parts, 27 orphan headings for the removed Anthropic records, scoring queue types and `ValReturn<T>` plus the testing rollup headings, and the `RoleNames` move into `group-24-identity-module-p02`); 2 emptied part files deleted; links fixed in 96 files by the renumber. Citations flagged for an author: 379 at the gate, 23 then resolved by `fixcites.ps1 -Residual`; a dry-run re-check after the authoring pass still lists **132** across 57 parts (69 old-line-text-not-found, 21 range-end-not-found, 18 ambiguous basenames, the rest baseline-absent, deleted-file or already-correct false positives), left for a per-part follow-up pass like the 2026-09-05 one.
 > - **Authoring pass:** 189 units re-authored (22 overview, 1 rollup, 166 sections) across 24 groups, all against real source with `path:line` citations, at concurrency 5 on the sections model. Adversarial spot-checks: G03-p00, G04-p00, G05-p00, G07-p00, G08-p00, G09-p00 all CONFIRMED.
@@ -1090,7 +1080,7 @@ double-counted (each type maps to exactly one group).
 > **Regeneration note (re-verified against current source, 2026-09-19 full drift sweep).** Regenerated
 > at MMCA.Common `90ffa7a` + MMCA.ADC `3f203a03` (both clean; prior pass `3a98862` /
 > `be87e1fc`, Common releases v1.203.0, v1.204.0 and v1.205.0 in between). Net change: **+79** distinct nodes (4,826 to **4,905**),
-> 87 added and 8 removed by name, **19** relocated (same type, new `file:line`),
+> 87 added and 8 removed by name, **19** relocated (same type, new `file`),
 > 78 body-only, 0 regrouped; `classify.ps1` reports 0 unmapped and the per-group counts
 > sum to 4,905. Individually-sectioned types 2,568 to **2,624**, roll-ups 2,250 to **2,281**,
 > `###` sections 2,482 to **2,554**, cycles 44 to **44**,
@@ -1103,14 +1093,14 @@ double-counted (each type maps to exactly one group).
 > - **Per-group movement** (13 of 28 groups moved; the rest are unchanged):
 >   - **G02 Domain Building Blocks** (members 36): body 1, lineShift 3. The `IBaseEntity<TIdentifierType>` hunk is an XML-doc tag change only (`<c>init</c>` to `<see langword>`), so the section was verified and left byte-identical; the three `Enumeration` cites moved with the fitness-rule remark correction (Common #421).
 >   - **G04 Domain & Integration Events + Outbox Dual-Dispatch** (members 38): body 1. `OutputCacheEvictionRequested` span touched by the scorecard-lever sweep (Common #412); walkthrough re-verified against current source.
->   - **G12 API Hosting, Middleware, Idempotency & DTO/Contract Mapping** (members 85): body 1. `EntityControllerBase` hunks at `:576` and `:610` are XML-doc tag changes; section verified, no textual change.
+>   - **G12 API Hosting, Middleware, Idempotency & DTO/Contract Mapping** (members 85): body 1. `EntityControllerBase` hunks are XML-doc tag changes; section verified, no textual change.
 >   - **G14 Module System, Composition & Configuration** (members 86): body 2, lineShift 1. `DependencyInjection` and `MessageBusSettings` gained the broker-messaging registration path (Common #412; covered by the new `DependencyInjectionBrokerMessagingTests`).
 >   - **G15 Common UI Framework** (members 138): added 5, body 8, lineShift 2. Added `BlazorCspSettings` + `BlazorCspSettingsValidator` (configurable frame-src allow-list for the Blazor CSP, Common #417), `InvariantMudLocalizationInterceptor`, `StringLocalizerPluralExtensions` and `BuiltInStrings` (the MAUI culture-pin fix, ADR-027, Common #411); body changes in `BlazorCspPolicyProvider`, `NotificationSend`, `RoleAdminEdit`, `MoneyExtensions`, `RegisterModel`/`ResetPasswordModel` and both `DependencyInjection` roots.
 >   - **G16 Aspire Orchestration & Service Defaults** (members 65): body 1. `Extensions` (ServiceDefaults) touched by Common #412; re-verified.
->   - **G17 ADC Conference - Domain Model & Module Contracts** (members 112): added 5, body 3. The new **Partner aggregate** (`MMCA.ADC.Conference.Domain/Partners/Partner.cs:19`, ADC #207): `Partner`, `PartnerInvariants`, `PartnerType`, `PartnerDTO`, `PartnerChanged`; `ConferencePermissions` gained the Partners permissions and `EventCascadeDeletionDomainService` now cascades partners.
+>   - **G17 ADC Conference - Domain Model & Module Contracts** (members 112): added 5, body 3. The new **Partner aggregate** (`MMCA.ADC.Conference.Domain/Partners/Partner.cs`, ADC #207): `Partner`, `PartnerInvariants`, `PartnerType`, `PartnerDTO`, `PartnerChanged`; `ConferencePermissions` gained the Partners permissions and `EventCascadeDeletionDomainService` now cascades partners.
 >   - **G18 ADC Conference - Application & Use Cases** (members 353): added 18, body 2. The Partner use-case slice end to end (create/update handlers, request mappers and validators, the per-field `Partner*Rules<T>` family, `PartnerDTOMapper`, `PartnerNavigationPopulator`, `GetPublicPartnerFilterQuery`/`Handler`); `DeleteEventHandler` and the module `DependencyInjection` registered them (ADC #207).
 >   - **G19 ADC Conference - Infrastructure & Persistence** (members 28): added 1, body 2. `PartnerConfiguration` (EF config) plus the `ModuleApplicationDbContext` DbSet and `ConferenceModuleDbSeeder` rows for it (ADC #207).
->   - **G20 ADC Conference - API, gRPC Contracts & Service Host** (members 46): added 1. `PartnersController` (`MMCA.ADC.Conference.API/Controllers/Partners/PartnersController.cs:41`) with its 5-minute public output-cache policy (ADC #207).
+>   - **G20 ADC Conference - API, gRPC Contracts & Service Host** (members 46): added 1. `PartnersController` (`MMCA.ADC.Conference.API/Controllers/Partners/PartnersController.cs`) with its 5-minute public output-cache policy (ADC #207).
 >   - **G21 ADC Conference - UI** (members 168): added 15, body 16, lineShift 6. The Partner pages and models (`PartnerList`, `PartnerDetail`, `PartnerCreate`, `PartnerFormModel`/`CreateModel`/`EditModel`, `IPartnerUIService`/`PartnerService`), the home-page content alignment (`ADCHome`, `ADCHomeContent`, `ADCPartnerInfo`, `ADCPartnerCollectionResult`, ADC #207), `VenueMapLinks`, `SessionAssetComposer`, `SessionBookmarkButton` and the static category chips / Happening Now links fix (ADC #208); the `*Detail` pages migrated to `DetailPageBase`.
 >   - **G28 Common AI Integration** (members 12): added 4, body 4. The guardrail layer (`IChatGuardrail`, `GuardrailVerdict`, `GuardrailChatClient`, `ChatGuardrailException`, Common #412) inserted into the delegating-client pipeline built by `AiServiceCollectionExtensions`; `AiUsageMeter`, `UsageRecordingChatClient` and `PromptContract` re-verified.
 >   - **G25 Testing & Quality Infrastructure** (members 2681): added 38, removed 8, body 37, lineShift 7. The Partner test suites across Domain/Application/API/UI/E2E (`PartnerTests`, `PartnerInvariantsTests`, `CreatePartnerHandlerTests`, `PartnersControllerTests`, `PartnerListPage`/`DetailPage`/`CreatePage`, `OrganizerPartnerManagementTests`), the guardrail tests, `SqlClientEntraAuthenticationTests` (Common #415), `SliceCohesionFitnessTests` + the `SliceFixtures` handler bases, `SampleDeploymentObservabilityTests`; the 8 removals are the arity renames and duplicates above.
@@ -1124,14 +1114,14 @@ double-counted (each type maps to exactly one group).
 >   - `devops-iac`: `MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/appsettings.json` (e3f01c5b, 2026-09-15, NuGet audit sweep, ADC #205) and `MMCA.Common/samples/deployment/main.bicep` (630afc9, 2026-09-15, Common #412).
 >   - `devops-testing`: nine per-project test counts reconciled to the inventory (Architecture.Tests 196 to 203, Conference.UI.Tests 56 to 63, E2E.Tests 88 to 92, Conference.Application.Tests 184 to 191, Conference.Domain.Tests 31 to 34, UI.Tests 136 to 140, Infrastructure.Tests 493 to 494, Aspire.Tests 49 to 50, Conference.API.Tests 21 to 22).
 >   - Coverage gap: unchanged; `MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Fixtures/observability-main.bicep` remains the logged exception (a test fixture, not an operational file).
-> - **CONCEPT-MAPS.md:** 294 mechanical checks, 0 mismatches; one relationship-level edit, the section 12 module diagram now lists Partner among the Conference aggregates (`Partner.cs:19`).
+> - **CONCEPT-MAPS.md:** 294 mechanical checks, 0 mismatches; one relationship-level edit, the section 12 module diagram now lists Partner among the Conference aggregates (`Partner.cs`).
 > - **Verification:** `verify.ps1`: **0 missing**, rubric **34/34**.
 > - **Governance events:** none (no new group, no classifier rule; `classify.ps1` 0 unmapped). Primer ADR table gained rows 124 (UI host as its own hardened edge, g25) and 125 (parameterized SQL only, g07/g28).
 
 > **Regeneration note (re-verified against current source, 2026-09-23 full drift sweep).** Regenerated
 > at MMCA.Common `0527211` + MMCA.ADC `0883e184` (both clean; prior pass `90ffa7a` /
 > `3f203a03`, spanning Common releases v1.206.0 through v1.209.0). Net change: **+76** distinct nodes (4,913 to **4,989**),
-> 93 added and 17 removed by name, **13** line-shifted (same type, new `file:line`),
+> 93 added and 17 removed by name, **13** line-shifted (same type, new `file`),
 > 61 body-only, 0 regrouped; `classify.ps1` reports 0 unmapped and the per-group counts
 > sum to 4,989. Individually-sectioned types 2,624 to **2,671**, roll-ups 2,281 to **2,318**,
 > `###` sections 2,554 to **2,601**, cycles 44 to **45**,
@@ -1164,7 +1154,7 @@ double-counted (each type maps to exactly one group).
 > **Regeneration note (re-verified against current source, 2026-09-26 full drift sweep).** Regenerated
 > at MMCA.Common `834a8fa` + MMCA.ADC `3a32fd34` (both clean; prior pass `0527211` /
 > `0883e184`, spanning Common releases v1.210.0 and v1.211.0). Net change: **+37** distinct nodes (4,997 to **5,034**),
-> 80 added and 43 removed by name, **47** line-shifted (same type, new `file:line`),
+> 80 added and 43 removed by name, **47** line-shifted (same type, new `file`),
 > 287 body-only, 0 regrouped; `classify.ps1` reports 0 unmapped and the per-group counts
 > sum to 5,034. Individually-sectioned types 2,671 to **2,704**, roll-ups 2,318 to **2,330**,
 > `###` sections 2,601 to **2,647**, cycles 45 to **46**,
@@ -1197,41 +1187,41 @@ double-counted (each type maps to exactly one group).
 > **Regeneration note (re-verified against current source, 2026-10-02 full drift sweep).** Regenerated
 > at MMCA.Common `cd0026df` + MMCA.ADC `024e4a98` (both clean; prior pass `834a8fa` /
 > `3a32fd34`, Common releases v1.212.0 through v1.218.1 in between). Net change: **+192** distinct nodes (5,042 to **5,234**),
-> 205 added and 13 removed by name, **186** relocated (same type, new `file:line`),
+> 205 added and 13 removed by name, **186** relocated (same type, new `file`),
 > 581 body-only, 0 regrouped; `classify.ps1` reports 0 (after the approved `MMCA.Common.LoadTests` rule below; the first run refused 14) unmapped and the per-group counts
 > sum to 5,234. Individually-sectioned types 2,704 to **2,776**, roll-ups 2,330 to **2,458**,
 > `###` sections 2,647 to **2,720**, cycles 46 to **47**,
 > edges 19,214 by namespace / 786 by unique-name fallback / 101 dropped.
 > - **Per-group movement** (26 of 28 groups moved; the rest are unchanged):
->   - **G02 Domain Building Blocks (Entities, Value Objects, Aggregates)** (members 36): body 3, lineShift 5. PiiRedactor now finds [Pii] through Attribute.IsDefined with inherit: true so an override sees the base declaration, DateRange.Overlaps became inclusive at both ends, and AuditableAggregateRootEntity.SetItems always copies into a fresh list; these are the Common bug-hunt 2026-09-30 and 1.218.0 remediation waves (0cf2a909, e9c28d15), anchored by MMCA.Common/Source/Core/MMCA.Common.Domain/Privacy/PiiRedactor.cs:122.
->   - **G03 Querying: Specifications, Filtering & the Entity Query Service** (members 42): body 4. StringFilterStrategy.CanParseValue now overrides for the IN operator only and QueryFilterService gained validation hooks, with the three new RS0026 SuppressMessage attributes shifting QueryFieldService anchors; the filter fix is Common 1.213.1 (11434c80, server-mapped filter applied verbatim), anchored by MMCA.Common/Source/Core/MMCA.Common.Application/Services/Filtering/StringFilterStrategy.cs:26.
->   - **G04 Domain & Integration Events + Outbox Dual-Dispatch** (members 38): body 6. OutboxProcessor, OutboxCleanupService, OutboxAdministration and the event buses now take FrameworkTableTargets and gate on context.Engine.Capabilities.IsRelational instead of ApplicationDbContext.SupportsOutbox, and EfInboxStore takes TimeProvider; this is the 1.218.0 constructor-narrowing (ceiling 7) and per-engine contract plus the 1.216.0 TimeProvider change, anchored by MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:58.
->   - **G05 CQRS: Commands, Queries & the Decorator Pipeline** (members 61): lineShift 2. No type body changed; TransactionalCommandDecorator and CacheKeyLocks only moved lines (CacheKeyLocks because ICacheService gained TryGetAsync and GetFromSharedStoreAsync), reason for the decorator shift not stated in source, anchored by MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/TransactionalCommandDecorator.cs:22.
->   - **G06 Validation** (members 22): body 1, lineShift 11. StrongPasswordRules<T> now takes its lengths and four character classes from the new PasswordComplexity type in Common.Shared (Level 0 to 1), and the other CommonValidationRules fragments shifted one line; the stated driver is the 1.218.0 password-rule parity gate (3 non-ASCII rows), anchored by MMCA.Common/Source/Core/MMCA.Common.Application/Validation/CommonValidationRules.cs:191.
->   - **G07 Persistence & EF Core** (members 177): added 13, removed 1, body 39, lineShift 10. Per-engine strategy replaces enum branching: IDataSourceEngine, DataSourceEngines, DataSourceEngineCapabilities, MigrationPolicy, RowVersionStrategy, IExplicitKeyInsertDialect, ExplicitKeyInsertGroup, four engine classes and FrameworkTableTargets were added and IdentityInsertGroup removed (RequestIdentityInsert became RequestExplicitKeyInsert), so adding an engine no longer needs a hand hunt for branches (ADR-130, e9c28d15), anchored by MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/Engines/IDataSourceEngine.cs:18.
->   - **G08 Authentication & Authorization** (members 162): added 9, body 21, lineShift 6. Refresh-session issue, rotation, reuse detection and session cap moved out of AuthenticationServiceBase (10 to 7 constructor dependencies) into the new IAuthSessionIssuer/AuthSessionIssuer, the SessionCookieStore family (ISessionCookieStore, SessionCookieSettings, SessionClaimsToken, SessionRefreshOutcome) was added for the same-origin proxy, and PasswordComplexity was added (e9c28d15, ADR-131), anchored by MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/AuthSessionIssuer.cs:39.
->   - **G09 Caching** (members 9): body 4. ICacheService gained GetFromSharedStoreAsync so single-use auth records (OAuth code, reset and confirmation tokens, last 2FA step) skip the local L1 tier, plus TryGetAsync for value-type misses, and MemoryCacheService now applies Cache:DefaultDuration; reasons are a record redeemable from another replica's L1 for 30s (0439838b) and the bug-hunt items L47 and L57 (0cf2a909), anchored by MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/ICacheService.cs:62.
->   - **G10 Notifications (Push + In-App Inbox + Email)** (members 59): body 9. MarkAllNotificationsReadHandler became one set-based ExecuteUpdateAsync (bug-hunt L49), and ADC LiveChannelGrpcService now rejects blank or over-long channel keys, event names, bad characters and payloads over 64 KiB so the anonymous internal surface is bounded (9b423f97), anchored by MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/UserNotifications/UseCases/MarkAllRead/MarkAllNotificationsReadHandler.cs:50.
->   - **G12 API Hosting, Middleware, Idempotency & DTO/Contract Mapping** (members 88): body 14. AuthControllerBase login and register are [NonIdempotent] so token pairs never enter the replay cache (M137), EntityControllerBase.ExportAsync is fail-closed unless AllowUnscopedExport is set (403 Export.RowScopeRequired, 1.218.0 privacy item #30), and startup gained InitializeDatabaseUnlessDesignTimeAsync, anchored by MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:273.
->   - **G13 gRPC & Inter-Service Contracts** (members 7): added 1, body 3. GrpcWireFormat was added so UTC DateTime and invariant decimal wire strings are written and parsed in one tested place, replacing nine service and adapter copies in ADC and Store (0439838b), anchored by MMCA.Common/Source/Presentation/MMCA.Common.Grpc/GrpcWireFormat.cs:30.
->   - **G14 Module System, Composition & Configuration** (members 87): removed 1, body 19, lineShift 1. UserUseCaseLog was removed and each Users handler base now declares its own private partial [LoggerMessage] methods (event ids unchanged, 46 verified identical), ModuleLoader keeps loadable types and logs Error on a ReflectionTypeLoadException instead of a Warning, and ScheduledJobRunner stamps under its own 5-second token (1.218.0 slices refactor, 0439838b, M119), anchored by MMCA.Common/Source/Core/MMCA.Common.Application/Modules/ModuleLoader.cs:81.
->   - **G15 Common UI Framework (MudBlazor components, theme, base pages)** (members 174): added 21, body 42, lineShift 3. The same-origin API proxy family was added to MMCA.Common.UI.Web (SameOriginApiProxyEndpoint, SameOriginProxyInvoker, SessionHandoffEndpoints, HandoffTokenRefresher and others) so access and refresh tokens stay in HttpOnly cookies (ADR-131), PagedReadAll moved in from ADC, IdempotentReadRetry and NotificationPageGate were added, and the bundled Bootstrap stylesheet was dropped, anchored by MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SameOriginApiProxyEndpoint.cs:29.
->   - **G16 Aspire Orchestration & Service Defaults** (members 65): body 5. Service-default HTTP retry now skips POST and PATCH (a timed-out attempt may still be running; L80), and a Telemetry:DisableAspNetCoreMetrics knob and Live Metrics off-switch were added for idle-billing cost (d4824b36, ADC e882f40e), anchored by MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:56.
->   - **G17 ADC Conference - Domain Model & Module Contracts** (members 111): body 5. Conference domain invariants tightened: Speaker optional fields and Category type are length-checked (M139), question entity and type compared ordinally (M143), speaker link URLs must be absolute http(s) (M161), from the ADC bug-hunt remediation (495c3167), anchored by MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Speakers/SpeakerInvariants.cs:16.
->   - **G18 ADC Conference - Application & Use Cases** (members 358): added 1, removed 1, body 15. SpeakerQuestionAnswerNavigationPopulator was removed, UserDeletedFeedbackHandler was added so erasure also deletes Conference feedback answers (L106), UpdateEventQuestionAnswerHandler now applies the create-path rules via EnsureAnswerIsValid (M140), and RefreshFromSessionizeCommand is no longer ITransactional so the throttle stamp commits alone (L96), all from ADC 495c3167, anchored by MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/UseCases/UpdateEventQuestionAnswer/UpdateEventQuestionAnswerHandler.cs:80.
->   - **G19 ADC Conference - Infrastructure & Persistence** (members 29): body 1. SessionScoringService body changed only in comments (the PII guardrail is now composed by AddConferenceAiGuardrails and the fail-closed path is described as a direct construction over a bare chat client), from the ADR-audit comment fix (3478eb27), anchored by MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Infrastructure/Sessions/Scoring/SessionScoringService.cs:42.
->   - **G20 ADC Conference - API, gRPC Contracts & Service Host** (members 52): body 20. Every Conference controller that returns a null read scope now sets AllowUnscopedExport (privileged-reader predicate, Organizer check or true for reference data) to match Common 1.218.0's fail-closed CSV export (024e4a98), and EventLiveValidationServiceGrpcAdapter returns a failure Result for a malformed speaker id instead of throwing (9b423f97), anchored by MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Events/RoomsController.cs:138.
->   - **G21 ADC Conference - UI** (members 163): added 1, body 40, lineShift 1. Public pages now share PublicReadAudience.IsPrivilegedReaderAsync (cancellation propagates, no bare catch), the Conference and Engagement UI read time through TimeProvider, session create and edit enforce end-after-start (BR-122), and the AI scoring panel counts this run's scores, from ADC 9b423f97, 495c3167 and 85ef8c18, anchored by MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Public/PublicReadAudience.cs:18.
->   - **G22 ADC Engagement Module (Session Bookmarks)** (members 196): added 2, body 13, lineShift 1. UserDeletedBookmarksHandler and UserDeletedBadgeHandler were added so UserDeleted erases session bookmarks and the attendee badge (L106), and SetLeaderboardParticipationHandler plus BookmarkService bodies changed for the terminal erased opt-in (L100) and cancellation-aware retry (L104), from ADC 495c3167, anchored by MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/CheckIns/IntegrationEventHandlers/UserDeletedBadgeHandler.cs:22.
->   - **G26 ADC Engagement Live Layer (Real-Time Polls & Session Q&A)** (members 87): added 2, body 5. UserDeletedVotesHandler and UserDeletedSessionQuestionsHandler were added to the UserDeleted fan-out (L106), CastVote and ToggleUpvote treat a lost first-insert unique-index race as success (M146), the poll and question reads apply the published-scope gate (L105), and HappeningNow reads time through TimeProvider, from ADC 495c3167 and 9b423f97, anchored by MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/LivePolls/UseCases/CastVote/CastVoteHandler.cs:58.
->   - **G23 ADC Identity Module (Users, Profiles, GDPR Export/Erasure)** (members 108): added 1, body 4, lineShift 1. AuthenticationService now takes IAuthSessionIssuer in place of ITokenService, TimeProvider, IRefreshSessionStore and RefreshSessionSettings, JwtAudience was added for a fail-fast JWT audience, and user name and device columns widened to nvarchar (M148), from ADC 024e4a98, 9b423f97 and 495c3167, anchored by MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.cs:56.
->   - **G24 ADC Application Host, UI Shell & Cross-Module Composition** (members 17): body 1. AppDelegate (iOS) now asks DeepLinkDispatcher.IsAppRelativeRoute before publishing a universal link, because Publish throws on a non-app-relative route and an exception out of a UIKit delegate callback terminates the app (SEC-Common-88, mirrors MainActivity), from ADC 495c3167 and 46271321, anchored by MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/Platforms/iOS/AppDelegate.cs:20.
->   - **G27 Device Capability Abstraction Layer (Native Contracts, MAUI, Browser & Fallback Adapters)** (members 103): body 7, lineShift 2. IExternalLinkService.OpenAsync now returns Task<bool> so map navigation reports the real outcome (L70), BrowserExternalLinkService explains why noopener hides a blocked tab, and MauiPushRegistrationService serializes registration passes (L79), from the Common bug-hunt wave C-5 (0cf2a909), anchored by MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/Interop/IExternalLinkService.cs:23.
->   - **G28 Common AI Integration** (members 32): body 4, lineShift 1. PiiRedactionGuardrail now scrubs tool results, tool-call string arguments and reasoning text (M136), ChatToolPolicy fails closed on unrecognised consequential-marker shapes (M135), AiSettings rejects Ai:Timeout above one hour at startup (L90), and ReplayChatClient records under a lock (L84), from the Common bug-hunt wave C-6 (0cf2a909), anchored by MMCA.Common/Source/Core/MMCA.Common.AI/Guardrails/PiiRedactionGuardrail.cs:108.
->   - **G25 Testing & Quality Infrastructure** (members 2923): added 154, removed 10, body 296, lineShift 142. New gates landed in Common 1.218.0 (FrameworkConstructorDependencyTests with a 7-dependency ceiling, PiiConventionTests, PasswordRuleParityTests, EditorRequiredParameterConventionTests, DataSourceBranchingFitnessTests), a weekly MMCA.Common.LoadTests tier (OutboxThroughputLoadTests, PagedQueryLoadTests) and a sqlserver-integration tier were added, and many existing test bodies moved with the bug-hunt, same-origin proxy and gRPC adapter changes, anchored by MMCA.Common/Tests/Performance/MMCA.Common.LoadTests/OutboxThroughputLoadTests.cs:20.
+>   - **G02 Domain Building Blocks (Entities, Value Objects, Aggregates)** (members 36): body 3, lineShift 5. PiiRedactor now finds [Pii] through Attribute.IsDefined with inherit: true so an override sees the base declaration, DateRange.Overlaps became inclusive at both ends, and AuditableAggregateRootEntity.SetItems always copies into a fresh list; these are the Common bug-hunt 2026-09-30 and 1.218.0 remediation waves (0cf2a909, e9c28d15), anchored by MMCA.Common/Source/Core/MMCA.Common.Domain/Privacy/PiiRedactor.cs.
+>   - **G03 Querying: Specifications, Filtering & the Entity Query Service** (members 42): body 4. StringFilterStrategy.CanParseValue now overrides for the IN operator only and QueryFilterService gained validation hooks, with the three new RS0026 SuppressMessage attributes shifting QueryFieldService anchors; the filter fix is Common 1.213.1 (11434c80, server-mapped filter applied verbatim), anchored by MMCA.Common/Source/Core/MMCA.Common.Application/Services/Filtering/StringFilterStrategy.cs.
+>   - **G04 Domain & Integration Events + Outbox Dual-Dispatch** (members 38): body 6. OutboxProcessor, OutboxCleanupService, OutboxAdministration and the event buses now take FrameworkTableTargets and gate on context.Engine.Capabilities.IsRelational instead of ApplicationDbContext.SupportsOutbox, and EfInboxStore takes TimeProvider; this is the 1.218.0 constructor-narrowing (ceiling 7) and per-engine contract plus the 1.216.0 TimeProvider change, anchored by MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs.
+>   - **G05 CQRS: Commands, Queries & the Decorator Pipeline** (members 61): lineShift 2. No type body changed; TransactionalCommandDecorator and CacheKeyLocks only moved lines (CacheKeyLocks because ICacheService gained TryGetAsync and GetFromSharedStoreAsync), reason for the decorator shift not stated in source, anchored by MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/TransactionalCommandDecorator.cs.
+>   - **G06 Validation** (members 22): body 1, lineShift 11. StrongPasswordRules<T> now takes its lengths and four character classes from the new PasswordComplexity type in Common.Shared (Level 0 to 1), and the other CommonValidationRules fragments shifted one line; the stated driver is the 1.218.0 password-rule parity gate (3 non-ASCII rows), anchored by MMCA.Common/Source/Core/MMCA.Common.Application/Validation/CommonValidationRules.cs.
+>   - **G07 Persistence & EF Core** (members 177): added 13, removed 1, body 39, lineShift 10. Per-engine strategy replaces enum branching: IDataSourceEngine, DataSourceEngines, DataSourceEngineCapabilities, MigrationPolicy, RowVersionStrategy, IExplicitKeyInsertDialect, ExplicitKeyInsertGroup, four engine classes and FrameworkTableTargets were added and IdentityInsertGroup removed (RequestIdentityInsert became RequestExplicitKeyInsert), so adding an engine no longer needs a hand hunt for branches (ADR-130, e9c28d15), anchored by MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/Engines/IDataSourceEngine.cs.
+>   - **G08 Authentication & Authorization** (members 162): added 9, body 21, lineShift 6. Refresh-session issue, rotation, reuse detection and session cap moved out of AuthenticationServiceBase (10 to 7 constructor dependencies) into the new IAuthSessionIssuer/AuthSessionIssuer, the SessionCookieStore family (ISessionCookieStore, SessionCookieSettings, SessionClaimsToken, SessionRefreshOutcome) was added for the same-origin proxy, and PasswordComplexity was added (e9c28d15, ADR-131), anchored by MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/AuthSessionIssuer.cs.
+>   - **G09 Caching** (members 9): body 4. ICacheService gained GetFromSharedStoreAsync so single-use auth records (OAuth code, reset and confirmation tokens, last 2FA step) skip the local L1 tier, plus TryGetAsync for value-type misses, and MemoryCacheService now applies Cache:DefaultDuration; reasons are a record redeemable from another replica's L1 for 30s (0439838b) and the bug-hunt items L47 and L57 (0cf2a909), anchored by MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/ICacheService.cs.
+>   - **G10 Notifications (Push + In-App Inbox + Email)** (members 59): body 9. MarkAllNotificationsReadHandler became one set-based ExecuteUpdateAsync (bug-hunt L49), and ADC LiveChannelGrpcService now rejects blank or over-long channel keys, event names, bad characters and payloads over 64 KiB so the anonymous internal surface is bounded (9b423f97), anchored by MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/UserNotifications/UseCases/MarkAllRead/MarkAllNotificationsReadHandler.cs.
+>   - **G12 API Hosting, Middleware, Idempotency & DTO/Contract Mapping** (members 88): body 14. AuthControllerBase login and register are [NonIdempotent] so token pairs never enter the replay cache (M137), EntityControllerBase.ExportAsync is fail-closed unless AllowUnscopedExport is set (403 Export.RowScopeRequired, 1.218.0 privacy item #30), and startup gained InitializeDatabaseUnlessDesignTimeAsync, anchored by MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs.
+>   - **G13 gRPC & Inter-Service Contracts** (members 7): added 1, body 3. GrpcWireFormat was added so UTC DateTime and invariant decimal wire strings are written and parsed in one tested place, replacing nine service and adapter copies in ADC and Store (0439838b), anchored by MMCA.Common/Source/Presentation/MMCA.Common.Grpc/GrpcWireFormat.cs.
+>   - **G14 Module System, Composition & Configuration** (members 87): removed 1, body 19, lineShift 1. UserUseCaseLog was removed and each Users handler base now declares its own private partial [LoggerMessage] methods (event ids unchanged, 46 verified identical), ModuleLoader keeps loadable types and logs Error on a ReflectionTypeLoadException instead of a Warning, and ScheduledJobRunner stamps under its own 5-second token (1.218.0 slices refactor, 0439838b, M119), anchored by MMCA.Common/Source/Core/MMCA.Common.Application/Modules/ModuleLoader.cs.
+>   - **G15 Common UI Framework (MudBlazor components, theme, base pages)** (members 174): added 21, body 42, lineShift 3. The same-origin API proxy family was added to MMCA.Common.UI.Web (SameOriginApiProxyEndpoint, SameOriginProxyInvoker, SessionHandoffEndpoints, HandoffTokenRefresher and others) so access and refresh tokens stay in HttpOnly cookies (ADR-131), PagedReadAll moved in from ADC, IdempotentReadRetry and NotificationPageGate were added, and the bundled Bootstrap stylesheet was dropped, anchored by MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SameOriginApiProxyEndpoint.cs.
+>   - **G16 Aspire Orchestration & Service Defaults** (members 65): body 5. Service-default HTTP retry now skips POST and PATCH (a timed-out attempt may still be running; L80), and a Telemetry:DisableAspNetCoreMetrics knob and Live Metrics off-switch were added for idle-billing cost (d4824b36, ADC e882f40e), anchored by MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs.
+>   - **G17 ADC Conference - Domain Model & Module Contracts** (members 111): body 5. Conference domain invariants tightened: Speaker optional fields and Category type are length-checked (M139), question entity and type compared ordinally (M143), speaker link URLs must be absolute http(s) (M161), from the ADC bug-hunt remediation (495c3167), anchored by MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Speakers/SpeakerInvariants.cs.
+>   - **G18 ADC Conference - Application & Use Cases** (members 358): added 1, removed 1, body 15. SpeakerQuestionAnswerNavigationPopulator was removed, UserDeletedFeedbackHandler was added so erasure also deletes Conference feedback answers (L106), UpdateEventQuestionAnswerHandler now applies the create-path rules via EnsureAnswerIsValid (M140), and RefreshFromSessionizeCommand is no longer ITransactional so the throttle stamp commits alone (L96), all from ADC 495c3167, anchored by MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/UseCases/UpdateEventQuestionAnswer/UpdateEventQuestionAnswerHandler.cs.
+>   - **G19 ADC Conference - Infrastructure & Persistence** (members 29): body 1. SessionScoringService body changed only in comments (the PII guardrail is now composed by AddConferenceAiGuardrails and the fail-closed path is described as a direct construction over a bare chat client), from the ADR-audit comment fix (3478eb27), anchored by MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Infrastructure/Sessions/Scoring/SessionScoringService.cs.
+>   - **G20 ADC Conference - API, gRPC Contracts & Service Host** (members 52): body 20. Every Conference controller that returns a null read scope now sets AllowUnscopedExport (privileged-reader predicate, Organizer check or true for reference data) to match Common 1.218.0's fail-closed CSV export (024e4a98), and EventLiveValidationServiceGrpcAdapter returns a failure Result for a malformed speaker id instead of throwing (9b423f97), anchored by MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Events/RoomsController.cs.
+>   - **G21 ADC Conference - UI** (members 163): added 1, body 40, lineShift 1. Public pages now share PublicReadAudience.IsPrivilegedReaderAsync (cancellation propagates, no bare catch), the Conference and Engagement UI read time through TimeProvider, session create and edit enforce end-after-start (BR-122), and the AI scoring panel counts this run's scores, from ADC 9b423f97, 495c3167 and 85ef8c18, anchored by MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Public/PublicReadAudience.cs.
+>   - **G22 ADC Engagement Module (Session Bookmarks)** (members 196): added 2, body 13, lineShift 1. UserDeletedBookmarksHandler and UserDeletedBadgeHandler were added so UserDeleted erases session bookmarks and the attendee badge (L106), and SetLeaderboardParticipationHandler plus BookmarkService bodies changed for the terminal erased opt-in (L100) and cancellation-aware retry (L104), from ADC 495c3167, anchored by MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/CheckIns/IntegrationEventHandlers/UserDeletedBadgeHandler.cs.
+>   - **G26 ADC Engagement Live Layer (Real-Time Polls & Session Q&A)** (members 87): added 2, body 5. UserDeletedVotesHandler and UserDeletedSessionQuestionsHandler were added to the UserDeleted fan-out (L106), CastVote and ToggleUpvote treat a lost first-insert unique-index race as success (M146), the poll and question reads apply the published-scope gate (L105), and HappeningNow reads time through TimeProvider, from ADC 495c3167 and 9b423f97, anchored by MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/LivePolls/UseCases/CastVote/CastVoteHandler.cs.
+>   - **G23 ADC Identity Module (Users, Profiles, GDPR Export/Erasure)** (members 108): added 1, body 4, lineShift 1. AuthenticationService now takes IAuthSessionIssuer in place of ITokenService, TimeProvider, IRefreshSessionStore and RefreshSessionSettings, JwtAudience was added for a fail-fast JWT audience, and user name and device columns widened to nvarchar (M148), from ADC 024e4a98, 9b423f97 and 495c3167, anchored by MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.cs.
+>   - **G24 ADC Application Host, UI Shell & Cross-Module Composition** (members 17): body 1. AppDelegate (iOS) now asks DeepLinkDispatcher.IsAppRelativeRoute before publishing a universal link, because Publish throws on a non-app-relative route and an exception out of a UIKit delegate callback terminates the app (SEC-Common-88, mirrors MainActivity), from ADC 495c3167 and 46271321, anchored by MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/Platforms/iOS/AppDelegate.cs.
+>   - **G27 Device Capability Abstraction Layer (Native Contracts, MAUI, Browser & Fallback Adapters)** (members 103): body 7, lineShift 2. IExternalLinkService.OpenAsync now returns Task<bool> so map navigation reports the real outcome (L70), BrowserExternalLinkService explains why noopener hides a blocked tab, and MauiPushRegistrationService serializes registration passes (L79), from the Common bug-hunt wave C-5 (0cf2a909), anchored by MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/Interop/IExternalLinkService.cs.
+>   - **G28 Common AI Integration** (members 32): body 4, lineShift 1. PiiRedactionGuardrail now scrubs tool results, tool-call string arguments and reasoning text (M136), ChatToolPolicy fails closed on unrecognised consequential-marker shapes (M135), AiSettings rejects Ai:Timeout above one hour at startup (L90), and ReplayChatClient records under a lock (L84), from the Common bug-hunt wave C-6 (0cf2a909), anchored by MMCA.Common/Source/Core/MMCA.Common.AI/Guardrails/PiiRedactionGuardrail.cs.
+>   - **G25 Testing & Quality Infrastructure** (members 2923): added 154, removed 10, body 296, lineShift 142. New gates landed in Common 1.218.0 (FrameworkConstructorDependencyTests with a 7-dependency ceiling, PiiConventionTests, PasswordRuleParityTests, EditorRequiredParameterConventionTests, DataSourceBranchingFitnessTests), a weekly MMCA.Common.LoadTests tier (OutboxThroughputLoadTests, PagedQueryLoadTests) and a sqlserver-integration tier were added, and many existing test bodies moved with the bug-hunt, same-origin proxy and gRPC adapter changes, anchored by MMCA.Common/Tests/Performance/MMCA.Common.LoadTests/OutboxThroughputLoadTests.cs.
 > - **Handled mechanically (no re-authoring):** citation remaps 3,589 over 212 part file(s), 405 flagged for a human; 18 more fixed by the residual baseline-text match; 0 relocations; repack moved 609 sections, 19 flagged; fixlinks rewrote 4 anchors.
 > - **Authoring pass:** 162 units re-authored (13 overview, 1 rollup, 148 sections) across 25 groups, all against real source
->   with `path:line` citations. Spot-checks (`evidence-verifier`): first pass 5 CONFIRMED (g07, g09, g13, g14, g15 overviews) and 1 DRIFTED (g08 overview still placed the refresh-session workflow in `AuthenticationServiceBase.cs`, re-anchored to `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/AuthSessionIssuer.cs:39`). A short-form cite scan then found 299 `File.cs:N` cites past end-of-file in 56 parts (198 in parts re-authored this pass), which `verify.ps1` did not check; a 70-unit citation fix pass took that to 0. Its spot-checks: 4 CONFIRMED (g04, g08, g23, g28 overviews), 2 DRIFTED in group-02 (a non-existent `Email` implicit operator, stale Store `Order.cs` cites), both corrected by hand against `MMCA.Common/Source/Core/MMCA.Common.Shared/ValueObjects/Contact/Email.cs:44` and `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/Order.cs:220`.
+>   with `path:line` citations. Spot-checks (`evidence-verifier`): first pass 5 CONFIRMED (g07, g09, g13, g14, g15 overviews) and 1 DRIFTED (g08 overview still placed the refresh-session workflow in `AuthenticationServiceBase.cs`, re-anchored to `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/AuthSessionIssuer.cs`). A short-form cite scan then found 299 `File.cs:N` cites past end-of-file in 56 parts (198 in parts re-authored this pass), which `verify.ps1` did not check; a 70-unit citation fix pass took that to 0. Its spot-checks: 4 CONFIRMED (g04, g08, g23, g28 overviews), 2 DRIFTED in group-02 (a non-existent `Email` implicit operator, stale Store `Order.cs` cites), both corrected by hand against `MMCA.Common/Source/Core/MMCA.Common.Shared/ValueObjects/Contact/Email.cs` and `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/Order.cs`.
 > - **Outside the type pipeline:** 5 of 5 `devops-*` chapters refreshed (devops-aspire, devops-cicd, devops-iac, devops-runbooks, devops-testing),
 >   each because a file it cites has newer commits than the chapter.
 >   - `devops-aspire`: MMCA.ADC/.github/workflows/cross-service-tests.yml: 1 commit(s) [9b423f97 2026-10-01 Conference-day hardening, tighter deploy gates, shared Common code; bump MMCA.Common to v1.216.0 (#233)] | MMCA.ADC/.github/workflows/deploy.yml: 3 commit(s) [024e4a98 2026-10-01 Adopt MMCA.Common 1.218.1 (remediation wave) (#236); 2140ebd1 2026-10-01 chore(deps): Bump the github-actions group across 1 directory with 4 updates (#231)] | MMCA.ADC/infra/main.bicep: 1 commit(s) [e882f40e 2026-09-29 chore(infra): idle-billing cost settings (Live Metrics off, ASP.NET Core metrics drop, 120s gateway probes) (#226)] | MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json: 1 commit(s) [e882f40e 2026-09-29 chore(infra): idle-billing cost settings (Live Metrics off, ASP.NET Core metrics drop, 120s gateway probes) (#226)] | MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/Dockerfile: 1 commit(s) [9b423f97 2026-10-01 Conference-day hardening, tighter deploy gates, shared Common code; bump MMCA.Common to v1.216.0 (#233)] | MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Dockerfile: 1 commit(s) [9b423f97 2026-10-01 Conference-day hardening, tighter deploy gates, shared Common code; bump MMCA.Common to v1.216.0 (#233)]
@@ -1242,46 +1232,46 @@ double-counted (each type maps to exactly one group).
 >   - Coverage gaps (operational files no chapter mentions): MMCA.Common/.github/workflows/load-tests.yml, MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Fixtures/observability-main.bicep. `load-tests.yml` is now covered in `devops-testing`; `observability-main.bicep` is an architecture-test fixture, not an operational file, and stays uncovered by design.
 > - **CONCEPT-MAPS.md:** 1 mechanical mismatch(es) corrected. The flagged number ("four AI packages" vs the 22-package total) was a checker false positive and stands (FACTS.md lists exactly four AI packages). Non-numeric drift fixed: map 8 gains the per-engine `IDataSourceEngine` strategy and the PostgreSQL shim (ADR-130), map 9 moves session issuance and rotation to `AuthSessionIssuer`, map 11 adds the same-origin proxy.
 > - **Verification:** `verify.ps1`: **0 missing**, rubric **34/34**, 0 rollup, 0 citation (7,971 full-path cites), 0 anchor (25,310 links), and the new short-cite check 0. `verify.ps1` gained check 5 (short-form `File.cs:line` past end-of-file, exit bit 16) with a `test-verify.ps1` negative case (38/38 pass).
-> - **Governance event:** a classifier rule, no new group. The new `MMCA.Common.LoadTests` assembly (14 types, e.g. `MMCA.Common/Tests/Performance/MMCA.Common.LoadTests/OutboxThroughputLoadTests.cs:20`) routes to G25 Testing & Quality Infrastructure beside `MMCA.Common.Benchmarks` (user-approved 2026-10-01; `Tools/invtool/classify.ps1:268`).
+> - **Governance event:** a classifier rule, no new group. The new `MMCA.Common.LoadTests` assembly (14 types, e.g. `MMCA.Common/Tests/Performance/MMCA.Common.LoadTests/OutboxThroughputLoadTests.cs`) routes to G25 Testing & Quality Infrastructure beside `MMCA.Common.Benchmarks` (user-approved 2026-10-01; `Tools/invtool/classify.ps1`).
 
 > **Regeneration note (re-verified against current source, 2026-10-08 full drift sweep).** Regenerated
 > at MMCA.Common `55e427b3` + MMCA.ADC `bac50ead` (both clean; prior pass `cd0026df` /
 > `024e4a98`, Common releases v1.219.0 through v1.233.0 in between). Net change: **+270** distinct nodes (5,242 to **5,512**),
-> 284 added and 14 removed by name, **221** relocated (same type, new `file:line`),
+> 284 added and 14 removed by name, **221** relocated (same type, new `file`),
 > 652 body-only, 0 regrouped; `classify.ps1` reports 0 unmapped and the per-group counts
 > sum to 5,512. Individually-sectioned types 2,776 to **2,874**, roll-ups 2,458 to **2,638**,
 > `###` sections 2,720 to **2,817**, cycles 47 to **49**,
 > edges 20,396 by namespace / 835 by unique-name fallback / 109 dropped.
 > - **Per-group movement** (26 of 28 groups moved; the rest are unchanged):
->   - **G01 Result & Error Handling** (members 16): body 3, lineShift 1. `Error`, `ErrorType` and `ErrorTypeSeverity` changed in the remediation from the 2026-10-02 ADC local test run (Common #473), anchored by MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/Error.cs:103.
->   - **G02 Domain Building Blocks (Entities, Value Objects, Aggregates)** (members 36): body 4, lineShift 2. `Money`, `DateTimeRange`, `CurrencyJsonConverter` and `DomainHelper` changed in the bug-hunt ninth wave (Common #516, 1.232.0) and the run-7 defects (#518), anchored by MMCA.Common/Source/Core/MMCA.Common.Shared/ValueObjects/Financial/Currency.cs:88.
->   - **G03 Querying: Specifications, Filtering & the Entity Query Service** (members 42): body 6, lineShift 3. The specification composers (`AndSpecification`, `OrSpecification`, `NotSpecification`, `SpecificationComposer`), `EntityQueryService` and `QueryFieldService` changed in the bug-hunt ninth wave (Common #516), anchored by MMCA.Common/Source/Core/MMCA.Common.Domain/Specifications/Specification.cs:81.
->   - **G04 Domain & Integration Events + Outbox Dual-Dispatch** (members 38): body 8, lineShift 1. `OutboxMessage`, `OutboxFinalizer`, `OutboxProcessor`, both event buses and the integration-event consumer changed for multi-replica safety (outbox leases, Common #520) and the bug-hunt ninth wave (#516), anchored by MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerEventBus.cs:81.
->   - **G05 CQRS: Commands, Queries & the Decorator Pipeline** (members 61): body 5, lineShift 4. The create and add-child handler bases, `MutateEntityHandlerCore` and both feature-gate decorators changed in the bug-hunt ninth wave (Common #516) and the ADC run-6 defects (#504). `IQueryCacheable` now has no production adopter in Common or ADC, because ADC's `GetNowNextQuery` opts out in favour of its Redis-backed output-cache policy (MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/NowNext/GetNowNextQuery.cs:10-12, ADC #256); the stale adopter claims in g05, g09 and g22 were corrected by hand after the authoring pass. Anchored by MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Crud/ChildEntityHandlerBase.cs:139.
->   - **G07 Persistence & EF Core** (members 181): added 4, body 20, lineShift 11. `EnrolledCommandWake` (a wake owed to an uncommitted transaction, released only after commit, Common #476), `LocalLease`, `OwnedDependents` and `ExplicitKeyInsertRoundOrder` were added, and the interceptors, `UnitOfWork` and the data-source resolver changed in the bug-hunt ninth wave (#516) and run-7 defects (#518), anchored by MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/EnrolledCommandWake.cs:14.
->   - **G08 Authentication & Authorization** (members 172): added 10, body 21, lineShift 5. The opt-in terms-acceptance contracts (`LegalAcceptancePolicy`, `LegalAcceptanceDTO`, `ILegalAcceptanceService`, `AcceptLegalTermsRequest` and their options, routes and errors) were added by Common #486, and `BrowserOrigin` joined the cookie-session family; the session issuer and cookie refresher changed for refresh grace under multiple replicas (#520), anchored by MMCA.Common/Source/Core/MMCA.Common.Shared/Legal/AcceptLegalTermsRequest.cs:12.
->   - **G09 Caching** (members 9): body 2. `ICacheService` and `HybridCacheService` changed in the run-7 defects (Common #518) and multi-replica safety (#520), anchored by MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/HybridCacheService.cs:48.
->   - **G10 Notifications (Push + In-App Inbox + Email)** (members 59): body 6. The inbox read handlers, `NotificationHub`, `NotificationScopeKey` and the gRPC live-channel adapter changed in the bug-hunt ninth wave (Common #516) and ADC run-5 defects (#498), anchored by MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/UserNotifications/UseCases/GetInbox/GetMyNotificationsHandler.cs:73.
->   - **G12 API Hosting, Middleware, Idempotency & DTO/Contract Mapping** (members 92): added 4, body 15, lineShift 3. `LegalAcceptanceControllerBase` and `EmailConfirmationControllerBase` were added (the email-confirmation actions moved here from ADC, which now only supplies its command records), `JwtAudience` moved here from the ADC Identity module, and `ApiVersionReportingResultFilter` was added, anchored by MMCA.Common/Source/Presentation/MMCA.Common.API/Caching/ApiVersionReportingResultFilter.cs:21.
->   - **G13 gRPC & Inter-Service Contracts** (members 7): body 1, lineShift 1. `ResultGrpcExtensions` changed in the remediation from the 2026-10-02 ADC local test run (Common #473), anchored by MMCA.Common/Source/Presentation/MMCA.Common.Grpc/ResultGrpcExtensions.cs:37.
->   - **G14 Module System, Composition & Configuration** (members 90): added 3, body 11. `FaultEndpointConfigurator`, `OriginSnapshot` and `RestoreHandle` were added around the consumer origin-restore path, and `ImageSharpImageProcessor` now restricts its decoders under the 2026-10-07 ImageSharp advisory hold (Common #525), anchored by MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/IntegrationEventConsumerExtensions.cs:189.
->   - **G15 Common UI Framework (MudBlazor components, theme, base pages)** (members 195): added 21, body 44, lineShift 8. The shared `ChangePasswordCard`, the terms-acceptance UI service (`ILegalAcceptanceUIService`, `LegalAcceptanceUIService`, `LegalSettings`), `BrowserOriginHandler`, `ComponentLifetimeExtensions` and `IInitialThemeModeSource` were added from the drift-plan items (Common #513) and the legal feature (#486), anchored by MMCA.Common/Source/Presentation/MMCA.Common.UI/Resources/AuthFieldMessages.cs:19.
->   - **G16 Aspire Orchestration & Service Defaults** (members 63): added 2, removed 4, body 7, lineShift 10. `BrokerSelection` moved into `MMCA.Common.Aspire.Hosting` and `LeadingSlashPathPrefixesAttribute` was added; ADC's `AdcAppHostSmokeTests` fixture family was removed, anchored by MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/BrokerSelection.cs:24.
->   - **G17 ADC Conference - Domain Model & Module Contracts** (members 112): added 1, body 13. `SessionCalendarExport` was added as the shared exportability rule, and the event and question invariants changed in the ADC bug-hunt ninth wave (ADC #254) and the legal feature (#244), anchored by MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Sessions/SessionCalendarExport.cs:9.
->   - **G18 ADC Conference - Application & Use Cases** (members 364): added 6, body 30, lineShift 19. The event validation rules split into per-field families (`EventDescriptionRules`, `EventVenueAddressRules`, `EventVenueMapUrlRules`, `EventWiFiInfoRules`, `SponsorTierRules`) and `UserDeletedSpeakerUnlinkHandler` was added, from the ADC bug-hunt ninth wave (#254) and the speaker fixes (#239), anchored by MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/Validation/EventValidationRules.cs:27.
->   - **G19 ADC Conference - Infrastructure & Persistence** (members 29): body 3. `ConferenceModuleDbSeeder`, `EventConfiguration` and `SessionScoringService` changed in the bug-hunt ninth wave (ADC #254) and multi-replica safety (#256), anchored by MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Infrastructure/Persistence/DbContexts/Seeding/ConferenceModuleDbSeeder.cs:574.
->   - **G20 ADC Conference - API, gRPC Contracts & Service Host** (members 54): added 2, body 11, lineShift 8. `ConferenceBrokerConsumers` and `ConferenceGrpcEndpoints` were extracted from the service host, and the controllers changed in the run-7 defects (ADC #255), anchored by MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/ConferenceBrokerConsumers.cs:11.
->   - **G21 ADC Conference - UI** (members 167): added 4, body 52, lineShift 1. The public session list was split into `PublicSessionEventCatalog`, `PublicSessionEventScope`, `PublicSessionBookmarkState` and `NewestLoadTracker` (TD-16, ADC #264), and most page bodies changed in the test-run-2 defects (#240) and the drift plan (#253), anchored by MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Public/Sessions/NewestLoadTracker.cs:14.
->   - **G22 ADC Engagement Module (Session Bookmarks)** (members 200): added 4, body 25, lineShift 5. `BookmarkCacheEvictionProcessor` and `BookmarkCacheEvictionSignal` pace the session-cache evictions that `UserSessionBookmarkCacheEvictionHandler` now only flags (conference mode, ADC #241), and the user-engagement export gained poll-vote and question-upvote rows, anchored by MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Infrastructure/Caching/BookmarkCacheEvictionProcessor.cs:35.
->   - **G26 ADC Engagement Live Layer (Real-Time Polls & Session Q&A)** (members 87): body 14, lineShift 2. The moderation and question reads, `HappeningNow` and `LivePollAuthorization` changed in the drift plan (ADC #253) and test-run-2 defects (#240), anchored by MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/SessionQuestions/UseCases/GetModerationQueue/GetModerationQueueHandler.cs:37.
->   - **G23 ADC Identity Module (Users, Profiles, GDPR Export/Erasure)** (members 113): added 6, removed 1, body 17. `LegalAcceptanceController`, `LegalAcceptanceService` and the `LegalAndDataCard` profile card were added with the Terms and Privacy feature (ADC #244), the data export gained poll-vote and upvote rows, `SyntheticAccounts` was added for the load test, and `JwtAudience` left for Common, anchored by MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.API/Controllers/LegalAcceptanceController.cs:24.
->   - **G24 ADC Application Host, UI Shell & Cross-Module Composition** (members 17): body 3. `App`, `MainActivity` and `MauiProgram` changed in the ADC run-5 defects (#249), anchored by MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/App.xaml.cs:85.
->   - **G27 Device Capability Abstraction Layer (Native Contracts, MAUI, Browser & Fallback Adapters)** (members 105): added 2, body 8. `MauiThemeStore` and `MauiInitialThemeModeSource` were added so the MAUI head restores the theme before first paint, and several MAUI services changed in the ADC run-5 and run-6 defects (Common #498, #504), anchored by MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/Theme/MauiInitialThemeModeSource.cs:12.
->   - **G28 Common AI Integration** (members 32): body 2. `BoundedChatClient` and `PiiRedactionGuardrail` changed in the bug-hunt ninth wave (Common #516), anchored by MMCA.Common/Source/Core/MMCA.Common.AI/Chat/BoundedChatClient.cs:65.
->   - **G25 Testing & Quality Infrastructure** (members 3137): added 215, removed 9, body 321, lineShift 137. The legal feature (ADC #244) and the two bug-hunt waves (Common #516, ADC #254) account for most added and changed test classes; new gates include the ADC route contract (`NavigationContractTests`, TD-16, ADC #264) and cross-service host isolation (Common #476), anchored by MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Api/NavigationContractTests.cs:20.
+>   - **G01 Result & Error Handling** (members 16): body 3, lineShift 1. `Error`, `ErrorType` and `ErrorTypeSeverity` changed in the remediation from the 2026-10-02 ADC local test run (Common #473), anchored by MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/Error.cs.
+>   - **G02 Domain Building Blocks (Entities, Value Objects, Aggregates)** (members 36): body 4, lineShift 2. `Money`, `DateTimeRange`, `CurrencyJsonConverter` and `DomainHelper` changed in the bug-hunt ninth wave (Common #516, 1.232.0) and the run-7 defects (#518), anchored by MMCA.Common/Source/Core/MMCA.Common.Shared/ValueObjects/Financial/Currency.cs.
+>   - **G03 Querying: Specifications, Filtering & the Entity Query Service** (members 42): body 6, lineShift 3. The specification composers (`AndSpecification`, `OrSpecification`, `NotSpecification`, `SpecificationComposer`), `EntityQueryService` and `QueryFieldService` changed in the bug-hunt ninth wave (Common #516), anchored by MMCA.Common/Source/Core/MMCA.Common.Domain/Specifications/Specification.cs.
+>   - **G04 Domain & Integration Events + Outbox Dual-Dispatch** (members 38): body 8, lineShift 1. `OutboxMessage`, `OutboxFinalizer`, `OutboxProcessor`, both event buses and the integration-event consumer changed for multi-replica safety (outbox leases, Common #520) and the bug-hunt ninth wave (#516), anchored by MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerEventBus.cs.
+>   - **G05 CQRS: Commands, Queries & the Decorator Pipeline** (members 61): body 5, lineShift 4. The create and add-child handler bases, `MutateEntityHandlerCore` and both feature-gate decorators changed in the bug-hunt ninth wave (Common #516) and the ADC run-6 defects (#504). `IQueryCacheable` now has no production adopter in Common or ADC, because ADC's `GetNowNextQuery` opts out in favour of its Redis-backed output-cache policy (MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/NowNext/GetNowNextQuery.cs, ADC #256); the stale adopter claims in g05, g09 and g22 were corrected by hand after the authoring pass. Anchored by MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Crud/ChildEntityHandlerBase.cs.
+>   - **G07 Persistence & EF Core** (members 181): added 4, body 20, lineShift 11. `EnrolledCommandWake` (a wake owed to an uncommitted transaction, released only after commit, Common #476), `LocalLease`, `OwnedDependents` and `ExplicitKeyInsertRoundOrder` were added, and the interceptors, `UnitOfWork` and the data-source resolver changed in the bug-hunt ninth wave (#516) and run-7 defects (#518), anchored by MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/EnrolledCommandWake.cs.
+>   - **G08 Authentication & Authorization** (members 172): added 10, body 21, lineShift 5. The opt-in terms-acceptance contracts (`LegalAcceptancePolicy`, `LegalAcceptanceDTO`, `ILegalAcceptanceService`, `AcceptLegalTermsRequest` and their options, routes and errors) were added by Common #486, and `BrowserOrigin` joined the cookie-session family; the session issuer and cookie refresher changed for refresh grace under multiple replicas (#520), anchored by MMCA.Common/Source/Core/MMCA.Common.Shared/Legal/AcceptLegalTermsRequest.cs.
+>   - **G09 Caching** (members 9): body 2. `ICacheService` and `HybridCacheService` changed in the run-7 defects (Common #518) and multi-replica safety (#520), anchored by MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/HybridCacheService.cs.
+>   - **G10 Notifications (Push + In-App Inbox + Email)** (members 59): body 6. The inbox read handlers, `NotificationHub`, `NotificationScopeKey` and the gRPC live-channel adapter changed in the bug-hunt ninth wave (Common #516) and ADC run-5 defects (#498), anchored by MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/UserNotifications/UseCases/GetInbox/GetMyNotificationsHandler.cs.
+>   - **G12 API Hosting, Middleware, Idempotency & DTO/Contract Mapping** (members 92): added 4, body 15, lineShift 3. `LegalAcceptanceControllerBase` and `EmailConfirmationControllerBase` were added (the email-confirmation actions moved here from ADC, which now only supplies its command records), `JwtAudience` moved here from the ADC Identity module, and `ApiVersionReportingResultFilter` was added, anchored by MMCA.Common/Source/Presentation/MMCA.Common.API/Caching/ApiVersionReportingResultFilter.cs.
+>   - **G13 gRPC & Inter-Service Contracts** (members 7): body 1, lineShift 1. `ResultGrpcExtensions` changed in the remediation from the 2026-10-02 ADC local test run (Common #473), anchored by MMCA.Common/Source/Presentation/MMCA.Common.Grpc/ResultGrpcExtensions.cs.
+>   - **G14 Module System, Composition & Configuration** (members 90): added 3, body 11. `FaultEndpointConfigurator`, `OriginSnapshot` and `RestoreHandle` were added around the consumer origin-restore path, and `ImageSharpImageProcessor` now restricts its decoders under the 2026-10-07 ImageSharp advisory hold (Common #525), anchored by MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/IntegrationEventConsumerExtensions.cs.
+>   - **G15 Common UI Framework (MudBlazor components, theme, base pages)** (members 195): added 21, body 44, lineShift 8. The shared `ChangePasswordCard`, the terms-acceptance UI service (`ILegalAcceptanceUIService`, `LegalAcceptanceUIService`, `LegalSettings`), `BrowserOriginHandler`, `ComponentLifetimeExtensions` and `IInitialThemeModeSource` were added from the drift-plan items (Common #513) and the legal feature (#486), anchored by MMCA.Common/Source/Presentation/MMCA.Common.UI/Resources/AuthFieldMessages.cs.
+>   - **G16 Aspire Orchestration & Service Defaults** (members 63): added 2, removed 4, body 7, lineShift 10. `BrokerSelection` moved into `MMCA.Common.Aspire.Hosting` and `LeadingSlashPathPrefixesAttribute` was added; ADC's `AdcAppHostSmokeTests` fixture family was removed, anchored by MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/BrokerSelection.cs.
+>   - **G17 ADC Conference - Domain Model & Module Contracts** (members 112): added 1, body 13. `SessionCalendarExport` was added as the shared exportability rule, and the event and question invariants changed in the ADC bug-hunt ninth wave (ADC #254) and the legal feature (#244), anchored by MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Sessions/SessionCalendarExport.cs.
+>   - **G18 ADC Conference - Application & Use Cases** (members 364): added 6, body 30, lineShift 19. The event validation rules split into per-field families (`EventDescriptionRules`, `EventVenueAddressRules`, `EventVenueMapUrlRules`, `EventWiFiInfoRules`, `SponsorTierRules`) and `UserDeletedSpeakerUnlinkHandler` was added, from the ADC bug-hunt ninth wave (#254) and the speaker fixes (#239), anchored by MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/Validation/EventValidationRules.cs.
+>   - **G19 ADC Conference - Infrastructure & Persistence** (members 29): body 3. `ConferenceModuleDbSeeder`, `EventConfiguration` and `SessionScoringService` changed in the bug-hunt ninth wave (ADC #254) and multi-replica safety (#256), anchored by MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Infrastructure/Persistence/DbContexts/Seeding/ConferenceModuleDbSeeder.cs.
+>   - **G20 ADC Conference - API, gRPC Contracts & Service Host** (members 54): added 2, body 11, lineShift 8. `ConferenceBrokerConsumers` and `ConferenceGrpcEndpoints` were extracted from the service host, and the controllers changed in the run-7 defects (ADC #255), anchored by MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/ConferenceBrokerConsumers.cs.
+>   - **G21 ADC Conference - UI** (members 167): added 4, body 52, lineShift 1. The public session list was split into `PublicSessionEventCatalog`, `PublicSessionEventScope`, `PublicSessionBookmarkState` and `NewestLoadTracker` (TD-16, ADC #264), and most page bodies changed in the test-run-2 defects (#240) and the drift plan (#253), anchored by MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Public/Sessions/NewestLoadTracker.cs.
+>   - **G22 ADC Engagement Module (Session Bookmarks)** (members 200): added 4, body 25, lineShift 5. `BookmarkCacheEvictionProcessor` and `BookmarkCacheEvictionSignal` pace the session-cache evictions that `UserSessionBookmarkCacheEvictionHandler` now only flags (conference mode, ADC #241), and the user-engagement export gained poll-vote and question-upvote rows, anchored by MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Infrastructure/Caching/BookmarkCacheEvictionProcessor.cs.
+>   - **G26 ADC Engagement Live Layer (Real-Time Polls & Session Q&A)** (members 87): body 14, lineShift 2. The moderation and question reads, `HappeningNow` and `LivePollAuthorization` changed in the drift plan (ADC #253) and test-run-2 defects (#240), anchored by MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/SessionQuestions/UseCases/GetModerationQueue/GetModerationQueueHandler.cs.
+>   - **G23 ADC Identity Module (Users, Profiles, GDPR Export/Erasure)** (members 113): added 6, removed 1, body 17. `LegalAcceptanceController`, `LegalAcceptanceService` and the `LegalAndDataCard` profile card were added with the Terms and Privacy feature (ADC #244), the data export gained poll-vote and upvote rows, `SyntheticAccounts` was added for the load test, and `JwtAudience` left for Common, anchored by MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.API/Controllers/LegalAcceptanceController.cs.
+>   - **G24 ADC Application Host, UI Shell & Cross-Module Composition** (members 17): body 3. `App`, `MainActivity` and `MauiProgram` changed in the ADC run-5 defects (#249), anchored by MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/App.xaml.cs.
+>   - **G27 Device Capability Abstraction Layer (Native Contracts, MAUI, Browser & Fallback Adapters)** (members 105): added 2, body 8. `MauiThemeStore` and `MauiInitialThemeModeSource` were added so the MAUI head restores the theme before first paint, and several MAUI services changed in the ADC run-5 and run-6 defects (Common #498, #504), anchored by MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/Theme/MauiInitialThemeModeSource.cs.
+>   - **G28 Common AI Integration** (members 32): body 2. `BoundedChatClient` and `PiiRedactionGuardrail` changed in the bug-hunt ninth wave (Common #516), anchored by MMCA.Common/Source/Core/MMCA.Common.AI/Chat/BoundedChatClient.cs.
+>   - **G25 Testing & Quality Infrastructure** (members 3137): added 215, removed 9, body 321, lineShift 137. The legal feature (ADC #244) and the two bug-hunt waves (Common #516, ADC #254) account for most added and changed test classes; new gates include the ADC route contract (`NavigationContractTests`, TD-16, ADC #264) and cross-service host isolation (Common #476), anchored by MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Api/NavigationContractTests.cs.
 > - **Handled mechanically (no re-authoring):** citation remaps 4,387 over 229 part file(s), 381 flagged for a human; 33 more fixed by the residual baseline-text match; 0 relocations; repack moved 1,176 sections, 4 flagged (all 4 resolved by the repack itself: the three `AdcAppHost*` orphan headings removed, `JwtAudience` sectioned once in g12); fixlinks rewrote 1 anchor.
 > - **Authoring pass:** 181 units re-authored (16 overview, 1 rollup, 164 sections, the sections on sonnet) across 26 groups, all against real source
->   with `path:line` citations. Spot-checks (`evidence-verifier`): 5 CONFIRMED (g07, g08, g09, g12, g14 overviews) and 1 DRIFTED (g04 overview, two off-by-one cites corrected to MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/IntegrationEventConsumer.cs:71 and `:102`). A post-apply fix pass then cleared what the authors left: 12 full-path and 17 short-form cites past end-of-file (16 re-anchored by one `source-grounded-author`, which also renumbered 40 more stale cites in the same sections and corrected two sentences, and one test-data string reworded), 4 anchors retargeted to g12 for `LegalAcceptanceControllerBase` and `JwtAudience`, the `IQueryCacheable` adopter claim in five parts, and 108 stale `ci.yml` cites in `devops-cicd` and `devops-testing` (Common #523 removed 82 lines from it and `devops-staleness.ps1` did not flag the file, because Website #241 committed both chapters after that change without renumbering these cites) plus two `ui-e2e` coverage claims the workflow no longer makes, found by an `evidence-verifier` pass over all 189 `ci.yml` cites.
+>   with `path:line` citations. Spot-checks (`evidence-verifier`): 5 CONFIRMED (g07, g08, g09, g12, g14 overviews) and 1 DRIFTED (g04 overview, two off-by-one cites corrected to MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/IntegrationEventConsumer.cs). A post-apply fix pass then cleared what the authors left: 12 full-path and 17 short-form cites past end-of-file (16 re-anchored by one `source-grounded-author`, which also renumbered 40 more stale cites in the same sections and corrected two sentences, and one test-data string reworded), 4 anchors retargeted to g12 for `LegalAcceptanceControllerBase` and `JwtAudience`, the `IQueryCacheable` adopter claim in five parts, and 108 stale `ci.yml` cites in `devops-cicd` and `devops-testing` (Common #523 removed 82 lines from it and `devops-staleness.ps1` did not flag the file, because Website #241 committed both chapters after that change without renumbering these cites) plus two `ui-e2e` coverage claims the workflow no longer makes, found by an `evidence-verifier` pass over all 189 `ci.yml` cites.
 > - **Outside the type pipeline:** 5 of 5 `devops-*` chapters refreshed (devops-aspire, devops-cicd, devops-iac, devops-runbooks, devops-testing),
 >   each because a file it cites has newer commits than the chapter: ADC `deploy.yml` and `cost-guard.yml` (ADC #264, #261), ADC `infra/main.bicep` (comment-only, #261), ADC `dr-drill.yml` (#245), Common `release.yml` (#524) and the Common freshness-gate action (#523, #476); `devops-testing` also reconciled all 31 per-project test counts to the inventory.
 >   - Coverage gaps (operational files no chapter mentions): `MMCA.ADC/.github/workflows/conference-day-load-test.yml` is now covered in `devops-runbooks`; the three `.bicep` files under `MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Fixtures/` are architecture-test fixtures, not operational files, and stay uncovered by design.
@@ -1292,7 +1282,7 @@ double-counted (each type maps to exactly one group).
 > **Regeneration note (re-verified against current source, 2026-10-22 full drift sweep).** Regenerated
 > at MMCA.Common `51c321fe` + MMCA.ADC `4a273123` (both clean; prior pass `55e427b3` /
 > `bac50ead`, nineteen Common releases in between, v1.234.0 to v1.250.0). Net change: **+267** distinct nodes (5,520 to **5,787**),
-> 281 added and 14 removed by name, **126** relocated (same type, new `file:line`),
+> 281 added and 14 removed by name, **126** relocated (same type, new `file`),
 > 676 body-only, 0 regrouped; `classify.ps1` reports 0 unmapped and the per-group counts
 > sum to 5,787. Individually-sectioned types 2,874 to **2,975**, roll-ups 2,638 to **2,812**,
 > `###` sections 2,817 to **2,917**, cycles 49 to **51**,
@@ -1336,7 +1326,7 @@ double-counted (each type maps to exactly one group).
 > **Regeneration note (re-verified against current source, 2026-10-29 full drift sweep).** Regenerated
 > at MMCA.Common `8658c6cf` + MMCA.ADC `360d86eab` (both clean; prior pass `51c321fe` /
 > `4a273123`, sixteen Common releases in between, v1.251.0 to v1.265.1). Net change: **+283** distinct nodes (5,795 to **6,078**),
-> 325 added and 42 removed by name, **108** relocated (same type, new `file:line`),
+> 325 added and 42 removed by name, **108** relocated (same type, new `file`),
 > 335 body-only, 0 regrouped; `classify.ps1` reports 0 unmapped (after the G29 group below; the first
 > run refused 68 types) and the per-group counts sum to 6,078. Individually-sectioned types 2,975 to **3,083**, roll-ups 2,812 to **2,995**,
 > `###` sections 2,917 to **3,024**, cycles 51 to **54**,
@@ -1371,7 +1361,7 @@ double-counted (each type maps to exactly one group).
 > - **Handled mechanically (no re-authoring):** citation remaps 2,401 over 216 part file(s), 248 flagged for an author (5 resolved by the baseline-text residual pass); repack moves 333, 13 flagged (five sections of types that moved chapter, eight orphan headings of removed types, deleted or rewritten by their authors).
 >   - The 5 relocated types are all in G25; the remap found no section blockquote to rewrite for them, so `_citation-remap.json` reports 0 relocations.
 > - **Authoring pass:** 160 units re-authored (13 overview, 1 rollup, 140 sections on opus, 5 devops, CONCEPT-MAPS) across 27 groups, all against real source
->   with `path:line` citations. Adversarial spot-checks: 6 of 6 CONFIRMED (g02, g06, g07, g08, g12, g14 overviews). A post-assembly fix pass cleared 34 verify failures the authors left (links to the sections that moved to the cloud adapter and Identity chapters, links to the removed `MessageBusProvider`, `GrpcResilienceDefaults` and `ServiceBusEmulatorFixtureBase` headings, cites past the end of the shrunken `DependencyInjection.Notifications.cs` and `MMCA.Common.Aspire.csproj`, and a test-fixture file name `Probe.razor` that is only ever written to a temp directory), plus three stale cites authors left at the tool budget; the `GrpcResilienceDefaults` sentence in the gRPC overview was also wrong, not just unlinked, and now states the gRPC-specific 8 s attempt and 20 s total timeouts (`HttpResilienceDefaults.cs:73`, `:76`).
+>   with `path:line` citations. Adversarial spot-checks: 6 of 6 CONFIRMED (g02, g06, g07, g08, g12, g14 overviews). A post-assembly fix pass cleared 34 verify failures the authors left (links to the sections that moved to the cloud adapter and Identity chapters, links to the removed `MessageBusProvider`, `GrpcResilienceDefaults` and `ServiceBusEmulatorFixtureBase` headings, cites past the end of the shrunken `DependencyInjection.Notifications.cs` and `MMCA.Common.Aspire.csproj`, and a test-fixture file name `Probe.razor` that is only ever written to a temp directory), plus three stale cites authors left at the tool budget; the `GrpcResilienceDefaults` sentence in the gRPC overview was also wrong, not just unlinked, and now states the gRPC-specific 8 s attempt and 20 s total timeouts (`HttpResilienceDefaults.cs`).
 > - **Outside the type pipeline:** 5 of 5 `devops-*` chapters refreshed (devops-aspire, devops-cicd, devops-iac, devops-runbooks, devops-testing),
 >   each because a file it cites has newer commits than the chapter: ADC `deploy.yml` (#289, #290), `e2e.yml` (#295), `infra/main.bicep` (#297, #303), `Directory.Packages.props` (#300, #301); Common `ci.yml` (#615, #616), `release.yml` (#603, #609), `load-tests.yml` (#603, #609), `samples/deployment/main.bicep` (#596) and `MMCA.Common.LayerEnforcement.targets` (#600, #630). `devops-testing` also reconciled 19 per-project test counts to the inventory.
 >   - Coverage gaps (operational files no chapter mentions): the three `.bicep` files under `MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Fixtures/` are test fixtures, not deployed templates, and stay logged as an exception as in the 2026-10-08 pass.
@@ -1382,7 +1372,7 @@ double-counted (each type maps to exactly one group).
 > **Regeneration note (re-verified against current source, 2026-11-25 full drift sweep).** Regenerated
 > at MMCA.Common `72fb9b96` + MMCA.ADC `a7985ca96` (both clean; prior pass `8658c6cf` /
 > `360d86eab`, fifty-three Common releases in between, v1.266.0 to v1.318.0). Net change: **+2,013** distinct nodes (6,087 to **8,100**),
-> 2,176 added and 163 removed by name, **510** relocated (same type, new `file:line`),
+> 2,176 added and 163 removed by name, **510** relocated (same type, new `file`),
 > 1,589 body-only, 4 regrouped; `classify.ps1` reports 0 unmapped (after the classifier rules below; the first
 > run refused 55 types) and the per-group counts sum to 8,100. Individually-sectioned types 3,083 to **4,055**, roll-ups 2,995 to **4,045**,
 > `###` sections 3,024 to **3,968**, cycles 54 to **74**,
@@ -1432,7 +1422,7 @@ double-counted (each type maps to exactly one group).
 > clean detached worktrees; prior pass `72fb9b96` / `a7985ca96`, nine Common releases in between, v1.319.0 to
 > v1.327.0). Net change: **+224** distinct nodes (8,112 to **8,336**), 320 added and 96 removed by name. The
 > type pass ran at Common `cdfe592a` (729 body-only, 266 line-shift, 62 relocated, 3 regrouped); the
-> reconciliation to `0134db6e` then added 53 types, removed 3 and moved 114 more `file:line`s. `classify.ps1`
+> reconciliation to `0134db6e` then added 53 types, removed 3 and moved 114 more `file`s. `classify.ps1`
 > reports 0 unmapped (after the two classifier rules below; the first run refused 4 types) and the per-group
 > counts sum to 8,336. Individually-sectioned types 4,055 to **4,131**, roll-ups 4,045 to **4,205**,
 > `###` sections 3,968 to **4,049**, cycles 74 to **79**,
@@ -1482,7 +1472,7 @@ double-counted (each type maps to exactly one group).
 > `9045d7dc5`, with Common releases v1.328.0 to v1.333.0 in between: the 26-29, DevOps, 01-08 and 09-16
 > second-pass onboarding waves, then the identity, token-key, edge and MAUI hardening of v1.332.0 (#850),
 > adopted by ADC in #393 to #397). Net change: **+265** distinct nodes (8,349 to **8,614**),
-> 374 added and 109 removed by name, **425** relocated (same type, new `file:line`),
+> 374 added and 109 removed by name, **425** relocated (same type, new `file`),
 > 1,167 body-only, 0 regrouped; `classify.ps1` reports 0 unmapped and the per-group counts
 > sum to 8,614. Individually-sectioned types 4,131 to **4,248**, roll-ups 4,205 to **4,366**,
 > `###` sections 4,049 to **4,158**, cycles 79 to **81**,
@@ -1532,7 +1522,7 @@ double-counted (each type maps to exactly one group).
 > onboarding carrier (#857), the levers wave and Run 22 fixes of v1.339.0 (#868), the 2026-12-08 NuGet audit (#876),
 > the STRIDE remediation and .NET December patch (#886) and the owner items of v1.344.0, adopted by ADC in #400 to #417).
 > Net change: **+236** distinct nodes (8,627 to **8,863**),
-> 271 added and 35 removed by name, **405** relocated (same type, new `file:line`),
+> 271 added and 35 removed by name, **405** relocated (same type, new `file`),
 > 796 body-only, 0 regrouped; `classify.ps1` reports 0 unmapped and the per-group counts
 > sum to 8,863. Individually-sectioned types 4,248 to **4,383**, roll-ups 4,366 to **4,480**,
 > `###` sections 4,158 to **4,295**, cycles 81 to **83**,
@@ -1555,27 +1545,27 @@ double-counted (each type maps to exactly one group).
 >   - **G15 Common UI** (members 330): the identity-transition family, circuit-routed token storage, `ApiFile`/`ApiFileFetcher` and the translation-overlay localizer added (13 types); `DataGridListPageBase` split into partials (`Fetch`, `PagedLoad`, `StatePersistence`, `Restore`, `FirstRender`, `Navigation`, `Layout`, `FetchParameters`).
 >   - **G16 Aspire** (members 92): `BackgroundHopSettings`, `GatewayTenantHeaderTransformProvider` and `LogRedactionExtensions` added; gateway extensions changed.
 >   - **G17 Conference domain** (members 118): `UserConferenceLinkedSpeakerExportDTO` added; `Event`, `CurrentEventSelector` and the invariants changed.
->   - **G18 Conference application** (members 360): the six single-answer `Add{Event,Session}QuestionAnswer*` command/validator/handler types removed (the `BatchAdd*` commands are now the only create path, `EventQuestionAnswersController.cs:244-249`); `CategoryItemAssignments` and `GetSessionBookmarkCountsQueryValidator` added.
+>   - **G18 Conference application** (members 360): the six single-answer `Add{Event,Session}QuestionAnswer*` command/validator/handler types removed (the `BatchAdd*` commands are now the only create path, `EventQuestionAnswersController.cs`); `CategoryItemAssignments` and `GetSessionBookmarkCountsQueryValidator` added.
 >   - **G19 Conference infrastructure** (members 28): seeder, room/asset configurations and scoring service bodies changed.
 >   - **G20 Conference API** (members 72): `McpSessionList`/`McpSpeakerList` added; the two `Add*QuestionAnswerRequest` records removed with their use cases.
 >   - **G21 Conference UI** (members 172): speaker detail/dashboard services and the activity form changed, no membership change.
 >   - **G22 Engagement** (members 372): ticket reassignment (`ReassignTicketCommand`/`Handler`/`Request`/`Validator`, `TicketReassign`), `SendTicketInvitesCommand`, `TicketClaimRateLimitPolicy` and the check-in commands added; the ticket query family now spans two units (`GetMyTicketsQuery` with the roster queries, which gained `IRequiresPermission`).
 >   - **G26 Engagement live layer** (members 83): poll queries, `HappeningNow`, `PresenterView` and moderation bodies changed.
->   - **G23 Identity** (members 145): `RoleDisplayNames` (one localized display name per role, `RoleDisplayNames.cs:7-12`) and `UserDataExportLinkedSpeakerDTO` added; `AuthenticationService` and the attendee gRPC service changed.
+>   - **G23 Identity** (members 145): `RoleDisplayNames` (one localized display name per role, `RoleDisplayNames.cs`) and `UserDataExportLinkedSpeakerDTO` added; `AuthenticationService` and the attendee gRPC service changed.
 >   - **G24 ADC host** (members 18): MAUI shell and now-next widget bodies changed.
 >   - **G27 Device capabilities** (members 128): `IStagedFileViewer`/`MauiStagedFileViewer`, `LinkLocationSubscription`, `SameRouteDeepLinkNotifier` and `SensitiveFileStagingTransitionParticipant` added.
->   - **G28 Common AI** (members 56): `IAiTokenEstimator` removed (estimation is the static `BoundedChatClient.EstimateInputTokens`, `BoundedChatClient.cs:168`); the response-scorer family (`IResponseScorer`, `ResponseScore`, `ResponseScorers`, `TextScorer`, `ScoredCorpusTestsBase`), `JsonStringValues` and `McpToolAudit` added.
+>   - **G28 Common AI** (members 56): `IAiTokenEstimator` removed (estimation is the static `BoundedChatClient.EstimateInputTokens`, `BoundedChatClient.cs`); the response-scorer family (`IResponseScorer`, `ResponseScore`, `ResponseScorers`, `TextScorer`, `ScoredCorpusTestsBase`), `JsonStringValues` and `McpToolAudit` added.
 >   - **G29 Cloud adapters** (members 123): `AwsCallFailure` and `EndpointResult` added; SNS, SQS, Blob, FCM and Azure Monitor adapters changed.
 >   - **G25 Testing & Quality** (members 5,528): added 196, removed 26, body 290, relocate 5; most new types are in `MMCA.Common.Architecture.Tests` (51), `UI.Tests` (24), `Infrastructure.Tests` (23) and `AI.Tests` (11). Removed doubles include `NullTokenRefresher`, `RecordingDomainEventDispatcher`, `FixedTokenEstimator` and the `IFakeExportService` pair. The relocations are the `FolderWidthTests` family moving under `Governance/Layout/` and two login-protection doubles moving under `Auth/LoginProtection/`. The per-project rollup and `devops-testing` counts (25 rows drifted) were reconciled to the inventory.
 > - **Handled mechanically (no re-authoring):** citation remaps 7,729 over 329 part files, 997 flagged for an author (handed over as per-part repair lists, 19 resolved by the residual text match); repack moves 2,054, 14 flagged (13 orphan headings of removed types, deleted by their authors, and the G22 ticket-query family split). `_delta.json` counts 5 relocated types; 2 section blockquotes needed rewriting (`_citation-remap.json`).
 > - **Authoring pass:** 337 units re-authored on opus (298 delta units: 19 overview, 278 sections, 1 rollup; 34 citation-repair-only units; 5 devops) across 29 groups, all against real source
->   with `path:line` citations. Adversarial spot-check: 6 units, 4 CONFIRMED and 2 DRIFTED (a `FallbackAuthorizationHandler.cs:48-55` range in the G08 overview, now `:50-56`, fixed in the follow-up pass; and the G07 overview's length, 1,491 lines against a 4-12 paragraph spec, a standing shape not introduced this window).
+>   with `path:line` citations. Adversarial spot-check: 6 units, 4 CONFIRMED and 2 DRIFTED (a `FallbackAuthorizationHandler.cs` range in the G08 overview, now, fixed in the follow-up pass; and the G07 overview's length, 1,491 lines against a 4-12 paragraph spec, a standing shape not introduced this window).
 > - **Outside the type pipeline:** 5 of 5 `devops-*` chapters refreshed (devops-aspire, devops-cicd, devops-iac, devops-runbooks, devops-testing),
 >   each because a file it cites has newer commits than the chapter: ADC `deploy.yml`, `e2e.yml`, `infra/main.bicep` and the two Dockerfiles (#407, #412, #413, #415, #417); Common `ci.yml`, `release.yml` and `samples/deployment/main.bicep` (#857, #868, #886); plus the per-project test-count drift.
 >   - Coverage gaps: the five `.bicep` fixtures under `MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Fixtures/` are test inputs, not operational files, and stay out of the devops chapters (same decision as 2026-12-04).
 > - **CONCEPT-MAPS.md:** unchanged; 314 mechanical checks, 0 mismatches, and no regroup or new group in this window to move a relationship.
 > - **Verification:** `verify.ps1` against the pinned trees: **0 missing**, rubric **34/34**, 0 rollup, 0 citation, 0 anchor, 0 short-cite. The first post-author run reported 26 citation, 25 anchor and 63 short-cite failures, almost all cites into the four files split into partials this window (`OutboxProcessor`, `ApplicationDbContext`, `DataGridListPageBase`, `AuthenticationServiceBase`) and links to the removed question-answer types; a follow-up pass re-anchored each cite against the partial it now lives in and re-authored the sentences naming removed types from source rather than unlinking them.
-> - **Out-of-scope drift pass:** authors flagged 82 sentences in 72 parts, outside the sections they were scoped to, as possibly stale. A second pass checked each against source: **45** were stale and were rewritten (for example the `ITenantEntity` claim that a null tenant sees every tenant's rows, now "fails closed" per `ApplicationDbContext.QueryFilters.cs:57-65`; `FrameworkMeterNames` now lists thirteen meters, `Extensions.Telemetry.cs:59-74`; the Store runbook cites in `devops-runbooks`), **36** already matched the code, and **1** section header level was corrected from `_typemap.tsv`. Two leftovers are cosmetic: two Level 5 sections in the G15 admin-services part sit out of name order, and some Level 6 sections in a G25 architecture-tests part do too.
+> - **Out-of-scope drift pass:** authors flagged 82 sentences in 72 parts, outside the sections they were scoped to, as possibly stale. A second pass checked each against source: **45** were stale and were rewritten (for example the `ITenantEntity` claim that a null tenant sees every tenant's rows, now "fails closed" per `ApplicationDbContext.QueryFilters.cs`; `FrameworkMeterNames` now lists thirteen meters, `Extensions.Telemetry.cs`; the Store runbook cites in `devops-runbooks`), **36** already matched the code, and **1** section header level was corrected from `_typemap.tsv`. Two leftovers are cosmetic: two Level 5 sections in the G15 admin-services part sit out of name order, and some Level 6 sections in a G25 architecture-tests part do too.
 > - **Governance events:** none (no new group, no classifier rule).
 
 > **Regeneration note (re-verified against current source, 2026-12-18 full drift sweep).** Regenerated
@@ -1583,7 +1573,7 @@ double-counted (each type maps to exactly one group).
 > `28fca7509`, with Common releases v1.345.0 and v1.346.0 in between, plus two merged commits not yet released:
 > the native-completion PKCE fix (#904) and the dead-letter count by reason (#905); ADC moved through #418 to #423).
 > Net change: **+22** distinct nodes (8,863 to **8,885**),
-> 23 added and 1 removed by name, **34** line-shifted (same type, new `file:line`),
+> 23 added and 1 removed by name, **34** line-shifted (same type, new `file`),
 > 123 body-only, 0 relocated, 0 regrouped; `classify.ps1` reports 0 unmapped and the per-group counts
 > sum to 8,885. Individually-sectioned types 4,383 to **4,386**, roll-ups 4,480 to **4,499**,
 > `###` sections 4,295 to **4,299**, cycles 83 to **83**,
@@ -1619,11 +1609,34 @@ double-counted (each type maps to exactly one group).
 > - **Tooling:** `delta.ps1` folds same-name types of different generic arity (`Result`, `Result<T>`) into one node, as the extractor does. Before that, each second form read as removed on every run.
 > - **Governance events:** none (no new group, no classifier rule).
 
+> **Regeneration note (2026-12-25, full fact check of every page).** Regenerated at MMCA.Common
+> `72be7248` (v1.355.0) + MMCA.ADC `a8d2e610b` (both clean; prior pass `d989be7a` / `b47fd7e5d`, with
+> Common releases v1.347.0 to v1.355.0 in between). Net change: **+521** distinct nodes (8,885 to
+> **9,406**), 536 added and 15 removed by name, 608 with a changed body, 0 regrouped; `classify.ps1`
+> reports 0 unmapped. Individually-sectioned types 4,386 to **4,535**, roll-ups 4,499 to **4,871**,
+> `###` sections 4,299 to **4,421**, cycles 83 to **91**.
+> - **What was read.** Every chapter and DevOps page was compared with the source, not only the parts
+>   with a changed type. Chapters 2, 3, 5 to 7, 9 to 14 and 16 to 19 had a full fact pass on 2026-12-19 and
+>   2026-12-20, so there the sections whose source changed since were re-checked in full and the others
+>   were skimmed. All other chapters and pages were checked in full.
+> - **What was corrected.** The first reading corrected 5,713 statements. A second, independent reading of
+>   the changed text (26,043 sentences) found 420 more, and a search for repeated copies of the mistakes
+>   found and corrected 287 across the guide.
+> - **Line numbers are gone.** Prose now points at code by file path and member name, because line numbers
+>   went stale with every edit. The generated inventory, manifest and taxonomy keep theirs, since a script
+>   rebuilds them. `verify.ps1` fails if one returns.
+> - **Generated text corrected.** The taxonomy page's design notes and charters were fixed text that had
+>   gone stale (13 cycles "never split", a single `DbContext`); the cycle figures are now counted on every
+>   run. Sections 1 to 6 of this page were rewritten from current numbers for the same reason.
+> - **Verification:** `verify.ps1` exits 0: 0 missing types, 0 roll-up, path, link, file-name or
+>   line-number failures, rubric 34/34.
+> - **Governance events:** none (no new group, no classifier rule).
+
 ---
 
 ## 2. Exceptions log (every deliberate omission, with reason)
 
-### 2.1 Generated / scaffolded code, not sectioned (208 files)
+### 2.1 Generated / scaffolded code, not sectioned (225 files)
 EF Core migrations (`/Migrations/`, `.Migrations.SqlServer`), `ModelSnapshot`, `*.Designer.cs`,
 `*.g.cs`, `GlobalUsings.g.cs`, and `AssemblyInfo.cs` are excluded by rule (`Tools/invtool` `IsGenerated`).
 The **mechanisms** that produce them are taught instead: the `DbContext`, the migration workflow, and
@@ -1631,194 +1644,160 @@ the `.proto`/gRPC contracts (see [group-07](group-07-persistence-ef-core.md),
 [group-13](group-13-grpc-contracts.md), and [devops-testing](devops-testing.md)). The full file list is
 in [`00-inventory.md`](00-inventory.md#generated--excluded-artifacts-no-type-sections-written).
 
-### 2.2 Per-`[Fact]` test classes, rolled up by project (4,045 types)
+### 2.2 Per-`[Fact]` test classes, rolled up by project (4,871 types)
 Per the guide's TESTS note, individual test classes are **not** given per-type sections. The
 [Testing chapter (group-29)](group-29-testing-infrastructure.md) instead:
-- sections the **reusable** test infrastructure in full (the **876** types in `MMCA.Common.Testing`,
-  `.Testing.E2E`, `.Testing.UI`, the shared **`.Testing.Architecture`** rule library + bases, now
-  including the six convention/fitness bases added since v1.93.0, the web-vitals collector, the
-  localization resx-parity base, the slice-cohesion base, the markup-snapshot helper, the new
-  contract/route-authorization bases (`RouteAuthorizationTestsBase`, the OpenAPI/ProblemDetails/
-  ServiceInfo-versioning contract bases) and the shared `HttpTestDoubles` UI harness added since
-  v1.111.0, the shared `ProductionHostApplicationFactory<TEntryPoint>` /
-  `GracefulShutdownTestsBase<TEntryPoint>` host bases and the `ObservabilityConventionTestsBase`
-  fitness base added at the v1.135.0 pass, plus the cross-service fixture/data-source bases,
-  `DependencyInjectionAssert`, `TestPolling`, `ModuleConformanceTestsBase<TModule>` and the
-  `WebVitalsBudget` added at the v1.142.0 pass, the 22 shared `Tests/Shared` bases linked into
-  several test projects (sectioned since the 2026-11-25 pass), and the per-repo architecture-fitness
-  test classes plus the `Gallery` harness; by assembly: `MMCA.Common.Architecture.Tests` 524,
-  `MMCA.Common.Testing.Architecture` 113, `MMCA.ADC.Architecture.Tests` 86, `MMCA.Common.Testing` 44,
-  `.Testing.E2E` 41, `.Testing.UI` 31, `MMCA.Common.Tests.Shared` 22, `MMCA.Common.UI.Gallery` 15), and
-- rolls the remaining **4,045** per-suite test classes (including the `MMCA.Common.Benchmarks`
+- sections the **reusable** test infrastructure in full, **1,142** types by assembly:
+  `MMCA.Common.Architecture.Tests` 736, `MMCA.Common.Testing.Architecture` 134,
+  `MMCA.ADC.Architecture.Tests` 102, `MMCA.Common.Testing` 50, `MMCA.Common.Testing.E2E` 41,
+  `MMCA.Common.Testing.UI` 34, `MMCA.Common.Tests.Shared` 31 and `MMCA.Common.UI.Gallery` 14, and
+- rolls the remaining **4,871** types of the test projects (including the `MMCA.Common.Benchmarks`
   perf-smoke project) into a **per-project table** (purpose + style:
   unit / integration / fitness / E2E / component / performance-smoke).
-Every one of the 4,045 remains individually listed with `file:line` in
+Every one of the 4,871 remains individually listed with its file in
 [`00-inventory.md`](00-inventory.md). This is the only category of first-party type not given its own
 prose section.
 
 ### 2.3 Sibling-family grouping (sibling families fold into shared sections)
 Near-identical families (per-entity `Add*/Remove*/Update*` commands, `*DTOMapper`, `*CreateRequest`,
 `*Validator`, per-type filter strategies, etc.) are taught in one `### A, B, C` section that explains
-the shared shape once. **Every** grouped type is still named and cited individually via the section's
-`File:Line` table, so citation coverage is complete (this is what `verify.ps1` checks). The 4,055
-individually-sectioned types are covered by 3,968 `###` sections; the 87-type difference is family grouping.
+the shared shape once. **Every** grouped type is still named individually via the section's
+table, with its file, so coverage is complete (this is what `verify.ps1` checks). The 4,535
+individually-sectioned types are covered by 4,421 `###` sections. In the testing chapter a few types are
+described both in a family section and in a section of their own; both descriptions were checked and kept,
+because other sections link to each.
 
 ---
 
 ## 3. Grouping & ordering verification
 
-- **Every type in exactly one group.** `classify.ps1` assigns all 8,100 nodes via name-level overrides
+- **Every type in exactly one group.** `classify.ps1` assigns all 9,406 nodes via name-level overrides
   (for the grab-bag `MMCA.Common.*Interfaces*/Services` namespaces) + ordered namespace-prefix rules;
-  it reports **0 unmapped** and the per-group counts sum to 8,100. See
+  it reports **0 unmapped** and the per-group counts sum to 9,406. See
   [`00-group-taxonomy.md`](00-group-taxonomy.md).
-- **Within-group ascending Level.** Each chapter's sections were authored from a pre-sorted, Level-
-  ascending unit table, so no section precedes a same-group type it depends on (ties broken by name).
-- **Cycles kept whole, with one deliberate split.** Re-checked mechanically at the 2026-11-25 pass
-  (each manifest cycle's members mapped to their groups through `out/00-assigned.csv`): **70 of the
-  74** dependency cycles (SCCs) sit inside a single group. Of the four that cross a group line, three
-  are not real cycles. The two identically-named `SelfHttpWarmupTask` classes
-  (`MMCA.ADC.Engagement.Service`, `G22`, and `MMCA.ADC.Identity.Service`, `G23`) are unrelated types
-  in different services, and the extractor's name fallback links each to the other. Likewise a
-  test-local `Speaker` and `Session` in `MMCA.Common.Application.Tests` (`G25`) are pulled into the
-  Conference `Speaker` and `Session` aggregate cycles (`G17`), which the Conference domain cannot
-  reference. The fourth is real: the 23-member persistence SCC (`ApplicationDbContext`, its four
-  per-engine contexts and engines, the save-changes interceptors, `DeferredDispatch`, the
-  conventions and `DataSourceModelCacheKeyFactory`) is taught in
-  [group-07](group-07-persistence-ef-core.md) except `OutboxFinalizer`, which belongs to the outbox
-  and is taught in [group-04](group-04-events-outbox.md); group-07 cross-links it there. The
-  Event/Session/Speaker/Category aggregate nav-cycles are wholly in
-  [group-17](group-17-conference-domain.md), the `Address`/`Currency` value-object + converter pairs in
-  [group-02](group-02-domain-building-blocks.md), and the test-only cycles in
-  [group-29](group-29-testing-infrastructure.md). Full list:
+- **Within-group order.** The write-units were packed namespace by namespace, lower dependency levels
+  first, with sibling types kept together. That is a reading order, not a proof: a section can come before
+  one it depends on, and the text links to it. The strictly level-sorted list is the membership table in
+  [`00-group-taxonomy.md`](00-group-taxonomy.md).
+- **Cycles kept together, with one deliberate split.** Checked mechanically at the 2026-12-25 pass (each
+  manifest cycle's members mapped to their groups through `out/00-assigned.csv`): **88 of the 91**
+  dependency cycles (SCCs) sit inside a single group. Of the three that cross a group line, two are not
+  real cycles: a test-local `Speaker` and `Session` (`G25`) are pulled into the Conference `Speaker` and
+  `Session` aggregate cycles (`G17`) by name, and the Conference domain cannot reference a test project.
+  The third is real: the 24-member persistence SCC (`ApplicationDbContext`, its four per-engine contexts
+  and engines, the save-changes interceptors, the conventions and `DataSourceModelCacheKeyFactory`) is
+  taught in [group-07](group-07-persistence-ef-core.md), except `InProcessDispatch` and
+  `OutboxFinalizer`, which belong to the outbox and are taught in [group-04](group-04-events-outbox.md).
+  The Event/Session/Speaker/Category aggregate cycles are in
+  [group-17](group-17-conference-domain.md), the `Address` with `AddressInvariants` and `Currency` with
+  `CurrencyJsonConverter` pairs in [group-02](group-02-domain-building-blocks.md), and the test-only
+  cycles in [group-29](group-29-testing-infrastructure.md). Full list:
   [manifest](00-dependency-manifest.md#cycles).
 - **Cross-group forward references are allowed and cross-linked.** Because group order is functional
   (not a strict global topological sort), some sections reference a first-party type whose home group
-  comes later. These are correct **by construction**: every cross-link target is resolved through
-  `_typemap.tsv` (type → group file + anchor), so a link can only point at the type's actual home.
+  comes later. `_typemap.tsv` (type → group file + anchor) gives authors the target, and `verify.ps1`
+  checks that every link lands on a rendered heading.
   Representative forward references (lower group → later group), each cross-linked in the text:
   - `ErrorType`/`Result` (group-01) → `ApiControllerBase`/`ErrorHttpMapping` (group-12) and
     `ResultGrpcExtensions` (group-13) for the HTTP/gRPC mapping.
   - `EntityQueryService` (group-03) → the repository contracts and `EFRepository` (group-07).
-  - `INavigationPopulator` (group-11) → its concrete ADC populators (groups 18/22/23).
-  - The Common base classes (groups 01–16) → their ADC consumers (groups 17–24) throughout.
-  *Scope note:* this list is representative, not exhaustive; an exhaustive enumeration is unnecessary
-  because the typemap guarantees every link resolves to the correct home group.
+  - The Common base classes (groups 01 to 16) → their ADC consumers (groups 17 to 25) throughout.
+  *Scope note:* this list is representative, not exhaustive; the anchor check
+  covers the links that are not named here.
 
 ---
 
 ## 4. Rubric coverage matrix
 <a id="rubric-coverage-matrix"></a>
 
-Every one of the 34 categories is explained at least once against real code. "First explained in" is
-the earliest group chapter (by order) that tags it; many recur and several are also developed in the
-DevOps/test chapters (noted).
+Every one of the 34 categories is explained at least once against real code. "First tagged in" is the
+earliest group chapter whose text carries the `[Rubric §N]` tag. "Most often tagged in" lists the up to
+three other chapters that carry the tag most, in chapter order, plus the DevOps page that develops the
+category where there is one. Both columns were counted from the chapters at the 2026-12-25 pass.
 
-| § | Category | First explained in |
-|---|----------|--------------------|
-| §1 | SOLID Principles | [group-02](group-02-domain-building-blocks.md) |
-| §2 | Design Patterns | [group-01](group-01-result-error-handling.md) |
-| §3 | Clean Architecture | [group-01](group-01-result-error-handling.md) |
-| §4 | Domain-Driven Design | [group-01](group-01-result-error-handling.md) |
-| §5 | Vertical Slice Architecture | [group-02](group-02-domain-building-blocks.md) (developed in groups 17–23) |
-| §6 | CQRS & Event-Driven | [group-02](group-02-domain-building-blocks.md) (developed in groups 04–05) |
-| §7 | Microservices Readiness | [group-04](group-04-events-outbox.md) (developed in groups 13–14, [devops-iac](devops-iac.md)) |
-| §8 | Data Architecture | [group-02](group-02-domain-building-blocks.md) (developed in group-07) |
-| §9 | API & Contract Design | [group-01](group-01-result-error-handling.md) (developed in groups 12–13) |
-| §10 | Messaging & Integration Architecture | [group-04](group-04-events-outbox.md) (developed in group-14) |
-| §11 | Security | [group-02](group-02-domain-building-blocks.md) (developed in group-08) |
-| §12 | Performance & Scalability | [group-01](group-01-result-error-handling.md) |
-| §13 | Observability & Operability | [group-02](group-02-domain-building-blocks.md) (developed in [devops-aspire](devops-aspire.md)) |
-| §14 | Testability & Test Strategy | [group-03](group-03-querying-specifications.md) (developed in group-26, [devops-testing](devops-testing.md)) |
-| §15 | Best Practices & Code Quality | [group-02](group-02-domain-building-blocks.md) (also [primer §4](00-primer.md#4-c-build-and-code-style-conventions)) |
-| §16 | AI-Native Application Architecture | [group-17](group-17-conference-domain.md) (developed in groups 18-19, [devops-cicd](devops-cicd.md)) |
-| §17 | DevOps & Deployment | [group-07](group-07-persistence-ef-core.md) (developed in [devops-cicd](devops-cicd.md)/[iac](devops-iac.md)) |
-| §18 | UI Architecture & Component Design | [group-08](group-08-auth.md) (developed in groups 15, 21) |
-| §19 | State Management & Data Flow | [group-08](group-08-auth.md) (developed in group-15) |
-| §20 | Design System, Theming & Consistency | [group-15](group-15-common-ui-framework.md) (incl. day/dark `ThemeService`, [ADR-028](https://ivanball.github.io/docs/adr/028-dark-theme-mode.html)) |
-| §21 | Accessibility (a11y) | [group-15](group-15-common-ui-framework.md) (developed in group-26/[devops-testing](devops-testing.md)) |
-| §22 | Responsive & Cross-Browser/Device | [group-15](group-15-common-ui-framework.md) |
-| §23 | Front-End Performance & Rendering | [group-15](group-15-common-ui-framework.md) |
-| §24 | Forms, Validation & UX Safety | [group-05](group-05-cqrs-pipeline.md) (developed in groups 06, 15, 21) |
-| §25 | Navigation, Routing & Information Architecture | [group-15](group-15-common-ui-framework.md) |
-| §26 | Front-End Security | [group-08](group-08-auth.md) |
-| §27 | Internationalization & Localization | [group-02](group-02-domain-building-blocks.md) (now multi-locale en-US + es per [ADR-027](https://ivanball.github.io/docs/adr/027-multi-locale-i18n.html), developed in groups 12/15/20/22/23; note in [primer §6](00-primer.md#6-the-34-category-architecture-evaluation-lens)) |
-| §28 | Front-End Testing & Quality | [group-15](group-15-common-ui-framework.md) (developed in group-26) |
-| §29 | Resilience, Reliability & Business Continuity | [group-04](group-04-events-outbox.md) (developed in [devops-runbooks](devops-runbooks.md)) |
-| §30 | Compliance, Privacy & Data Governance | [group-02](group-02-domain-building-blocks.md) (developed in group-24) |
-| §31 | Cost Efficiency / FinOps | [group-04](group-04-events-outbox.md) (developed in [devops-cicd](devops-cicd.md)) |
-| §32 | Dependency & Supply-Chain | [group-18](group-18-conference-application.md) (also [primer §4](00-primer.md#4-c-build-and-code-style-conventions)) |
-| §33 | Developer Experience & Inner Loop | [group-06](group-06-validation.md) (developed in [devops-aspire](devops-aspire.md)) |
-| §34 | Architecture Governance & Documentation | [group-02](group-02-domain-building-blocks.md) (also [primer §4](00-primer.md#architecture-enforcement-is-doubled-fitness-functions-rubric-34-3)) |
+| § | Category | First tagged in | Most often tagged in |
+|---|----------|-----------------|----------------------|
+| §1 | SOLID Principles | [group-02](group-02-domain-building-blocks.md) | [group-08](group-08-auth.md), [group-18](group-18-conference-application.md), [group-22](group-22-engagement-module.md) |
+| §2 | Design Patterns | [group-01](group-01-result-error-handling.md) | [group-14](group-14-module-system-composition.md), [group-18](group-18-conference-application.md), [group-24](group-24-identity-module.md) |
+| §3 | Clean Architecture | [group-01](group-01-result-error-handling.md) | [group-07](group-07-persistence-ef-core.md), [group-18](group-18-conference-application.md), [group-29](group-29-testing-infrastructure.md) |
+| §4 | Domain-Driven Design | [group-02](group-02-domain-building-blocks.md) | [group-17](group-17-conference-domain.md), [group-18](group-18-conference-application.md), [group-29](group-29-testing-infrastructure.md) |
+| §5 | Vertical Slice Architecture | [group-03](group-03-querying-specifications.md) | [group-18](group-18-conference-application.md), [group-22](group-22-engagement-module.md), [group-29](group-29-testing-infrastructure.md) |
+| §6 | CQRS & Event-Driven | [group-02](group-02-domain-building-blocks.md) | [group-04](group-04-events-outbox.md), [group-17](group-17-conference-domain.md), [group-29](group-29-testing-infrastructure.md) |
+| §7 | Microservices Readiness | [group-01](group-01-result-error-handling.md) | [group-22](group-22-engagement-module.md), [group-24](group-24-identity-module.md), [group-29](group-29-testing-infrastructure.md), [devops-iac](devops-iac.md) |
+| §8 | Data Architecture | [group-02](group-02-domain-building-blocks.md) | [group-07](group-07-persistence-ef-core.md), [group-18](group-18-conference-application.md), [group-29](group-29-testing-infrastructure.md) |
+| §9 | API & Contract Design | [group-01](group-01-result-error-handling.md) | [group-12](group-12-api-hosting-mapping.md), [group-22](group-22-engagement-module.md), [group-29](group-29-testing-infrastructure.md) |
+| §10 | Messaging & Integration Architecture | [group-04](group-04-events-outbox.md) | [group-14](group-14-module-system-composition.md), [group-28](group-28-common-cloud-provider-adapters.md), [group-29](group-29-testing-infrastructure.md) |
+| §11 | Security | [group-01](group-01-result-error-handling.md) | [group-08](group-08-auth.md), [group-18](group-18-conference-application.md), [group-29](group-29-testing-infrastructure.md) |
+| §12 | Performance & Scalability | [group-01](group-01-result-error-handling.md) | [group-12](group-12-api-hosting-mapping.md), [group-18](group-18-conference-application.md), [group-22](group-22-engagement-module.md) |
+| §13 | Observability & Operability | [group-02](group-02-domain-building-blocks.md) | [group-12](group-12-api-hosting-mapping.md), [group-14](group-14-module-system-composition.md), [group-16](group-16-aspire-orchestration.md), [devops-aspire](devops-aspire.md) |
+| §14 | Testability & Test Strategy | [group-03](group-03-querying-specifications.md) | [group-15](group-15-common-ui-framework.md), [group-18](group-18-conference-application.md), [group-29](group-29-testing-infrastructure.md), [devops-testing](devops-testing.md) |
+| §15 | Best Practices & Code Quality | [group-01](group-01-result-error-handling.md) | [group-18](group-18-conference-application.md), [group-21](group-21-conference-ui.md), [group-29](group-29-testing-infrastructure.md) |
+| §16 | AI-Native Application Architecture | [group-17](group-17-conference-domain.md) | [group-19](group-19-conference-infrastructure.md), [group-27](group-27-common-ai-integration.md), [group-29](group-29-testing-infrastructure.md) |
+| §17 | DevOps & Deployment | [group-04](group-04-events-outbox.md) | [group-14](group-14-module-system-composition.md), [group-16](group-16-aspire-orchestration.md), [group-29](group-29-testing-infrastructure.md), [devops-cicd](devops-cicd.md) |
+| §18 | UI Architecture & Component Design | [group-08](group-08-auth.md) | [group-15](group-15-common-ui-framework.md), [group-21](group-21-conference-ui.md), [group-26](group-26-device-capability-layer.md) |
+| §19 | State Management & Data Flow | [group-08](group-08-auth.md) | [group-15](group-15-common-ui-framework.md), [group-21](group-21-conference-ui.md), [group-22](group-22-engagement-module.md) |
+| §20 | Design System, Theming & Consistency | [group-08](group-08-auth.md) | [group-15](group-15-common-ui-framework.md), [group-21](group-21-conference-ui.md), [group-29](group-29-testing-infrastructure.md) |
+| §21 | Accessibility (a11y) | [group-15](group-15-common-ui-framework.md) | [group-22](group-22-engagement-module.md), [group-26](group-26-device-capability-layer.md), [group-29](group-29-testing-infrastructure.md), [devops-testing](devops-testing.md) |
+| §22 | Responsive & Cross-Browser/Device | [group-15](group-15-common-ui-framework.md) | [group-21](group-21-conference-ui.md), [group-26](group-26-device-capability-layer.md), [group-29](group-29-testing-infrastructure.md) |
+| §23 | Front-End Performance & Rendering | [group-15](group-15-common-ui-framework.md) | [group-21](group-21-conference-ui.md), [group-26](group-26-device-capability-layer.md), [group-29](group-29-testing-infrastructure.md) |
+| §24 | Forms, Validation & UX Safety | [group-05](group-05-cqrs-pipeline.md) | [group-15](group-15-common-ui-framework.md), [group-18](group-18-conference-application.md), [group-21](group-21-conference-ui.md) |
+| §25 | Navigation, Routing & Information Architecture | [group-15](group-15-common-ui-framework.md) | [group-21](group-21-conference-ui.md), [group-26](group-26-device-capability-layer.md), [group-29](group-29-testing-infrastructure.md) |
+| §26 | Front-End Security | [group-06](group-06-validation.md) | [group-15](group-15-common-ui-framework.md), [group-21](group-21-conference-ui.md), [group-26](group-26-device-capability-layer.md) |
+| §27 | Internationalization & Localization | [group-01](group-01-result-error-handling.md) | [group-15](group-15-common-ui-framework.md), [group-21](group-21-conference-ui.md), [group-29](group-29-testing-infrastructure.md) |
+| §28 | Front-End Testing & Quality | [group-15](group-15-common-ui-framework.md) | [group-21](group-21-conference-ui.md), [group-22](group-22-engagement-module.md), [group-29](group-29-testing-infrastructure.md), [devops-testing](devops-testing.md) |
+| §29 | Resilience, Reliability & Business Continuity | [group-02](group-02-domain-building-blocks.md) | [group-15](group-15-common-ui-framework.md), [group-16](group-16-aspire-orchestration.md), [group-22](group-22-engagement-module.md), [devops-runbooks](devops-runbooks.md) |
+| §30 | Compliance, Privacy & Data Governance | [group-02](group-02-domain-building-blocks.md) | [group-22](group-22-engagement-module.md), [group-24](group-24-identity-module.md), [group-29](group-29-testing-infrastructure.md) |
+| §31 | Cost Efficiency / FinOps | [group-02](group-02-domain-building-blocks.md) | [group-04](group-04-events-outbox.md), [group-16](group-16-aspire-orchestration.md), [group-29](group-29-testing-infrastructure.md), [devops-cicd](devops-cicd.md) |
+| §32 | Dependency & Supply-Chain | [group-08](group-08-auth.md) | [group-15](group-15-common-ui-framework.md), [group-28](group-28-common-cloud-provider-adapters.md), [group-29](group-29-testing-infrastructure.md), [devops-cicd](devops-cicd.md) |
+| §33 | Developer Experience & Inner Loop | [group-04](group-04-events-outbox.md) | [group-15](group-15-common-ui-framework.md), [group-16](group-16-aspire-orchestration.md), [group-29](group-29-testing-infrastructure.md), [devops-aspire](devops-aspire.md) |
+| §34 | Architecture Governance & Documentation | [group-02](group-02-domain-building-blocks.md) | [group-12](group-12-api-hosting-mapping.md), [group-16](group-16-aspire-orchestration.md), [group-29](group-29-testing-infrastructure.md) |
 
-**Result: 34 / 34 categories explained.** (`verify.ps1` confirms all 34 `§N` tokens appear across the
-chapters. It also reports a 35th distinct `§N` token, `§1798`, which is the legal citation
-"CCPA §1798.100" in [group-24](group-24-identity-module.md), not a rubric category; ignore it.)
+**Result: 34 / 34 categories explained.** (`verify.ps1` confirms that all 34 `§N` tokens appear across
+the chapters.)
 
 ---
 
 ## 5. Open questions / not determinable from source
 
-1. **`IDbSeeder` host invocation** ([group-07](group-07-persistence-ef-core.md)). The seeding
-   *contract* and implementations are in `MMCA.Common`, but the `IHostedService`/startup invoker that
-   actually runs seeding at boot lives in **consuming-app host code**, not in `MMCA.Common` source, so
-   its exact wiring is noted as out-of-scope-for-source rather than asserted.
-2. **Engine extension points (Cosmos / SQLite) are supported, with a staged first adoption ([ADR-018](https://ivanball.github.io/docs/adr/018-polyglot-persistence.html)).** All
-   *current* production entity configs use the `…SQLServer` base, so in deployed ADC the polyglot paths
-   are not yet live. But the polyglot-persistence framework work ([ADR-018](https://ivanball.github.io/docs/adr/018-polyglot-persistence.html)) added the unified engine-aware
-   [`EntityTypeConfiguration<T,TId>`](group-07-persistence-ef-core.md#entitytypeconfigurationtentity-tidentifiertype)
-   base, the cross-source [`CrossSourceSpecification`](group-03-querying-specifications.md#crosssourcespecification),
-   the Cosmos-index skip in the degrade convention, SQLite `EnsureCreated`, and a fitness rule + new test
-   suites (Cosmos config portability, cross-source spec, SQLite init), and ADC Conference's
-   `Session`→Cosmos / `Room`→SQLite move is the staged-but-not-yet-deployed first use. The guide documents
-   these as real, exercised capabilities with honest adoption notes (see
-   [primer §2](00-primer.md#2-architectural-styles-this-codebase-commits-to) and group-07), not yet as
-   live production options.
-3. **Edge-resolution approximation.** The dependency graph is a *syntactic* (namespace-aware) resolve,
-   not a full semantic compiler bind: ~96% of edges bind by namespace visibility (30,323 at the
-   2026-11-25 pass), the rest by a globally-unique-name fallback (1,294 edges), and 232 references are
-   dropped as ambiguous; this approximation is also what produces the three phantom cross-group
-   cycles in section 3. This is accurate enough
-   for the leveling spine but is a documented approximation
+1. **Only SQL Server is live in ADC.** The framework ships an engine for SQL Server, PostgreSQL, SQLite
+   and Cosmos DB ([ADR-018](https://ivanball.github.io/docs/adr/018-polyglot-persistence.html),
+   [ADR-130](https://ivanball.github.io/docs/adr/130-per-engine-data-source-strategy.html)) and tests
+   them, but every ADC entity is mapped to SQL Server and no ADC source file names another engine. The
+   guide teaches the others as framework capability, not as something ADC runs in production.
+2. **Edge-resolution approximation.** The dependency graph is a *syntactic* (namespace-aware) resolve,
+   not a full semantic compiler bind: about 95% of edges bind by namespace visibility (35,929 at the
+   2026-12-25 pass), the rest by a globally-unique-name fallback (1,704 edges), and 329 references are
+   dropped as ambiguous. The approximation is also what produces the two phantom cross-group cycles in
+   section 3. It is accurate enough for the leveling spine
    ([manifest accuracy note](00-dependency-manifest.md#edge-resolution--accuracy)).
-4. **64 cross-linked types have no section of their own** (measured at the v1.135.0 pass by the
-   stricter heading-or-table-cell check described in §1). They are named in prose and, in many cases,
-   linked to with a `#anchor` that resolves nowhere: **G07 17** (the `EntityTypeConfiguration`
-   family, seeding, encryption, the repository factory, value generators, `IUnitOfWork`,
-   `ReadRepositoryExtensions`), **G21 16** (the Conference UI lookup/service contracts),
-   **G23 15** (Identity: `ChangePassword`, `DeleteUser`, `ExportUserData`, `ModuleApplicationDbContext`,
-   `Profile`, the gRPC adapters), **G18 9**, **G22 5** (the Shared bookmark contracts), **G08 2**.
-   The `DbContexts.Factory` family that sat in this list was written at this pass, which is how the
-   count fell from 107 to 64. Same-name types (several `DependencyInjection` classes) can hide a hole
-   from a name-based check, so 64 is a floor, not an exact figure: one such hole
-   (`MMCA.ADC.Identity.Contracts.DependencyInjection`) was found by hand at this pass.
-5. **Body drift is not mechanically detectable, and it is real.** A section's declaration citation can
-   be corrected from the inventory, but its walkthrough line numbers and its description of behaviour
-   cannot. At the v1.135.0 pass, **199** of the 1,556 individually-sectioned types were declared in one
-   of the **256** non-test source files that changed since the previous sweep. An adversarial
-   spot-check of 8 sections whose declaration line had moved returned **8 DRIFTED**, several with
-   inverted behaviour (see the v1.135.0 regeneration note). Eight were repaired at this pass; the rest
-   of the 199 have corrected declaration citations but unverified bodies, and should be treated as the
-   next pass's first task.
-6. **ADR-112 (Catalog owns effective pricing) has no teaching chapter, by design.** Its worked example
+3. **Whether a sentence is true is not mechanically checkable.** `verify.ps1` proves names, paths and
+   links; a description of behaviour goes stale without failing any check. Only a reading of the source
+   finds that, and the last full one is described in the 2026-12-25 note in section 1.
+4. **Live state is outside the source.** What a chapter says about deployed Azure resources rests on the
+   templates, the workflows and the private runbooks; measured figures (telemetry shares, memory, load)
+   rest on the comments that record them. The repository settings the DevOps pages quote were read on
+   2026-12-25 and can change without a commit.
+5. **ADR-112 (Catalog owns effective pricing) has no teaching chapter, by design.** Its worked example
    (VariantDiscount, the effective-price computation, the checkout snapshot) lives in MMCA.Store, which
-   [00-index](00-index.md) places outside this guide's two codebases. The primer row for ADR-112 links only
-   the [ValueObject](group-02-domain-building-blocks.md) base it builds on and says so. Logged here as a
-   deliberate omission rather than a coverage gap (2026-09-19); it becomes a gap only if the guide's scope
-   grows to include Store.
+   [00-index](00-index.md) places outside this guide's two codebases. The primer row for ADR-112 says so.
+   It becomes a gap only if the guide's scope grows to include Store.
 
 ---
 
 ## 6. How to regenerate this audit
 
 ```
-# from C:\Projects\MMCA\Tools\invtool
-dotnet run -- out  ../../MMCA.Common/Source ../../MMCA.Common/Tests ../../MMCA.ADC/Source ../../MMCA.ADC/Tests
-pwsh -File classify.ps1   # -> 00-group-taxonomy.md + _groups.tsv (0 unmapped check)
-pwsh -File plan.ps1       # -> _typemap.tsv + _units/* + _workplan.json
-pwsh -File concat.ps1     # parts/* -> group-NN-*.md
-pwsh -File fixanchors.ps1 # inject <a id> aliases for sibling-family members (from _typemap.tsv)
-pwsh -File fixanchors2.ps1 # conservative cross-link repair (unique-heading-token match)
-pwsh -File verify.ps1     # 0-missing coverage check + rubric 34/34 check
+# from C:\Projects\MMCA
+dotnet run --project Tools/invtool -- Tools/invtool/out MMCA.Common MMCA.ADC   # inventory + manifest
+#   copy out/00-inventory.md and out/00-dependency-manifest.md into Website/docs-src/onboarding/
+pwsh Tools/invtool/classify.ps1        # 00-group-taxonomy.md; refuses to write while a type is unmapped
+pwsh Tools/invtool/plan.ps1            # write-units and _typemap.tsv
+pwsh Tools/invtool/delta.ps1           # what changed since the last pass
+pwsh Tools/invtool/fixlinks.ps1 -Apply # retarget links of moved types and family members
+#   author the changed parts under Docs/Onboarding/parts/
+node Tools/invtool/striplines.mjs --check   # no source line numbers in the text
+pwsh Tools/invtool/concat.ps1          # parts -> group-NN-*.md
+pwsh Tools/invtool/verify.ps1          # must exit 0
 ```
-Then copy the refreshed `out/00-inventory.md` and `out/00-dependency-manifest.md` into
-`Docs/Onboarding/` (the `00-group-taxonomy.md` is written there directly by `classify.ps1`).
+The full procedure, with the approval gate and the authoring rules, is the `/update-onboarding` command in
+the private harness repository.
