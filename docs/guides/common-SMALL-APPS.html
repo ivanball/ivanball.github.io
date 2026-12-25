@@ -128,24 +128,23 @@
         <article class="doc-content">
           <p class="eyebrow doc-kicker">Guides &amp; specifications</p>
           <h1 id="small-apps-the-lowest-floor-mmcacommon-has">Small Apps: the lowest floor MMCA.Common has</h1>
-          <p><em>As of: 2026-10-28 (framework v1.265.1).</em></p>
+          <p><em>As of: 2026-12-24 (MMCA.Templates 1.105.0, framework v1.354.0).</em></p>
           <p>Two <code>mmca-app</code> options decide the shape of the <strong>solution</strong> rather than the shape of the sample
           module, and together they are the smallest thing the framework generates:</p>
           <pre class="doc-pre" tabindex="0" data-lang="PowerShell"><code class="language-powershell hljs">dotnet new install MMCA.Templates
 dotnet new mmca<span class="hljs-literal">-app</span> <span class="hljs-literal">-n</span> Contoso.Notes <span class="hljs-literal">--module</span> Notes <span class="hljs-literal">--aggregate</span> Note <span class="hljs-literal">--database</span> sqlite <span class="hljs-literal">--no-aspire</span></code></pre>
           <p>That is two hosts, one module, one database file, and <code>dotnet run</code>. No Docker, no SQL Server, no
           orchestrator, and no broker. Everything else is the same framework the two production applications
-          run on: the same <code>Result</code> pipeline, the same CQRS decorators, the same soft delete, audit stamping,
-          health endpoints and OpenAPI document, and the same extraction path when the app outgrows its own
-          shape.</p>
+          run on: the same <code>Result</code> pipeline, the same CQRS decorators, the same soft delete, audit stamping
+          and health endpoints, and the same extraction path when the app outgrows its own shape.</p>
           <p>This guide is the positioning of that shape: what it costs, what it does not, and which switch to
           flip when one of its assumptions stops holding. For the full-shape path (SQL Server, Aspire, six
           steps from nothing to a running app) read <a href="common-GETTING-STARTED.html">Getting Started</a> instead; for
           every parameter of every template, the <a href="common-TEMPLATES.html">templates guide</a>.</p>
           <hr>
           <h2 id="why-this-shape-exists">Why this shape exists</h2>
-          <p>The default <code>mmca-app</code> output is a twelve-project solution: five module layers, a REST API host, a
-          Blazor UI host, an Aspire AppHost, a migrations project, and three test projects. It assumes Docker
+          <p>The default <code>mmca-app</code> output is a thirteen-project solution: five module layers, a REST API host, a
+          Blazor UI host, an Aspire AppHost, a migrations project, and four test projects. It assumes Docker
           is running, because the AppHost provisions SQL Server as a container, and it assumes you want an
           orchestrator.</p>
           <p>Those assumptions are right for an application that will grow modules, be deployed to Container Apps,
@@ -163,13 +162,13 @@ dotnet new mmca<span class="hljs-literal">-app</span> <span class="hljs-literal"
           </thead>
           <tbody><tr>
           <td>Projects</td>
-          <td>12</td>
-          <td>11 (no AppHost)</td>
+          <td>13</td>
+          <td>12 (no AppHost)</td>
           </tr>
           <tr>
           <td>Database</td>
           <td>SQL Server in a container</td>
-          <td>one SQLite file beside the host</td>
+          <td>one SQLite file in the API host&#39;s folder</td>
           </tr>
           <tr>
           <td>Startup</td>
@@ -188,32 +187,47 @@ dotnet new mmca<span class="hljs-literal">-app</span> <span class="hljs-literal"
           </tr>
           <tr>
           <td>Messaging</td>
-          <td>in-process, with the outbox running</td>
           <td>in-process, outbox off (see below)</td>
+          <td>the same</td>
           </tr>
           <tr>
           <td>Tenants</td>
           <td>two, one of them database-per-tenant</td>
           <td>one (<code>acme</code>)</td>
           </tr>
+          <tr>
+          <td>Azure deploy recipe</td>
+          <td><code>infra/</code> and a deploy workflow</td>
+          <td>none</td>
+          </tr>
           </tbody></table></div>
           <p>The two options are independent and compose with each other and with every module-shape flag, so
           <code>--database sqlite</code> on its own is an Aspire solution whose one data source happens to be a file (the
           AppHost declares it with <code>WithSqliteDataSource</code> and has no container to wait for), and <code>--no-aspire</code>
           on its own is a two-host SQL Server solution you start yourself.</p>
+          <p>Three more options are worth a look for a small app, and all of them compose with these two:</p>
+          <ul>
+          <li><strong><code>--no-tenancy</code></strong> generates a single-organization app: no tenant on any row and no tenant header on
+          any request. Pass it unless you expect more than one organization to share the app.</li>
+          <li><strong><code>--no-spanish</code></strong> leaves out the Spanish resources and the language switcher.</li>
+          <li><strong><code>--no-webhooks</code></strong> ships outbound webhooks switched off.</li>
+          </ul>
+          <p><code>--sign-in</code>, <code>--broker</code>, <code>--notifications</code> and <code>--integration-tests</code> need SQL Server (the first three
+          need the AppHost too). Here <code>dotnet new</code> ignores them and prints a note saying so.</p>
           <hr>
           <h2 id="the-five-minute-path">The five-minute path</h2>
           <h3 id="1-scaffold">1. Scaffold</h3>
           <pre class="doc-pre" tabindex="0" data-lang="PowerShell"><code class="language-powershell hljs">dotnet new install MMCA.Templates
 dotnet new mmca<span class="hljs-literal">-app</span> <span class="hljs-literal">-n</span> Contoso.Notes <span class="hljs-literal">--module</span> Notes <span class="hljs-literal">--aggregate</span> Note <span class="hljs-literal">--database</span> sqlite <span class="hljs-literal">--no-aspire</span>
 <span class="hljs-built_in">cd</span> Contoso.Notes</code></pre>
-          <p>Add <code>--flat</code> if the aggregate owns no child collection; the four module-shape flags all still apply
-          (see the <a href="common-TEMPLATES.html#shaping-the-sample-module">templates guide</a>).</p>
+          <p>Add <code>--flat</code> if the aggregate owns no child collection (it also makes the edit in step 3 unnecessary);
+          the four module-shape flags all still apply (see the
+          <a href="common-TEMPLATES.html#shaping-the-sample-module">templates guide</a>).</p>
           <h3 id="2-build-and-test-before-you-change-anything">2. Build and test before you change anything</h3>
           <pre class="doc-pre" tabindex="0" data-lang="PowerShell"><code class="language-powershell hljs">dotnet build Contoso.Notes.slnx
 dotnet test  <span class="hljs-literal">--solution</span> Contoso.Notes.slnx</code></pre>
-          <p>Warning-free under all five analyzers with <code>TreatWarningsAsErrors</code>, and a passing run of the domain,
-          application and architecture-fitness tests, with no database. That green line is what you bisect
+          <p>Warning-free under all five analyzers with <code>TreatWarningsAsErrors</code>, and 342 passing domain,
+          application, architecture-fitness and UI component tests, with no database. That green line is what you bisect
           against later.</p>
           <h3 id="3-create-the-first-migration-before-the-first-run">3. Create the first migration, before the first run</h3>
           <p>This step is required rather than tidy-up. The scaffold ships the migrations project
@@ -222,12 +236,22 @@ dotnet test  <span class="hljs-literal">--solution</span> Contoso.Notes.slnx</co
           <code>DataSources:Notes</code> entry names a <code>SqliteMigrationsAssembly</code>, and a SQLite source that names one is
           <strong>migrated</strong> at startup rather than created outright, so an empty migrations assembly leaves you with
           an empty file and a first request that fails on a missing table.</p>
+          <p><strong>First, one edit.</strong> The child entity&#39;s key is a strongly typed identifier (<code>NoteCommentId</code>), and on
+          SQLite the migration tooling records that key differently from the way the running model describes it.
+          Unless the configuration says the key is generated, the host stops at startup with
+          <code>PendingModelChangesWarning</code>: &quot;The model for context &#39;SqliteDbContext&#39; has pending changes&quot;. In
+          <code>Source/Modules/Notes/Contoso.Notes.Notes.Infrastructure/Persistence/EntityConfiguration/NoteCommentConfiguration.cs</code>,
+          add the <code>using</code> at the top and the statement right after <code>base.Configure(builder);</code>:</p>
+          <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-keyword">using</span> Microsoft.EntityFrameworkCore;</code></pre>
+          <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs">builder.Property(p =&gt; p.Id)
+    .UseAutoincrement();</code></pre>
+          <p>A solution scaffolded with <code>--flat</code> has no child entity and needs no edit. Then create the migration:</p>
           <pre class="doc-pre" tabindex="0" data-lang="PowerShell"><code class="language-powershell hljs">dotnet ef migrations add InitialCreate `
   <span class="hljs-literal">--project</span> Source/Hosting/Contoso.Notes.Migrations.Sqlite.Notes `
   <span class="hljs-literal">--startup-project</span> Source/Hosting/Contoso.Notes.Migrations.Sqlite.Notes `
   <span class="hljs-literal">--context</span> SqliteDbContext</code></pre>
-          <p><code>--context SqliteDbContext</code> because there is exactly one concrete context class per engine; module
-          contexts are abstract and only declare their <code>DbSet</code>s
+          <p><code>--context SqliteDbContext</code> because there is exactly one concrete context class per engine, and it comes
+          from the framework: a module contributes entity configurations and has no context class of its own
           (<a href="../adr/006-database-per-service.html">ADR-006</a>). <code>dotnet ef</code> is a global tool rather than part of the
           SDK: install it with <code>dotnet tool install --global dotnet-ef</code> if the command is not found. The
           design-time factory in that project opens no connection for <code>migrations add</code>, so this needs no
@@ -236,31 +260,35 @@ dotnet test  <span class="hljs-literal">--solution</span> Contoso.Notes.slnx</co
           <h3 id="4-run-the-api">4. Run the API</h3>
           <pre class="doc-pre" tabindex="0" data-lang="PowerShell"><code class="language-powershell hljs">dotnet run <span class="hljs-literal">--project</span> Source/Hosts/Contoso.Notes.Web</code></pre>
           <p>The host listens on <code>https://localhost:60801</code> (and <code>http://localhost:60802</code>), from its own
-          <code>Properties/launchSettings.json</code>. On startup it applies the migrations to <code>notes.db</code> beside the host,
+          <code>Properties/launchSettings.json</code>. On startup it applies the migrations to <code>notes.db</code> in the host&#39;s project folder,
           under the generated <code>DatabaseInitStrategy: &quot;Migrate&quot;</code> (the strategy takes <code>Migrate</code> or <code>None</code>, and
           anything else fails startup). A SQLite source is created outright by EF instead, without migrations,
           only when no migrations assembly is configured for it, which is not the shape this scaffold
           generates.</p>
-          <p><code>GET /health</code> and <code>/alive</code> are live, the health check gates readiness on the SQLite connection, and
-          the API root <code>/</code> has no page and returns 404 by design.</p>
+          <p><code>GET /health</code>, <code>/health/ready</code> and <code>/alive</code> are live and need no header, and readiness is gated on the
+          SQLite connection. The API root <code>/</code> has no page.</p>
           <h3 id="5-call-it-with-the-tenant-header">5. Call it, with the tenant header</h3>
           <p>The generated app has tenancy enabled with one tenant, <code>acme</code>, and resolution is claim first then the
           <code>X-Tenant-Id</code> header. It runs issuer-less, so no request carries a claim: <strong>send the header on every
-          write.</strong></p>
+          request, reads included.</strong> (An app scaffolded with <code>--no-tenancy</code> needs no header.)</p>
           <pre class="doc-pre" tabindex="0" data-lang="Shell"><code class="language-bash hljs">curl -k -X POST https://localhost:60801/Notes \
   -H <span class="hljs-string">&quot;Content-Type: application/json&quot;</span> \
   -H <span class="hljs-string">&quot;X-Tenant-Id: acme&quot;</span> \
   -d <span class="hljs-string">&#x27;{&quot;title&quot;:&quot;First note&quot;,&quot;description&quot;:&quot;Written by curl&quot;,&quot;requesterUserId&quot;:1}&#x27;</span>
 
 curl -k -H <span class="hljs-string">&quot;X-Tenant-Id: acme&quot;</span> https://localhost:60801/Notes</code></pre>
-          <p>Expect 201 then 200, with audit fields stamped, soft-deleted rows filtered out, and the <code>Note</code>
-          aggregate&#39;s creation integration event dispatched in process.</p>
+          <p>Expect 201 then 200. The row is written with its audit columns and tenant, and the API log shows
+          <code>Integration event: note 1 opened by user 1</code>: the <code>Note</code> aggregate&#39;s creation event, dispatched in
+          process.</p>
           <h3 id="6-browse-the-ui">6. Browse the UI</h3>
           <pre class="doc-pre" tabindex="0" data-lang="PowerShell"><code class="language-powershell hljs">dotnet run <span class="hljs-literal">--project</span> Source/Hosts/UI/Contoso.Notes.UI.Web</code></pre>
-          <p>In a second terminal, with the API already up: the UI&#39;s first page render calls it. The Blazor host
-          reads the API address from <code>Api:BaseAddress</code> in its own <code>appsettings.json</code>, fixed at the API&#39;s
-          development URL, and sends <code>X-Tenant-Id</code> from <code>Api:TenantId</code> (default <code>acme</code>) on every call, so the
-          browser path needs no header from you. Change the API&#39;s port in <code>launchSettings.json</code> and change
+          <p>In a second terminal, with the API already up: the UI&#39;s first page render calls it. Open
+          <code>https://localhost:7300</code>. The Blazor host reads the API address from <code>Api:BaseAddress</code> in its own
+          <code>appsettings.json</code>, fixed at the API&#39;s development URL. It sends <code>X-Tenant-Id</code> on every call, looked up
+          from the host name in the browser&#39;s address (<code>BrowserHostTenants:Hosts</code> in
+          <code>appsettings.Development.json</code> maps <code>localhost</code> to <code>acme</code>), so the browser path needs no header from
+          you. The call goes over HTTPS, so the .NET development certificate has to be trusted on your machine
+          (<code>dotnet dev-certs https --trust</code>, once). Change the API&#39;s port in <code>launchSettings.json</code> and change
           <code>Api:BaseAddress</code> with it.</p>
           <hr>
           <h2 id="what-you-get-anyway">What you get anyway</h2>
@@ -273,13 +301,13 @@ curl -k -H <span class="hljs-string">&quot;X-Tenant-Id: acme&quot;</span> https:
           read back into typed errors by the UI&#39;s own client, which returns <code>Result</code> and throws nothing for a
           server answer (<a href="../adr/094-client-entity-data-access.html">ADR-094</a>).</li>
           <li><strong>The CQRS decorator pipeline</strong> (<a href="../adr/014-cqrs-decorator-pipeline.html">ADR-014</a>): feature gate,
-          authorization, logging, caching, validation, timeout and transaction, in that order, wrapped around
-          convention-scanned handlers, with the ordering sealed so a late registration throws instead of
-          going unwrapped.</li>
+          authorization, logging, caching, validation, timeout and (for commands) transaction, in that order,
+          wrapped around convention-scanned handlers, with the ordering sealed so a late registration throws
+          instead of going unwrapped.</li>
           <li><strong>Soft delete with filtered unique indexes</strong> (<a href="../adr/005-soft-delete-vs-erasure.html">ADR-005</a>,
           <a href="../adr/095-soft-delete-unique-indexes.html">ADR-095</a>) and audit fields stamped by the context on
           every save.</li>
-          <li><strong>Optimistic concurrency</strong> (<a href="../adr/035-optimistic-concurrency.html">ADR-035</a>): the read serves its
+          <li><strong>Optimistic concurrency</strong> (<a href="../adr/035-optimistic-concurrency.html">ADR-035</a>): <code>GET /Notes/{id}</code> serves the row&#39;s
           <code>RowVersion</code> as an <code>ETag</code>, the write states it as an <code>If-Match</code> precondition, and a guarded endpoint
           answers 428 with no header, 400 with a malformed one, and 412 with a stale one.</li>
           <li><strong>Health, telemetry and resilience.</strong> Both hosts still call <code>AddServiceDefaults()</code> and
@@ -297,10 +325,11 @@ curl -k -H <span class="hljs-string">&quot;X-Tenant-Id: acme&quot;</span> https:
           and delete handlers, including for shapes that would otherwise need a hand-written one (a delete
           that has to load its children or refuse, through the generic delete handler&#39;s <code>Includes</code> and
           <code>OnDeletingAsync</code>; two verbs over one request shape, through <code>AddEntityUpdateVerb</code>; a response that
-          is not the aggregate&#39;s DTO); the scaffolded module keeps its hand-written ones, because they are what the
-          reference app exists to show you.</li>
-          <li><strong>Multi-tenancy, audit trail and the scheduled-job runner</strong>, all switched on in the generated
-          <code>appsettings.json</code> and all running against the one SQLite file.</li>
+          is not the aggregate&#39;s DTO); the scaffolded module registers them with <code>AddEntityCrud</code> and keeps its own
+          create, update and delete handlers on top.</li>
+          <li><strong>Multi-tenancy, audit trail, outbound webhooks and the scheduled-job runner</strong>, all switched on in the
+          generated <code>appsettings.json</code> and all running against the one SQLite file. The UI&#39;s history page for a
+          note reads the audit trail.</li>
           </ul>
           <hr>
           <h2 id="what-is-deliberately-off">What is deliberately off</h2>
@@ -314,10 +343,10 @@ curl -k -H <span class="hljs-string">&quot;X-Tenant-Id: acme&quot;</span> https:
           (<a href="../adr/100-outbox-opt-in-resolved-from-messaging-mode.html">ADR-100</a>).</li>
           <li><strong>A broker.</strong> No RabbitMQ, no Azure Service Bus, and therefore no consumer-side inbox either: there
           is no redelivery to deduplicate (<a href="../adr/021-consumer-inbox-idempotency.html">ADR-021</a>).</li>
-          <li><strong>An Identity module.</strong> The app runs issuer-less: it registers a bare authentication scheme and the
-          generated controller is <code>[AllowAnonymous]</code>, so nothing blocks the first call. Permission-gated
-          commands are denied rather than allowed if you declare one without registering a registry, and the
-          framework logs that misconfiguration the first time a permission is actually checked.</li>
+          <li><strong>An Identity module.</strong> The app runs issuer-less: it registers authentication with no scheme and the
+          generated notes controller is <code>[AllowAnonymous]</code>, so nothing blocks the first call. Anything that needs
+          a permission stays closed until there is an issuer, which includes the webhook subscription endpoints
+          under <code>Admin/WebhookSubscriptions</code>.</li>
           <li><strong>A second tenant.</strong> The SQL Server output demonstrates both isolation modes (shared schema and
           database per tenant); the SQLite output configures one tenant, because database per tenant needs a
           second server-backed database.</li>
@@ -337,30 +366,35 @@ curl -k -H <span class="hljs-string">&quot;X-Tenant-Id: acme&quot;</span> https:
           disagreement stops the run rather than adding a project half the solution cannot compile against.
           <code>-Database sqlserver|sqlite|postgresql</code> overrides both, which is the answer for a solution that has grown a
           second engine.</p>
+          <p>From the solution root:</p>
+          <pre class="doc-pre" tabindex="0" data-lang="PowerShell"><code class="language-powershell hljs">pwsh build/<span class="hljs-built_in">add-module</span>.ps1 <span class="hljs-literal">-Name</span> Tasks <span class="hljs-literal">-Aggregate</span> TaskItem <span class="hljs-literal">-Flat</span></code></pre>
           <p>So a second module on a SQLite app is SQLite-shaped end to end: its EF configurations inherit
           <code>EntityTypeConfigurationSqlite</code>, its migrations project is <code>&lt;App&gt;.Migrations.Sqlite.&lt;Module&gt;</code> over
           <code>Microsoft.EntityFrameworkCore.Sqlite</code> with a <code>DesignTimeSqliteDbContextFactory</code>, and its
           <code>DataSources</code> entry names its own file plus its own <code>SqliteMigrationsAssembly</code>. Each module gets its
           own file rather than sharing one, which is database per module on this engine too: the framework
           tables a source carries (its own <code>OutboxMessages</code> among them) stay inside it. The script creates the
-          module&#39;s first migration as its last step; <code>-SkipMigration</code> defers it, which is a deliberate decision
-          on this engine for the reason step 3 gives, since the host migrates that source at startup instead of
-          creating it.</p>
+          module&#39;s first migration as its last step. Without <code>-Flat</code> the module has a child entity and needs the
+          edit from step 3 before that migration exists: pass <code>-SkipMigration</code>, make the edit in the new module&#39;s
+          <code>TaskItemCommentConfiguration.cs</code>, then run the <code>dotnet ef</code> command the script prints. Do it before the
+          next run, since the host migrates that source at startup instead of creating it. With the command above,
+          the two-module solution builds with 385 passing tests.</p>
           <hr>
           <h2 id="two-limitations-worth-knowing-before-you-start">Two limitations worth knowing before you start</h2>
-          <p><strong>1. Writes need the <code>X-Tenant-Id</code> header.</strong> The generated app enables tenancy with
-          <code>RequireTenant: false</code>, so an unresolved caller reads across tenants, but a <strong>write</strong> with no tenant
-          resolved is refused rather than inserting an untenanted row (the column is not nullable). The refusal
-          reaches the caller as a <strong>400</strong> carrying RFC 9457 ProblemDetails titled &quot;Tenant write rejected&quot;,
-          whose detail names what to do (supply the configured tenant claim or header) and deliberately echoes
-          back neither the entity type nor any tenant id. Send <code>X-Tenant-Id: acme</code> on every write, as the
-          quickstart above does and as the UI host already does. Removing the header requirement means either
-          giving the app a real issuer whose tokens carry a <code>tenant_id</code> claim, or turning tenancy off in
-          <code>appsettings.json</code>.</p>
+          <p><strong>1. Every request needs the <code>X-Tenant-Id</code> header.</strong> The generated app enables tenancy with
+          <code>RequireTenant: true</code>, so a request that names no tenant, a read as much as a write, is refused with a
+          <strong>400</strong> carrying RFC 9457 ProblemDetails titled &quot;Tenant not resolved&quot;, whose detail names the claim and
+          the header to supply. Only the health endpoints and <code>/.well-known</code> are exempt. Send
+          <code>X-Tenant-Id: acme</code> as the quickstart above does and as the UI host already does. The header is trusted
+          as it arrives, so an API that callers other than the UI host can reach must not rely on it to keep
+          tenants apart. Removing the requirement means either giving the app a real issuer whose tokens carry a
+          <code>tenant_id</code> claim, or scaffolding with <code>--no-tenancy</code>. Do not just switch <code>Tenancy:Enabled</code> off: the
+          rows still belong to a tenant, so with none resolved a read returns nothing and a write is refused.</p>
           <p><strong>2. It is a development shape, not a deployment posture.</strong> One file, and one process writing to it.
           Nothing here says a SQLite host cannot be deployed, only that this guide does not describe how, and
           that the framework&#39;s deployment story (<a href="../adr/030-startup-sole-migrator.html">ADR-030</a>,
-          <a href="../adr/093-container-image-posture.html">ADR-093</a>) is written for the SQL Server shape.</p>
+          <a href="../adr/093-container-image-posture.html">ADR-093</a>) is written for the SQL Server shape, which is also the
+          only one that gets the generated Azure recipe in <code>infra/</code>.</p>
           <hr>
           <h2 id="when-to-flip-each-switch">When to flip each switch</h2>
           <p>Each of these is additive: the code you have written does not change, and the change is confined to
@@ -395,8 +429,8 @@ curl -k -H <span class="hljs-string">&quot;X-Tenant-Id: acme&quot;</span> https:
           </tr>
           <tr>
           <td>Real users, roles, or a per-user tenant claim</td>
-          <td><strong>An Identity module</strong>: copy MMCA.Store&#39;s or MMCA.ADC&#39;s and rename the namespaces, set <code>Authentication:JwtBearer:Authority</code>, switch the controller to <code>[Authorize]</code></td>
-          <td>The module and its database. It also retires limitation 1 above, because the tenant then arrives as a claim (<a href="../adr/004-authentication-dual-fetch.html">ADR-004</a>, <a href="../adr/020-permission-based-authorization.html">ADR-020</a>).</td>
+          <td><strong>An Identity module</strong>: <code>--sign-in</code> generates one, on a new scaffold with SQL Server and the AppHost. On this shape, set <code>Authentication:JwtBearer:Authority</code> and <code>Jwt:Audience</code> to an issuer you run and switch the controller to <code>[Authorize]</code></td>
+          <td>The module and its database, or the issuer. It also retires limitation 1 above, because the tenant then arrives as a claim (<a href="../adr/004-authentication-dual-fetch.html">ADR-004</a>, <a href="../adr/020-permission-based-authorization.html">ADR-020</a>).</td>
           </tr>
           <tr>
           <td>One module needs its own scaling, deploy cadence, or database</td>
@@ -409,7 +443,7 @@ curl -k -H <span class="hljs-string">&quot;X-Tenant-Id: acme&quot;</span> https:
           <ul>
           <li><strong><a href="common-GETTING-STARTED.html">Getting started</a></strong>: the full-shape path, in six steps, with Aspire
           and SQL Server.</li>
-          <li><strong><a href="common-TEMPLATES.html">Templates</a></strong>: every parameter of all four templates, including the two
+          <li><strong><a href="common-TEMPLATES.html">Templates</a></strong>: every parameter of all five templates, including the two
           solution-shape options this guide is about.</li>
           <li><strong><a href="common-BUILD-BY-HAND.html">Building by hand</a></strong>: what the generated code does, phase by phase, and
           the route for retrofitting a solution the template cannot create.</li>

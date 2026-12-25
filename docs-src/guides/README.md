@@ -1,6 +1,6 @@
 # Guides & Specifications
 
-_As of: 2026-09-06._
+_As of: 2026-12-25._
 
 The narrative documentation for the MMCA platform: adoption guides, business specifications, workflow analyses, and per-concern reference notes. Files are prefixed by the repo they describe (common = the framework, store = the e-commerce app, adc = the conference app).
 
@@ -10,7 +10,7 @@ The narrative documentation for the MMCA platform: adoption guides, business spe
 - [Getting Started](common-GETTING-STARTED.md): stand up a new application from the `MMCA.Templates` scaffold, in six steps.
 - [Small Apps](common-SMALL-APPS.md): the `--database sqlite --no-aspire` floor (no Docker, no SQL Server, no orchestrator), what is deliberately off in it, and when to flip each switch.
 - [Build MMCA.ECommerce](common-ECOMMERCE-SAMPLE.md): the two-module store sample (Products + Orders) built end to end from the templates, with the minimum hand-written code.
-- [Templates](common-TEMPLATES.md): every parameter of `mmca-app`, `mmca-module`, `mmca-command`, and `mmca-query`.
+- [Templates](common-TEMPLATES.md): every parameter of the five templates (`mmca-app`, `mmca-module`, `mmca-command`, `mmca-query`, and `mmca-page`) and of the add-module script.
 - [Building by Hand](common-BUILD-BY-HAND.md): the same solution phase by phase, for retrofitting an existing solution or understanding what the scaffold generated (MMCA.Helpdesk is the worked companion).
 - [Module Dependency Graphs](common-MODULE-GRAPHS.md): how the modules of ADC, Store and Helpdesk depend on one another, compile-time project references and runtime gRPC calls, generated from the committed project files.
 - [Versioning & Breaking-Change Policy](common-VERSIONING.md)

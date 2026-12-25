@@ -247,16 +247,16 @@
     Engagement[Engagement]
     Identity[Identity]
     Notification[Notification]
-    Conference -.-&gt;|bookmark count| Engagement
+    Conference -.-&gt;|bookmark count, verified participant| Engagement
     Engagement -.-&gt;|event live validation, session validation| Conference
     Engagement -.-&gt;|verified user lookup| Identity
     Engagement -.-&gt;|live channel| Notification
     Identity -.-&gt;|user export| Conference
-    Identity -.-&gt;|user export| Engagement
+    Identity -.-&gt;|ticket invitation, user export| Engagement
     Identity -.-&gt;|user export| Notification
     Notification -.-&gt;|event live validation| Conference
     Notification -.-&gt;|attendee| Identity
-    linkStyle 4,5,6 stroke:#94a3b8</pre>
+    linkStyle 4,6 stroke:#94a3b8</pre>
           <div class="table-wrap"><table>
           <thead>
           <tr>
@@ -269,7 +269,7 @@
           <tbody><tr>
           <td>Conference</td>
           <td>Engagement</td>
-          <td>bookmark count</td>
+          <td>bookmark count, verified participant</td>
           <td>no</td>
           </tr>
           <tr>
@@ -299,7 +299,7 @@
           <tr>
           <td>Identity</td>
           <td>Engagement</td>
-          <td>user export</td>
+          <td>ticket invitation, user export</td>
           <td>no</td>
           </tr>
           <tr>
@@ -439,12 +439,12 @@
           </tbody></table></div>
           <p>Declared <code>IModule.Dependencies</code>: Catalog (none); Identity (none); Sales (Catalog, Identity).</p>
           <h2 id="mmcahelpdesk">MMCA.Helpdesk</h2>
-          <p>1 module: Tickets. 0 compile-time cross-module references, 0 runtime gRPC edges.</p>
+          <p>2 modules: Identity, Tickets. 0 compile-time cross-module references, 0 runtime gRPC edges.</p>
           <h3 id="compile-time-references-2">Compile-time references</h3>
           <p>None: no module project references another module&#39;s project.</p>
           <h3 id="runtime-calls-and-declared-dependencies-2">Runtime calls and declared dependencies</h3>
           <p>None: no service host wires a peer module&#39;s gRPC client.</p>
-          <p>Declared <code>IModule.Dependencies</code>: Tickets (none).</p>
+          <p>Declared <code>IModule.Dependencies</code>: Identity (none); Tickets (none).</p>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/guides/index.html">← Back to Guides &amp; Specifications</a>

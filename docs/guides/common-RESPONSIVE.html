@@ -128,13 +128,14 @@
         <article class="doc-content">
           <p class="eyebrow doc-kicker">Guides &amp; specifications</p>
           <h1 id="responsive-design--cross-browser-support-rubric-22">Responsive Design &amp; Cross-Browser Support (rubric §22)</h1>
-          <p><em>As of: 2026-10-28 (framework v1.265.1).</em></p>
+          <p><em>As of: 2026-12-24 (framework v1.354.0).</em></p>
           <p>This document is the <strong>supported-device and browser matrix</strong> for the shared <code>MMCA.Common.UI</code>
           component library. It makes the responsive contract explicit (rubric section 22) so consumers know which
           viewports, touch-target sizes, and browser engines the framework targets and gates.</p>
           <h2 id="breakpoints">Breakpoints</h2>
           <p>The framework keeps C# viewport detection and CSS media queries aligned around two thresholds: the
-          MudBlazor <code>960px</code> grid-vs-card switch and the CSS <code>1024px</code> desktop floor.</p>
+          MudBlazor <code>960px</code> grid-vs-card switch and the CSS <code>1024px</code> desktop floor. (One rule in <code>wwwroot/app.css</code> uses
+          <code>599.98px</code>: a snackbar spans the phone width below it.)</p>
           <div class="table-wrap"><table>
           <thead>
           <tr>
@@ -148,13 +149,13 @@
           <td>C# (MudBlazor)</td>
           <td><code>BreakpointConstants.IsMobileBreakpoint</code> (<code>Source/Presentation/MMCA.Common.UI/Common/BreakpointConstants.cs:16</code>)</td>
           <td><code>Xs</code>/<code>Sm</code>, i.e. <code>&lt; 960px</code></td>
-          <td>Switches list pages between desktop data grids and mobile card layouts (<code>DataGridListPageBase</code> sets <code>IsMobile</code> from the viewport breakpoint)</td>
+          <td>Switches list pages between desktop data grids and mobile card layouts (<code>DataGridListPageBase</code> sets <code>IsMobile</code> from the viewport breakpoint; <code>ListPageShell</code> renders neither layout until the first measurement arrives)</td>
           </tr>
           <tr>
           <td>CSS</td>
           <td><code>@media (max-width: 1023.98px)</code> (<code>wwwroot/app.css</code>)</td>
           <td><code>&lt;= 1023.98px</code></td>
-          <td>Mobile data-grid behaviors (column hiding, pager wrap, horizontal scroll), 48px touch targets, mobile snackbar z-index</td>
+          <td>Mobile data-grid behaviors (column hiding, pager wrap, horizontal scroll), 48px touch targets, snackbar minimum width, and its position below the mobile header with a raised z-index</td>
           </tr>
           <tr>
           <td>CSS</td>
@@ -192,7 +193,7 @@
           <tr>
           <td>Tablet</td>
           <td>600-959px</td>
-          <td>Card lists (still mobile per the 960px cutoff), hamburger navigation, wrapping pagers</td>
+          <td>Card lists (still mobile per the 960px cutoff), hamburger navigation, small-screen polish</td>
           </tr>
           <tr>
           <td>Small laptop / landscape tablet</td>
@@ -210,27 +211,42 @@
           <td>No dedicated breakpoint; detail cards stay capped by <code>--mmca-content-max-width</code> (700px)</td>
           </tr>
           </tbody></table></div>
+          <p>What the <code>ui-e2e</code> job checks at these widths, against the gallery:</p>
+          <ul>
+          <li><code>PseudoLocalizationE2ETests</code>: the auth forms and the components showcase do not scroll sideways when every
+          string is about 40% longer (desktop viewport).</li>
+          <li><code>SessionsPagePhoneWidthE2ETests</code>: the account tables wrap inside their card at 320px, in Spanish.</li>
+          <li><code>TwoFactorPageE2ETests</code>: the two-factor page does not scroll sideways at 390px.</li>
+          <li><code>PhoneMenuE2ETests</code>, <code>PhoneToastE2ETests</code> and <code>MobileTopRowE2ETests</code>: the hamburger menu, pinned messages and
+          the top row stay reachable and do not overlap.</li>
+          <li><code>PagedListE2ETests</code>: widening from the phone cards back to the grid keeps the page and the page size.</li>
+          </ul>
           <h2 id="touch-targets">Touch targets</h2>
-          <p>Interactive controls on mobile surfaces meet a <strong>48px minimum hit area</strong> (Material Design),
-          exceeding both WCAG 2.5.8 Target Size (Minimum, AA, 24px) and WCAG 2.5.5 Target Size (Enhanced,
-          AAA, 44px).</p>
+          <p>The touch-target standard is a <strong>48px minimum hit area</strong> (Material Design), which exceeds both WCAG 2.5.8
+          Target Size (Minimum, AA, 24px) and WCAG 2.5.5 Target Size (Enhanced, AAA, 44px). It applies to the controls
+          below, not to every control.</p>
           <ul>
           <li>The shared, opt-in <code>.mmca-touch-target</code> utility class (defined in <code>wwwroot/app.css</code>) guarantees a
-          48px box on any control that adds it. The mobile media query also enforces the 48px minimum on
-          icon buttons across the shared mobile surfaces (cart drawer, mobile cards, data-grid pager), so
-          the rule is a <strong>general affordance</strong> rather than scoped to one component.</li>
+          48px box on any control that adds it, at every width. No shared component adds it for you. Below 1024px the
+          media query also enforces the 48px minimum on icon buttons inside <code>.cart-drawer</code>, <code>.mobile-list-card</code> content
+          and the data-grid pager.</li>
+          <li>The icon buttons in the mobile top row (culture, theme, bell) are the exception: <code>Layout/NavMenu.razor.css</code>
+          sets them to 36px so they fit the 3.5rem header. That meets the 24px AA minimum, not the 44px AAA target.</li>
           <li>Enforced by <code>ComponentsPageE2ETests.ComponentsPage_TouchTarget_MeetsMinimumSizeOnMobileViewport</code>
-          (a phone-viewport Playwright bounding-box assertion).</li>
+          for the utility class only (a phone-viewport Playwright bounding-box assertion that the sample control is at
+          least 44px each way).</li>
           </ul>
           <h2 id="grid-density">Grid density</h2>
-          <p><code>DataGridListPageBase&lt;TDto&gt;</code> exposes a <code>DenseGrid</code> property and a <code>ToggleDensity()</code> method. Derived
-          list pages bind <code>Dense=&quot;@DenseGrid&quot;</code> on their <code>MudDataGrid</code> and surface a toggle. The chosen density
+          <p><code>DataGridListPageBase&lt;TDto&gt;</code> exposes a <code>DenseGrid</code> property (default <code>false</code>) and a <code>ToggleDensity()</code> method. The
+          toggle is opt-in: a derived list page binds <code>Dense=&quot;@DenseGrid&quot;</code> on its <code>MudDataGrid</code> (or on <code>ListPageShell</code>,
+          whose own <code>Dense</code> parameter defaults to <code>true</code>) and surfaces a control that calls <code>ToggleDensity()</code>. The chosen density
           is persisted alongside paging/sort/filter state (URL query key <code>d</code>, in-memory state service, and
           sessionStorage), so it survives navigation, refresh, and shareable links. Round-trip is covered by
           <code>ListPageStateServiceTests</code> and <code>ListPageQueryStateServiceTests</code>.</p>
           <h2 id="browser-matrix">Browser matrix</h2>
           <p>The shared UI is tested against three Playwright engines in CI (<code>.github/workflows/ci.yml</code>,
-          <code>ui-e2e</code> job): a real-browser axe (WCAG 2.1 AA) + render smoke against the backend-less gallery host.</p>
+          <code>ui-e2e</code> job): real-browser axe scans (WCAG 2.1 AA), keyboard and layout checks, and render smoke against the
+          backend-less gallery host.</p>
           <div class="table-wrap"><table>
           <thead>
           <tr>
@@ -255,10 +271,12 @@
           <td><strong>Required merge gate</strong> (promoted from advisory 2026-07-16)</td>
           </tr>
           </tbody></table></div>
-          <p>All three engines run on every CI pass and surface their results independently
-          (<code>fail-fast: false</code>); each was promoted to a blocking gate once observed reliably green
+          <p>All three engines run on every pull request that changes more than documentation, and surface their results
+          independently (<code>fail-fast: false</code>); each was promoted to a blocking gate once observed reliably green
           (Firefox on 2026-07-12, WebKit on 2026-07-16 after 11 consecutive green main runs).
           The framework targets current evergreen versions of these browsers; no legacy/IE support.</p>
+          <p>MMCA.ADC and MMCA.Store run their own E2E suites on Chromium as a deploy gate for changes that can affect the UI, and on Firefox (Monday) and WebKit
+          (Thursday) from a weekly schedule. Their deploys check that the scheduled Firefox and WebKit runs are recent.</p>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/guides/index.html">← Back to Guides &amp; Specifications</a>

@@ -1,10 +1,10 @@
 # Building on MMCA.Common by Hand
 
-_As of: 2026-10-28 (framework v1.265.1)._
+_As of: 2026-12-24 (framework v1.354.0)._
 
 This is the long-form walkthrough: every project, every file, and every load-bearing line that goes
 into an application on the MMCA.Common framework, in the order you would create them. MMCA.Common is
-a .NET 10 framework for DDD, Clean Architecture, and CQRS, shipped as a set of lockstep-versioned
+a .NET framework (for .NET 10 and .NET 11) for DDD, Clean Architecture, and CQRS, shipped as a set of lockstep-versioned
 NuGet packages (the authoritative list and count live in
 [FACTS.md](https://github.com/ivanball/MMCA.Common/blob/main/FACTS.md)). Its core promise: **build a
 modular monolith now, and extract a module into its own microservice later, without a rewrite.**
@@ -28,8 +28,18 @@ the two read together. Substitute your own throughout.
 
 Everything here traces to real, working code. Wherever a step says "pattern source", that points at
 [MMCA.Helpdesk](https://github.com/ivanball/MMCA.Helpdesk), the runnable reference app whose `Tickets`
-module is the exact shape of the `Orders` module below (it is also the template content, staged at
+module has the shape of the `Orders` module below (it is also the template content, staged at
 pack time), or at the two production apps, MMCA.ADC and MMCA.Store.
+
+> **Helpdesk carries more than this guide builds.** It also has sign-in (an `Identity` module),
+> multi-tenancy, an audit trail, outbound webhooks, live messages, a message broker, and an integration
+> test project. Those parts are marked with `template:begin <name>` and `template:end <name>` comments, so
+> a file copied straight from it needs trimming by hand. The easier source is a throwaway app that
+> already carries your names and has the optional parts resolved:
+> `dotnet new mmca-app --name Contoso.Support --module Orders --aggregate Order --no-tenancy`.
+> That app still includes the audit trail, webhooks, and the secrets its AppHost generates: leave their
+> files and tests out until you want them.
+> Wherever a step says to copy a file from Helpdesk, the same file from that app works too.
 
 > **Reading the framework itself:** for the *why* behind each pattern, read the relevant
 > [ADR](../adr/README.md). For a type-by-type tour of the framework internals, see the
@@ -54,7 +64,7 @@ auth module you add when you want real RS256/JWKS authentication (and which beco
 when you extract Orders): that path is shown in Phase 2 and Phase 8.
 
 By the end you will have a green-building solution, applied EF migrations, a running Aspire stack
-(`sql` + `web` + `ui`), and passing architecture-fitness tests, plus a documented path to add Identity
+(`sql` with its database, `web`, and `ui`), and passing architecture-fitness tests, plus a documented path to add Identity
 and pull Orders out into a microservice.
 
 ---
@@ -63,7 +73,8 @@ and pull Orders out into a microservice.
 
 **Install:**
 
-- **.NET 10 SDK** (the framework targets `net10.0` with `LangVersion: preview` for C# extension types).
+- **.NET 10 SDK.** Your app targets `net10.0`; the packages ship for both `net10.0` and `net11.0`. Local
+  source mode (below) needs the **.NET 11 SDK**, because it compiles the framework for both.
 - **SQL Server** reachable locally (LocalDB, a container, or the one Aspire starts for you).
 - **Docker Desktop** (Aspire provisions SQL Server as a container for the monolith; Redis and RabbitMQ
   join in the extraction phase).
@@ -86,7 +97,7 @@ and pull Orders out into a microservice.
 > phantom `CS0103` errors against new members. Build MMCA.Common with `-c Debug`, then build your app.
 
 **Pick the framework version.** Every package moves together. Use the latest released tag
-(see [FACTS.md](https://github.com/ivanball/MMCA.Common/blob/main/FACTS.md) for the current version; the `1.265.1` in the samples below was
+(see [FACTS.md](https://github.com/ivanball/MMCA.Common/blob/main/FACTS.md) for the current version; the `1.354.0` in the samples below was
 current when this guide was last refreshed). Choose one version and use it for every `MMCA.Common.*` entry (Phase 1). See
 [ADR-016](../adr/016-lockstep-versioning-masstransit-pin.md): there is no phased rollout and no version
 skew across the set. The rule is enforced, not just advisory: the shared
@@ -100,9 +111,9 @@ pins in `Directory.Packages.props` disagree, so a half-finished sweep cannot shi
 > **Scaffolded.** `dotnet new mmca-app` writes every file in this phase. Read it to know what each
 > one does; you do not need to type any of it.
 
-The plumbing files are the load-bearing, easy-to-get-wrong part: about 1,070 lines across eight
-files, including an 827-line `.editorconfig` and 57 package pins. Copy them from `MMCA.Helpdesk`
-(already a trimmed single-module scaffold) or from `MMCA.ADC`. Lay out the repo like this:
+The plumbing files are the load-bearing, easy-to-get-wrong part: about 1,050 lines across eight
+files, including an 800-line `.editorconfig` and 59 package pins. Copy them from `MMCA.Helpdesk`, or
+from a throwaway generated app. Lay out the repo like this:
 
 ```
 Contoso.Support/
@@ -113,17 +124,17 @@ Contoso.Support/
   global.json
   nuget.config
   local.props.template            (copy to local.props for local-source mode; gitignore it in a real app)
-  .editorconfig                   (copy MMCA.ADC's verbatim; it drives the 5 analyzers)
+  .editorconfig                   (copy MMCA.Helpdesk's verbatim; it drives the 5 analyzers)
   .gitignore
   Source/
     Modules/                      (one folder per business module: Orders)
     Hosts/                        (runnable entry points)
       Contoso.Support.Web           (the monolith REST API host)
       UI/Contoso.Support.UI.Web     (the Blazor Server + MudBlazor front end)
-    Hosting/                      (Aspire AppHost + per-DB migrations projects)
+    Hosting/                      (Aspire AppHost + one migrations project per database)
     Services/                     (added later, in the extraction phase)
   Tests/
-    Modules/  Architecture/       (the reference app ships three projects here; Integration/E2E are optional adds)
+    Modules/  Hosts/  Architecture/   (four projects: domain, application, UI pages, architecture; Integration/E2E are optional adds)
 ```
 
 ### `Directory.Packages.props` (Central Package Management)
@@ -142,24 +153,24 @@ library: the broker transports are framework code, and MassTransit is banned, so
   </PropertyGroup>
   <ItemGroup>
     <!-- MMCA Common packages: all at one version, bumped in lockstep -->
-    <PackageVersion Include="MMCA.Common.Shared" Version="1.265.1" />
-    <PackageVersion Include="MMCA.Common.Domain" Version="1.265.1" />
-    <PackageVersion Include="MMCA.Common.Application" Version="1.265.1" />
-    <PackageVersion Include="MMCA.Common.Infrastructure" Version="1.265.1" />
-    <PackageVersion Include="MMCA.Common.API" Version="1.265.1" />
-    <PackageVersion Include="MMCA.Common.Grpc" Version="1.265.1" />
-    <PackageVersion Include="MMCA.Common.UI" Version="1.265.1" />
-    <PackageVersion Include="MMCA.Common.UI.Web" Version="1.265.1" />
+    <PackageVersion Include="MMCA.Common.Shared" Version="1.354.0" />
+    <PackageVersion Include="MMCA.Common.Domain" Version="1.354.0" />
+    <PackageVersion Include="MMCA.Common.Application" Version="1.354.0" />
+    <PackageVersion Include="MMCA.Common.Infrastructure" Version="1.354.0" />
+    <PackageVersion Include="MMCA.Common.API" Version="1.354.0" />
+    <PackageVersion Include="MMCA.Common.Grpc" Version="1.354.0" />
+    <PackageVersion Include="MMCA.Common.UI" Version="1.354.0" />
+    <PackageVersion Include="MMCA.Common.UI.Web" Version="1.354.0" />
     <!-- MAUI heads only: the one MAUI-TFM package (ADR-042); web-only apps skip it -->
-    <PackageVersion Include="MMCA.Common.UI.Maui" Version="1.265.1" />
-    <PackageVersion Include="MMCA.Common.Aspire" Version="1.265.1" />
-    <PackageVersion Include="MMCA.Common.Aspire.Hosting" Version="1.265.1" />
-    <PackageVersion Include="MMCA.Common.Testing" Version="1.265.1" />
-    <PackageVersion Include="MMCA.Common.Testing.E2E" Version="1.265.1" />
-    <PackageVersion Include="MMCA.Common.Testing.UI" Version="1.265.1" />
-    <PackageVersion Include="MMCA.Common.Testing.Architecture" Version="1.265.1" />
-    <!-- Third-party versions: copy the relevant rows from MMCA.ADC/Directory.Packages.props -->
-    <!-- (EF Core, FluentValidation, Riok.Mapperly, xunit.v3, Aspire.*, Yarp, the 5 analyzers, etc.) -->
+    <PackageVersion Include="MMCA.Common.UI.Maui" Version="1.354.0" />
+    <PackageVersion Include="MMCA.Common.Aspire" Version="1.354.0" />
+    <PackageVersion Include="MMCA.Common.Aspire.Hosting" Version="1.354.0" />
+    <PackageVersion Include="MMCA.Common.Testing" Version="1.354.0" />
+    <PackageVersion Include="MMCA.Common.Testing.E2E" Version="1.354.0" />
+    <PackageVersion Include="MMCA.Common.Testing.UI" Version="1.354.0" />
+    <PackageVersion Include="MMCA.Common.Testing.Architecture" Version="1.354.0" />
+    <!-- Third-party versions: copy the relevant rows from MMCA.Helpdesk/Directory.Packages.props -->
+    <!-- (EF Core, Riok.Mapperly, MudBlazor, xunit.v3, bunit, Aspire.*, OpenTelemetry.*, the 5 analyzers, etc.) -->
   </ItemGroup>
 </Project>
 ```
@@ -169,8 +180,8 @@ Then in each `.csproj` you reference a package with **no version**:
 
 ### `Directory.Build.props`
 
-This sets the language/build mode, wires the five analyzers at error severity, links the per-module
-identifier-alias files into every project, and declares the `.Contracts` gRPC convention. Copy
+This sets the language/build mode, wires the five analyzers at error severity, and links the per-module
+identifier-alias files into every project. Copy
 `MMCA.Helpdesk/Directory.Build.props` and adapt the module-alias `<Compile Include ... Link>` block to
 your modules. The critical pieces:
 
@@ -194,6 +205,15 @@ your modules. The critical pieces:
     <NoWarn>$(NoWarn);CS1591;RMG020;EXTEXP0001</NoWarn>
   </PropertyGroup>
 
+  <!-- Test projects: xUnit1051 (pass a CancellationToken) everywhere, CA2263 (prefer the generic
+       overload) in the reflection-based architecture tests -->
+  <PropertyGroup Condition="$(MSBuildProjectName.EndsWith('Tests'))">
+    <NoWarn>$(NoWarn);xUnit1051</NoWarn>
+  </PropertyGroup>
+  <PropertyGroup Condition="$(MSBuildProjectName.EndsWith('.Architecture.Tests'))">
+    <NoWarn>$(NoWarn);CA2263</NoWarn>
+  </PropertyGroup>
+
   <!-- The five analyzers, all at error severity (Meziantou, VS.Threading, Roslynator, Sonar, StyleCop) -->
   <ItemGroup Condition="'$(MSBuildProjectExtension)' != '.dcproj'">
     <PackageReference Include="Meziantou.Analyzer"> ... </PackageReference>
@@ -203,20 +223,18 @@ your modules. The critical pieces:
     <PackageReference Include="StyleCop.Analyzers"> ... </PackageReference>
   </ItemGroup>
 
-  <!-- Identifier-type aliases linked into all projects (one block per module Shared project) -->
-  <ItemGroup Condition="'$(MSBuildProjectExtension)' != '.dcproj'">
+  <!-- Identifier-type aliases linked into all projects (one block per module Shared project). Not into
+       the AppHost, which references no module assembly. -->
+  <ItemGroup Condition="'$(MSBuildProjectExtension)' != '.dcproj' and '$(IsAspireHost)' != 'true'">
     <Compile Include="$(MSBuildThisFileDirectory)Source\Modules\Orders\Contoso.Support.Orders.Shared\Contoso.Support.Orders.GlobalUsings.IdentifierType.cs"
              Link="GlobalUsings\Contoso.Support.Orders.GlobalUsings.IdentifierType.cs"
              Condition="'$(MSBuildProjectName)' != 'Contoso.Support.Orders.Shared'" />
     <!-- ...one more block per additional module's *.Shared alias file -->
   </ItemGroup>
 
-  <!-- .Contracts convention: any *.Contracts project auto-compiles Protos/**/*.proto (server + client) -->
-  <ItemGroup Condition="$(MSBuildProjectName.EndsWith('.Contracts'))">
-    <PackageReference Include="Grpc.Tools"> ... </PackageReference>
-    <PackageReference Include="Google.Protobuf" />
-    <PackageReference Include="Grpc.Net.ClientFactory" />
-    <Protobuf Include="Protos\**\*.proto" GrpcServices="Both" />
+  <!-- OpenAPI for extracted service hosts (used from Phase 8 on) -->
+  <ItemGroup Condition="$(MSBuildProjectName.EndsWith('.Service'))">
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
   </ItemGroup>
 </Project>
 ```
@@ -224,14 +242,18 @@ your modules. The critical pieces:
 > **Why the identifier-alias linking matters.** Each module declares `global using
 > {Entity}IdentifierType = int;` (or `Guid`) in one file in its `*.Shared` project. The
 > `<Compile Include ... Link>` block makes that alias visible in **every** project solution-wide.
-> Always use the alias (`OrderIdentifierType`), never the raw `int`. See the Entity Identifier
-> Convention in `MMCA.Common/CLAUDE.md`.
+> Always use the alias (`OrderIdentifierType`), never the raw `int`. An alias may only name a
+> primitive, a type every project can see. A strongly typed identifier (Phase 3b) gets no alias.
 
 ### `global.json`, `nuget.config`, `local.props.template`
 
 ```jsonc
-// global.json: all three apps run on Microsoft Testing Platform (xUnit v3), not VSTest
-{ "test": { "runner": "Microsoft.Testing.Platform" } }
+// global.json: the .NET 10 SDK band, and Microsoft Testing Platform (xUnit v3) as the test runner,
+// not VSTest. In local source mode pin the .NET 11 SDK instead (MMCA.Helpdesk does).
+{
+  "sdk": { "version": "10.0.100", "rollForward": "latestFeature" },
+  "test": { "runner": "Microsoft.Testing.Platform" }
+}
 ```
 
 ```xml
@@ -292,8 +314,9 @@ Packages serves no NuGet vulnerability data, so an unrestricted audit reports NU
 </Project>
 ```
 
-**Checkpoint:** `dotnet build Contoso.Support.slnx` succeeds on an empty solution (no projects yet, but
-the plumbing parses).
+**Checkpoint:** create the solution with `dotnet new sln --name Contoso.Support --format slnx`.
+`dotnet build Contoso.Support.slnx` then succeeds with one warning, "Unable to find a project to restore"
+(there are no projects yet). The build properties and package pins are first used when Phase 2 adds a project.
 
 ---
 
@@ -301,9 +324,9 @@ the plumbing parses).
 
 > **Scaffolded.** `dotnet new mmca-app` creates this project set for your first module, and
 > `pwsh build/add-module.ps1` adds another one later: it drives `dotnet new mmca-module` and then
-> applies the seven wire-ups the template can only print (the solution entries, the host and
-> architecture-test project references, the identifier-alias link, the map lines,
-> `AddErrorResources`, the per-module database wiring, and the first migration). See the
+> applies the wire-ups the template can only print (the solution entries, the host and
+> architecture-test project references, the identifier-alias link, the map lines, the three host
+> registrations, the frozen event contract, the per-module database wiring, and the first migration). See the
 > [templates guide](common-TEMPLATES.md).
 
 Each business module is a set of layered projects under `Source/Modules/<Module>/`. Pattern source:
@@ -312,11 +335,26 @@ Each business module is a set of layered projects under `Source/Modules/<Module>
 
 | Project | References | Holds |
 |---|---|---|
-| `Contoso.Support.Orders.Shared` | `MMCA.Common.Shared`, `MMCA.Common.Domain` | DTOs, request records, **identifier aliases**, the status enum, integration events |
-| `Contoso.Support.Orders.Domain` | `MMCA.Common.Domain`, the Shared project | aggregate, child entities, invariants, domain events |
+| `Contoso.Support.Orders.Shared` | `MMCA.Common.Shared`, `MMCA.Common.Domain` | DTOs, request records, **identifier aliases** and strongly typed ids, the status enum, integration events |
+| `Contoso.Support.Orders.Domain` | `MMCA.Common.Domain`, the Shared project | aggregate, child entities, invariants, the lifecycle enumeration, domain events |
 | `Contoso.Support.Orders.Application` | `MMCA.Common.Application`, Riok.Mapperly, the Shared + Domain projects | use cases (command/query + handler), validators, mappers, event handlers, module DI |
-| `Contoso.Support.Orders.Infrastructure` | `MMCA.Common.Infrastructure`, the Application project | EF entity configurations, the abstract module DbContext, infra DI |
-| `Contoso.Support.Orders.API` | `MMCA.Common.API`, the Application + Infrastructure projects | REST controller, the `IModule`, the module-composition DI |
+| `Contoso.Support.Orders.Infrastructure` | `MMCA.Common.Infrastructure`, the Application project | EF entity configurations, infra DI |
+| `Contoso.Support.Orders.API` | `MMCA.Common.API`, the Application + Infrastructure projects | REST controller, the `IModule`, the module-composition DI, error-text resources |
+
+Every one of them is a plain class library, because `Directory.Build.props` holds everything they share.
+The whole Application project file, for example:
+
+```xml
+<!-- Contoso.Support.Orders.Application.csproj -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="MMCA.Common.Application" />
+    <PackageReference Include="Riok.Mapperly" PrivateAssets="all" />
+    <ProjectReference Include="..\Contoso.Support.Orders.Domain\Contoso.Support.Orders.Domain.csproj" />
+    <ProjectReference Include="..\Contoso.Support.Orders.Shared\Contoso.Support.Orders.Shared.csproj" />
+  </ItemGroup>
+</Project>
+```
 
 The layering is enforced twice by the framework (compile-time MSBuild guard + the architecture fitness rules in
 Phase 6), so a forbidden reference fails the build. See
@@ -324,11 +362,13 @@ Phase 6), so a forbidden reference fails the build. See
 
 **Identity is optional and omitted here.** Running issuer-less (a bare auth scheme + an
 `[AllowAnonymous]` controller) is the fastest path to a running app. Add an
-Identity module when you want real RS256/JWKS authentication or are about to extract a service (Phase
-8): the fastest start is to copy MMCA.Store's or MMCA.ADC's Identity module and rename the namespaces
-(Store's Identity is local-credential + RS256 only, the simpler base), then set
-`Authentication:JwtBearer:Authority` and flip the controller back to `[Authorize]`. Identity is
-intentionally generic across apps.
+Identity module when you want people to sign in or are about to extract a service (Phase
+8). The fastest start is `dotnet new mmca-app --sign-in`, or the `Identity` module in MMCA.Helpdesk with
+its namespaces renamed: local accounts, with the API host as its own token issuer
+(`AddCommonAuthentication` in place of the bare scheme of Phase 5). Then flip the controller to `[Authorize]`.
+Set `Authentication:JwtBearer:Authority` and `Jwt:Audience` only when another host issues the tokens,
+which is the Phase 8 case. MMCA.Store's and MMCA.ADC's Identity modules are the fuller examples (ADC
+adds OAuth social login).
 
 ---
 
@@ -341,6 +381,8 @@ intentionally generic across apps.
 Implement Orders create and read. This traces the same path for every feature you will ever add (the
 reference app then repeats it for update, delete, status change, and comment add/edit/remove). Pattern
 source for each step is the MMCA.Helpdesk `Ticket` aggregate, which is this code under its own names.
+The code blocks leave out `using` directives and namespaces (a namespace follows its folder); the file of
+the same name in the reference app shows them.
 
 ### 3a. Domain: aggregate, invariants, events
 
@@ -352,9 +394,44 @@ never public constructors.** See [ADR-013](../adr/013-result-pattern.md).
 Use **database-generated** integer ids (the `[IdValueGenerated]` attribute + the
 `OrderIdentifierType = int` alias), as the reference app does. That has one important consequence:
 the factory does **not** raise an "Added" domain event, because the id is still `0` at that point:
-creation is signalled *after the
-commit* by an integration event (see 3c). Mutations raise a single `OrderChanged` domain event
-(`EntityChangedEvent`-derived) carrying the lifecycle state.
+creation is signalled by an integration event the create handler publishes *after the save*, once the
+real id exists (see 3c). Mutations raise a single `OrderChanged` domain event carrying the kind of
+change:
+
+```csharp
+// Source/Modules/Orders/Contoso.Support.Orders.Domain/Orders/DomainEvents/OrderChanged.cs
+public sealed record class OrderChanged(DomainEntityState State, OrderIdentifierType OrderId)
+    : EntityChangedEvent<OrderIdentifierType>(State, OrderId);
+```
+
+The aggregate's status is a **smart enumeration** ([ADR-104](../adr/104-smart-enums-as-opt-in-capability.md)), so the
+lifecycle rules sit on its members. The wire contract stays the plain `OrderStatus` enum (3b), and the two
+meet at two conversion points only: the status handler on the way in (`FromContract`) and the DTO mapper
+on the way out (`ToContract`):
+
+```csharp
+// Source/Modules/Orders/Contoso.Support.Orders.Domain/Orders/OrderLifecycle.cs
+[JsonConverter(typeof(EnumerationJsonConverterFactory))]
+public sealed class OrderLifecycle : Enumeration<OrderLifecycle>
+{
+    // Each value AND name equals the OrderStatus member's: the number goes on the wire, the name into the column.
+    public static readonly OrderLifecycle Open = new(0, "Open", isLocked: false);
+    public static readonly OrderLifecycle InProgress = new(1, "InProgress", isLocked: false);
+    public static readonly OrderLifecycle Resolved = new(2, "Resolved", isLocked: false);
+    public static readonly OrderLifecycle Closed = new(3, "Closed", isLocked: true);
+
+    private OrderLifecycle(int value, string name, bool isLocked)
+        : base(value, name) => IsLocked = isLocked;
+
+    public bool IsLocked { get; } // a locked order takes no comment changes
+
+    public static Result<OrderLifecycle> FromContract(OrderStatus status) => FromValue((int)status);
+
+    public OrderStatus ToContract() => (OrderStatus)Value;
+}
+```
+
+Then the aggregate root itself:
 
 ```csharp
 // Source/Modules/Orders/Contoso.Support.Orders.Domain/Orders/Order.cs
@@ -363,20 +440,20 @@ public sealed class Order : AuditableAggregateRootEntity<OrderIdentifierType>
 {
     public string Title { get; private set; }
     public string Description { get; private set; }
-    public OrderStatus Status { get; private set; }
-    public int RequesterUserId { get; private set; }   // resolved from Identity once you add it
+    public OrderLifecycle Status { get; private set; }
+    public int RequesterUserId { get; private set; } // resolved from Identity once you add it
 
     private readonly List<OrderComment> _comments = [];
 
     [Navigation(IsCollection = true)]
     public IReadOnlyCollection<OrderComment> Comments => _comments.AsReadOnly();
 
-    private Order(string title, string description, int requesterUserId)   // EF + factory materializer
+    private Order(string title, string description, int requesterUserId) // EF + factory materializer
     {
         Title = title;
         Description = description;
         RequesterUserId = requesterUserId;
-        Status = OrderStatus.Open;
+        Status = OrderLifecycle.Open;
     }
 
     public static Result<Order> Create(OrderIdentifierType? id, string title, string description, int requesterUserId)
@@ -384,7 +461,10 @@ public sealed class Order : AuditableAggregateRootEntity<OrderIdentifierType>
         var validation = Result.Combine(
             OrderInvariants.EnsureTitleIsValid(title, nameof(Create)),
             OrderInvariants.EnsureDescriptionIsValid(description, nameof(Create)));
-        if (validation.IsFailure) { return Result.Failure<Order>(validation.Errors); }
+        if (validation.IsFailure)
+        {
+            return Result.Failure<Order>(validation.Errors);
+        }
 
         // When the id is DB-generated, leave it default; the supplied id is only used for engines that
         // do not generate keys. No "Added" domain event here (the id is still 0).
@@ -395,19 +475,33 @@ public sealed class Order : AuditableAggregateRootEntity<OrderIdentifierType>
         return Result.Success(order);
     }
 
-    public Result ChangeStatus(OrderStatus newStatus)
+    public Result ChangeStatus(OrderLifecycle newStatus)
     {
-        if (Status == newStatus) { return Result.Success(); }
+        ArgumentNullException.ThrowIfNull(newStatus);
+
+        if (Status.Equals(newStatus))
+        {
+            return Result.Success();
+        }
+
         Status = newStatus;
-        AddDomainEvent(new OrderChanged(DomainEntityState.Updated, Id));   // dispatched after SaveChanges
+        AddDomainEvent(new OrderChanged(DomainEntityState.Updated, Id)); // dispatched after SaveChanges
         return Result.Success();
     }
 
-    public override Result Delete()                       // soft-delete + cascade to comments
+    public override Result Delete() // soft-delete + cascade to comments
     {
         var result = base.Delete();
-        if (result.IsFailure) { return result; }
-        foreach (var comment in _comments.Where(c => !c.IsDeleted)) { comment.Delete(); }
+        if (result.IsFailure)
+        {
+            return result;
+        }
+
+        foreach (var comment in _comments.Where(c => !c.IsDeleted))
+        {
+            comment.Delete();
+        }
+
         AddDomainEvent(new OrderChanged(DomainEntityState.Deleted, Id));
         return result;
     }
@@ -417,26 +511,41 @@ public sealed class Order : AuditableAggregateRootEntity<OrderIdentifierType>
 }
 ```
 
+The reference aggregate also implements two framework markers, `IAuditedEntity` (field-level change
+history) and `ITenantEntity` (rows separated per tenant). Add either one when you turn that feature on.
+
 Invariants are static methods returning `Result` (each takes a `source` for error provenance),
-combined with `Result.Combine(...)`. Use `Error.Invariant(...)` for broken business rules:
+combined with `Result.Combine(...)`. The framework's `CommonInvariants` covers the usual string checks,
+with one error code per rule; write `Error.Invariant(...)` yourself for the rules only your domain knows:
 
 ```csharp
+// Source/Modules/Orders/Contoso.Support.Orders.Domain/Orders/OrderInvariants.cs
 public static class OrderInvariants
 {
-    public const int TitleMaxLength = 200;
+    // The lengths come from the wire contract (3b), so the UI, the validators and the column agree.
+    public const int TitleMaxLength = OrderDTO.TitleMaxLength;
+    public const int DescriptionMaxLength = OrderDTO.DescriptionMaxLength;
+    public const int CommentBodyMaxLength = OrderCommentDTO.BodyMaxLength;
 
-    public static Result EnsureTitleIsValid(string title, string source) =>
-        string.IsNullOrWhiteSpace(title) || title.Length > TitleMaxLength
+    public static Result EnsureTitleIsValid(string title, string source)
+        => Result.Combine(
+            CommonInvariants.EnsureStringIsNotEmpty(title, "Order.Title.Empty", "Order title cannot be empty.", source, nameof(title)),
+            CommonInvariants.EnsureStringMaxLength(title, TitleMaxLength, "Order.Title.TooLong", $"Order title cannot exceed {TitleMaxLength} characters.", source, nameof(title)));
+
+    public static Result EnsureStatusAllowsComments(OrderLifecycle status, string source)
+        => status is { IsLocked: true }
             ? Result.Failure(Error.Invariant(
-                code: "Order.Title.Invalid",
-                message: $"Title is required and must be at most {TitleMaxLength} characters.",
+                code: "Order.Closed",
+                message: "Comments cannot be added to a closed order.",
                 source: source,
-                target: nameof(title)))
+                target: nameof(status)))
             : Result.Success();
+
+    // EnsureDescriptionIsValid and EnsureCommentBodyIsValid follow the shape of EnsureTitleIsValid.
 }
 ```
 
-`OrderComment` inherits `AuditableBaseEntity<OrderCommentIdentifierType>` and is `[IdValueGenerated]`
+`OrderComment` inherits `AuditableBaseEntity<OrderCommentId>` and is `[IdValueGenerated]`
 too, with its own `Create(...)` factory. Manage children **through the aggregate root**: `Order`
 exposes `AddComment` / `EditComment` / `RemoveComment` that validate, mutate `_comments`, and raise
 `OrderChanged`: never mutate the collection or a comment from outside the aggregate.
@@ -446,7 +555,21 @@ exposes `AddComment` / `EditComment` / `RemoveComment` that validate, mutate `_c
 ```csharp
 // Contoso.Support.Orders.GlobalUsings.IdentifierType.cs  (linked solution-wide via Directory.Build.props)
 global using OrderIdentifierType = int;
-global using OrderCommentIdentifierType = int;
+```
+
+The child's id is a **strongly typed identifier** ([ADR-115](../adr/115-strongly-typed-identifiers-opt-in.md)), so
+the compiler refuses a comment id where an order id belongs. It is a bare integer on the wire and in the
+database, and code names the wrapper directly:
+
+```csharp
+// Source/Modules/Orders/Contoso.Support.Orders.Shared/Orders/OrderCommentId.cs
+[JsonConverter(typeof(StronglyTypedIdJsonConverterFactory))]
+public readonly record struct OrderCommentId(int Value) : IStronglyTypedId<OrderCommentId, int>
+{
+    public static OrderCommentId From(int value) => new(value);
+
+    public override string ToString() => Value.ToString(CultureInfo.InvariantCulture);
+}
 ```
 
 The read model implements `IBaseDTO<TId>` (the framework read-side contract) and carries its children.
@@ -458,15 +581,19 @@ write, so a conflicting concurrent edit surfaces as 412 instead of silently last
 ```csharp
 public record class OrderDTO : IBaseDTO<OrderIdentifierType>, IConcurrencyAware
 {
+    public const int TitleMaxLength = 200; // the UI caps its input boxes at these
+    public const int DescriptionMaxLength = 4000;
+
     public required OrderIdentifierType Id { get; init; }
-    public required byte[] RowVersion { get; init; }       // ADR-035: served as the response ETag
+    public required byte[] RowVersion { get; init; } // ADR-035: served as the response ETag
     public required string Title { get; init; }
     public required string Description { get; init; }
-    public required OrderStatus Status { get; init; }     // the enum itself; serialized by name
+    public required OrderStatus Status { get; init; } // the wire enum; sent as its number
     public required int RequesterUserId { get; init; }
     public IReadOnlyCollection<OrderCommentDTO> Comments { get; init; } = [];
 }
 
+// Orders/IntegrationEvents/OrderOpenedIntegrationEvent.cs (the *.IntegrationEvents namespace is a fitness rule).
 // Integration events derive BaseIntegrationEvent, which supplies SchemaVersion (default 1,
 // fitness-enforced): a breaking change uses a NEW event type + upcaster, never a reshape. See ADR-010.
 // [EventName] is the stable outbox/inbox identity, and EventConventionTestsBase fails an
@@ -491,20 +618,23 @@ public sealed record class OrderUpdateRequest
 ```
 
 The **create request doubles as the command** and is co-located with its use case in Application (next
-section); it implements `ICacheInvalidating` so a successful create evicts cached order reads:
+section). `ICommand<TResult>` states its answer, `ICacheInvalidating<Order>` makes a successful create
+evict cached order reads, and `ITransactional` puts the insert and the event the handler publishes in one
+transaction. Every command and query also states who may run it: `IRequiresPermission`, or
+`[AuthorizationNotRequired]` with the reason:
 
 ```csharp
 // Source/Modules/Orders/.../Application/Orders/UseCases/Create/OrderCreateRequest.cs
-public record class OrderCreateRequest : ICreateRequest, ICacheInvalidating
+[AuthorizationNotRequired("Every caller the endpoint admits may open an order.")]
+public record class OrderCreateRequest : ICreateRequest, ICommand<Result<OrderDTO>>, ICacheInvalidating<Order>, ITransactional
 {
-    public string CachePrefix => OrderCacheKeys.Prefix;
     public required string Title { get; init; }
     public required string Description { get; init; }
     public required int RequesterUserId { get; init; }
 }
 ```
 
-`OrderCacheKeys` is the one place the module names cache entries, and the reason it exists is worth
+How the eviction finds the cached reads is worth
 reading in ["Caching is a pair"](#caching-is-a-pair-and-you-wire-both-halves) below.
 
 ### 3c. Application: use case, validator, mapper, DI
@@ -515,8 +645,10 @@ into the aggregate by an `IEntityRequestMapper` (which calls the domain factory)
 validator + the Mapperly `*RequestMapper`/`*DTOMapper` are all auto-discovered by convention scanning.
 A create handler derives the framework's `CreateEntityHandlerBase<TCreateRequest, TEntity, TId, TDTO>`,
 which runs the mapper, adds the entity, calls `SaveChangesAsync`, and maps the result to the DTO.
-Because the id is DB-generated, the handler publishes the **integration event after the commit**, when
-the real id exists, from the base's `OnCreatedAsync` hook:
+Because the id is DB-generated, the handler publishes the **integration event after the save**, when
+the real id exists, from the base's `OnCreatedAsync` hook. The request is `ITransactional`, so the hook
+runs before the commit, and the event is dispatched only after it: a rollback drops both the order and
+the event:
 
 ```csharp
 public sealed class CreateOrderHandler(
@@ -527,26 +659,31 @@ public sealed class CreateOrderHandler(
     : CreateEntityHandlerBase<OrderCreateRequest, Order, OrderIdentifierType, OrderDTO>(
         unitOfWork, requestMapper, dtoMapper)
 {
-    // Runs after SaveChangesAsync, so the DB-generated entity.Id is populated. PublishAsync writes to
-    // the outbox: in-process now, over the broker once Orders is extracted (no handler change).
+    // Runs after SaveChangesAsync, so the DB-generated entity.Id is populated, and inside the
+    // transaction. PublishForAsync names the entity the event belongs with, so an outbox row is written
+    // to that entity's database. In-process now, over the broker once Orders is extracted (no handler change).
     protected override Task OnCreatedAsync(Order entity, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(entity);
 
-        return eventBus.PublishAsync(
+        return eventBus.PublishForAsync<Order>(
             new OrderOpenedIntegrationEvent(entity.Id, entity.RequesterUserId), cancellationToken);
     }
 }
 ```
 
-Module DI uses C# extension types (the framework's registration idiom). You make a few explicit
-registrations (the entity query service that powers read endpoints, and a navigation populator), let
+The reference module keeps the update verb too, with a small subclass of the framework's
+`UpdateEntityHandler` that eager-loads the comments the response carries.
+
+Module DI uses C# extension types (the framework's registration idiom). You make one explicit
+registration (the entity query service that powers read endpoints), let
 `ScanModuleApplicationServices` find your handlers, validators, mappers, update appliers, and event
 handlers by convention, then call `AddEntityCrud<...>()`, which closes the framework's generic
-create, update, and delete handlers over the module's types. It registers with `TryAdd`, so it goes
-**after** the scan: a verb the module handles itself (here, create) keeps its own handler, and moving
-the call above the scan hands that verb to the generic handler silently. The same call registers the
-validator bridge for the closed `UpdateEntityCommand<,,>`, which is what keeps an
+create, update, and delete handlers over the module's types. A verb the module handles itself (here,
+create and update) keeps its own handler in either call order: the scan appends its handlers,
+`AddEntityCrud` only `TryAdd`s the generic ones, and the container resolves the last registration. What
+does lose a verb silently is a handler you register by hand with `TryAdd` *after* `AddEntityCrud`. The
+same call registers the validator bridge for the closed `UpdateEntityCommand<,,>`, which is what keeps an
 `OrderUpdateRequestValidator` running in the validating decorator:
 
 ```csharp
@@ -554,17 +691,16 @@ public static class DependencyInjection
 {
     extension(IServiceCollection services)
     {
-        public IServiceCollection AddModuleOrdersApplication(ApplicationSettings applicationSettings)
+        public IServiceCollection AddModuleOrdersApplication()
         {
-            // A Null populator suffices when eager loading goes through repository includes; swap for a
-            // custom INavigationPopulator<Order> to batch-load comments instead.
-            services.TryAddScoped<INavigationPopulator<Order>, NullNavigationPopulator<Order>>();
+            // No navigation populator: eager loading goes through repository includes, and AddApplication
+            // registers a null populator for every entity.
             services.TryAddScoped<IEntityQueryService<Order, OrderDTO, OrderIdentifierType>,
                 EntityQueryService<Order, OrderDTO, OrderIdentifierType>>();
 
-            services.ScanModuleApplicationServices<ClassReference>();   // ClassReference = an anchor type in this assembly
+            services.ScanModuleApplicationServices<ClassReference>(); // ClassReference = an anchor type in this assembly
 
-            // AFTER the scan: TryAdd keeps CreateOrderHandler for the create verb.
+            // The generic write side: TryAdd, so CreateOrderHandler and OrderUpdateHandler keep their verbs.
             services.AddEntityCrud<Order, OrderDTO, OrderIdentifierType, OrderCreateRequest, OrderUpdateRequest>();
             return services;
         }
@@ -579,8 +715,11 @@ one of each so the distinction is visible in running code rather than only in pr
   Intra-module, dispatched in-process by `DomainEventDispatcher` after `SaveChangesAsync` (deferred
   until after the commit when a transaction is open, so a handler never acts on state that rolls back).
 - `Orders/IntegrationEventHandlers/OrderOpenedHandler` implements
-  `IIntegrationEventHandler<OrderOpenedIntegrationEvent>`. Cross-module, delivered through the outbox:
-  in-process today, over the broker once Orders is extracted, with no change to this handler.
+  `IIntegrationEventHandler<OrderOpenedIntegrationEvent>`. Cross-module, published through `IEventBus`:
+  dispatched in-process after the commit today, delivered through the outbox and the broker once Orders is
+  extracted, with no change to this handler. The outbox is off by default while the bus is in-process, so
+  a failed handler is logged and not retried; set `MessageBus:EnableOutbox` to `true` when a handler needs
+  retry before you have a broker. See [ADR-003](../adr/003-outbox-dual-dispatch.md).
 
 Neither is registered by hand. Put a handler in the module's Application assembly and the convention
 scan finds it.
@@ -601,26 +740,44 @@ internal sealed class OrderConfiguration : EntityTypeConfigurationSQLServer<Orde
 {
     public override void Configure(EntityTypeBuilder<Order> builder)
     {
-        base.Configure(builder);   // Id, IsDeleted + filter, audit fields, concurrency token
+        base.Configure(builder); // Id, IsDeleted + filter, audit fields, concurrency token
         builder.Property(t => t.Title).HasMaxLength(OrderInvariants.TitleMaxLength).IsRequired();
-        builder.Property(t => t.Status).HasConversion<string>().HasMaxLength(32).IsRequired();
+        builder.Property(t => t.Description).HasMaxLength(OrderInvariants.DescriptionMaxLength).IsRequired();
+        builder.Property(t => t.Status) // stored as the member name
+            .HasConversion(new EnumerationNameValueConverter<OrderLifecycle>()).HasMaxLength(32).IsRequired();
         builder.HasMany(t => t.Comments).WithOne(c => c.Order).HasForeignKey(c => c.OrderId).IsRequired();
+        builder.Navigation(t => t.Comments).UsePropertyAccessMode(PropertyAccessMode.Field);
     }
 }
 ```
 
-Configurations are **auto-discovered by assembly-name convention** (the module's Infrastructure
-assembly is registered for the design-time factory and the host), so the module's
-`Infrastructure/DependencyInjection.cs` is a near no-op: `AddModuleOrdersInfrastructure()` just
-returns `services`. You obtain a repository through
-`IUnitOfWork.GetRepository<Order, OrderIdentifierType>()`; you never hand-write a context or a
-repository class. The three module layers are composed in the **API layer's** DI
-(`AddOrdersModule` calls Application + Infrastructure + API), which the module's `IModule.Register`
-invokes (see Phase 5).
+The child gets its own configuration of the same shape (`OrderCommentConfiguration`, which caps `Body`).
+
+Configurations are **auto-discovered by assembly-name convention**: at run time the framework scans the
+`*.Infrastructure` assemblies **already loaded** into the process. So the module's
+`Infrastructure/DependencyInjection.cs` registers nothing (`AddModuleOrdersInfrastructure()` just
+returns `services`) and must still be called: that call is what makes the host load the assembly, and
+without it the model silently maps no order table. The design-time factory names the assembly instead
+(Phase 4), through an `AssemblyReference` anchor class. You obtain a repository through
+`IUnitOfWork.GetRepository<Order, OrderIdentifierType>()` (`GetReadRepository` in a query handler); you
+never hand-write a context or a repository class. The module's layers are composed in the **API layer's**
+DI (`AddOrdersModule` calls the Application and Infrastructure registrations; the API layer registers
+nothing itself, since MVC discovers its controllers), which the module's `IModule.Register` invokes:
+
+```csharp
+// Source/Modules/Orders/Contoso.Support.Orders.API/OrdersModule.cs
+public sealed class OrdersModule : IModule
+{
+    public string Name => "Orders";
+
+    public void Register(IServiceCollection services, IConfigurationBuilder configuration, ApplicationSettings applicationSettings) =>
+        services.AddOrdersModule();
+}
+```
 
 ### 3e. API: controller and error mapping
 
-Read endpoints (get-all / paged) come for free from `EntityControllerBase<TEntity, TDTO, TId>`, which
+Read endpoints (get-all, paged, lookup, by id, CSV export) come for free from `EntityControllerBase<TEntity, TDTO, TId>`, which
 you parameterize with the entity query service; write endpoints inject handlers directly. On failure,
 `HandleFailure(result.Errors)` maps the transport-agnostic `ErrorType` to the right HTTP status as RFC
 9457 ProblemDetails (Validation/Invariant to 400, NotFound to 404, Conflict to 409, Unauthorized to
@@ -631,34 +788,41 @@ you parameterize with the entity query service; write endpoints inject handlers 
 [ApiController]
 [Route("[controller]")]
 [ApiVersion("1.0")]
-[AllowAnonymous]   // issuer-less seed; switch to [Authorize] after adding Identity (Phase 8)
+[AllowAnonymous] // issuer-less seed; switch to [Authorize] after adding Identity (Phase 8)
 public sealed class OrdersController(
     IEntityQueryService<Order, OrderDTO, OrderIdentifierType> queryService,
     ICommandHandler<OrderCreateRequest, Result<OrderDTO>> createHandler,
     ILogger<OrdersController> logger)
     : EntityControllerBase<Order, OrderDTO, OrderIdentifierType>(queryService, logger)
 {
+    // Every caller here already lists every order. Without this opt-in, GET Orders/export answers 403.
+    protected override bool AllowUnscopedExport => true;
+
     [HttpPost]
-    [Idempotent]   // an Idempotency-Key header replays the first response instead of creating twice
+    [Idempotent] // an Idempotency-Key header replays the first response instead of creating twice
     public async Task<ActionResult<OrderDTO>> CreateAsync(OrderCreateRequest request, CancellationToken cancellationToken)
     {
         var result = await createHandler.HandleAsync(request, cancellationToken);
-        if (result.IsFailure) { return HandleFailure(result.Errors); }
+        if (!result.TryGetValue(out var dto))
+        {
+            return HandleFailure(result.Errors);
+        }
 
         // Build the Location URI directly: CreatedAtAction against the versioned base GetById route
         // throws "No route matches the supplied values".
-        var dto = result.Value!;
-        return Created(new Uri($"Orders/{dto.Id}", UriKind.Relative), dto);
+        return Created(new Uri(string.Create(CultureInfo.InvariantCulture, $"Orders/{dto.Id}"), UriKind.Relative), dto);
     }
 }
 ```
 
 The reference app's controller goes further: `GET {id}/details`, `PUT {id}`, `PUT {id}/status`,
-`DELETE {id}`, and `POST|PUT|DELETE {id}/comments[/{commentId}]`, each one the same three lines: call
-the handler, `HandleFailure` on failure, else return the success shape. `PUT {id}` also closes the
-ADR-035 loop, and the token reaches the command from the `If-Match` header rather than the body: mark
-the action **`[SupportsIfMatch]`** and read the decoded token with
-`SupportsIfMatchAttribute.RequiredToken(HttpContext)`. The filter refuses a request that states no
+`DELETE {id}`, and `POST|PUT|DELETE {id}/comments[/{commentId}]`, each one a few lines: call
+the handler, `HandleFailure` on failure, else return the success shape. It also carries
+`[SupportsCursorPaging]`, which turns on the cursor-paged list read (`GET Orders/cursor`) its UI uses.
+`PUT {id}` closes the ADR-035 loop, and the token reaches the command from the `If-Match` header rather than the body: mark
+the action **`[SupportsIfMatch]`** and hand the framework's `HandleConditionalCommandWithResponseAsync` the
+handler and a function that builds the command from the decoded token. The helper answers 200 with the
+refreshed order and its new `ETag`. The filter refuses a request that states no
 precondition with 428 before the action runs, answers 400 to a malformed tag, and rewrites a conflict
 outcome to 412, which is what turns a stale write into a refusal instead of an overwrite:
 
@@ -667,16 +831,15 @@ outcome to 412, which is what turns a stale write into a refusal instead of an o
 // Result<OrderDTO>>, injected into the controller's primary constructor beside createHandler.
 [HttpPut("{id}")]
 [SupportsIfMatch]
-public async Task<ActionResult<OrderDTO>> UpdateAsync(
+public Task<ActionResult<OrderDTO>> UpdateAsync(
     OrderIdentifierType id, OrderUpdateRequest request, CancellationToken cancellationToken)
 {
-    var result = await updateHandler.HandleAsync(
-        new UpdateEntityCommand<Order, OrderUpdateRequest, OrderIdentifierType>(
-            id,
-            request,
-            SupportsIfMatchAttribute.RequiredToken(HttpContext)),
-        cancellationToken);
-    return result.IsFailure ? HandleFailure(result.Errors) : Ok(result.Value);
+    ArgumentNullException.ThrowIfNull(request);
+
+    return HandleConditionalCommandWithResponseAsync(
+        updateHandler,
+        token => new UpdateEntityCommand<Order, OrderUpdateRequest, OrderIdentifierType>(id, request, token),
+        cancellationToken: cancellationToken);
 }
 ```
 
@@ -685,8 +848,8 @@ public async Task<ActionResult<OrderDTO>> UpdateAsync(
 non-nullable `byte[]`, because a conditional write with no precondition never reaches a handler. The
 mutation lives on the aggregate behind an `IEntityUpdateApplier`. A verb that is not a plain update
 (the reference app's `PUT {id}/status`) uses a hand-written command instead and passes the same
-token as its init-only `RowVersion`: `new ChangeOrderStatusCommand(id, request.Status) { RowVersion =
-SupportsIfMatchAttribute.RequiredToken(HttpContext) }`.
+token as its init-only `RowVersion`:
+`token => new ChangeOrderStatusCommand(id, request.Status) { RowVersion = token }`.
 
 ### What the pipeline does for you
 
@@ -694,9 +857,12 @@ Once `AddMmcaApplicationPipeline(...)` closes the pipeline (Phase 5), every hand
 decorator chain (outermost first). See [ADR-014](../adr/014-cqrs-decorator-pipeline.md):
 
 ```
-Commands: FeatureGate -> Authorization -> Logging -> Caching -> Validating -> Timeout -> Transactional -> your handler
+Commands: ViewAs -> FeatureGate -> Authorization -> Logging -> Caching -> Validating -> Timeout -> Transactional -> your handler
 Queries:  FeatureGate -> Authorization -> Logging -> Caching -> Validating -> Timeout -> your handler
 ```
+
+The caching step is there only when the host calls `AddQueryCaching()` (Phase 5), and `ViewAs` refuses
+writes from an administrator who is viewing the app as another user.
 
 The order is load-bearing: authorization runs outside caching, so a denied query never reads or
 populates the cache; validation runs before the transaction opens; cache invalidation happens after a
@@ -706,24 +872,24 @@ failure also skips cache invalidation.
 
 #### Caching is a pair, and you wire both halves
 
-The Caching decorator is two extension points that only do something **together**, and the framework
-cannot check that you wired both:
+The Caching decorator is two extension points that only do something **together**, once the host has
+opted in with `services.AddQueryCaching()`:
 
 - a query implements **`IQueryCacheable`** (`CacheKey` + `CacheDuration`) and is served from cache,
-- a command implements **`ICacheInvalidating`** (`CachePrefix`) and, on success, evicts every entry
-  whose key starts with that prefix.
+- a command implements **`ICacheInvalidating<TEntity>`** and, on success, evicts every entry whose key
+  starts with that entity's prefix, `EntityCachePrefix.For<TEntity>()`.
 
-Implement only the command half and you get a write path that faithfully invalidates an empty cache:
-no error, no warning, no benefit. That is the easiest thing in the whole pipeline to get half-done,
-so the reference app wires both. Start from the key, because the decorator matches the two sides by
+Implement only the command half and you get a write path that faithfully invalidates an empty cache;
+leave out the host call and both markers are inert. Neither case gives an error or a warning,
+so the reference app wires all of it. Start from the key, because the decorator matches the two sides by
 **string prefix** and nothing at compile time is watching:
 
 ```csharp
 // Source/Modules/Orders/.../Application/Orders/OrderCacheKeys.cs
 public static class OrderCacheKeys
 {
-    // Derived from the aggregate type name so two modules cannot collide on a shared cache.
-    public static string Prefix { get; } = $"{typeof(Order).FullName}:";
+    // The framework's prefix for the aggregate (its full type name), which is what the commands evict.
+    public static string Prefix { get; } = EntityCachePrefix.For<Order>();
 
     // Every input that changes the result belongs in the key. This read has only an id.
     public static string ById(OrderIdentifierType id) =>
@@ -738,25 +904,24 @@ database):
 
 ```csharp
 // Source/Modules/Orders/.../Application/Orders/UseCases/GetById/GetOrderByIdQuery.cs
-public sealed record GetOrderByIdQuery(OrderIdentifierType Id) : IQueryCacheable
+[AuthorizationNotRequired("Every caller the endpoint admits may read an order.")]
+public sealed record GetOrderByIdQuery(OrderIdentifierType Id) : IQuery<Result<OrderDTO>>, IQueryCacheable
 {
     public string CacheKey => OrderCacheKeys.ById(Id);
     public TimeSpan CacheDuration => TimeSpan.FromMinutes(5);
 }
 ```
 
-The write side returns the prefix its write dirties. Every order command does, from the same
-constant, which is the point: a hand-typed literal in one of seven commands is one rename away from
-a read that is never evicted, and the symptom appears later as a stale order rather than as a
-failure at the write.
+The write side names the aggregate its write dirties, and states no prefix of its own. A hand-typed
+prefix in one of seven commands is one rename away from a read that is never evicted, and the symptom
+appears later as a stale order rather than as a failure at the write; `CacheInvalidationConventionTestsBase`
+(Phase 6) fails a command that writes one.
 
 ```csharp
 // Source/Modules/Orders/.../Application/Orders/UseCases/AddComment/AddCommentCommand.cs
+[AuthorizationNotRequired("Every caller the endpoint admits may comment on an order.")]
 public sealed record AddCommentCommand(OrderIdentifierType OrderId, string Body, int AuthorUserId)
-    : ICacheInvalidating
-{
-    public string CachePrefix => OrderCacheKeys.Prefix;
-}
+    : ICommand<Result<OrderCommentDTO>>, ICacheInvalidating<Order>;
 ```
 
 Two properties of the decorator are worth knowing before you rely on it:
@@ -773,24 +938,26 @@ in-memory or Redis (source, in the reference app:
 `Tests/Modules/Tickets/MMCA.Helpdesk.Tickets.Application.Tests/Caching/TicketCacheInvalidationTests.cs`):
 
 ```csharp
-var cache = new DictionaryCache();                       // a plain Dictionary behind ICacheService
-var handler = new CountingQueryHandler(OrderResult());  // counts how often the real read is reached
-var read = new CachingQueryDecorator<GetOrderByIdQuery, Result<OrderDTO>>(handler, cache);
+var cache = new DictionaryCache(); // a plain Dictionary behind ICacheService
+var handler = new CountingQueryHandler(OrderResult()); // counts how often the real read is reached
+var read = new CachingQueryDecorator<GetOrderByIdQuery, Result<OrderDTO>>(
+    handler, cache, NullLogger<CachingQueryDecorator<GetOrderByIdQuery, Result<OrderDTO>>>.Instance);
 var write = new CachingCommandDecorator<ChangeOrderStatusCommand, Result<OrderDTO>>(
-    new StubCommandHandler(OrderResult(OrderStatus.Closed)), cache);
+    new StubCommandHandler(OrderResult(OrderStatus.Closed)), cache,
+    NullLogger<CachingCommandDecorator<ChangeOrderStatusCommand, Result<OrderDTO>>>.Instance);
 
-await read.HandleAsync(new GetOrderByIdQuery(OrderId));     // miss: runs the handler, caches
-await read.HandleAsync(new GetOrderByIdQuery(OrderId));     // hit: handler not reached
+await read.HandleAsync(new GetOrderByIdQuery(OrderId)); // miss: runs the handler, caches
+await read.HandleAsync(new GetOrderByIdQuery(OrderId)); // hit: handler not reached
 handler.Invocations.Should().Be(1);
 
-await write.HandleAsync(new ChangeOrderStatusCommand(OrderId, OrderStatus.Closed));
+await write.HandleAsync(new ChangeOrderStatusCommand(OrderId, OrderStatus.Closed) { RowVersion = Token });
 
-await read.HandleAsync(new GetOrderByIdQuery(OrderId));     // miss again: the write evicted it
+await read.HandleAsync(new GetOrderByIdQuery(OrderId)); // miss again: the write evicted it
 handler.Invocations.Should().Be(2);
 ```
 
 Add the negative case (a command returning `Result.Failure` must leave the entry in place) and one
-guard that the read key still starts with the prefix every command returns. That last test is the
+guard that the read key still starts with the prefix every command evicts. That last test is the
 one that survives a rename.
 
 ---
@@ -798,9 +965,8 @@ one that survives a rename.
 ## Phase 4: DbContext model and migrations
 
 > **Partly scaffolded.** The migrations project and its design-time factory are generated. Running
-> `dotnet ef migrations add InitialCreate` is still yours, and for a module added later the
-> generated migrations project ships deliberately empty so the first migration describes YOUR
-> entities.
+> `dotnet ef migrations add InitialCreate` is still yours for the first module.
+> `build/add-module.ps1` runs it for a module you add later, against that module's own entities.
 
 Create **one migrations project per (future) service database**, even while you are a monolith. This
 costs nothing now and means extraction (Phase 8) needs zero migration rework. Pattern source:
@@ -810,8 +976,12 @@ costs nothing now and means extraction (Phase 8) needs zero migration rework. Pa
 Source/Hosting/Contoso.Support.Migrations.SqlServer.Orders/
   Contoso.Support.Migrations.SqlServer.Orders.csproj   (refs EF Design + SqlServer + the Orders.Infrastructure project)
   DesignTimeSQLServerDbContextFactory.cs
-  Migrations/   (generated)
+  Migrations/
+    .editorconfig   (copy it: it turns the analyzers off for the generated files)
 ```
+
+Without that `.editorconfig` (copy it from the same folder of a generated app or of Helpdesk), the
+analyzers fail the build on the files EF generates.
 
 The design-time factory uses the framework helper so `dotnet ef` can build a per-source context:
 
@@ -837,6 +1007,8 @@ public sealed class DesignTimeSQLServerDbContextFactory : IDesignTimeDbContextFa
                 SQLServerMigrationsAssembly = typeof(DesignTimeSQLServerDbContextFactory).Assembly.GetName().Name!,
             };
             options.AddConfigurationAssembly(typeof(Contoso.Support.Orders.Infrastructure.AssemblyReference).Assembly);
+            // Where OrderCommentId is declared, so the model gives it an int column.
+            options.AddStronglyTypedIdAssembly(typeof(Contoso.Support.Orders.Shared.Orders.OrderDTO).Assembly);
         });
 }
 ```
@@ -849,6 +1021,10 @@ dotnet ef migrations add InitialCreate `
   --startup-project Source/Hosting/Contoso.Support.Migrations.SqlServer.Orders `
   --context SQLServerDbContext
 ```
+
+The optional framework tables (audit trail, scheduled jobs, webhooks) enter the model through
+`options.EnableAuditTrail`, `EnableScheduler`, and `EnableWebhooks`. Set each one to match the host's own
+setting, or the host starts with a model the migrations do not cover.
 
 At runtime the host applies migrations via the framework's `InitializeDatabaseAsync(...)` driven by
 `ApplicationSettings.DatabaseInitStrategy`. It takes two values: `Migrate` (the default, and the host
@@ -871,15 +1047,31 @@ error rather than a database created the wrong way.
 ## Phase 5: Compose the monolith host and run it
 
 > **Scaffolded.** Both hosts, the AppHost, and the `.resx` pairs are generated. Read this phase
-> before you touch any of them: the DI sequence, `WaitFor(sql)` rather than the database resource,
+> before you touch any of them: the DI sequence, the top-level connection string under Aspire,
 > and the AppHost `launchSettings.json` all fail quietly rather than loudly.
 
 ### The Web host
 
-Create `Source/Hosts/Contoso.Support.Web` (the REST API host). Its `Program.cs` follows the **fixed DI
+Create `Source/Hosts/Contoso.Support.Web` (the REST API host): a `Microsoft.NET.Sdk.Web` project that
+references `MMCA.Common.Aspire`, `Contoso.Support.Orders.API`, and the migrations project (the host
+applies those migrations at startup). Its `appsettings.json` names the module and the database:
+
+```json
+{
+  "AllowedHosts": "*",
+  "Modules": { "Orders": { "Enabled": true } },
+  "ApplicationSettings": { "DatabaseInitStrategy": "Migrate" },
+  "ConnectionStrings": {
+    "SQLServerConnectionString": "Server=localhost;Database=Support;Trusted_Connection=True;TrustServerCertificate=True;MultipleActiveResultSets=True",
+    "SQLServerMigrationsAssembly": "Contoso.Support.Migrations.SqlServer.Orders"
+  }
+}
+```
+
+Its `Program.cs` follows the **fixed DI
 sequence**, and the load-bearing rule is that `AddApplicationDecorators()` comes **last**: decorators
 wrap handlers that already exist, and the module handlers are registered by `ModuleLoader` (each
-`IModule.Register` composes its Application+Infrastructure+API layers). The host does not write that
+`IModule.Register` composes its Application and Infrastructure layers). The host does not write that
 order by hand: every handler registration (module discovery, the broker wiring) goes inside
 `AddMmcaApplicationPipeline(...)`, which runs `AddApplication()` first, then each `Register` step in
 order, then `AddApplicationDecorators()` last, and **seals** the collection, so a handler registered
@@ -888,16 +1080,29 @@ after it throws at startup instead of running unwrapped. Registrations that are 
 order relative to the decorators does not matter:
 
 ```csharp
-using MMCA.Common.API.Startup.Auth;  // JwtAudience
+using MMCA.Common.API;
+using MMCA.Common.API.Authorization;
+using MMCA.Common.API.Startup;
+using MMCA.Common.API.Startup.Auth;
+using MMCA.Common.Application;
+using MMCA.Common.Application.Modules;
+using MMCA.Common.Aspire;
+using MMCA.Common.Infrastructure;
+using Contoso.Support.Orders.API;
+using Contoso.Support.Orders.API.Resources;
 
 var builder = WebApplication.CreateBuilder(args);
-builder.AddServiceDefaults();        // from MMCA.Common.Aspire: OpenTelemetry, health checks, resilience
+builder.AddServiceDefaults(); // from MMCA.Common.Aspire: OpenTelemetry, health checks, resilience
 
 var services = builder.Services;
-services.AddOptions<ApplicationSettings>().Bind(builder.Configuration.GetSection(ApplicationSettings.SectionName))
-    .ValidateDataAnnotations().ValidateOnStart();
-var applicationSettings = builder.Configuration.GetSection(ApplicationSettings.SectionName).Get<ApplicationSettings>()
-    ?? throw new InvalidOperationException("ApplicationSettings section is not configured.");
+
+// Binds and validates ApplicationSettings and Modules, then builds the ModuleLoader. The host NAMES the
+// module assemblies, one marker type per module: a referenced assembly no code path has touched yet is
+// not loaded, so an ambient scan would silently miss it.
+using var loggerFactory = LoggerFactory.Create(logging => logging.AddConsole());
+var moduleHost = builder.AddModuleHost(
+    [typeof(OrdersModule).Assembly],
+    loggerFactory.CreateLogger<ModuleLoader>());
 
 // Health checks. The database is REQUIRED: a host that cannot resolve its own connection string
 // should fail fast rather than report healthy and take traffic it cannot serve. The flag is
@@ -908,7 +1113,7 @@ builder.AddInfrastructureHealthChecks(requireDatabase: true);
 // Cross-cutting edge.
 services.AddCommonCors(builder.Configuration);
 services.AddCommonApiVersioning();
-services.AddCommonRateLimiting();
+services.AddCommonRateLimiting(builder.Configuration);
 services.AddOutputCache(options => options.AddBasePolicy(policy => policy.NoCache()));
 services.AddCommonResponseCompression();
 
@@ -937,6 +1142,10 @@ else
 services.AddCommonExceptionHandlers();
 
 services.AddInfrastructure(builder.Configuration); // repos, UoW, context, caching, outbox
+
+// Teaches JSON, route binding and EF about OrderCommentId. Name every assembly that declares such an id.
+services.AddStronglyTypedIds(typeof(Contoso.Support.Orders.Shared.Orders.OrderDTO).Assembly);
+
 // Optional opt-ins on top of AddInfrastructure, each inert until its configuration section turns it
 // on: field-level audit trail, the cron job runner (it runs the audit-trail retention job), and
 // multi-tenancy (its resolution middleware is already part of UseCommonMiddlewarePipeline()).
@@ -944,43 +1153,31 @@ services.AddAuditTrail(builder.Configuration);
 services.AddScheduledJobs(builder.Configuration);
 services.AddMultiTenancy(builder.Configuration);
 
-services.AddOptions<ModulesSettings>().Bind(builder.Configuration.GetSection(ModulesSettings.SectionName))
-    .ValidateDataAnnotations().ValidateOnStart();
-var modulesSettings = builder.Configuration.GetSection(ModulesSettings.SectionName).Get<ModulesSettings>() ?? [];
-services.AddAPI(modulesSettings);                // controllers, idempotency, exception handlers
+services.AddAPI(moduleHost.ModulesSettings); // controllers, idempotency, exception handlers
 
 // Contribute the module's error-code translations to the edge localizer (ADR-027), so domain
 // Error.Code values come back as localized ProblemDetails messages. One call per module.
 services.AddErrorResources<OrdersErrorResources>();
 
-using var loggerFactory = LoggerFactory.Create(logging => logging.AddConsole());
-var moduleLoader = new ModuleLoader { Logger = loggerFactory.CreateLogger<ModuleLoader>() };
-services.AddSingleton(moduleLoader);
+// Turns the caching decorators on. Without it IQueryCacheable and ICacheInvalidating do nothing.
+services.AddQueryCaching();
 
 // Application pipeline (ADR-014): AddApplication() first, each Register step in order,
 // AddApplicationDecorators() LAST, then the collection is sealed.
 services.AddMmcaApplicationPipeline(pipeline => pipeline
-    // The host NAMES the module assemblies discovery scans, one marker type per module. That is what
-    // makes discovery deterministic: a referenced assembly no code path has touched yet is not loaded,
-    // so an ambient scan would silently miss it.
-    .Register(s => moduleLoader.DiscoverAndRegister(
-        s,
-        builder.Configuration,
-        applicationSettings,
-        modulesSettings,
-        builder.Environment.EnvironmentName,
-        [typeof(OrdersModule).Assembly]))
-    // InProcessMessageBus until a broker is configured; after discovery so its Replace calls win.
+    .Register(moduleHost.RegisterModules)
+    // InProcessMessageBus until a broker is configured; after the modules so its Replace calls win.
     .Register(s => s.AddBrokerMessaging(builder.Configuration)));
 
-services.AddModuleHealthChecks(moduleLoader);    // per-module readiness, after the modules are known
+services.AddModuleHealthChecks(moduleHost.ModuleLoader); // per-module readiness, after the modules are known
 
 var app = builder.Build();
-await app.Services.InitializeDatabaseAsync(applicationSettings, moduleLoader);   // applies migrations / seeds
-app.MapDefaultEndpoints();             // /health, /health/ready, /alive
+await app.Services.InitializeDatabaseAsync(moduleHost.ApplicationSettings, moduleHost.ModuleLoader); // migrations / seeds
+app.MapDefaultEndpoints(); // /health, /health/ready, /alive
 // exception -> correlation -> request localization -> forwarded headers -> HTTPS -> compression ->
-// routing -> CORS -> authentication -> tenant resolution -> rate limiting -> soft-deleted-user filter -> authorization ->
-// output cache -> JWKS/OIDC endpoints -> controllers. Rate limiting sits AFTER authentication on
+// routing -> JSON body size limit -> CORS -> authentication -> tenant resolution -> rate limiting ->
+// soft-deleted-user filter -> view-as guard -> authorization -> output cache -> JWKS/OIDC endpoints ->
+// controllers. Rate limiting sits AFTER authentication on
 // purpose (ADR-019): the partition keys off the authenticated principal.
 app.UseCommonMiddlewarePipeline();
 await app.RunAsync();
@@ -989,16 +1186,21 @@ await app.RunAsync();
 Modules are discovered by `ModuleLoader` in the assemblies the host names and registered in
 topological dependency order (Kahn's algorithm) from their `IModule` implementations. Adding a module
 means adding its marker assembly to that list. `OrdersModule` is a leaf (no dependencies); its
-`Register(...)` calls `AddOrdersModule`, which wires the Application (handler/validator/mapper scan),
-Infrastructure, and API layers. Disabled peers get stub registrations so cross-module interfaces still
+`Register(...)` calls `AddOrdersModule`, which wires the Application (handler/validator/mapper scan)
+and Infrastructure layers. Disabled peers get stub registrations so cross-module interfaces still
 resolve. See [ADR-008](../adr/008-service-extraction-topology.md). Monolith config: one database
 (every logical source on the same connection) and no `MessageBus:Provider`, so the framework selects
 the `InProcessMessageBus`.
 
+The reference app's host adds what a deployment needs: Key Vault configuration, the Azure Monitor
+exporter, and a shared DataProtection key ring, all from `MMCA.Common.Azure` and all inactive until
+configured.
+
 ### The Blazor UI host
 
 `Source/Hosts/UI/Contoso.Support.UI.Web` is a **Blazor Server + MudBlazor** front end. It holds no domain
-logic and no DbContext: it calls the API through a typed `SupportApiClient` registered with
+logic and no DbContext. It references `MudBlazor`, `MMCA.Common.UI`, `MMCA.Common.UI.Web`,
+`MMCA.Common.Aspire`, and the module's `Shared` project, and calls the API through a typed `SupportApiClient` registered with
 `AddHttpClient<SupportApiClient>(...)`, whose base address (`https+http://web`, from config) is
 resolved by the service-discovery handler that `AddServiceDefaults()` installs. Because Blazor Server
 runs the calls **server-side**, there is no browser CORS and no token to forward.
@@ -1017,9 +1219,12 @@ Neither type is registered: both are static classes, so the client needs only th
 (`MMCA.Common.Shared.Abstractions`, `MMCA.Common.Shared.Http`, `MMCA.Common.UI.Services.Api`) and the
 pages need `@using MMCA.Common.UI.Common` in `_Imports.razor` for the `TryGetValue` /
 `LocalizedErrorMessage` helpers they branch with. `Program.cs` is the standard Razor-components host
-plus `AddServiceDefaults()` / `MapDefaultEndpoints()`.
+plus `AddServiceDefaults()` / `MapDefaultEndpoints()`, `AddMudServices()`, `AddLocalization()`,
+`AddScoped<ThemeService>()`, and `AddCommonUiFacades()` (the notification and dialog services the pages
+inject). The reference app also bounds the circuits, rate limits its visitors, sends security headers,
+and forwards each visitor's address to the API: `Program.cs` there explains each call.
 
-Two wiring details in the layout are easy to miss because nothing fails loudly without them:
+Two wiring details in the layout are easy to miss, because the build passes without them:
 
 - **`<MmcaThemeProviders />` owns the Mud providers.** Drop that one framework component at the top of
   `MainLayout.razor` instead of hand-placing `MudThemeProvider`/`MudPopoverProvider`/`MudDialogProvider`/
@@ -1028,7 +1233,8 @@ Two wiring details in the layout are easy to miss because nothing fails loudly w
 - **`<CultureSwitcher />` needs an `ICultureApplier`.** The switcher delegates the actual switch to that
   service, which `AddUIShared()` normally registers. A UI host that does not call `AddUIShared` (this
   seed does not: it has no `ApiSettings`-backed client pipeline) must register the Blazor Web default
-  itself, `services.AddScoped<ICultureApplier, EndpointCultureApplier>()`, or the menu silently no-ops.
+  itself, `services.AddScoped<ICultureApplier, EndpointCultureApplier>()`, or every page that renders the
+  layout fails.
 
 ### Internationalization (ADR-027): every visible string follows the selected language
 
@@ -1043,13 +1249,11 @@ mechanical steps, and MMCA.Helpdesk is the worked example for each:
    helper that stitches an entity name onto an action word: Spanish gender agreement breaks the
    moment the two halves are chosen independently. Always add the `en` and `es` values in the same
    commit, or the completeness gate below fails the build.
-2. **Wire request localization + the culture switcher.** API-layer hosts get it for free from
-   `UseCommonMiddlewarePipeline()` (which calls `UseCommonRequestLocalization()`) plus
-   `MapCultureEndpoint()`; a UI host that deliberately does not reference `MMCA.Common.API` inlines
-   the same lines against `SupportedCultures` (see `MMCA.Helpdesk.UI.Web/Program.cs`, which documents
-   the inline variant). When you inline them, the `UseRequestLocalization` allowlist and the
-   `/culture/set` endpoint must admit the pseudo-locale under the **same** `IsDevelopment()` condition
-   the switcher uses to offer it, or picking it silently does nothing. Drop the shared
+2. **Wire request localization + the culture switcher.** API-layer hosts get request localization for
+   free from `UseCommonMiddlewarePipeline()`. A UI host calls the framework's two helpers itself:
+   `app.UseCommonRequestLocalization()`, and `app.MapCultureEndpoint(httpOnly: true)` for the
+   `/culture/set` endpoint the switcher navigates to (see `MMCA.Helpdesk.UI.Web/Program.cs`). Both
+   admit the pseudo-locale in Development only. Drop the shared
    `<CultureSwitcher />` (and `<ThemeToggle />`) into the layout; a WASM client also calls
    `MmcaCultureBootstrap.SetBrowserCultureAsync` before `RunAsync()`.
 3. **Localize backend error text by `Error.Code`.** Register
@@ -1088,16 +1292,35 @@ Gate the admin entry on a capability, not on a role name. `OrdersPermissions.Man
 `RequiredPermission` is matched against the
 caller's `permission` claims
 (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/NavItem.cs:20`,
-`MMCA.Common/Source/Presentation/MMCA.Common.UI/Layout/NavMenu.razor:265`), which the access token
+`MMCA.Common/Source/Presentation/MMCA.Common.UI/Layout/NavMenu.razor.cs:125`), which the access token
 carries, one per permission your registry grants the token's role
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TokenService.cs:129-142`). The framework
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TokenService.cs:171-183`). The framework
 declares no role vocabulary, so `RequiredRole` would name one of your own `RoleNames` constants and
 would then have to change every time you re-cut the grants; `RequiredPermission` states what the entry
 needs and leaves who gets it to the `AddPermissions(...)` call in your module registration.
 
 ### The Aspire AppHost
 
-`Source/Hosting/Contoso.Support.AppHost` orchestrates the local stack. For the monolith it is small:
+`Source/Hosting/Contoso.Support.AppHost` orchestrates the local stack. It is a plain `Microsoft.NET.Sdk`
+project that names the hosts by path, so it has no project reference to them:
+
+```xml
+<!-- Contoso.Support.AppHost.csproj -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsAspireHost>true</IsAspireHost>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Aspire.Hosting.AppHost" />
+    <PackageReference Include="Aspire.Hosting.Dotnet" />
+    <PackageReference Include="Aspire.Hosting.SqlServer" />
+    <PackageReference Include="MMCA.Common.Aspire.Hosting" />
+  </ItemGroup>
+</Project>
+```
+
+For the monolith `Program.cs` is small:
 
 ```csharp
 using MMCA.Common.Aspire.Hosting;
@@ -1106,19 +1329,19 @@ var builder = DistributedApplication.CreateBuilder(args);
 var sql = builder.AddSqlServer("sql").WithLifetime(ContainerLifetime.Persistent);
 var db = sql.AddDatabase("support", "Support");
 
-var web = builder.AddProject<Projects.Contoso_Support_Web>("web")
-    .WithSQLServerDataSource(db, "Orders")   // injects DataSources__Orders__SQLServerConnectionString
-    // The top-level string too: WithSQLServerDataSource sets only the module's own DataSources entry,
-    // so without this the appsettings localhost value survives under Aspire, the Default source and
-    // the readiness check miss the container, and web never turns healthy.
+// WithSQLServerDataSource injects DataSources__Orders__SQLServerConnectionString and waits for db. It sets
+// only the module's own DataSources entry, so the top-level string is set too: without it the appsettings
+// localhost value survives under Aspire, the Default source and the readiness check miss the container,
+// and web never turns healthy.
+var web = builder.AddDotnetProject("web", "../../Hosts/Contoso.Support.Web/Contoso.Support.Web.csproj")
+    .WithSQLServerDataSource(db, "Orders")
     .WithEnvironment("ConnectionStrings__SQLServerConnectionString", db.Resource.ConnectionStringExpression)
-    .WaitFor(sql)                    // wait on the SQL server, NOT the database (see warning below)
-    .WithHttpHealthCheck("/health/ready")   // makes WaitFor(web) mean "API healthy", not "process started"
+    .WithHttpHealthCheck("/health/ready") // makes WaitFor(web) mean "API healthy", not "process started"
     .WithExternalHttpEndpoints();
 
 // The Blazor UI calls the API server-side; WithReference("web") gives its typed HttpClient the endpoint
 // to resolve via service discovery, and WaitFor(web) gates the UI until the API is healthy.
-builder.AddProject<Projects.Contoso_Support_UI_Web>("ui")
+builder.AddDotnetProject("ui", "../../Hosts/UI/Contoso.Support.UI.Web/Contoso.Support.UI.Web.csproj")
     .WithReference(web)
     .WaitFor(web)
     .WithExternalHttpEndpoints();
@@ -1126,17 +1349,15 @@ builder.AddProject<Projects.Contoso_Support_UI_Web>("ui")
 await builder.Build().RunAsync();
 ```
 
-> **`WaitFor` the SQL server, not the database resource.** The host creates the database via EF
-> `Migrate` at startup, so `WaitFor(db)` deadlocks: the `db` resource is never "healthy" until the
-> database exists, but the only thing that creates it is the host that is waiting on it. The app
-> resource sits at "Waiting" forever. Wait on the `sql` server resource (healthy once the container
-> accepts connections) and let EF create the database. This mirrors MMCA.ADC/Store, which `WaitFor`
-> the broker and peer services but never the database resource.
+> **`WithSQLServerDataSource` already waits for the database.** It adds the reference and the
+> `WaitFor(db)`. Aspire creates the empty database itself once the server accepts connections, and then the
+> host's EF `Migrate` creates the tables. The extra `.WaitFor(sql)` you will see in the reference app is
+> redundant.
 
 The AppHost also needs a `Properties/launchSettings.json` (the AppHost template always ships one).
 Without it, the Aspire **dashboard endpoints are never configured**, so on F5 the dashboard never
-opens, no browser launches, and the AppHost appears to hang at control-plane init. Copy ADC's and give
-it its own ports:
+opens, no browser launches, and the AppHost appears to hang at control-plane init. Copy Helpdesk's and
+give it its own ports:
 
 ```jsonc
 // Source/Hosting/Contoso.Support.AppHost/Properties/launchSettings.json
@@ -1167,17 +1388,19 @@ dotnet run --project Source/Hosting/Contoso.Support.AppHost
 > launched from a headless or background shell (no dashboard appears). Use an interactive terminal for
 > any manual verification.
 
-The dashboard lists three resources: `sql`, `web` (the API), and `ui` (the Blazor front end). Open the
+The dashboard lists `sql` with its `support` database, `web` (the API), and `ui` (the Blazor front end). Open the
 **`ui`** endpoint to browse and open orders in the browser. To exercise the API directly, hit `POST
 /Orders` then `GET /Orders` against the `web` endpoint (the API root `/` has no page and returns 404
-by design). Confirm 201 then 200, that audit fields are stamped, that soft-deleted rows are filtered
-out, and that an outbox row was written for the `OrderOpenedIntegrationEvent`.
+by design). An `Idempotency-Key` header is optional: a repeated POST with the same key gets the first
+response back. Confirm 201 then 200, that audit fields are stamped, that soft-deleted rows are filtered
+out, and that the `OrderOpenedHandler` line for the new order is in the `web` log. Do not look for a row
+in `OutboxMessages`: with the in-process bus the outbox is off and the table stays empty.
 
 ---
 
 ## Phase 6: Tests and the architecture-fitness map
 
-> **Scaffolded.** All three test projects and the map are generated, and so is the
+> **Scaffolded.** All four test projects and the map are generated, and so is the
 > `IntegrationEventContractTests` subclass: the contract compares each event's members as a set and
 > keys it on the `[EventName]` value, both of which the template renames with everything else, so
 > the generated app arrives with its OWN wire contract already frozen and green on the first run.
@@ -1187,8 +1410,7 @@ out, and that an outbox row was written for the `OrderOpenedIntegrationEvent`.
 
 ### Test projects
 
-Ship three test projects, all of which run anywhere with **no database** and finish in about a
-second (this is what the reference app carries):
+Ship four test projects, all of which run anywhere with **no database** and finish in a few seconds:
 
 - `Tests/Modules/Orders/...Domain.Tests`: xUnit v3 + AwesomeAssertions. Test factory methods,
   invariants, state transitions, and domain events (including the assertion that `Create` raises **no**
@@ -1196,6 +1418,8 @@ second (this is what the reference app carries):
 - `Tests/Modules/Orders/...Application.Tests`: handler and decorator behavior against test doubles.
   This is where the caching pair is proved end to end (`Caching/OrderCacheInvalidationTests.cs`,
   shown in Phase 3); add mocked-`IUnitOfWork` handler tests here as the module grows.
+- `Tests/Hosts/UI/...UI.Web.Tests`: bUnit tests for the order pages, plus tests that boot the UI host in
+  memory and check its headers and rate limits.
 - `Tests/Architecture/...Architecture.Tests`: the fitness functions (below).
 
 Optional addition as the app grows:
@@ -1203,7 +1427,8 @@ Optional addition as the app grows:
 - `Tests/Integration/...IntegrationTests`: boot the host with `WebApplicationFactory` and use
   `IntegrationTestBase<TFixture>` plus `JwtTokenGenerator` (both from `MMCA.Common.Testing`). These
   need a reachable SQL Server, so run them in an environment that has one (Aspire, a container, or CI
-  with a SQL service); they cannot run where no SQL is reachable.
+  with a SQL service); they cannot run where no SQL is reachable. `dotnet new mmca-app --integration-tests`
+  generates this project, in a solution of its own.
 
 ### The architecture-fitness map (mandatory)
 
@@ -1223,7 +1448,7 @@ internal sealed class SupportArchitectureMap : ArchitectureMapBase
         // Framework (MMCA.Common): one anchor type per layer assembly
         Framework(Layer.Shared, typeof(MMCA.Common.Shared.Abstractions.Result).Assembly),
         Framework(Layer.Domain, typeof(MMCA.Common.Domain.Entities.BaseEntity<>).Assembly),
-        Framework(Layer.Application, typeof(MMCA.Common.Application.Services.EntityQueryService<,,>).Assembly),
+        Framework(Layer.Application, typeof(MMCA.Common.Application.Services.Query.EntityQueryService<,,>).Assembly),
         Framework(Layer.Infrastructure, typeof(MMCA.Common.Infrastructure.Persistence.DbContexts.ApplicationDbContext).Assembly),
         Framework(Layer.Api, typeof(MMCA.Common.API.Controllers.ApiControllerBase).Assembly),
 
@@ -1233,7 +1458,9 @@ internal sealed class SupportArchitectureMap : ArchitectureMapBase
         Module("Orders", Layer.Infrastructure, typeof(Contoso.Support.Orders.Infrastructure.AssemblyReference).Assembly),
         Module("Orders", Layer.Shared, typeof(Contoso.Support.Orders.Shared.Orders.OrderDTO).Assembly),
         Module("Orders", Layer.Api, typeof(Contoso.Support.Orders.API.Controllers.OrdersController).Assembly),
-        // ...add the same five lines per additional module (e.g. Identity).
+        // The order pages live in the UI host, so the host assembly is the module's UI layer.
+        Module("Orders", Layer.Ui, typeof(Contoso.Support.UI.Web.Components.App).Assembly),
+        // ...add the same lines per additional module (e.g. Identity).
     ];
 }
 ```
@@ -1249,18 +1476,19 @@ public sealed class LayerDependencyTests : LayerDependencyTestsBase
 
 The package ships far more bases than the four structural ones (the authoritative base and method
 counts live in [FACTS.md](https://github.com/ivanball/MMCA.Common/blob/main/FACTS.md)), and the
-reference app subclasses thirty-two. That is the realistic target for a new app, not a stretch goal:
+reference app subclasses more than sixty. That is the realistic target for a new app, not a stretch goal:
 each base is a few lines. Start with the structural group and add the rest as the corresponding
 feature appears:
 
 | Group | Bases | What it catches |
 |---|---|---|
 | Structure (start here) | `LayerDependencyTestsBase`, `DomainPurityTestsBase`, `ModuleIsolationTestsBase`, `SharedLayerTestsBase` | the layer dependency flow, a Domain that reaches for infrastructure, cross-module internal references |
-| Extraction | `MicroserviceExtractionTestsBase`, `IntegrationEventContractTestsBase`, `EventConventionTestsBase` | MassTransit/gRPC leaking out of the edges; an integration event reshaped instead of versioned |
-| Conventions | `NamingConventionTestsBase`, `HandlerConventionTestsBase`, `ControllerConventionTestsBase`, `EntityConventionTestsBase`, `ImmutabilityTestsBase`, `SliceCohesionTestsBase`, `SpecificationConventionTestsBase` | factory-name, handler, controller, and entity drift away from the framework shape |
+| Extraction | `MicroserviceExtractionTestsBase`, `IntegrationEventContractTestsBase`, `EventConventionTestsBase`, `OwnerRoutedMessagingTestsBase` | broker/gRPC packages leaking out of the edges; an integration event reshaped instead of versioned; an event published without naming its owning entity |
+| Conventions | `NamingConventionTestsBase`, `HandlerConventionTestsBase`, `ControllerConventionTestsBase`, `EntityConventionTestsBase`, `StronglyTypedIdTestsBase`, `ImmutabilityTestsBase`, `SliceCohesionTestsBase`, `SpecificationConventionTestsBase`, `CacheInvalidationConventionTestsBase` | factory-name, handler, controller, entity, and identifier drift away from the framework shape; a command with a hand-written cache prefix |
+| Access | `RequestAuthorizationDeclarationTestsBase`, `EntityReadScopeDeclarationTestsBase` | a command or query that does not state who may run it; a controller that does not state who may read its rows |
 | Policy gates | `ConcurrencyConventionTestsBase` (ADR-035), `FrameworkVersionConsistencyTestsBase` (ADR-016), `PiiConventionTestsBase` (ADR-005) | an `*UpdateRequest` that implements `IConcurrencyAware` (the token belongs in `If-Match`, not the body), a half-finished version sweep, unmarked personal data |
 | i18n (ADR-027) | `LocalizationResourceTestsBase`, `LocalizedTextConventionTestsBase` | a base `.resx` with no complete `es` sibling; a hard-coded user-visible literal |
-| Pipeline and endpoints | `DecoratorPipelineOrderTestsBase<T>`, `MiddlewarePipelineOrderTestsBase`, `AnonymousEndpointTestsBase`, `IdempotencyConventionTestsBase`, `CommandValidatorCoverageTestsBase`, `FeatureFlagLifecycleTestsBase` | a handler the decorators do not wrap, a reordered middleware step, an anonymous endpoint, a POST that states neither `[Idempotent]` nor `[NonIdempotent("why")]`, a command with no validator, a temporary feature flag past its `RemoveBy` |
+| Pipeline and endpoints | `DecoratorPipelineOrderTestsBase<TCommand, TCommandResult, TQuery, TQueryResult>` and `MiddlewarePipelineOrderTestsBase` (both in `MMCA.Common.Testing`), `AnonymousEndpointTestsBase`, `IdempotencyConventionTestsBase`, `CommandValidatorCoverageTestsBase`, `FeatureFlagLifecycleTestsBase` | a handler the decorators do not wrap, a reordered middleware step, an anonymous endpoint, a POST that states neither `[Idempotent]` nor `[NonIdempotent("why")]`, a command with no validator, a temporary feature flag past its `RemoveBy` |
 | More conventions | `ContractImplementationTestsBase`, `ServiceContractPurityTestsBase`, `IntegrationEventPayloadPurityTestsBase`, `DeleteBehaviorConventionTestsBase`, `RawSqlConventionTestsBase`, `AiDependencyIsolationTestsBase`, `FolderWidthTestsBase` | drift in marked contract and service-contract types and in integration-event payloads, a relationship's delete behavior, raw SQL, the AI package boundary, a folder over the 12-file cap |
 
 Two things to know before you copy the list wholesale:
@@ -1277,12 +1505,14 @@ Two things to know before you copy the list wholesale:
   unsubclassed rule is invisible otherwise.
 
 > **Register every layer assembly in the map.** If you add a module or a layer and forget to add its
-> `Module(...)` / `Framework(...)` line here, the layering and isolation rules silently stop covering it.
+> `Module(...)` / `Framework(...)` line here, the layering and isolation rules do not cover it. The
+> reference app's `ArchitectureMapCompletenessTests` compares the map with the projects on disk and fails
+> on a missing one; the framework ships the same check as `ArchitectureMapCompletenessTestsBase`.
 
 **Checkpoint:** `dotnet build Contoso.Support.slnx` is warning-free (the five analyzers at error
-severity), and all three test projects pass (`dotnet test --solution Contoso.Support.slnx`, no database
+severity), and all four test projects pass (`dotnet test --solution Contoso.Support.slnx`, no database
 needed). To run one class or method, target the project and pass a Microsoft Testing Platform filter
-after `--` (these solutions run on MTP, not VSTest, so a bare `--filter` silently matches nothing):
+after `--`. A filter that matches nothing runs zero tests and exits with code 8:
 
 ```powershell
 dotnet test --project Tests/Architecture/Contoso.Support.Architecture.Tests/Contoso.Support.Architecture.Tests.csproj `
@@ -1299,7 +1529,9 @@ dotnet test --project Tests/Architecture/Contoso.Support.Architecture.Tests/Cont
 When a new MMCA.Common release ships, upgrade in **one pass**: bump **every** `MMCA.Common.*` entry in
 `Directory.Packages.props` to the new version together. There is no phased rollout and no per-package
 skew, and `FrameworkVersionConsistencyTestsBase` fails the build if you miss an entry. See [ADR-016](../adr/016-lockstep-versioning-masstransit-pin.md) and the
-[versioning policy](common-VERSIONING.md).
+[versioning policy](common-VERSIONING.md). Read
+[UPGRADING.md](https://github.com/ivanball/MMCA.Common/blob/main/UPGRADING.md) for the source changes each
+version needs.
 
 If your app commits `packages.lock.json` files (the reference app deliberately does not), the pin bump
 is only half the upgrade: regenerate the locks with `dotnet restore <your.slnx> --force-evaluate` and
@@ -1312,14 +1544,13 @@ MMCA.Common in Debug before your app after editing framework source.
 
 ## Phase 8: Extract a module into its own service (the payoff)
 
-> **Not scaffolded.** The generated solution carries the plumbing (the `.Contracts` proto
-> convention and the `.Service` OpenAPI block in `Directory.Build.props`), but the extraction itself
-> is a decision, not a rename.
+> **Not scaffolded.** The generated solution carries one piece of the plumbing (the `.Service` OpenAPI
+> block in `Directory.Build.props`), but the extraction itself is a decision, not a rename.
 
 This phase is the documented next step beyond the reference app (which is build- and test-verified as
-the monolith through Phase 6); the scaffold already carries the plumbing: the `.Contracts` proto
-convention and the `.Service` OpenAPI block in `Directory.Build.props`. Now make the "extract later,
-without a rewrite" promise concrete. We pull **Orders** out of the monolith into its own service
+the monolith through Phase 6). MMCA.Store and MMCA.ADC run in production in the shape described here.
+Now make the "extract later, without a rewrite" promise concrete. We pull **Orders** out of the monolith
+into its own service
 behind a gateway. The Orders Domain, Application, Shared, Infrastructure, and API code is
 **unchanged**: only host wiring and transport are added. This works because the application talks to
 abstractions (`IUnitOfWork`, `IMessageBus`, gRPC service interfaces) and the framework keeps transport
@@ -1329,31 +1560,69 @@ at the edges. See [ADR-008](../adr/008-service-extraction-topology.md). This is 
 ### 8a. A service host per module
 
 Create `Source/Services/Contoso.Support.Orders.Service` (and one for Identity). Each boots exactly one
-module (`Modules:Orders:Enabled=true`). Its `Program.cs` is the same DI sequence as the monolith host,
-plus: **Http2-only Kestrel** on cleartext (h2c) for gRPC, `AddGrpcServiceDefaults()`, broker messaging,
-and JWKS-validated auth. See [ADR-012](../adr/012-grpc-host-transport.md) (Profile A). Pattern source:
-`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs`.
+module (`Modules:Orders:Enabled=true`). `MMCA.Common.ServiceHost` packages the monolith host's DI sequence
+as one call and adds what a service needs: **Http2-only Kestrel** on cleartext (h2c) for gRPC, a separate
+HTTP/1.1 health-probe endpoint when its port is configured, `AddGrpcServiceDefaults()`, Serilog, the Redis
+cache, and JWKS-validated auth. See [ADR-012](../adr/012-grpc-host-transport.md) (Profile A). Pattern source:
+`MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/` (`Program.cs`, the project file, and
+`appsettings.json`).
 
 ```csharp
-builder.WebHost.ConfigureKestrel(k => k.ConfigureEndpointDefaults(o => o.Protocols = HttpProtocols.Http2));
-// ...same AddInfrastructure/AddAPI/ModuleLoader sequence as the monolith host...
-services.AddGrpcServiceDefaults();
-services.AddMmcaApplicationPipeline(pipeline => pipeline
-    .Register(s => moduleLoader.DiscoverAndRegister(/* ...same arguments... */))
-    .Register(s => s.AddBrokerMessaging(
-        builder.Configuration,
-        x => x.RegisterIntegrationEventConsumer<SomeEvent>())));
+var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddOpenApi(); // the host's own call: startup fails without it
+
+var host = builder.AddMmcaServiceHost(new()
+{
+    LogFilePath = "logs/OrdersService.txt",
+    ModuleAssemblies = [typeof(OrdersModule).Assembly],
+    ConfigureServices = b =>
+    {
+        b.Services.AddStronglyTypedIds(typeof(OrderDTO).Assembly);
+        b.Services.AddErrorResources<OrdersErrorResources>();
+        b.Services.AddQueryCaching(); // the caching decorators stay opt-in, as in the monolith host
+    },
+    ConfigurePipeline = (pipeline, moduleHost) => pipeline
+        .Register(s => s.AddBrokerMessaging(
+            builder.Configuration,
+            x => x.RegisterIntegrationEventConsumer<SomeEvent>()))
+        .Register(moduleHost.RegisterModules),
+});
+
+var app = builder.Build();
+await app.UseMmcaServiceHostAsync(host); // database init, middleware pipeline, health endpoints
+await app.RunAsync();
 ```
+
+The Identity host sets `Authentication = ServiceHostAuthentication.TokenIssuer` and carries the RSA
+signing keys. Every service sets the same `Application:Namespace` in its `appsettings.json`: it prefixes
+the broker topics, and a host with a broker configured refuses to start without it. Every service also
+sets the same `Jwt:Audience`; the authority comes from the AppHost (8d). Pin
+`MMCA.Common.ServiceHost`, `MMCA.Common.Gateway` (8c), and the third-party packages of Store's service
+project in `Directory.Packages.props`.
 
 ### 8b. A `.Contracts` project for synchronous calls
 
 If Orders needs a synchronous answer from Identity (for example, the requester's display name),
-define it in `Source/Services/Contoso.Support.Identity.Contracts` as a `.proto`. The `.Contracts`
-convention (from `Directory.Build.props`) auto-compiles it into server + client stubs. The consumer
+define it in `Source/Services/Contoso.Support.Identity.Contracts` as a `.proto` under `Protos/`. Add the
+convention that compiles it into server + client stubs to `Directory.Build.props` (Store and ADC carry the
+same block):
+
+```xml
+<ItemGroup Condition="$(MSBuildProjectName.EndsWith('.Contracts'))">
+  <PackageReference Include="Grpc.Tools" PrivateAssets="all" />
+  <PackageReference Include="Google.Protobuf" />
+  <PackageReference Include="Grpc.Net.ClientFactory" />
+  <Protobuf Include="Protos\**\*.proto" GrpcServices="Both" />
+</ItemGroup>
+```
+
+The consumer
 registers a typed client with `AddTypedGrpcClient<TClient>(serviceName)` (from `MMCA.Common.Grpc`),
 which resolves `http://identity` via Aspire service discovery over h2c, forwards the caller's JWT, and
 wraps calls in the standard Polly pipeline. Failures cross the wire as `Result` via
-`GrpcResultExceptionInterceptor`. See [ADR-007](../adr/007-grpc-extraction.md).
+`GrpcResultExceptionInterceptor`. Wrap the generated client in an adapter that implements the module's own
+interface, so application code never sees gRPC. The service maps its side with
+`app.MapGrpcService<T>()`. See [ADR-007](../adr/007-grpc-extraction.md).
 
 ### 8c. A YARP gateway
 
@@ -1365,11 +1634,15 @@ hand-written forwarders. That section is the source of truth for which service o
 ```json
 "ReverseProxy": {
   "Routes": {
-    "orders":              { "ClusterId": "orders",   "Match": { "Path": "/Orders/{**catch-all}" } },
-    "identity-auth":       { "ClusterId": "identity", "Match": { "Path": "/Auth/{**catch-all}" } },
-    "identity-well-known": { "ClusterId": "identity", "Match": { "Path": "/.well-known/{**catch-all}" } }
+    "orders":              { "ClusterId": "orders",   "AuthorizationPolicy": "anonymous", "Match": { "Path": "/Orders/{**catch-all}" } },
+    "identity-auth":       { "ClusterId": "identity", "AuthorizationPolicy": "anonymous", "Match": { "Path": "/Auth/{**catch-all}" } },
+    "identity-well-known": { "ClusterId": "identity", "AuthorizationPolicy": "anonymous", "Match": { "Path": "/.well-known/{**catch-all}" } }
   },
   "Clusters": {
+    "orders": {
+      "Destinations": { "orders": { "Address": "http://orders" } },
+      "HttpRequest": { "Version": "2.0", "VersionPolicy": "RequestVersionExact" }
+    },
     "identity": {
       "Destinations": { "identity": { "Address": "http://identity" } },
       "HttpRequest": { "Version": "2.0", "VersionPolicy": "RequestVersionExact" }
@@ -1378,14 +1651,25 @@ hand-written forwarders. That section is the source of truth for which service o
 }
 ```
 
-The host loads that section and layers the framework's gateway package on top:
+`"anonymous"` describes the proxy only: the services behind it validate the token and enforce their own
+permissions. The host loads that section and layers the framework's gateway package on top:
 
 ```csharp
 builder.Services.AddReverseProxy()
     .LoadFromConfig(builder.Configuration.GetSection("ReverseProxy"))
-    .AddMmcaGateway(builder.Configuration)              // MMCA.Common.Gateway
-    .AddServiceDiscoveryDestinationResolver();          // "identity" is a service name, not a DNS host
+    .AddMmcaGateway(builder.Configuration) // MMCA.Common.Gateway
+    .AddServiceDiscoveryDestinationResolver(); // "identity" is a service name, not a DNS host
+
+var app = builder.Build();
+// UseCommonForwardedHeaders() first, then correlation, security headers, CORS, and rate limiting
+app.MapDefaultEndpoints();
+app.MapReverseProxy();
+await app.RunAsync();
 ```
+
+`MMCA.Common.Aspire` ships the edge pieces that comment names (`AddCommonGatewayCors`,
+`AddGatewayRateLimiting`, `AddGatewayDownstreamHealthChecks`, and their `Use...` calls);
+`MMCA.Store/Source/Hosts/MMCA.Store.Gateway/Program.cs` shows them in order.
 
 Which clusters speak HTTP/2 is expressed as the cluster's own request profile: the pair
 `Version: "2.0"` + `VersionPolicy: "RequestVersionExact"` is h2c prior knowledge, which is what the
@@ -1404,23 +1688,33 @@ Now wire the distributed topology with the `MMCA.Common.Aspire.Hosting` extensio
 ```csharp
 var sql = builder.AddSqlServer("sql").WithLifetime(ContainerLifetime.Persistent);
 var identityDb = sql.AddDatabase("support-identity", "Support_Identity");
-var ordersDb  = sql.AddDatabase("support-orders",  "Support_Orders");
-var redis  = builder.AddRedis("redis").WithLifetime(ContainerLifetime.Persistent);
-var broker = builder.AddMessageBroker().WithLifetime(ContainerLifetime.Persistent);   // RabbitMQ
+var ordersDb = sql.AddDatabase("support-orders", "Support_Orders");
+var redis = builder.AddRedis("redis").WithLifetime(ContainerLifetime.Persistent);
+var broker = builder.AddMessageBroker().WithLifetime(ContainerLifetime.Persistent); // RabbitMQ
 
-var identity = builder.AddProject<Projects.Contoso_Support_Identity_Service>("identity")
-    .WithSQLServerDataSource(identityDb, "Identity").WithReference(redis).WithBroker(broker).WithExternalHttpEndpoints();
+var identity = builder.AddDotnetProject(
+        "identity",
+        "../../Services/Contoso.Support.Identity.Service/Contoso.Support.Identity.Service.csproj",
+        options => options.LaunchProfileName = "https")
+    .WithSQLServerDataSource(identityDb, "Identity").WithReference(redis).WithBroker(broker).WithH2cHealthCheck();
 
-var orders = builder.AddProject<Projects.Contoso_Support_Orders_Service>("orders")
-    .WithSQLServerDataSource(ordersDb, "Orders").WithReference(redis).WithBroker(broker)
-    .WithReference(identity).WaitFor(identity).WithExternalHttpEndpoints();
+var orders = builder.AddDotnetProject(
+        "orders",
+        "../../Services/Contoso.Support.Orders.Service/Contoso.Support.Orders.Service.csproj",
+        options => options.LaunchProfileName = "https")
+    .WithSQLServerDataSource(ordersDb, "Orders").WithReference(redis).WithBroker(broker).WithH2cHealthCheck();
 
-var gateway = builder.AddProject<Projects.Contoso_Support_Gateway>("gateway")
-    .WithReference(identity).WithReference(orders).WithExternalHttpEndpoints()
-    .WithEndpoint("https", e => e.Port = 6001);
+// References and waits for both services, probes /alive, and pins the https endpoint to port 6001.
+var gateway = builder.AddDotnetProject("gateway", "../../Hosts/Contoso.Support.Gateway/Contoso.Support.Gateway.csproj")
+    .WithMmcaGateway(6001, identity, orders);
 
-orders.WithJwksDiscovery(identity, gateway);   // two-arg gateway form: orders validates Identity's JWKS through the gateway
+orders.WithJwksDiscovery(identity, gateway); // two-arg gateway form: orders validates Identity's JWKS through the gateway
+identity.WithIssuer(gateway); // the issuer written into the tokens is the gateway's address
 ```
+
+The AppHost also needs the `Aspire.Hosting.Redis` package. `WithMmcaServiceInfrastructure` packages the
+database, cache, mail server, broker, and probe calls into one, and `AddSelectedBroker` picks RabbitMQ or
+the Azure Service Bus emulator from an environment variable; Store's AppHost uses both.
 
 > Use the **two-argument** `WithJwksDiscovery(identity, gateway)` form. The single-argument form points
 > the backchannel directly at the Http2-only Identity HTTPS endpoint and fails the local ALPN
@@ -1439,15 +1733,16 @@ plus eventual consistency through the outbox, never cross-database foreign keys.
 
 1. **Build green:** `dotnet build Contoso.Support.slnx` with no warnings (TreatWarningsAsErrors + five
    analyzers). This is the primary automatable gate.
-2. **Unit + architecture tests pass:** `dotnet test --solution Contoso.Support.slnx` (all three
+2. **Unit + architecture tests pass:** `dotnet test --solution Contoso.Support.slnx` (all four
    projects, no DB needed). The `IArchitectureMap` rules must be green, including your own frozen
    integration-event contract (Phase 6).
 3. **Migrations:** `dotnet ef migrations add InitialCreate ...` succeeds for each migrations project
-   (generates the `Order`, `OrderComment`, and per-DB `OutboxMessages` tables).
+   (generates the `Order` and `OrderComment` tables in the `Orders` schema, plus the framework's own
+   `OutboxMessages`, `InboxMessages`, and `InternalCommands` tables).
 4. **Run (interactive):** `dotnet run --project ...AppHost`; the dashboard shows `sql`, `web`, and `ui`
    healthy. Open `ui` to use the app, or hit `POST /Orders` then `GET /Orders` on `web`; confirm
-   201/200, stamped audit fields, soft-delete filtering, and an outbox row for the
-   `OrderOpenedIntegrationEvent`. (Issuer-less, so no token is needed.)
+   201/200, stamped audit fields, soft-delete filtering, and the `OrderOpenedHandler` line in the `web`
+   log. (Issuer-less, so no token is needed.)
 5. **Extraction smoke:** after Phase 8, the dashboard shows Identity + Orders + Gateway healthy; a
    request through the gateway to Orders succeeds and JWKS-validates; the integration event is
    delivered over the broker.
@@ -1460,15 +1755,15 @@ plus eventual consistency through the outbox, never cross-database foreign keys.
   6 for you. If you are starting a new solution rather than adding the framework to an existing one,
   that is the page you want.
 - **[Templates](common-TEMPLATES.md)**: every parameter of `mmca-app`, `mmca-module`,
-  `mmca-command`, and `mmca-query`, plus the two one-time fixups a rename makes unavoidable.
+  `mmca-command`, `mmca-query`, and `mmca-page`.
   [ADR-065](../adr/065-scaffolding-templates.md) explains why the pack is derived from the reference
   app rather than maintained beside it.
-- **[MMCA.Helpdesk](https://github.com/ivanball/MMCA.Helpdesk)**: the minimal, build- and test-verified
+- **[MMCA.Helpdesk](https://github.com/ivanball/MMCA.Helpdesk)**: the build- and test-verified
   monolith this walkthrough is the companion to: every step above maps to real code there, under the
-  names `Helpdesk` / `Tickets` / `Ticket`. Read its `README.md` and `CLAUDE.md` for the
-  Helpdesk-specific picture (issuer-less auth, the two event paths, the abstract module DbContext).
+  names `Helpdesk` / `Tickets` / `Ticket`. Read its `README.md` and `AGENTS.md` for the
+  Helpdesk-specific picture (sign-in, tenancy, the two event paths, the optional features).
 - **The ADRs** ([index](../adr/README.md)): the *why* behind every pattern you just used.
-- **`MMCA.Common/CLAUDE.md`**: the framework's layer rules, DI sequence, and extension points in depth.
+- **[`MMCA.Common/AGENTS.md`](https://github.com/ivanball/MMCA.Common/blob/main/AGENTS.md)**: the framework's layer rules, DI sequence, and extension points in depth.
 - **The [onboarding guide](../onboarding/00-index.md)**: a type-by-type tour of the framework internals.
 - **MMCA.ADC and MMCA.Store**: two complete, production apps to copy patterns from. ADC is the richer
   template (four modules, OAuth social login, SignalR notifications); Store is the simpler one.

@@ -128,10 +128,10 @@
         <article class="doc-content">
           <p class="eyebrow doc-kicker">Guides &amp; specifications</p>
           <h1 id="resilience--business-continuity-rubric-29">Resilience &amp; Business Continuity (rubric §29)</h1>
-          <p><em>As of: 2026-10-28 (framework v1.265.1).</em></p>
+          <p><em>As of: 2026-12-24 (framework v1.354.0).</em></p>
           <p>MMCA.Common is a library, so it cannot <em>operate</em> a deployment: restores, RTO/RPO, and SLO alerting
           are executed in the consumer apps&#39; IaC (e.g. MMCA.ADC&#39;s <code>infra/DISASTER-RECOVERY.md</code>,
-          <code>scripts/dr-restore-drill.ps1</code>, <code>dr-drill.yml</code>, and the SLO metric-alerts in <code>infra/main.bicep</code>).
+          <code>scripts/dr-restore-drill.ps1</code>, <code>dr-drill.yml</code>, and the SLO alert rules in <code>infra/main.bicep</code>).
           What the framework <em>can</em> do is (1) ship the failure-isolation and graceful-startup mechanisms, tested
           centrally, (2) run a <strong>central, headless restore-drill smoke</strong> against an ephemeral database that
           exercises the backup → catastrophic-loss → restore → verify cycle and records a baseline restore time,
@@ -150,27 +150,32 @@
           </tr>
           </thead>
           <tbody><tr>
-          <td>Standard Polly resilience handler (timeout + retry w/ backoff + circuit breaker) on <strong>every</strong> outbound <code>HttpClient</code> and typed gRPC client</td>
+          <td>Standard Polly resilience handler (timeout + retry w/ backoff + circuit breaker) on every <code>HttpClient</code> the factory builds and every typed gRPC client (two are not covered: the YARP forwarder, which builds its own clients, and the <code>APIClient</code> of a head built with <code>AddMmcaBlazorWebHost</code>, which relies on the next row). HTTP: 30 s per attempt, 90 s in total. gRPC: 8 s and 20 s, with a 5 s deadline on a unary call that sets none. One retry each: HTTP never retries <code>POST</code> or <code>PATCH</code>, nor a 429 that asks for more than 8 s, and gRPC retries only a failure to connect</td>
           <td><code>Aspire/Extensions.cs</code> (<code>AddStandardResilienceHandler</code> via <code>ConfigureHttpClientDefaults</code>), <code>Grpc/DependencyInjection.cs</code> (typed gRPC clients), every timeout and socket value in <code>Shared/Resilience/HttpResilienceDefaults.cs</code></td>
-          <td><code>ResilienceCircuitBreakerFaultInjectionTests</code> (trips a breaker, asserts <code>BrokenCircuit</code> short-circuiting), <code>ResilienceHandlerTests</code></td>
+          <td><code>ServiceDefaultsRetryTests</code>, <code>ResilienceCircuitBreakerFaultInjectionTests</code> (trips a breaker, asserts <code>BrokenCircuit</code> short-circuiting), <code>GrpcCircuitBreakerFaultInjectionTests</code>, <code>ResilienceHandlerTests</code></td>
+          </tr>
+          <tr>
+          <td>User-facing retry in the UI service base classes: three retries after about 0.5, 1 and 2 seconds plus jitter; a <code>POST</code> or <code>PATCH</code> is sent again only when it carries an <code>Idempotency-Key</code> or never reached the server</td>
+          <td><code>UI/Services/Api/AuthenticatedServiceBase.cs</code></td>
+          <td><code>AuthenticatedServiceBaseRetryTests</code>, <code>EntityServiceBaseIdempotencyRetryTests</code></td>
           </tr>
           <tr>
           <td>Graceful degradation: integration-event publish failure buffers for redelivery (at-least-once)</td>
-          <td><code>Infrastructure/Persistence/Outbox/OutboxProcessor.cs</code></td>
+          <td><code>Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs</code>; a circuit breaker around the publish call (<code>Shared/Resilience/BrokerResilienceDefaults.cs</code>: half of at least 10 calls failing in 30 s opens it for 15 s) skips publishes while the broker is down</td>
           <td><code>OutboxProcessorTests.IntegrationEventPublishFailure_DegradesGracefully_BuffersForRedelivery</code></td>
           </tr>
           <tr>
           <td>Broker retry (exponential in-process retry, then delayed redelivery through the broker) on every broker transport (RabbitMQ, PostgreSQL, Azure Service Bus, Amazon SQS)</td>
-          <td><code>Infrastructure</code> (<code>Messaging/Transports/BrokerTransportPolicies.cs</code>, <code>MessageBusSettings.RetryLimit</code> (5) / <code>RetryMinIntervalSeconds</code> (1) / <code>RetryMaxIntervalSeconds</code> (30), <code>RedeliveryIntervalsSeconds</code> (default 60 s, 600 s, 3600 s; Amazon SQS keeps its own default inside its 15-minute delay cap; RabbitMQ redelivers only with <code>EnableDelayedRedelivery</code>))</td>
+          <td><code>Infrastructure</code> (<code>Messaging/Transports/BrokerTransportPolicies.cs</code>, <code>MessageBusSettings.RetryLimit</code> (5) / <code>RetryMinIntervalSeconds</code> (1) / <code>RetryMaxIntervalSeconds</code> (30), <code>RedeliveryIntervalsSeconds</code> (default 60 s, 600 s, 3600 s; Amazon SQS shortens any longer interval to its 15-minute delay cap; RabbitMQ redelivers through one delay queue per interval, with no plugin))</td>
           <td>covered by messaging tests</td>
           </tr>
           <tr>
           <td>Broker backpressure (consumer prefetch and concurrency ceiling) on every broker transport</td>
-          <td><code>Infrastructure</code> (<code>BrokerTransportPolicies</code>, <code>MessageBusSettings.PrefetchCount</code> / <code>MessageBusSettings.ConcurrentMessageLimit</code>; both optional, null keeps the transport default, applied to every receive endpoint, so a burst is bounded per replica instead of running on provider defaults)</td>
-          <td>covered by the broker-messaging binding tests</td>
+          <td>each transport&#39;s receiver (<code>MessageBusSettings.PrefetchCount</code> / <code>MessageBusSettings.ConcurrentMessageLimit</code>; both optional, null keeps the transport default, so a burst is bounded per replica)</td>
+          <td>covered by the transport tests; <code>MessageBusBackpressureTestsBase</code> lets a consumer require both keys in every service</td>
           </tr>
           <tr>
-          <td>Warm-up / readiness gate: holds <code>/health/ready</code> closed until startup warm-up runs, opens <strong>even on task failure</strong> (availability over warmth), pre-warms OIDC discovery to kill ACA cold-start</td>
+          <td>Warm-up / readiness gate: holds <code>/health/ready</code> closed until startup warm-up runs, opens <strong>even when a task fails or runs past its 120 s limit</strong> (availability over warmth), pre-warms OIDC discovery to kill ACA cold-start</td>
           <td><code>Aspire/Warmup/</code> (<code>WarmupHostedService</code>, <code>WarmupReadinessGate</code>, <code>WarmupReadinessHealthCheck</code>, <code>OpenIdConnectMetadataWarmupTask</code>): wired by <code>AddServiceDefaults</code></td>
           <td><code>WarmupReadinessGateTests</code>, <code>WarmupReadinessHealthCheckTests</code>, <code>WarmupHostedServiceTests</code> (ADR-025)</td>
           </tr>
@@ -179,6 +184,11 @@
           <td><code>Tests/Core/MMCA.Common.Infrastructure.Tests/Resilience/DatabaseRestoreDrillTests.cs</code> (ephemeral SQLite via the SQLite online-backup API, the same primitive a real backup/restore uses)</td>
           <td><code>DatabaseRestoreDrillTests</code> (recovers every row after simulated loss; completes within a bounded RTO ceiling; emits the measured restore time to test output)</td>
           </tr>
+          <tr>
+          <td><strong>Outbox and inbox recovery drill</strong>: restore a database that holds outbox and inbox rows, then drain it with the framework&#39;s own processor</td>
+          <td><code>Tests/Core/MMCA.Common.Infrastructure.Tests/Resilience/OutboxInboxRecoveryDrillTests.cs</code> (ephemeral SQLite)</td>
+          <td><code>OutboxInboxRecoveryDrillTests</code> (publishes only the rows that were never dispatched; the inbox refuses a replay of a consumed message)</td>
+          </tr>
           </tbody></table></div>
           <p>Failure isolation, graceful degradation, graceful startup, <strong>and the restore procedure itself</strong> are
           therefore demonstrated and tested centrally: the framework drills backup→restore against an ephemeral
@@ -186,10 +196,11 @@
           (production RTO/RPO against real cloud backups and measured production SLOs) remain the consumer&#39;s, with
           the templates below.</p>
           <h3 id="in-repo-restore-drill-baseline-measured-automatically-gated">In-repo restore-drill baseline (measured, automatically gated)</h3>
-          <p><code>DatabaseRestoreDrillTests</code> runs on <strong>every CI build</strong> (it lives in the in-solution unit tier, so the
-          recovery <em>procedure</em> is enforced automatically, not just described): it seeds a 500-row table, backs it
+          <p><code>DatabaseRestoreDrillTests</code> runs in <strong>every CI build that compiles the solution</strong> (it lives in the in-solution
+          unit tier; a documentation-only pull request skips it), so the recovery <em>procedure</em> is enforced automatically, not
+          just described: it seeds a 500-row table, backs it
           up, deletes all rows (the simulated disaster), restores from the backup, and asserts every row returns
-          byte-for-byte. The measured restore time is emitted to test output (<code>Restore RTO (measured): … ms</code>); the
+          with the value it was seeded with. The measured restore time is emitted to test output (<code>Restore RTO (measured): … ms</code>); the
           assertion ceiling is a deliberately generous 30 s hang-detector, <strong>not</strong> a performance gate (CI runners
           vary, so a tight latency assertion would be flaky; the drill proves <em>correctness of recovery</em>, and the
           measured time is recorded as an informational baseline).</p>
@@ -206,14 +217,14 @@
           </thead>
           <tbody><tr>
           <td>Restore RTO</td>
-          <td>500-row ephemeral SQLite, backup → wipe → restore → verify</td>
+          <td>the restore copy of a 500-row ephemeral SQLite database (backup, wipe and verify are not timed)</td>
           <td><strong>~5 ms</strong> (local median; 4.7–7.0 ms over 5 runs)</td>
           <td>emitted per run as <code>Restore RTO (measured): … ms</code>; bounded by a 30 s ceiling</td>
           </tr>
           <tr>
           <td>Data loss after restore (RPO proxy)</td>
           <td>same</td>
-          <td><strong>0 rows</strong> (byte-for-byte, asserted)</td>
+          <td><strong>0 rows</strong> (every value compared, asserted)</td>
           <td><code>RestoreDrill_RecoversEveryRow_AfterSimulatedDataLoss</code></td>
           </tr>
           </tbody></table></div>
@@ -221,16 +232,20 @@
           measured baseline centrally; the consumer drill proves it against production-grade backups and real cloud
           RTO targets (orders of magnitude larger, hence the per-app template below rather than a shared number).</p>
           <h2 id="caching-is-fail-open-configurable-never-load-bearing">Caching is fail-open (configurable, never load-bearing)</h2>
-          <p>The cache is an optimization, never the system of record, so nothing about it can turn a cache
-          problem into a failed request. A miss, an unreachable cache, or a populate that outlives its lock
-          timeout all degrade the same way: the request falls through to the real handler, runs uncached, and
-          still answers correctly. There is no stale-serving tier (nothing like FusionCache&#39;s fail-safe, which
+          <p>The query cache is an optimization, never the system of record, so nothing about it can turn a cache
+          problem into a failed request. A miss, an unreachable cache, a failed write, or a populate that outlives
+          the lock timeout all degrade the same way: the request falls through to the real handler, runs uncached, and
+          still answers correctly. A command whose cache invalidation fails still succeeds: the failure is logged, and
+          readers can see the old entry until its TTL ends. There is no stale-serving tier (nothing like FusionCache&#39;s fail-safe, which
           keeps returning an expired entry while the backing store is unreachable). That absence is the
           deliberate half of the tradeoff, not a gap.</p>
+          <p>The guarantee comes from the caching decorators. Code that calls <code>ICacheService</code> itself gets it for reads
+          only: <code>SetAsync</code>, <code>RemoveAsync</code> and <code>RemoveByPrefixAsync</code> can throw. Features that keep single-use records in
+          the cache (password-reset and email-confirmation tokens, sign-in links, passkey challenges, the
+          authenticator-code step, and external sign-in) need the store to be up.</p>
           <p><code>CacheSettings</code> (<code>Source/Core/MMCA.Common.Infrastructure/Caching/CacheSettings.cs</code>, bound from the
           <code>Cache</code> section) makes the policy configurable per host without changing that posture. The section is
-          optional: every default is the same value <code>CacheOptions</code> states in code, so a host that configures
-          nothing gets the framework policy.</p>
+          optional: a host that configures nothing gets the framework policy.</p>
           <div class="table-wrap"><table>
           <thead>
           <tr>
@@ -250,9 +265,14 @@
           <td>Ceiling on the in-process L1 copy of a two-level entry, so a replica that never sees an invalidation still re-reads L2 within the window; ignored by the single-level cache services, which have no L1</td>
           </tr>
           <tr>
+          <td><code>Cache:MemoryEntryLimit</code></td>
+          <td>100,000</td>
+          <td>The most entries the in-process cache of a host with no distributed cache holds; past it a new entry is not stored</td>
+          </tr>
+          <tr>
           <td><code>Cache:PopulateLockTimeout</code></td>
-          <td>infinite</td>
-          <td>How long a request that missed waits for the per-key populate lock before giving up and running the query itself, uncached</td>
+          <td>5 s</td>
+          <td>How long a request that missed waits for the per-key populate lock before giving up and running the query itself, uncached; zero or a negative value removes the bound</td>
           </tr>
           </tbody></table></div>
           <p>Why fail-open rather than stale-serve:</p>
@@ -264,10 +284,10 @@
           <li><strong>A cache outage degrades to load, not to errors.</strong> The database sees the traffic it would have seen
           with no cache configured, which is a capacity question the mechanisms above (timeouts, retries,
           circuit breakers, rate limiting) already answer, rather than a correctness one.</li>
-          <li><strong>The pathological case has its own bounded knob.</strong> <code>PopulateLockTimeout</code> is stampede protection by
-          default (waiters block until the one request holding the lock has populated the entry). A finite
-          value trades some of that protection for a latency bound: once it elapses the waiter proceeds
-          uncached instead of queueing behind a slow populate or a wedged handler. The cost is several
+          <li><strong>The pathological case has its own bounded knob.</strong> The populate lock is stampede protection: on each
+          replica, waiters block until the one request holding the lock has populated the entry.
+          <code>PopulateLockTimeout</code> trades some of that protection for a latency bound: once it elapses the waiter
+          proceeds uncached instead of queueing behind a slow populate or a wedged handler. The cost is several
           concurrent executions of the same query, which is the cheaper failure of the two.</li>
           </ul>
           <p>The decisions behind this behavior are <a href="../adr/026-caching-strategy.html">ADR-026</a> (caching strategy)
@@ -275,7 +295,9 @@
           availability posture they imply.</p>
           <h2 id="baseline-slo--error-budget-template-consumers-fill-in">Baseline SLO / error-budget template (consumers fill in)</h2>
           <p>Adopt and tune per app; ADC&#39;s filled-in version lives in <code>infra/DISASTER-RECOVERY.md</code> + the SLO
-          metric-alerts in <code>infra/main.bicep</code>.</p>
+          alert rules in <code>infra/main.bicep</code> (<code>sloAlertSpecs</code>: log queries over a 15-minute window, for example average
+          response time above 3 s, more than 10 failed requests, or any circuit breaker opening). MMCA.Store carries the
+          same rules, except ADC&#39;s rule on AI scoring tokens, which looks at two days.</p>
           <div class="table-wrap"><table>
           <thead>
           <tr>
@@ -289,19 +311,19 @@
           <td>Availability (successful requests / total)</td>
           <td>99.5% monthly</td>
           <td>~3.6 h/month</td>
-          <td>App Insights <code>requests</code> (failed count alert)</td>
+          <td>Log query over <code>AppRequests</code> (failed count alert)</td>
           </tr>
           <tr>
           <td>Latency (server response time)</td>
           <td>p95 &lt; 1 s (read), &lt; 3 s (write)</td>
           <td>-</td>
-          <td>App Insights <code>requests/duration</code> alert</td>
+          <td>Log query over <code>AppRequests</code> (duration alert)</td>
           </tr>
           <tr>
           <td>Dependency success</td>
           <td>99.5%</td>
           <td>-</td>
-          <td>App Insights <code>dependencies/failed</code> alert</td>
+          <td>Log query over <code>AppDependencies</code> (failed count alert)</td>
           </tr>
           <tr>
           <td>Restore drill</td>
@@ -340,14 +362,17 @@
           <h2 id="restore-drill-runbook-reference">Restore-drill runbook (reference)</h2>
           <p>The only evidence backups actually restore is a periodic <strong>drill</strong>: restore a throwaway copy, confirm
           it comes back Online, record the measured restore time, then delete the copy. The live databases are
-          never touched. Run it <strong>per release train</strong> and after any backup/retention change.</p>
+          never touched. Run it <strong>per release train</strong> and after any backup/retention change. MMCA.ADC and MMCA.Store
+          schedule it weekly, rotating across their databases, and their deploys fail when the newest successful drill is
+          more than 8 days old (a run can skip that gate only with a written justification).</p>
           <pre class="doc-pre" tabindex="0" data-lang="PowerShell"><code class="language-powershell hljs"><span class="hljs-comment"># PITR restore of a throwaway COPY (Azure SQL example: adapt to your store)</span>
 az sql db restore <span class="hljs-literal">-g</span> &lt;rg&gt; <span class="hljs-literal">-s</span> &lt;sqlServer&gt; <span class="hljs-literal">-n</span> &lt;Db&gt; <span class="hljs-literal">--dest-name</span> &lt;Db&gt;<span class="hljs-literal">-drill</span> <span class="hljs-literal">--time</span> <span class="hljs-string">&quot;&lt;recent-utc&gt;&quot;</span>
 <span class="hljs-comment"># verify status Online (and a row/table spot-check for a deeper check), record elapsed minutes, then:</span>
 az sql db delete <span class="hljs-literal">-g</span> &lt;rg&gt; <span class="hljs-literal">-s</span> &lt;sqlServer&gt; <span class="hljs-literal">-n</span> &lt;Db&gt;<span class="hljs-literal">-drill</span> <span class="hljs-literal">--yes</span></code></pre>
           <p>Wire this as a manual/scheduled workflow + script (worked example: MMCA.ADC&#39;s
           <code>.github/workflows/dr-drill.yml</code> + <code>scripts/dr-restore-drill.ps1</code>, which restore a copy, measure RTO,
-          verify Online, clean up, and emit a drill-result row). Record each run:</p>
+          verify Online, clean up, and emit a drill-result row; the check is the database status, not the data, and a
+          restore slower than 60 minutes warns without failing). Record each run:</p>
           <div class="table-wrap"><table>
           <thead>
           <tr>

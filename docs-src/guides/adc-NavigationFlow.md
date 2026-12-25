@@ -1,6 +1,6 @@
 # Navigation Flow
 
-_As of: 2026-11-07._
+_As of: 2026-12-24._
 
 This document maps the site navigation flow for each actor in the MMCA.ADC application. Each mermaid diagram shows the pages accessible to that actor and the directional navigation links between them.
 
@@ -9,18 +9,18 @@ This document maps the site navigation flow for each actor in the MMCA.ADC appli
 | Actor | Access Level | Identification |
 |---|---|---|
 | **Anonymous** | Public conference pages only | Not authenticated |
-| **Attendee** | Public + profile + feedback + bookmarks | Authenticated, default `Attendee` role |
-| **Speaker** | Attendee + speaker dashboard, speaker QR credential, live-session moderation and presenter view | Authenticated, account linked to a Speaker (`speaker_id` claim) |
-| **ContentEditor** | Attendee + catalog curation (sessions, speakers, categories, sponsors, partners, activities), a strict subset of the Organizer's capabilities, plus privileged reads on the public conference pages (unpublished events included) | Authenticated, `ContentEditor` role |
-| **Organizer** | Full access: conference CRUD, user management, role administration, push notifications, badge check-in and points overview, ticket roster and invites, feedback analytics, session selection | Authenticated, `Organizer` role |
+| **Attendee** | Public + profile + feedback + bookmarks + live layer + points and badge + notification inbox | Authenticated, default `Attendee` role |
+| **Speaker** | Attendee + speaker dashboard, speaker QR code, live-session moderation and presenter view | Authenticated, account linked to a Speaker (`speaker_id` claim) |
+| **ContentEditor** | Attendee + catalog curation (the management pages for sessions, speakers, categories, sponsors, partners and activities, plus session materials), a strict subset of the Organizer's capabilities, plus privileged reads on the public conference pages (unpublished events included) | Authenticated, `ContentEditor` role |
+| **Organizer** | Full access: conference CRUD, user management, role administration, push notifications, badge check-in and points overview, ticket roster, invites and insights, feedback analytics, session selection, feature flags, support access log, machine clients | Authenticated, `Organizer` role |
 
-> **Roles & menu:** the role vocabulary is `Organizer`, `ContentEditor` and `Attendee` (the default, `RoleNames`). `Organizer` holds every capability; `ContentEditor` holds the catalog-curation subset and no event-structure, room, question, session-selection or user-administration rights; the role-to-capability map itself is editable on the Role Administration pages. A *Speaker* is an attendee whose account is linked to a Speaker, surfaced via the `speaker_id` claim. The left nav is data-driven from each module's `IUIModule.NavItems` (ADC's three modules, the MAUI head's `DeviceUIModule` and the framework's `NotificationUIModule`): items carry a required role (`Organizer`), claim (`speaker_id`) or permission (a `conference:*:manage` capability on the management entries, `notifications:manage` on the framework's Push Notifications entry) and are hidden when the user lacks it. The menu has three sections: the public entries (Home, Schedule, Speakers, Activities, Sponsors, Event Info, AI Assistant), *My Account* for signed-in users, and *Administration*, whose groups (Conference Day, Program, Attendees & Access, Partners, Setup, Notifications) are described once in `ConferenceUIModule.NavGroups`. See **Authorization Model** at the end.
+> **Roles & menu:** the role vocabulary is `Organizer`, `ContentEditor` and `Attendee` (the default, `RoleNames`). `Organizer` holds every capability; `ContentEditor` holds the catalog-curation subset and no event-structure, room, question, session-selection or user-administration rights; the role-to-capability map itself is editable on the Role Administration pages. A *Speaker* is an attendee whose account is linked to a Speaker, surfaced via the `speaker_id` claim. The left nav is data-driven from each module's `IUIModule.NavItems` (ADC's three modules, the MAUI head's `DeviceUIModule` and the framework's `NotificationUIModule`): items carry a required role (`Organizer`), claim (`speaker_id`) or permission (a `conference:*:manage` capability on the management entries, `notifications:manage` on the framework's Push Notifications entry) and are hidden when the user lacks it. Three entries ask for the `Organizer` role and a permission together: Feature Flags (`features:manage`), Support access (`users:manage`) and Machine clients (`clients:manage`). The menu has three sections: the public entries (Home, Schedule, Speakers, Activities, Sponsors, Event Info, AI Assistant, plus Device Settings in the MAUI app), *My Account* for signed-in users, and *Administration*, whose groups (Conference Day, Program, Attendees & Access, Partners, Setup, Notifications) are described once in `ConferenceUIModule.NavGroups`. See **Authorization Model** at the end.
 
 ---
 
 ## 1. Anonymous User
 
-Pages accessible without authentication: home, login, register, the social sign-in completion page, the two password-reset pages, the email-confirmation landing, the sign-in-link landing, and all public conference pages. For an anonymous visitor (and for an attendee) `/conference/events` is a pass-through: it redirects to the current or next event's detail page instead of listing past editions, so that detail page carries no Back button. `/conference/ai-assistant` (`PublicAiAssistant.razor:1`, `[AllowAnonymous]` at `:3`) shows the schedule MCP server's URL (`Mcp:ServerUrl`) and how to connect an AI client to it; its "AI Assistant" item is the last of the public entries, after Event Info (`ConferenceUIModule.cs:65`, `Order = -5`).
+Pages accessible without authentication: home, login, register, the social sign-in completion page, the two password-reset pages, the email-confirmation landing, the sign-in-link landing, and all public conference pages. For an anonymous visitor (and for an attendee) `/conference/events` is a pass-through: it redirects to the current or next event's detail page instead of listing past editions, so that detail page carries no Back button. When no event is published it stays on the page and shows an empty state. `/conference/ai-assistant` (`PublicAiAssistant.razor:1`, `[AllowAnonymous]` at `:3`) shows the schedule MCP server's URL (`Mcp:ServerUrl`) and how to connect an AI client to it; its "AI Assistant" item is the last of the public entries, after Event Info (`ConferenceUIModule.cs:67`, `Order = -5`).
 
 ```mermaid
 flowchart TD
@@ -31,6 +31,7 @@ flowchart TD
         ForgotPassword["/forgot-password<br/>Request Reset Link"]
         ResetPassword["/reset-password<br/>Set New Password"]
         SignInLink["/auth/sign-in-link<br/>Sign-in link landing, from the email"]
+        ConfirmEmail["/confirm-email<br/>Email confirmation, from the email"]
     end
 
     subgraph Public["Public Conference"]
@@ -52,20 +53,24 @@ flowchart TD
     Home -->|nav menu| PubEvents
     Home -->|nav menu| PubSessions
     Home -->|nav menu| PubSpeakers
-    Home -->|nav menu, sponsor strip| PubSponsors
+    Home -->|nav menu, See all sponsors and exhibitors| PubSponsors
     Home -->|scroll, shown only when announced| HomePartners
     HomePartners -.->|partner logo, new tab| PartnerSite
     Home -->|nav menu| PubActivities
     Home -->|nav menu| PubAiAssistant
     Home -->|auth links| Login
     Home -->|auth links| Register
+    Home -->|See what's happening now, while the event is live| Login
 
-    Login -->|on success| Home
-    Register -->|on success| Home
+    Login -->|on success, to returnUrl or Home| Home
+    Login -->|Create Account| Register
+    Register -->|on success, to returnUrl or Home| Home
     Login -->|Google, GitHub or Apple, when configured| OAuthComplete
-    OAuthComplete -->|signed in| Home
+    OAuthComplete -->|signed in, to returnUrl or Home| Home
+    OAuthComplete -->|sign-in failed, back to sign in| Login
+    ConfirmEmail -->|go to sign in| Login
 
-    Login -->|Forgot password link| ForgotPassword
+    Login -->|Forgot your password? link| ForgotPassword
     Register -->|email already registered, address prefilled| Login
     Login -->|existing-account notice, Reset password, address prefilled| ForgotPassword
     ForgotPassword -->|back to sign in| Login
@@ -74,6 +79,7 @@ flowchart TD
 
     Login -.->|Email me a sign-in link, then the link in the email| SignInLink
     SignInLink -->|Continue, signed in| MySchedule["My Schedule<br/>sign-in link landing route"]
+    SignInLink -->|link not usable, back to sign in| Login
 
     PubEvents -->|redirect| PubEventDetail
     PubEventDetail -->|view schedule| PubSessions
@@ -84,7 +90,7 @@ flowchart TD
     PubSessionDetail -->|back to sessions| PubSessions
     PubSessionDetail -->|speaker link| PubSpeakerDetail
 
-    PubSpeakers -->|row click| PubSpeakerDetail
+    PubSpeakers -->|card click| PubSpeakerDetail
     PubSpeakerDetail -->|session link| PubSessionDetail
     PubSpeakerDetail -->|back| PubSpeakers
 ```
@@ -93,7 +99,7 @@ flowchart TD
 
 ## 2. Attendee (Authenticated User)
 
-Inherits all anonymous pages. Gains access to profile, feedback submission, session bookmarking, the conference-day live layer, points, the badge page (where an attendee also links a ticket) and the notification inbox. Unauthenticated visitors are redirected to login. *My Account* lists Happening Now, My Schedule (the programme filtered to the attendee's bookmarks, `/conference/sessions?mine=true`), My Points, My Badge, My Profile and the Notification Inbox, in that order.
+Inherits all anonymous pages. Gains access to profile, feedback submission, session bookmarking, the conference-day live layer, points, the badge page (where an attendee also links a ticket) and the notification inbox. Unauthenticated visitors are redirected to login. *My Account* lists Happening Now, My Schedule (the programme filtered to the attendee's bookmarks, `/conference/sessions?mine=true`), My Points, My Badge, My Profile and the Notification Inbox, in that order. The bell in the app bar also opens the inbox, and while the event is live, opening an event-wide poll raises a toast with a link to Happening Now on whichever page the attendee is on.
 
 ```mermaid
 flowchart TD
@@ -137,8 +143,8 @@ flowchart TD
     end
 
     subgraph QrLanding["Scanned QR Landings, no nav item"]
-        SponsorVisit["/engage/sponsors/:SponsorId<br/>Sponsor Visit recorded"]
-        RoomCheckIn["/engage/rooms/:RoomId<br/>Room Check-In recorded"]
+        SponsorVisit["/engage/sponsors/:SponsorId<br/>Sponsor Visit, confirm to record"]
+        RoomCheckIn["/engage/rooms/:RoomId<br/>Room Check-In, confirm to record"]
     end
 
     Home["/  Home Page"]
@@ -157,9 +163,11 @@ flowchart TD
     Home -->|nav menu, My Account| MyBadge
     Home -->|nav menu, My Account, My Schedule| PubSessions
     MyBadge -->|Link my ticket, enter the barcode| MyBadge
+    MyBadge -->|reissue the badge, earlier copies stop scanning| MyBadge
+    Home -->|app bar bell| Inbox
 
     HappeningNow -->|session title| PubSessionDetail
-    HappeningNow -->|join a running session| SessionLive
+    HappeningNow -->|Live, on a current or upcoming session| SessionLive
     HappeningNow -->|view announcements| Inbox
     PubSessionDetail -->|Live, inside the live window| SessionLive
     SessionLive -->|breadcrumb| HappeningNow
@@ -167,10 +175,10 @@ flowchart TD
     PrintedQr["Printed QR code<br/>sponsor booth sign or session-room door"]
     PrintedQr -.->|scan, deep link only| SponsorVisit
     PrintedQr -.->|scan, deep link only| RoomCheckIn
-    SponsorVisit -->|back to sponsors| PubSponsors
+    SponsorVisit -->|all sponsors, after the visit is recorded| PubSponsors
 
-    Login -->|on success| Home
-    Register -->|on success| Home
+    Login -->|on success, to returnUrl or Home| Home
+    Register -->|on success, to returnUrl or Home| Home
     Home -->|Logout, nav menu or app bar| Login
     MyProfile -->|manage devices| Devices
     MyProfile -->|delete account| Home
@@ -186,19 +194,19 @@ flowchart TD
     PubSessionDetail -->|speaker link| PubSpeakerDetail
     PubSessionDetail -->|submit feedback| SessionFeedback
 
-    PubSpeakers -->|row click| PubSpeakerDetail
+    PubSpeakers -->|card click| PubSpeakerDetail
     PubSpeakerDetail -->|session link| PubSessionDetail
     PubSpeakerDetail -->|back| PubSpeakers
 
-    EventFeedback -->|cancel| PubEventDetail
-    SessionFeedback -->|cancel| PubSessionDetail
+    EventFeedback -->|submit or cancel| PubEventDetail
+    SessionFeedback -->|submit or cancel| PubSessionDetail
 ```
 
 ---
 
 ## 3. Speaker
 
-Inherits all attendee pages. Gains access to the speaker dashboard for managing their own profile, viewing assigned sessions, preparing live polls and reviewing feedback ratings, plus the speaker QR credential. The presenter view is reached from the live session page, whose Present button renders for a linked speaker or an Organizer.
+Inherits all attendee pages. Gains access to the speaker dashboard for managing their own profile, viewing their accepted sessions for the current event, adding session materials (files and links), preparing live polls and reviewing feedback, plus a QR code that opens the speaker's public page. The presenter view is reached from the live session page, whose Present button renders for a linked speaker or a holder of `engagement:live:manage` (the Organizer by default).
 
 ```mermaid
 flowchart TD
@@ -213,7 +221,7 @@ flowchart TD
 
     subgraph Speaker["Speaker Area"]
         Dashboard["/speaker/dashboard<br/>Speaker Dashboard"]
-        SpeakerQr["/speaker/qr<br/>My Speaker QR credential"]
+        SpeakerQr["/speaker/qr<br/>My Speaker QR, opens my public page"]
         SessionLive["/conference/sessions/:Id/live<br/>Live Session, moderation panel"]
         Presenter["/conference/sessions/:Id/present<br/>Presenter View"]
     end
@@ -251,7 +259,7 @@ flowchart TD
     Dashboard -->|Prepare polls| SessionLive
     SessionLive -->|Present| Presenter
 
-    Login -->|on success| Home
+    Login -->|on success, to returnUrl or Home| Home
     Home -->|Logout, nav menu or app bar| Login
 
     PubEvents -->|redirect| PubEventDetail
@@ -263,18 +271,18 @@ flowchart TD
     PubSessionDetail -->|speaker link| PubSpeakerDetail
     PubSessionDetail -->|submit feedback| SessionFeedback
 
-    PubSpeakers -->|row click| PubSpeakerDetail
+    PubSpeakers -->|card click| PubSpeakerDetail
     PubSpeakerDetail -->|back| PubSpeakers
 
-    EventFeedback -->|cancel| PubEventDetail
-    SessionFeedback -->|cancel| PubSessionDetail
+    EventFeedback -->|submit or cancel| PubEventDetail
+    SessionFeedback -->|submit or cancel| PubSessionDetail
 ```
 
 ---
 
 ## 4. Organizer
 
-Authenticated users with the `Organizer` role. Inherits all attendee and public pages. Adds CRUD management for every conference entity (events, sessions, speakers, categories, questions, rooms, sponsors, partners, activities), user management, **role administration** (the per-role permission editor), the **support access log** (every read-only view-as grant), the **feature flags** page (each Conference and Engagement kill switch with its configured value, stored override and reason, gated on `features:manage`), feedback analytics, the badge **check-in** and attendance pages, the points overview, the **ticket roster** (upload a TicketLeap roster and send ticket-holder invites), push notifications, and the AI-assisted **Session Selection Dashboard**. Every organizer entry sits in the nav menu's *Administration* section, in six groups: **Conference Day** (Check In, Attendance, Points Overview) and **Program** (Events, Sessions, Speakers, Session Selection) start expanded; **Attendees & Access** (Ticket Roster, Users, Support Access, Roles), **Partners** (Sponsors, Partners, Activities), **Setup** (Rooms, Categories, Questions, Feature Flags) and the framework's **Notifications** group (Push Notifications) start collapsed. The conference management pages are gated on their `conference:*:manage` capability rather than the role, which the Organizer holds in full. As a privileged reader the Organizer also gets the full public event grid, unpublished events included, instead of the redirect to the current event.
+Authenticated users with the `Organizer` role. Inherits all attendee and public pages. Adds CRUD management for every conference entity (events, sessions, speakers, categories, questions, rooms, sponsors, partners, activities), user management, **role administration** (the per-role permission editor), the **support access log** (every read-only view-as grant), the **machine clients** page (credentials that programs sign in with), the **feature flags** page (each Conference and Engagement kill switch with its configured value, stored override and reason; the page asks for the Organizer role and its endpoints for `features:manage`), feedback analytics, the badge **check-in** and attendance pages, the points overview, the **ticket roster** (upload a TicketLeap roster, send ticket-holder invites and open the ticket insights reports), push notifications, and the AI-assisted **Session Selection Dashboard**. Every organizer entry sits in the nav menu's *Administration* section, in six groups: **Conference Day** (Check In, Attendance, Points Overview) and **Program** (Events, Sessions, Speakers, Session Selection) start expanded; **Attendees & Access** (Ticket Roster, Users, Support access, Roles, Machine clients), **Partners** (Sponsors, Partners, Activities), **Setup** (Rooms, Categories, Questions, Feature Flags) and the framework's **Notifications** group (Push Notifications) start collapsed. The conference management pages are gated on their `conference:*:manage` capability rather than the role, which the Organizer holds in full. As a privileged reader the Organizer also gets the full public event grid, unpublished events included, instead of the redirect to the current event. On the web, User Detail also offers a view-as button to a holder of `users:view-as`: it asks for a reason, then reloads the app as that user, read-only, under a banner that ends the view.
 
 ```mermaid
 flowchart TD
@@ -389,14 +397,16 @@ flowchart TD
     Home -->|nav menu| PubAiAssistant
     Home -->|nav menu, My Account| MyProfile
     Home -->|Administration, Attendees and Access| Users
-    Users -->|row click| UserDetail
+    Users -->|email link, or view details on a phone| UserDetail
+    UserDetail -->|view as this user, web only| Home
     Home -->|Administration, Attendees and Access| SupportAccess
     Home -->|Administration, Attendees and Access| MachineClients
     Home -->|Administration, Attendees and Access| Roles
     Roles -->|edit role| RoleEdit
     RoleEdit -->|back| Roles
     Home -->|Administration, Notifications| PushList
-    PushList -->|compose| PushSend
+    PushList -->|Send New Notification| PushSend
+    PushSend -->|back, or sent| PushList
     Home -->|nav menu, My Account| MyBadge
     Home -->|Administration, Program| EventList
     Home -->|Administration, Program| SessionList
@@ -413,9 +423,10 @@ flowchart TD
     Home -->|Administration, Conference Day| PointsOverview
     Home -->|Administration, Attendees and Access| TicketRoster
     TicketRoster -->|View insights| TicketInsights
+    TicketInsights -->|breadcrumb| TicketRoster
     Home -->|Administration, Program| SessionSelection
 
-    Login -->|on success| Home
+    Login -->|on success, to returnUrl or Home| Home
     Home -->|Logout, nav menu or app bar| Login
 
     %% Public flows
@@ -428,10 +439,10 @@ flowchart TD
     PubSessionDetail -->|back to sessions| PubSessions
     PubSessionDetail -->|speaker link| PubSpeakerDetail
     PubSessionDetail -->|submit feedback| SessionFeedback
-    PubSpeakers -->|row click| PubSpeakerDetail
+    PubSpeakers -->|card click| PubSpeakerDetail
     PubSpeakerDetail -->|back| PubSpeakers
-    EventFeedback -->|cancel| PubEventDetail
-    SessionFeedback -->|cancel| PubSessionDetail
+    EventFeedback -->|submit or cancel| PubEventDetail
+    SessionFeedback -->|submit or cancel| PubSessionDetail
 
     %% Event CRUD
     EventList -->|create| EventCreate
@@ -512,7 +523,7 @@ flowchart TD
 
 ## 5. Functionality Flows (Attendee & Speaker)
 
-The diagrams in sections 1-4 map *which pages* each actor can reach. The diagrams below map *how attendees and speakers accomplish each functionality*, including inline actions (bookmarking, schedule filtering, dashboard editing) that are not separate pages. Pages appear as `route` nodes; edge labels are user actions. Flows in 5.3-5.6 and 5.8 require authentication; 5.9 covers one public route and three Organizer-only ones; 5.10 is Organizer-only.
+The diagrams in sections 1-4 map *which pages* each actor can reach. The diagrams below map *how attendees and speakers accomplish each functionality*, including inline actions (bookmarking, schedule filtering, dashboard editing) that are not separate pages. Pages appear as `route` nodes; edge labels are user actions. Flows in 5.3-5.6 and 5.8 require authentication; 5.7 exists in the MAUI app only and needs no sign-in; 5.9 covers one public route and three that need `conference:activities:manage` (Organizer and ContentEditor by default); 5.10 is Organizer-only.
 
 ### 5.1 Account & Identity
 
@@ -520,12 +531,14 @@ The diagrams in sections 1-4 map *which pages* each actor can reach. The diagram
 flowchart TD
     Visitor(["Visitor"]) -->|Register| Register["/register<br/>Register"]
     Visitor -->|Login| Login["/login<br/>Login"]
-    Register -->|submit, auto-links speaker by email| Home["/<br/>Home, signed in"]
+    Register -->|submit, back to returnUrl or Home| Home["/<br/>Home, signed in"]
+    Login -->|Create Account| Register
     Register -->|email already registered, address prefilled| Login
     Login -->|submit, back to returnUrl or Home| Home
     Login -->|Google, GitHub or Apple| OAuth["/auth/oauth-complete<br/>Social sign-in completion"]
-    OAuth -->|signed in| Home
-    Login -->|Forgot password| ForgotPassword["/forgot-password<br/>Request Reset Link"]
+    OAuth -->|signed in, a verified email links a matching speaker| Home
+    OAuth -->|sign-in failed| Login
+    Login -->|Forgot your password?| ForgotPassword["/forgot-password<br/>Request Reset Link"]
     Login -->|existing-account notice, Reset password, address prefilled| ForgotPassword
     Login -->|Email me a sign-in link, always accepted| LinkSent["Sign-in link sent notice"]
     LinkSent -.->|link in the email| SignInLink["/auth/sign-in-link<br/>Sign-in link landing"]
@@ -534,29 +547,31 @@ flowchart TD
     ForgotPassword -->|submit, always accepted| Sent["Check your email notice"]
     Sent -.->|reset link or pasted token| ResetPassword["/reset-password<br/>Set New Password"]
     ResetPassword -->|submit| Login
-    Home -->|My Profile| Profile["/profile<br/>Avatar, Change Password, Signed-in devices, Legal and your data, Delete Account"]
+    Home -->|My Profile| Profile["/profile<br/>Profile photo, Change Password, Devices and sign-in history, Legal and your data, Delete Account"]
     Profile -->|Change Password| Profile
     Profile -->|Manage devices| Devices["/profile/sessions<br/>Signed-in devices, revoke one at a time"]
     Profile -->|Delete Account, confirmed| Home
     Profile -.->|direct route| Claims["/profile/claims<br/>My Claims, incl. speaker_id"]
     Claims -->|Back to Profile| Profile
     Home -->|Logout| Login
+    Register -.->|confirmation email| ConfirmEmail["/confirm-email<br/>Email confirmation"]
+    ConfirmEmail -->|go to sign in| Login
 ```
 
 ### 5.2 Discover the Schedule (also available anonymously)
 
 ```mermaid
 flowchart LR
-    Home["/<br/>Home"] -->|Events| Events["/conference/events<br/>Event List"]
-    Home -->|Sessions| Sessions["/conference/sessions<br/>Session List"]
+    Home["/<br/>Home"] -->|Event Info| Events["/conference/events<br/>Event List"]
+    Home -->|Schedule| Sessions["/conference/sessions<br/>Session List"]
     Home -->|Speakers| Speakers["/conference/speakers<br/>Speaker List"]
     Events -->|redirect to the current or next event, privileged readers get a grid| EventDetail["/conference/events/:Id<br/>Event Detail: dates, venue, map, WiFi, tickets"]
     EventDetail -->|View Schedule| Sessions
     EventDetail -->|View Activities| Activities["/conference/activities<br/>Activity List"]
-    Sessions -->|search title, filter by room - list auto-scoped to the current or next event| Sessions
+    Sessions -->|search title, filter by room - list auto-scoped to the current or next event, privileged readers pick the event| Sessions
     Sessions -->|speaker link| SpeakerDetail
-    Sessions -->|row click| SessionDetail["/conference/sessions/:Id<br/>Session Detail: time, room, accessibility, resources"]
-    Speakers -->|row click| SpeakerDetail["/conference/speakers/:Id<br/>Speaker Detail: bio, social links, sessions"]
+    Sessions -->|row click| SessionDetail["/conference/sessions/:Id<br/>Session Detail: time, room, accessibility, resources, speaker materials"]
+    Speakers -->|card click| SpeakerDetail["/conference/speakers/:Id<br/>Speaker Detail: bio, social links, sessions"]
     SessionDetail -->|speaker link| SpeakerDetail
     SpeakerDetail -->|session link| SessionDetail
 ```
@@ -570,6 +585,7 @@ flowchart TD
     Toggle -->|added| Saved["Bookmark saved"]
     Toggle -->|removed| Removed["Bookmark removed"]
     Sessions -->|switch All Sessions to My Schedule| MySchedule["Session List filtered to my starred sessions"]
+    Menu["My Account menu"] -->|My Schedule| MySchedule
     MySchedule -->|star icon| Toggle
 ```
 
@@ -579,11 +595,12 @@ flowchart TD
 flowchart TD
     EventDetail["/conference/events/:Id<br/>Event Detail"] -->|Submit Feedback| EventFB["/feedback/event/:EventId<br/>Event Feedback Form"]
     SessionDetail["/conference/sessions/:Id<br/>Session Detail"] -->|Submit Feedback| SessionFB["/feedback/session/:SessionId<br/>Session Feedback Form"]
-    SessionFB -->|not eligible, e.g. time window or service session| Blocked["Warning shown, no form"]
+    SessionFB -->|not eligible, e.g. time window or service session| Blocked["Info notice shown, no form"]
     Blocked -->|Back to Session| SessionDetail
     EventFB --> Answer["Answer questions: Rating 1-5, Text, Email. Existing answers pre-filled"]
     SessionFB --> Answer
     Answer -->|Submit, upsert| Done["Saved, back to detail"]
+    Answer -->|Submit without a linked ticket or a confirmed email| Refused["Refused, nothing saved"]
     Answer -->|Clear answer| Deleted["Answer removed"]
     Answer -->|Cancel| Back["Return to detail, guards unsaved"]
 ```
@@ -601,20 +618,23 @@ flowchart TD
     EditProfile -.->|warning| Overwrite["Edits may be overwritten on next Sessionize refresh"]
     Dash --> MySessions["My Sessions list"]
     MySessions -->|bookmark-count badge| Counts["See attendee bookmark counts"]
+    MySessions -->|session materials| Materials["Upload files or add links for the session page"]
     MySessions -->|expand review icon| Feedback["View ratings avg and count, plus text comments"]
     MySessions -->|session title| SessionDetail["/conference/sessions/:Id<br/>Session Detail"]
     MySessions -->|Prepare polls| Live["/conference/sessions/:Id/live<br/>Live Session, moderation panel"]
-    Home -->|nav menu, My Account| Qr["/speaker/qr<br/>My Speaker QR credential"]
+    Home -->|nav menu, My Account| Qr["/speaker/qr<br/>My Speaker QR, opens my public page"]
     Qr -->|claim missing on a typed or bookmarked URL| QrNotLinked["Info: account is not linked to a Speaker"]
 ```
 
 ### 5.6 Conference-Day Live Layer (ADR-039)
 
 The live layer is the conference-day surface: it appears for any authenticated user. On the live
-session page the moderation panel and the Present button render for an Organizer or for any
-account linked to a Speaker (`speaker_id` claim); on Happening Now the Manage tab renders for an
-Organizer only. The client renders optimistically and the server is the real authority on who may
-moderate a given session (BR-236).
+session page the moderation panel and the Present button render for a holder of
+`engagement:live:manage` (the Organizer by default) or for any account linked to a Speaker
+(`speaker_id` claim); on Happening Now the Manage tab renders for a holder of that permission only.
+The client renders optimistically and the server is the real authority on who may moderate a given
+session (BR-236). When live polls are switched off, the Live Polls and Manage tabs are absent, and a
+declined or cancelled session's live page says that polls and questions are not available.
 
 ```mermaid
 flowchart TD
@@ -622,40 +642,46 @@ flowchart TD
     Home -->|hero button, while the event is live| HN
 
     HN --> NowNext["Tab: Now and Next, live and upcoming sessions"]
-    HN --> Polls["Tab: Polls, open event-wide polls with live tallies"]
-    HN -.->|organizer only| Manage["Tab: Manage, author, open and close polls"]
+    HN --> Polls["Tab: Live Polls, open event-wide polls with live tallies"]
+    HN -.->|engagement live manage permission only| Manage["Tab: Manage, author, open and close polls"]
     HN -->|View announcements| Inbox["/notifications/inbox<br/>Notification Inbox"]
 
-    NowNext -->|Go live| Live["/conference/sessions/:Id/live<br/>Live Session"]
+    NowNext -->|Live| Live["/conference/sessions/:Id/live<br/>Live Session"]
     SessionDetail2["/conference/sessions/:Id<br/>Session Detail"] -->|Live, inside the live window| Live
     Live -->|breadcrumb| HN
 
     Live --> LivePolls["Poll panel: vote, change vote while open"]
     Live --> LiveQA["Q and A panel: submit a question, upvote approved ones"]
-    Live -.->|linked speaker or organizer only| Moderate["Moderation panel: approve, dismiss, mark answered"]
+    Live -.->|linked speaker or live manage permission| Moderate["Moderation panel: approve, dismiss, mark answered"]
 
     Dash2["/speaker/dashboard<br/>Speaker Dashboard"] -->|Prepare polls| Live
-    Live -.->|Present, linked speaker or organizer only| Present["/conference/sessions/:Id/present<br/>Presenter View"]
+    Live -.->|Present, linked speaker or live manage permission| Present["/conference/sessions/:Id/present<br/>Presenter View"]
     Present --> PresentPolls["Presenter layout: open poll results and the approved question queue"]
 ```
 
 ### 5.7 Device Settings (MAUI head only)
 
 `/settings/device` ships **only in the MAUI head** (a host-owned page routed via `DeviceUIModule`),
-so it can assume native capabilities exist. It is not reachable from the web heads.
+so it can assume native capabilities exist. It is not reachable from the web heads. It needs no sign-in.
+The app has two more entry points of its own: home-screen quick actions open Happening Now, My Schedule
+and the notification inbox, and links to `/conference/`, `/engage/`, `/happening-now`, `/feedback/`,
+`/auth/oauth-complete` and `/auth/sign-in-link` open the installed app.
 
 ```mermaid
 flowchart TD
     MauiHome["/<br/>Home, MAUI head"] -->|nav menu| Device["/settings/device<br/>Device Settings"]
-    Device --> Reminders["Session reminders: schedule local notifications for bookmarked sessions"]
-    Device --> Biometrics["Biometric unlock toggle"]
-    Device --> Prefs["Device preferences persisted on-device"]
+    Device --> Reminders["Session reminders: local notifications for bookmarked sessions, 5 to 60 minutes ahead"]
+    Device --> Biometrics["App lock toggle: biometrics or the screen lock"]
+    Device --> Diagnostics["Diagnostics: the in-app log"]
 ```
 
 ### 5.8 Scanned QR Landings (deep link only)
 
-Two routable pages have no nav item anywhere: an attendee arrives by pointing a phone at a printed
-code. Both need authentication only, and both are safe to rescan.
+These two pages have no nav item: an attendee arrives by pointing a phone at a printed code. The pages
+ask for a signed-in user, and recording asks for more: the server accepts only a verified participant (a
+linked ticket or a confirmed email), and the page says so to anyone else. Opening the link records
+nothing until the attendee taps the confirm button. Both are safe to rescan. The room link carries a
+`code` query value, and an out-of-date code is refused.
 
 ```mermaid
 flowchart TD
@@ -665,27 +691,31 @@ flowchart TD
     SponsorVisit -.->|not signed in| Login["/login<br/>Login, then back to the scanned route"]
     RoomCheckIn -.->|not signed in| Login
 
-    SponsorVisit -->|first scan| VisitRecorded["Visit recorded, points hint shown"]
-    SponsorVisit -->|rescan| VisitRepeat["Info: already visited, with the earlier timestamp"]
-    SponsorVisit -->|back to sponsors| PubSponsors["/conference/sponsors<br/>Sponsors"]
+    SponsorVisit -->|confirm, first scan| VisitRecorded["Visit recorded, points hint shown"]
+    SponsorVisit -->|confirm, rescan| VisitRepeat["Info: already visited, with the earlier timestamp"]
+    VisitRecorded -->|all sponsors| PubSponsors["/conference/sponsors<br/>Sponsors"]
+    VisitRepeat -->|all sponsors| PubSponsors
+    SponsorVisit -->|confirm, no linked ticket or confirmed email| NotVerified["Not recorded: link your ticket or confirm your email"]
 
-    RoomCheckIn -->|first scan| CheckedIn["Check-in recorded for the session in that room"]
-    RoomCheckIn -->|rescan, or organizer already scanned at the door| CheckInRepeat["Info: already checked in, one check-in per session"]
+    RoomCheckIn -->|confirm, first scan| CheckedIn["Check-in recorded for the session in that room"]
+    RoomCheckIn -->|confirm, no linked ticket or confirmed email| NotVerified
+    RoomCheckIn -->|confirm, rescan, or organizer already scanned at the door| CheckInRepeat["Info: already checked in, one check-in per session"]
 ```
 
 ### 5.9 Activities
 
-`/conference/activities` is the public, unauthenticated companion to the Organizer activity CRUD
-pages. It lists the activities of the selected event and is the only activity route marked
-`[AllowAnonymous]`; the three management routes are Organizer-only.
+`/conference/activities` is the public, unauthenticated companion to the activity CRUD
+pages. It lists the activities of the current or next published event and is the only activity route marked
+`[AllowAnonymous]`; the three management routes need the `conference:activities:manage`
+permission, which the Organizer and ContentEditor roles hold by default.
 
 ```mermaid
 flowchart TD
     Home["/<br/>Home"] -->|nav menu, Activities| PubActivities["/conference/activities<br/>Activity List"]
     EventDetail["/conference/events/:Id<br/>Event Detail"] -->|View Activities| PubActivities
-    PubActivities --> EventChip["Chip: showing the selected event"]
+    PubActivities --> EventChip["Chip: showing the current or next event"]
     PubActivities --> Cards["Activity cards: time range, venue, directions, venue website link"]
-    OrgHome["/<br/>Home, Organizer"] -->|Administration, Partners| Manage["/activities<br/>Activity List, Organizer"]
+    OrgHome["/<br/>Home, Organizer or ContentEditor"] -->|Administration, Partners| Manage["/activities<br/>Activity List, management"]
     Manage -->|create| Create["/activities/create<br/>Create Activity"]
     Manage -->|row click| Edit["/activities/:Id<br/>Edit Activity"]
     Create -->|on success| Edit
@@ -710,6 +740,62 @@ flowchart TD
     Roles -->|edit role| RoleEdit["/roles/:Role<br/>Role Permission Editor"]
     RoleEdit -->|save| RoleEdit
     RoleEdit -->|back| Roles
+```
+
+---
+
+## 6. ContentEditor
+
+Authenticated users with the `ContentEditor` role. Inherits all attendee and public pages. Adds the list, create and detail pages of six entities: sessions, speakers, categories, sponsors, partners and activities. Each page checks its own `conference:*:manage` permission, and the role holds those six plus `conference:session-assets:manage` for session materials. The *Administration* section of the menu shows it three groups: **Program** (Sessions, Speakers), **Partners** (Sponsors, Partners, Activities) and **Setup** (Categories). Events, rooms, questions, Session Selection, feedback analytics, users, roles, feature flags, tickets, check-in and push notifications stay closed: those pages answer with the Forbidden page. On Session Detail the "View Feedback" button does not render, because that page needs the Organizer role, and on Speaker Detail the linked account is read-only. As a privileged reader the ContentEditor gets the full public event grid, unpublished events included.
+
+```mermaid
+flowchart TD
+    Home["/  Home Page"]
+
+    subgraph CeProgram["Administration: Program"]
+        CeSessions["/sessions<br/>Session List"]
+        CeSessionCreate["/sessions/create<br/>Create Session"]
+        CeSessionDetail["/sessions/:Id<br/>Edit Session"]
+        CeSpeakers["/speakers<br/>Speaker List"]
+        CeSpeakerCreate["/speakers/create<br/>Create Speaker"]
+        CeSpeakerDetail["/speakers/:Id<br/>Edit Speaker"]
+    end
+
+    subgraph CePartners["Administration: Partners"]
+        CeSponsors["/sponsors<br/>Sponsor List, Create, Edit"]
+        CePartnerList["/partners<br/>Partner List, Create, Edit"]
+        CeActivities["/activities<br/>Activity List, Create, Edit"]
+    end
+
+    subgraph CeSetup["Administration: Setup"]
+        CeCategories["/conferencecategories<br/>Category List, Create, Edit"]
+    end
+
+    PubEvents["/conference/events<br/>Public Event List, all events"]
+    PubEventDetail["/conference/events/:Id<br/>Public Event Detail"]
+
+    Home -->|Administration, Program| CeSessions
+    Home -->|Administration, Program| CeSpeakers
+    Home -->|Administration, Partners| CeSponsors
+    Home -->|Administration, Partners| CePartnerList
+    Home -->|Administration, Partners| CeActivities
+    Home -->|Administration, Setup| CeCategories
+    Home -->|nav menu, Event Info| PubEvents
+    PubEvents -->|row click| PubEventDetail
+    PubEventDetail -->|back| PubEvents
+
+    CeSessions -->|create| CeSessionCreate
+    CeSessions -->|row click| CeSessionDetail
+    CeSessionCreate -->|on success| CeSessionDetail
+    CeSessionDetail -->|back| CeSessions
+    CeSpeakers -->|create| CeSpeakerCreate
+    CeSpeakers -->|row click| CeSpeakerDetail
+    CeSpeakerCreate -->|on success| CeSpeakerDetail
+    CeSpeakerDetail -->|back| CeSpeakers
+
+    CeSessions -->|speaker link| CeSpeakerDetail
+    CeSessionDetail -->|click speaker| CeSpeakerDetail
+    CeSpeakerDetail -->|click session| CeSessionDetail
 ```
 
 ---
@@ -789,43 +875,49 @@ This table lists every routable page ADC itself ships, one row per route, with t
 ## Navigation Patterns
 
 ### Authentication Redirects
-- Unauthenticated users accessing protected pages are redirected to `/login?returnUrl=...` via the `RedirectToLogin` component.
-- Successful login returns to that `returnUrl` (sanitized to a local path) or to Home (`/`) when there is none, with a full page reload; a social sign-in completes on `/auth/oauth-complete` and returns the same way. Successful registration redirects to Home with a full page reload.
+- Unauthenticated users accessing protected pages are redirected to `/login?returnUrl=...` via the `RedirectToLogin` component (plain `/login` when the target is Home).
+- Successful login returns to that `returnUrl` (sanitized to a local path) or to Home (`/`) when there is none, with a full page reload; a social sign-in completes on `/auth/oauth-complete` and returns the same way. Successful registration returns the same way: `/register` carries the `returnUrl` it was opened with, and falls back to Home.
 - Logout (from NavMenu or the MainLayout app bar) redirects to `/login` with a full page reload; the Profile page has no logout of its own, and its Delete Account action signs the user out and returns to Home.
 - A signed-in user whose accepted Terms of Use version is behind sees the `TermsAcceptanceGate` (contributed by the Identity UI module as a layout component); declining signs out to `/login`.
-- The "Forgot password?" link on `/login` opens `/forgot-password`. The emailed reset link opens `/reset-password` with the email and token in the URL **fragment** (`#`), which the browser never sends to a server, so the single-use token stays out of ingress access logs, request telemetry and the `Referer` header; the page reads them from `location.hash` and scrubs it, and both fields stay editable so a recipient can paste the token by hand instead, and a successful reset returns to `/login`.
+- The "Forgot your password?" link on `/login` opens `/forgot-password`. The emailed reset link opens `/reset-password` with the email and token in the URL **fragment** (`#`), which the browser never sends to a server, so the single-use token stays out of ingress access logs, request telemetry and the `Referer` header; the page reads them from `location.hash` and scrubs it, and both fields stay editable so a recipient can paste the token by hand instead, and a successful reset returns to `/login`.
 - When registration is refused because the address already has an account, `/register` opens `/login` with the address prefilled. The address travels in navigation history state, never the URL. `/login` then shows a notice ("You already have an account with {email}. Sign in, or reset your password.") with a Reset password button that opens `/forgot-password` with the address prefilled the same way.
 - "Email me a sign-in link" on `/login` sends a one-time link to the typed address and always reports it as sent. The emailed link, and the ticket-holder invite an organizer sends from `/organizer/tickets`, open `/auth/sign-in-link` with the address and token in the URL **fragment**. The page redeems only on a tap of Continue (a new account first sees a Terms and Privacy line), stores the token pair and lands on My Schedule. On Android and iOS the same `/auth/sign-in-link` path is an app link, so the link opens the installed app.
+- "Sign out everywhere" on `/profile/sessions` revokes every sign-in and lands on `/login`.
 
 ### Authorization Model
-- **Roles:** three roles, `Organizer`, `ContentEditor` and `Attendee` (the default for new registrations). `Organizer` holds every capability and is the only role that opens the management pages; `ContentEditor` holds the catalog-curation subset of the Organizer's capabilities (API-side permission checks, no extra page routes) and, like the Organizer, is a privileged reader on the public pages: `/conference/events` shows it the full grid (unpublished events included) instead of redirecting, and the public session and speaker lists offer it an event picker; there is no separate "Admin" role. The role-to-capability map is editable at `/roles/{Role}`.
-- **Speaker:** not a role, but an attendee whose account is linked to a Speaker, surfaced as the `speaker_id` JWT claim (auto-linked by email match at registration, or linked manually by an organizer).
-- **In-page rights, not route rights:** the live layer gates *panels*, not routes. `/conference/sessions/{Id}/live` is one page for everyone authenticated; the moderation panel and the Present button render when the caller is an Organizer or holds the `speaker_id` claim (any linked speaker, not only this session's presenter), and the server re-checks the per-session right on every moderation call (BR-236), so the client-side gate is convenience, not security. On `/happening-now` the Manage tab renders for an Organizer only.
-- **Menu-driven visibility:** the left nav is built from each module's `IUIModule.NavItems`. Items declare a required role (`Organizer`), claim (`speaker_id`) or permission (the conference management entries declare their `conference:*:manage` capability and the framework's "Push Notifications" item declares `notifications:manage`, each read from the `permission` claim the Identity host mints); the menu hides what the current user can't use. Every item is no looser than the guard of the page it opens (`NavItemGuardContractTests`): the conference management pages carry `[HasPagePermission(ConferencePermissions.X)]` and their entries the same `RequiredPermission`, so a ContentEditor sees exactly Sessions, Speakers, Sponsors, Partners, Activities and Categories, while the check-in, points, roster, user and role entries stay gated on the `Organizer` role their pages require. The public entries (Home, Schedule, Speakers, Activities, Sponsors, Event Info, AI Assistant) render for everyone; "Happening Now", "My Schedule", "My Points", "My Badge", the speaker's "Speaker Dashboard" and "Speaker QR", "My Profile" and the framework's "Notification Inbox" sit in the *User* section, rendered under the "My Account" label for signed-in users only, ordered by `NavItem.Order`. The Administration groups, their icons, which start expanded (Conference Day and Program) and their order are described once in `ConferenceUIModule.NavGroups`, which also places the framework's Notifications group last. Sessions, Speakers, Sponsors and Activities each appear twice under two different items: a public one (`/conference/...`, no requirement) and a management one with its own icon under an Administration group. The speaker QR item declares `RequiredClaim: "speaker_id"`, so it is hidden from an attendee whose account is not linked to a Speaker; the page itself carries only `[Authorize]` and answers a typed or bookmarked URL with an explanatory alert rather than an empty card.
+- **Roles:** three roles, `Organizer`, `ContentEditor` and `Attendee` (the default for new registrations). `Organizer` holds every capability and is the only role that opens the pages guarded by role; `ContentEditor` holds the catalog-curation subset of the Organizer's capabilities, which opens the management pages for sessions, speakers, categories, sponsors, partners and activities (section 6), and, like the Organizer, is a privileged reader on the public pages: `/conference/events` shows it the full grid (unpublished events included) instead of redirecting, and the public session and speaker lists offer it an event picker when there is more than one event; there is no separate "Admin" role. The role-to-capability map is editable at `/roles/{Role}`.
+- **Speaker:** not a role, but an attendee whose account is linked to a Speaker, surfaced as the `speaker_id` JWT claim (linked automatically when a new account's **verified** email matches the speaker's recorded email, as with a social sign-in or a ticket invite, or linked manually by an organizer; a password registration under a speaker's address links nothing).
+- **In-page rights, not route rights:** the live layer gates *panels*, not routes. `/conference/sessions/{Id}/live` is one page for everyone authenticated; the moderation panel and the Present button render when the caller holds `engagement:live:manage` (the Organizer by default) or the `speaker_id` claim (any linked speaker, not only this session's presenter), and the server re-checks the per-session right on every moderation call (BR-236), so the client-side gate is convenience, not security. On `/happening-now` the Manage tab renders for a holder of `engagement:live:manage` only.
+- **Menu-driven visibility:** the left nav is built from each module's `IUIModule.NavItems`. Items declare a required role (`Organizer`), claim (`speaker_id`) or permission (the conference management entries declare their `conference:*:manage` capability and the framework's "Push Notifications" item declares `notifications:manage`, each read from the `permission` claim the Identity host mints); the menu hides what the current user can't use. Every item is no looser than the guard of the page it opens (`NavItemGuardContractTests`): the conference management pages carry `[HasPagePermission(ConferencePermissions.X)]` and their entries the same `RequiredPermission`, so a ContentEditor sees exactly Sessions, Speakers, Sponsors, Partners, Activities and Categories, while the check-in, points, roster, user and role entries stay gated on the `Organizer` role their pages require. Feature Flags, Support access and Machine clients ask for that role and for the permission their endpoints check (`features:manage`, `users:manage`, `clients:manage`). The public entries (Home, Schedule, Speakers, Activities, Sponsors, Event Info, AI Assistant) render for everyone; "Happening Now", "My Schedule", "My Points", "My Badge", the speaker's "Speaker Dashboard" and "Speaker QR", "My Profile" and the framework's "Notification Inbox" sit in the *User* section, rendered under the "My Account" label for signed-in users only, ordered by `NavItem.Order`. The Administration groups, their icons, which start expanded (Conference Day and Program) and their order are described once in `ConferenceUIModule.NavGroups`, which also places the framework's Notifications group last. Sessions, Speakers, Sponsors and Activities each appear twice under two different items: a public one (`/conference/...`, no requirement) and a management one with its own icon under an Administration group. The speaker QR item declares `RequiredClaim: "speaker_id"`, so it is hidden from an attendee whose account is not linked to a Speaker; the page itself carries only `[Authorize]` and answers a typed or bookmarked URL with an explanatory alert rather than an empty card.
 - **Page guards (`@attribute [Authorize…]`):**
-  - *Organizer role required:* `/sessions/selection-dashboard`, `/events/{EventId}/feedback`, `/sessions/{SessionId}/feedback`, and every conference/user management page (`/events`, `/sessions`, `/speakers`, `/conferencecategories`, `/questions`, `/rooms`, `/users`), each carrying a page-level `[Authorize(Roles = "Organizer")]` (e.g. `EventList.razor`, `UserList.razor`). The shared `Routes.razor` renders the Forbidden page for an authenticated non-Organizer; the inherited `RegisteredUser_AdminPages_ShouldBeForbidden` E2E fact pins this for the 13 management routes listed in ADC's `AdminPaths` (the seven above plus `/sponsors`, `/partners`, `/check-in`, `/organizer/attendance`, `/organizer/points` and `/sessions/selection-dashboard`). API-side role enforcement applies as well (defense in depth). The sponsor management pages (`/sponsors`, `/sponsors/create`, `/sponsors/{Id}`), the partner management pages (`/partners`, `/partners/create`, `/partners/{Id}`, each `[Authorize(Roles = "Organizer")]` on `PartnerList.razor`, `PartnerCreate.razor` and `PartnerDetail.razor`), the activity management pages (`/activities`, `/activities/create`, `/activities/{Id}`, each `[Authorize(Roles = "Organizer")]` on `ActivityList.razor`, `ActivityCreate.razor` and `ActivityDetail.razor`) and the check-in and rewards pages (`/check-in`, `/organizer/attendance`, `/organizer/points`) and the ticket roster and insights pages (`/organizer/tickets`, `/organizer/tickets/insights`) carry the same page-level attribute, and their **writes** are additionally permission-checked API-side (`conference:sponsors:manage`, `conference:partners:manage`, `engagement:checkin:manage`, `engagement:points:view-overview`, `engagement:tickets:manage`), so the role opens the page and the permission authorizes the call. The support access log (`/users/support-access`, `SupportAccess.razor`) carries the same attribute, and its `Admin/ViewAsGrants` read requires `users:manage`. The role-administration pages (`/roles`, `/roles/{Role}`, `RoleList.razor` and `RoleEdit.razor`) follow the same shape: `[Authorize(Roles = "Organizer")]` opens the page and the `roles:manage` capability authorizes the `Admin/Roles` writes; `IdentityRouteAuthorizationTests` covers the Identity UI namespace.
-  - *Authentication only:* `/profile`, `/profile/claims`, `/speaker/dashboard`, `/speaker/qr`, `/my-badge` (its nav item is Organizer-only, the page is not), `/points`, the two scanned engagement landings (`/engage/sponsors/{SponsorId}`, `/engage/rooms/{RoomId}`), both attendee feedback forms, and the conference-day live pages (`/happening-now`, `/conference/sessions/{Id}/live`, `/conference/sessions/{Id}/present`). `/speakers/{Id}` is not in this list: SpeakerDetail is the Organizer editor reached from the management grids and carries `[Authorize(Roles = "Organizer")]` like the other speaker management pages (pinned by name in `ManagementRouteAuthorizationTests`); a linked speaker edits their own bio on `/speaker/dashboard`.
-  - *Public (`[AllowAnonymous]`):* all `/conference/*` read pages including `/conference/activities` (the public activity list, filtered by the selected event), except the two live-layer routes above, plus the two password-reset pages (`/forgot-password`, `/reset-password`), which ship in the framework UI package and are reachable only by an unauthenticated visitor's own action (the "Forgot password?" link on `/login` or the link in the reset email).
+  - *Organizer role required* (`[Authorize(Roles = RoleNames.Organizer)]` or `"Organizer"`): `/events/{EventId}/feedback`, `/sessions/{SessionId}/feedback`, `/feature-flags`, `/check-in`, `/organizer/attendance`, `/organizer/points`, `/organizer/tickets`, `/organizer/tickets/insights`, `/users`, `/users/{Id}`, `/users/support-access`, `/users/machine-clients`, `/roles` and `/roles/{Role}`. The API behind each page except the two feedback ones checks a permission as well (defense in depth), so the role opens the page and the permission authorizes the call: `features:manage`, `engagement:checkin:manage`, `engagement:points:view-overview`, `engagement:tickets:manage`, `identity:users:read` for the user list, `users:manage` for the `Admin/ViewAsGrants` read, `clients:manage` for `Admin/MachineClients` and `roles:manage` for the `Admin/Roles` endpoints. The feedback pages read answers that the API returns in full to an Organizer only. `IdentityRouteAuthorizationTests` pins the user and role administration pages and `EngagementRouteAuthorizationTests` the Engagement ones.
+  - *Permission required* (`[HasPagePermission(ConferencePermissions.X)]`): the list, create and detail pages of `/events`, `/sessions`, `/speakers`, `/conferencecategories`, `/questions`, `/rooms`, `/sponsors`, `/partners` and `/activities`, plus `/sessions/selection-dashboard`. Each names its own `conference:*:manage` permission (see the Route Contract), and the API checks the same permission on the writes. The Organizer holds them all; the ContentEditor holds six (section 6). `ManagementRouteAuthorizationTests` pins every one of these pages, together with the three Organizer-role pages of the Conference UI.
+  - The shared `Routes.razor` renders the Forbidden page for an authenticated caller without the role or permission. The inherited `RegisteredUser_AdminPages_ShouldBeForbidden` E2E fact pins this for the 13 management routes listed in ADC's `AdminPaths`: `/events`, `/sessions`, `/speakers`, `/conferencecategories`, `/questions`, `/rooms`, `/users`, `/sponsors`, `/partners`, `/check-in`, `/organizer/attendance`, `/organizer/points` and `/sessions/selection-dashboard`.
+  - *Authentication only:* `/profile`, `/profile/claims`, `/speaker/dashboard`, `/speaker/qr`, `/my-badge`, `/points`, the two scanned engagement landings (`/engage/sponsors/{SponsorId}`, `/engage/rooms/{RoomId}`), both attendee feedback forms, and the conference-day live pages (`/happening-now`, `/conference/sessions/{Id}/live`, `/conference/sessions/{Id}/present`). `/speakers/{Id}` is not in this list: SpeakerDetail is the editor reached from the management grids and carries `[HasPagePermission(ConferencePermissions.SpeakersManage)]` like the other speaker management pages (pinned by name in `ManagementRouteAuthorizationTests`); a linked speaker edits their own bio on `/speaker/dashboard`.
+  - *Public (`[AllowAnonymous]`):* all `/conference/*` read pages including `/conference/activities` (the public activity list, showing the current or next published event), except the two live-layer routes above, plus Home, `/login`, `/register`, `/confirm-email`, `/auth/oauth-complete`, `/auth/sign-in-link`, `/forbidden`, `/not-found` and the two password-reset pages (`/forgot-password`, `/reset-password`), which ship in the framework UI package and are reachable only by an unauthenticated visitor's own action (the "Forgot your password?" link on `/login` or the link in the reset email).
   - *MAUI head only:* `/settings/device` is registered by `DeviceUIModule` and exists in no web head.
-- **Deep-link-only routes:** `/engage/sponsors/{SponsorId}` and `/engage/rooms/{RoomId}` contribute no nav item and appear in no menu. An attendee reaches them only by scanning a printed QR code (a sponsor booth sign, a session-room door), and both carry a plain `[Authorize]`, so the scan of an unauthenticated visitor lands on `/login` first. Both are idempotent: a rescan reports the existing visit or check-in as information rather than as an error, and an organizer having already scanned the attendee at the door yields the same one check-in.
-- **Feature-gated surfaces:** the badge and check-in pages (`/my-badge`, `/check-in`, `/organizer/attendance`), the points pages (`/points`, `/organizer/points`) and the ticket surfaces (`/organizer/tickets`, `/organizer/tickets/insights` and the "Link my ticket" entry on `/my-badge`) call APIs behind the `Engagement.CheckIn`, `Engagement.Points` and `Engagement.Tickets` flags. With a flag off the controller returns **404** rather than 403 (ADR-031) and the page renders empty; the route itself is not removed.
-- **One route, two input surfaces:** `/check-in` renders the camera scan card only where the barcode-scanner capability reports itself supported (the MAUI head, [ADR-071](../adr/071-barcode-scanning-and-qr-display.md)). The manual attendee-search panel is always rendered, so on the web and Windows heads that search *is* the check-in surface rather than a degraded fallback. The page adapts; it does not branch on platform.
+- **Deep-link-only routes:** `/engage/sponsors/{SponsorId}` and `/engage/rooms/{RoomId}` contribute no nav item and appear in no menu. An attendee reaches them only by scanning a printed QR code (a sponsor booth sign, a session-room door), and both carry a plain `[Authorize]`, so the scan of an unauthenticated visitor lands on `/login` first. Opening either page records nothing: the attendee confirms with a tap, the server then accepts only a verified participant (a linked ticket or a confirmed email), and a room link also needs its current `code` query value. Both are idempotent: a rescan reports the existing visit or check-in as information rather than as an error, and an organizer having already scanned the attendee at the door yields the same one check-in.
+- **Feature-gated surfaces:** the badge and check-in pages (`/my-badge`, `/check-in`, `/organizer/attendance`), the points pages (`/points`, `/organizer/points`) and the ticket surfaces (`/organizer/tickets`, `/organizer/tickets/insights` and the "Link my ticket" entry on `/my-badge`) call APIs behind the `Engagement.CheckIn`, `Engagement.Points` and `Engagement.Tickets` flags. The scanned landings need `Engagement.SponsorVisits` or `Engagement.RoomCheckIn` on top of `Engagement.CheckIn`, and polls, session questions and bookmarks sit behind `Engagement.LivePolls`, `Engagement.SessionQA` and `Engagement.SessionBookmarks`. With a flag off the controller returns **404** rather than 403 (ADR-031), and the route itself is not removed. What the page shows differs: `/my-badge` and `/organizer/points` render their empty state, the ticket roster says the feature is off, the ticket panel on `/my-badge` disappears, `/happening-now` drops its poll tabs, and `/points` and `/organizer/attendance` show a load error with Retry.
+- **One route, two input surfaces:** `/check-in` renders the camera scan card only where the barcode-scanner capability reports itself supported (the MAUI head on Android and iOS, [ADR-071](../adr/071-barcode-scanning-and-qr-display.md)). The manual attendee-search panel is always rendered, so on the web and Windows heads that search *is* the check-in surface rather than a degraded fallback. The page adapts; it does not branch on platform.
 
 ### Framework-Owned Routes
-Some routes come from the `MMCA.Common.UI` package rather than from an ADC module; the web head routes that assembly alongside its own (`MMCA.ADC.UI.Web/Program.cs:329`, `:340`). The two password-reset pages are covered above; the others:
-- **`/` (home):** the framework page (`MMCA.Common.UI/Pages/Home.razor:1`). No ADC page declares `@page "/"`, so the Route Contract table leaves it out.
-- **`/profile/sessions` (active refresh sessions):** the framework page (`MMCA.Common.UI/Pages/Auth/Sessions.razor:1`) gets its nav link from the framework `NavMenu` (`MMCA.Common.UI/Layout/NavMenu.razor:91-94`), shown only to the role named in `Layout:SessionsNavRequiredRole` (read at `NavMenu.razor:258-259`). ADC sets that to `Organizer` in all three UI hosts (`MMCA.ADC.UI.Web/appsettings.json:36`, `MMCA.ADC.UI.Web.Client/wwwroot/appsettings.json:11`, `MMCA.ADC.UI/appsettings.json:17`), so Attendees, Speakers and ContentEditors see no Sessions link. The setting gates the menu entry only: the page stays reachable for any signed-in account (`NavMenu.razor:86-90`), and every account reaches it from the "Manage devices" button on the Profile page's signed-in devices card (`Profile.razor:98-100`). That split is deliberate. The page lists the caller's own sign-ins and revokes them one device at a time, so it is account self-service that every signed-in account keeps; the menu link is kept to Organizers only to hold the attendee menu to the conference surfaces (ADC commit `48691548`).
-- **`/confirm-email` (email confirmation landing):** an anonymous framework page (`MMCA.Common.UI/Pages/Auth/ConfirmEmail.razor:1`, `[AllowAnonymous]` at `:3`, MMCA.Common commit `7d99f9a`), the same page MMCA.Store serves. ADC serves it instead of a copy of its own (ADC commit `379bedba`), and the local AppHost points the confirmation link at it (`MMCA.ADC.AppHost/Program.cs:511-513`). It has no nav item: a visitor reaches it only from the link in the confirmation email.
-- **`/auth/oauth-complete` (social sign-in completion):** an anonymous framework page (`MMCA.Common.UI/Pages/Auth/OAuthComplete.razor:1`, `[AllowAnonymous]` at `:12`) that finishes a Google, GitHub or Apple sign-in started from `/login` and returns to the sanitized `returnUrl` or Home (`:94`). It has no nav item.
-- **`/auth/sign-in-link` (sign-in link landing):** an anonymous framework page (`MMCA.Common.UI/Pages/Auth/SignInLinks/SignInLink.razor:1`) that reads the address and the token from the URL fragment and redeems them only on a tap of Continue (`SignInLink.razor.cs:23-31`), then lands on the configured `SignIn:SignInLinkLandingPath`, which ADC points at My Schedule. It has no nav item: a visitor reaches it only from a sign-in link or a ticket-holder invite email.
-- **Notification pages:** ADC enables the framework notification UI (`AddNotificationUI()`, `MMCA.ADC.UI.Web/Program.cs:183-184`), so it serves `/notifications/inbox` and `/notifications/inbox/{Id:int}` (any signed-in caller, `NotificationInbox.razor:1-2`, `:7`) with a "Notification Inbox" item in the *User* section, and `/notifications` plus `/notifications/send` (the `notifications:manage` permission, `NotificationList.razor:9`, `NotificationSend.razor:10`) with a "Push Notifications" item in the *Admin* section's "Notifications" group (`NotificationUIModule.cs:19-20`). Happening Now links to the inbox from its "View announcements" button.
-- **`/forbidden` and `/not-found`:** anonymous framework pages (`Forbidden.razor:1`, `NotFound.razor:1`); the shared router renders them for an authenticated caller without the page's role and for an unknown or malformed route.
-- **`/users/{Id:int}` (user detail):** an ADC page rather than a framework one (`UserDetail.razor:1`, `[Authorize(Roles = "Organizer")]` at `:2`), listed here because the roster it is reached from comes from the framework's shared `UserAdminList` (`UserList.razor:8`). The detail route is typed `{Id:int}` and is reached by a row click on `/users`.
-- **`/users/machine-clients` (machine clients):** an ADC page (`MachineClients.razor:1`, `[Authorize(Roles = RoleNames.Organizer)]` at `:2`) that renders the framework's `MachineClientAdmin` component (`:11`; [ADR-140](../adr/140-machine-clients-oauth-client-credentials.md)): the list of client credentials that programs sign in with at `auth/token`, the create form, rotate, promote and revoke, with a new secret shown once. It reads the Identity service's `Admin/MachineClients` endpoints, which require `clients:manage`. Its "Machine clients" item sits in Administration > Attendees and Access after Roles and requires both the `Organizer` role and `clients:manage` (`IdentityUIModule.cs:43`, `Order = 5`), so the entry never opens a list whose read is refused. The feature is switched off in the Identity service's base settings (`MachineClients:Enabled` false in `appsettings.json`, on only in `appsettings.Development.json` and the AppHost), so outside local development those endpoints answer 404 and the page shows the framework's "not enabled" notice in place of the create form and the list (`MachineClientAdmin.razor:7-13`). The page guard is the Organizer role, like the user list beside it, so its Route Contract row reads `Organizer`.
-- **`/users/support-access` (support access log):** an ADC page (`SupportAccess.razor:1`, `[Authorize(Roles = RoleNames.Organizer)]` at `:2`) that renders the framework's `SupportAccessLog` component (`:10`; MMCA.Common v1.280.0, [ADR-137](../adr/137-read-only-view-as-support-access.md)), listing every read-only view-as grant (who viewed whom, why, when, and how it ended) through the Identity service's `Admin/ViewAsGrants` endpoint, which requires `users:manage`. Its "Support access" item sits in Administration > Attendees and Access right after Users and requires both the `Organizer` role and `users:manage` (`IdentityUIModule.cs:38`, `Order = 3`), so the entry never opens a log whose read is refused. The page guard is the Organizer role, like the user list beside it, so its Route Contract row reads `Organizer`.
+Some routes come from the `MMCA.Common.UI` package rather than from an ADC module; the web head routes that assembly alongside its own (`MMCA.ADC.UI.Web/Program.cs:155-158`). The two password-reset pages are covered above; the others:
+- **`/` (home):** the framework page (`MMCA.Common.UI/Pages/Home.razor:1`). No ADC page declares `@page "/"`, so the Route Contract table leaves it out. ADC supplies the page's content through `IHomePageContent` (`MMCA.ADC.UI.Web/Program.cs:79`).
+- **`/login` and `/register`:** anonymous framework pages (`MMCA.Common.UI/Pages/Auth/Login.razor:1`, `[AllowAnonymous]` at `:25`; `Register.razor:1`, `:21`).
+- **`/profile/sessions` (active refresh sessions):** the framework page (`MMCA.Common.UI/Pages/Auth/Sessions.razor:1`) gets its "Signed-in devices" nav link from the account block of the framework `NavMenu` (`MMCA.Common.UI/Layout/NavMenu.razor:89-92`), which renders below 1024px only; the link shows only to the role named in `Layout:SessionsNavRequiredRole` (read at `NavMenu.razor.cs:118-119`). ADC sets that to `Organizer` in the web host and the MAUI head (`MMCA.ADC.UI.Web/appsettings.json:36`, `MMCA.ADC.UI/appsettings.json:17`), and the WebAssembly client receives it from the web host through `/client-config`, so Attendees, Speakers and ContentEditors see no such link. The setting gates the menu entry only: the page stays reachable for any signed-in account (`NavMenu.razor:84-88`), and every account reaches it from the "Manage devices" button on the Profile page's "Devices and sign-in history" card (`Profile.razor:97-101`). That split is deliberate. The page lists the caller's own sign-ins and revokes them one device at a time, so it is account self-service that every signed-in account keeps; the menu link is kept to Organizers only to hold the attendee menu to the conference surfaces (ADC commit `48691548`).
+- **`/confirm-email` (email confirmation landing):** an anonymous framework page (`MMCA.Common.UI/Pages/Auth/ConfirmEmail.razor:1`, `[AllowAnonymous]` at `:3`), the same page MMCA.Store serves. ADC serves it instead of a copy of its own (ADC commit `379bedba`), and the local AppHost points the confirmation link at it (`WithUiLinks`, `MMCA.ADC.AppHost/Program.cs:480`). It has no nav item: a visitor reaches it only from the link in the confirmation email.
+- **`/auth/oauth-complete` (social sign-in completion):** an anonymous framework page (`MMCA.Common.UI/Pages/Auth/OAuthComplete.razor:1`, `[AllowAnonymous]` at `:13`) that finishes a Google, GitHub or Apple sign-in started from `/login` and returns to the sanitized `returnUrl` or Home (`:111`). It has no nav item.
+- **`/auth/sign-in-link` (sign-in link landing):** an anonymous framework page (`MMCA.Common.UI/Pages/Auth/SignInLinks/SignInLink.razor:1`) that reads the address and the token from the URL fragment and redeems them only on a tap of Continue (`RedeemAsync`, `SignInLink.razor.cs:239-257`), then lands on the configured `SignIn:SignInLinkLandingPath`, which ADC points at My Schedule (`MMCA.ADC.UI.Web/appsettings.json:53`). It has no nav item: a visitor reaches it only from a sign-in link or a ticket-holder invite email.
+- **Notification pages:** ADC enables the framework notification UI (`AddNotificationUI()`, `MMCA.ADC.UI.Web/Program.cs:94-95`), so it serves `/notifications/inbox` and `/notifications/inbox/{Id:int}` (any signed-in caller, `NotificationInbox.razor:1-2`, `:7`) with a "Notification Inbox" item in the *User* section, and `/notifications` plus `/notifications/send` (the `notifications:manage` permission, `NotificationList.razor:9`, `NotificationSend.razor:10`) with a "Push Notifications" item in the *Admin* section's "Notifications" group (`NotificationUIModule.cs:19-20`). Happening Now links to the inbox from its "View announcements" button.
+- **`/forbidden` and `/not-found`:** anonymous framework pages (`Forbidden.razor:1`, `NotFound.razor:1`); the shared router renders them for an authenticated caller without the page's role or permission and for an unknown or malformed route.
+- **`/profile/two-factor`:** the framework's two-factor page (`TwoFactorAccount.razor:1`) is in the package, but ADC never calls `AddTwoFactorUI()`, so the router answers it with the not-found page.
+- **`/Error`:** the framework's anonymous server-error page (`MMCA.Common.UI.Web/Components/Pages/Error.razor:1`, `:3`), in the web head only.
+- **`/users/{Id:int}` (user detail):** an ADC page rather than a framework one (`UserDetail.razor:1`, `[Authorize(Roles = "Organizer")]` at `:2`), listed here because the roster it is reached from comes from the framework's shared `UserAdminList` (`UserList.razor:8`). The detail route is typed `{Id:int}` and is reached by the email link in a `/users` row, or by the view-details button on a phone card.
+- **`/users/machine-clients` (machine clients):** an ADC page (`MachineClients.razor:1`, `[Authorize(Roles = RoleNames.Organizer)]` at `:2`) that renders the framework's `MachineClientAdmin` component (`:11`; [ADR-140](../adr/140-machine-clients-oauth-client-credentials.md)): the list of client credentials that programs sign in with at `auth/token`, the create form, rotate, promote and revoke, with a new secret shown once. It reads the Identity service's `Admin/MachineClients` endpoints, which require `clients:manage`. Its "Machine clients" item sits in Administration > Attendees and Access after Roles and requires both the `Organizer` role and `clients:manage` (`IdentityUIModule.cs:44`, `Order = 5`), so the entry never opens a list whose read is refused. The feature is switched off in the Identity service's base settings (`MachineClients:Enabled` false in `appsettings.json`, on only in `appsettings.Development.json` and the AppHost), so outside local development those endpoints answer 404 and the page shows the framework's "not enabled" notice in place of the create form and the list (`MachineClientAdmin.razor:7-13`). The page guard is the Organizer role, like the user list beside it, so its Route Contract row reads `Organizer`.
+- **`/users/support-access` (support access log):** an ADC page (`SupportAccess.razor:1`, `[Authorize(Roles = RoleNames.Organizer)]` at `:2`) that renders the framework's `SupportAccessLog` component (`:10`; MMCA.Common v1.280.0, [ADR-137](../adr/137-read-only-view-as-support-access.md)), listing every read-only view-as grant (who viewed whom, why, when, and how it ended) through the Identity service's `Admin/ViewAsGrants` endpoint, which requires `users:manage`. Its "Support access" item sits in Administration > Attendees and Access right after Users and requires both the `Organizer` role and `users:manage` (`IdentityUIModule.cs:39`, `Order = 3`), so the entry never opens a log whose read is refused. The page guard is the Organizer role, like the user list beside it, so its Route Contract row reads `Organizer`.
 
 ### CRUD Pattern (Organizer)
-All admin entity management follows the same navigation pattern:
+All conference entity management follows the same navigation pattern, for the Organizer and for the six entities a ContentEditor manages:
 ```
 List ──row click──► Detail ──back──► List
  │                    ▲
@@ -837,10 +929,10 @@ List ──row click──► Detail ──back──► List
 ### Cross-Entity Links (Organizer)
 - **Session List** and **Session Detail** link to Speaker Detail for each assigned speaker.
 - **Speaker Detail** links to Session Detail for assigned sessions.
-- **Event Detail** and **Session Detail** link to their feedback analytics pages, which link back to the detail page.
+- **Event Detail** and **Session Detail** link to their feedback analytics pages, which link back to the detail page. Those pages need the Organizer role.
 - **Session Selection Dashboard** links to Speaker Detail and Session Detail for each analyzed speaker/session.
 
 ### Public → Engagement Flow
-- **Public Event Detail** and **Public Session Detail** show a "Submit Feedback" button (visible to authenticated users only) that navigates to the corresponding feedback form.
-- Feedback forms navigate back to the originating public detail page on cancel.
+- **Public Event Detail** and **Public Session Detail** show a "Submit Feedback" button (visible to authenticated users only) that navigates to the corresponding feedback form. On a session it is also hidden for a service session and for a session whose status is anything but Accepted (a session with no status keeps it).
+- Feedback forms navigate back to the originating public detail page on submit and on cancel.
 

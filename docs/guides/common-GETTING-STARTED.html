@@ -6,21 +6,21 @@
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0e151f" media="(prefers-color-scheme: dark)">
   <title>Getting Started: Build a New App on MMCA.Common · MMCA · Ivan Ball-llovera</title>
-  <meta name="description" content="MMCA.Common is a .NET 10 framework for DDD, Clean Architecture, and CQRS, shipped as a set of lockstep-versioned NuGet packages (the authoritative list…">
+  <meta name="description" content="MMCA.Common is a .NET 10 and .NET 11 framework for DDD, Clean Architecture, and CQRS, shipped as a set of lockstep-versioned NuGet packages (the…">
   <link rel="canonical" href="https://ivanball.github.io/docs/guides/common-GETTING-STARTED.html">
   <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
   <link rel="alternate" type="application/rss+xml" title="Ivan Ball-llovera: deep dives on enterprise .NET" href="https://ivanball.github.io/feed.xml">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="Ivan Ball-llovera">
   <meta property="og:title" content="Getting Started: Build a New App on MMCA.Common">
-  <meta property="og:description" content="MMCA.Common is a .NET 10 framework for DDD, Clean Architecture, and CQRS, shipped as a set of lockstep-versioned NuGet packages (the authoritative list…">
+  <meta property="og:description" content="MMCA.Common is a .NET 10 and .NET 11 framework for DDD, Clean Architecture, and CQRS, shipped as a set of lockstep-versioned NuGet packages (the…">
   <meta property="og:url" content="https://ivanball.github.io/docs/guides/common-GETTING-STARTED.html">
   <meta property="og:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <meta property="og:image:alt" content="Ivan Ball-llovera, Principal Software Architect">
   <meta property="og:locale" content="en_US">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Getting Started: Build a New App on MMCA.Common">
-  <meta name="twitter:description" content="MMCA.Common is a .NET 10 framework for DDD, Clean Architecture, and CQRS, shipped as a set of lockstep-versioned NuGet packages (the authoritative list…">
+  <meta name="twitter:description" content="MMCA.Common is a .NET 10 and .NET 11 framework for DDD, Clean Architecture, and CQRS, shipped as a set of lockstep-versioned NuGet packages (the…">
   <meta name="twitter:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Platform","item":"https://ivanball.github.io/platform.html"},{"@type":"ListItem","position":2,"name":"Reference","item":"https://ivanball.github.io/docs/index.html"},{"@type":"ListItem","position":3,"name":"Guides & Specifications","item":"https://ivanball.github.io/docs/guides/index.html"},{"@type":"ListItem","position":4,"name":"Common · Getting Started: Build a New App on MMCA.Common","item":"https://ivanball.github.io/docs/guides/common-GETTING-STARTED.html"}]}</script>
   <script>(function(){try{var t=localStorage.getItem('mmca-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);if(localStorage.getItem('mmca-rail')==='hidden')document.documentElement.setAttribute('data-rail','hidden');if(localStorage.getItem('mmca-cites')==='shown')document.documentElement.setAttribute('data-cites','shown');}catch(e){}})();</script>
@@ -128,12 +128,12 @@
         <article class="doc-content">
           <p class="eyebrow doc-kicker">Guides &amp; specifications</p>
           <h1 id="getting-started-build-a-new-app-on-mmcacommon">Getting Started: Build a New App on MMCA.Common</h1>
-          <p><em>As of: 2026-10-28 (MMCA.Templates 1.23.0, framework v1.265.1).</em></p>
-          <p>MMCA.Common is a .NET 10 framework for DDD, Clean Architecture, and CQRS, shipped as a set of
+          <p><em>As of: 2026-12-24 (MMCA.Templates 1.105.0, framework v1.354.0).</em></p>
+          <p>MMCA.Common is a .NET 10 and .NET 11 framework for DDD, Clean Architecture, and CQRS, shipped as a set of
           lockstep-versioned NuGet packages (the authoritative list and count live in
           <a href="https://github.com/ivanball/MMCA.Common/blob/main/FACTS.md" target="_blank" rel="noopener">FACTS.md</a>). Its core promise: <strong>build a
           modular monolith now, and extract a module into its own microservice later, without a rewrite.</strong></p>
-          <p>Standing that up by hand means 12 projects and roughly 9,000 lines of C# and Razor before a line
+          <p>Standing that up by hand means 13 projects and more than 10,000 lines of C# and Razor before a line
           of your own business logic, several of them load-bearing in ways nothing tells you about until much later. So
           you do not type it. One command writes the whole thing, green:</p>
           <pre class="doc-pre" tabindex="0" data-lang="PowerShell"><code class="language-powershell hljs">dotnet new install MMCA.Templates
@@ -155,9 +155,12 @@ dotnet new mmca<span class="hljs-literal">-app</span> <span class="hljs-literal"
           <hr>
           <h2 id="before-you-start">Before you start</h2>
           <ul>
-          <li><strong>.NET 10 SDK.</strong> The framework targets <code>net10.0</code> with <code>LangVersion: preview</code> for C# extension types.</li>
+          <li><strong>.NET 10 SDK.</strong> The generated solution targets <code>net10.0</code>, with <code>LangVersion: preview</code> for C#
+          extension types. The framework packages carry <code>net10.0</code> and <code>net11.0</code>.</li>
           <li><strong>Docker Desktop.</strong> Aspire provisions SQL Server as a container, so you do not install one.</li>
           <li><strong>EF Core tools:</strong> <code>dotnet tool install --global dotnet-ef</code>.</li>
+          <li><strong>A connection to nuget.org for the first build.</strong> Building the AppHost uses the <code>aspire</code> command on
+          your PATH, or fetches it when there is none.</li>
           </ul>
           <p>No credentials, tokens, or extra feeds. <code>MMCA.Templates</code> and every <code>MMCA.Common.*</code> package restore
           from nuget.org (see <a href="../adr/053-dual-registry-package-publishing.html">ADR-053</a>).</p>
@@ -176,8 +179,9 @@ dotnet new mmca<span class="hljs-literal">-app</span> <span class="hljs-literal"
           <hr>
           <h2 id="1-install-the-template-pack">1. Install the template pack</h2>
           <pre class="doc-pre" tabindex="0" data-lang="PowerShell"><code class="language-powershell hljs">dotnet new install MMCA.Templates</code></pre>
-          <p>Four templates arrive: <code>mmca-app</code> (a whole solution), <code>mmca-module</code> (a business module across all
-          five layers), and <code>mmca-command</code> / <code>mmca-query</code> (a single vertical slice).</p>
+          <p>Five templates arrive: <code>mmca-app</code> (a whole solution), <code>mmca-module</code> (a business module across all
+          five layers), <code>mmca-command</code> / <code>mmca-query</code> (a single vertical slice), and <code>mmca-page</code> (one Blazor
+          page for a module, with its resources and its component test).</p>
           <h2 id="2-generate-the-solution">2. Generate the solution</h2>
           <pre class="doc-pre" tabindex="0" data-lang="PowerShell"><code class="language-powershell hljs">dotnet new mmca<span class="hljs-literal">-app</span> <span class="hljs-literal">-n</span> Contoso.Support <span class="hljs-literal">--module</span> Orders <span class="hljs-literal">--aggregate</span> Order
 <span class="hljs-built_in">cd</span> Contoso.Support</code></pre>
@@ -186,7 +190,7 @@ dotnet new mmca<span class="hljs-literal">-app</span> <span class="hljs-literal"
           <code>--module Billing --aggregate Invoice</code> is equally fine. Everything derived from them follows: routes,
           the Aspire database resource, the identifier alias, the cache-key prefix, the resource strings, and
           the Blazor pages.</p>
-          <p>Two more parameters are worth knowing on day one:</p>
+          <p>Five more parameters are worth knowing on day one:</p>
           <ul>
           <li><code>--framework-version</code> pins the <code>MMCA.Common.*</code> set, defaulting to the version the pack was cut
           against. Every package in the set moves together and there is no phased rollout
@@ -195,15 +199,22 @@ dotnet new mmca<span class="hljs-literal">-app</span> <span class="hljs-literal"
           <li><code>--local-mmca</code> emits a <code>local.props</code> that builds against <code>../MMCA.Common/Source</code> by
           <code>ProjectReference</code> instead of the published packages. Use it only when your app sits beside the
           framework source in the same workspace.</li>
+          <li><code>--no-tenancy</code> generates a single-organization app. The default is multi-tenant with two sample
+          tenants, <code>acme</code> and <code>globex</code>, and every API request must name one of them.</li>
+          <li><code>--sign-in</code> adds an Identity module (accounts, roles, registration, sign-in and token refresh) and
+          puts every endpoint and page behind it. Without it the app is anonymous.</li>
+          <li><code>--broker</code> runs the integration events over a message broker, which also turns the outbox on.
+          Without it they travel in process.</li>
           </ul>
           <p>The full parameter table is in the <a href="common-TEMPLATES.html">templates guide</a>.</p>
           <h2 id="3-build-and-test-before-you-change-anything">3. Build and test before you change anything</h2>
           <pre class="doc-pre" tabindex="0" data-lang="PowerShell"><code class="language-powershell hljs">dotnet build Contoso.Support.slnx
 dotnet test  <span class="hljs-literal">--solution</span> Contoso.Support.slnx</code></pre>
           <p>That is a warning-free build with <code>TreatWarningsAsErrors</code> and all five analyzers at error severity,
-          and a passing test run including the architecture-fitness rules, with <strong>no database needed</strong>. If it
+          and 349 passing tests in four projects (domain, application, architecture-fitness and UI components),
+          with <strong>no database needed</strong>. If it
           is not green, that is a template bug rather than yours: the pack is generated from the reference app
-          whose CI keeps it building, and a separate smoke job builds three generated solutions in package mode
+          whose CI keeps it building, and a separate smoke job builds five generated solutions in package mode
           on every change.</p>
           <p>Getting a green baseline <strong>first</strong> is the point of this step. It is the line you bisect against
           later.</p>
@@ -217,12 +228,14 @@ dotnet test  <span class="hljs-literal">--solution</span> Contoso.Support.slnx</
           <code>dotnet ef migrations add InitialCreate</code> here fails with
           <code>The name &#39;InitialCreate&#39; is used by an existing migration</code>. Move on to step 5.</li>
           <li><strong>Only <code>.editorconfig</code>.</strong> You passed a shape flag (<code>--flat</code>, <code>--no-status</code>, <code>--no-description</code>,
-          <code>--no-owner</code>) or <code>--database sqlite</code> / <code>--database postgresql</code>, and the sample migrations were
+          <code>--no-owner</code>), <code>--no-tenancy</code>, or <code>--database sqlite</code> / <code>--database postgresql</code>, and the sample migrations were
           dropped because they would describe a schema you did not ask for. Create your own before the
           first run. The command below is the SQL Server one; on the other engines the project is
           <code>Contoso.Support.Migrations.Sqlite.Orders</code> or <code>Contoso.Support.Migrations.PostgreSQL.Orders</code> and
           the context <code>SqliteDbContext</code> or <code>PostgreSQLDbContext</code>, and the generated <code>README.md</code> prints the
-          exact command for the engine you picked:</li>
+          exact command for the engine you picked. On SQLite, unless you also passed <code>--flat</code>, make the
+          one-statement edit in <a href="common-SMALL-APPS.html#3-create-the-first-migration-before-the-first-run">Small Apps, step 3</a>
+          first:</li>
           </ul>
           <pre class="doc-pre" tabindex="0" data-lang="PowerShell"><code class="language-powershell hljs">dotnet ef migrations add InitialCreate `
   <span class="hljs-literal">--project</span> Source/Hosting/Contoso.Support.Migrations.SqlServer.Orders `
@@ -236,7 +249,8 @@ dotnet test  <span class="hljs-literal">--solution</span> Contoso.Support.slnx</
   <span class="hljs-literal">--startup-project</span> Source/Hosting/Contoso.Support.Migrations.SqlServer.Orders `
   <span class="hljs-literal">--context</span> SQLServerDbContext</code></pre>
           <p>Always pass <code>--context SQLServerDbContext</code>. There is exactly one concrete context class per database
-          engine; module contexts are abstract and only declare their <code>DbSet</code>s
+          engine, and it comes from the framework: a module contributes entity configurations and has no context
+          class of its own
           (<a href="../adr/006-database-per-service.html">ADR-006</a>). You get <strong>one migrations project per (future)
           service database</strong> even while you are a monolith, which is what makes extraction later cost no
           migration rework.</p>
@@ -248,13 +262,30 @@ dotnet test  <span class="hljs-literal">--solution</span> Contoso.Support.slnx</
           </blockquote>
           <p>The dashboard lists <code>sql</code> with its two databases (<code>support</code>, and <code>support-globex</code> for the
           multi-tenancy demo, where the <code>globex</code> tenant is routed to its own database while every other tenant
-          shares the pooled one), <code>web</code> (the REST API), and <code>ui</code> (Blazor Server + MudBlazor). Open the <strong><code>ui</code></strong> endpoint to create and browse orders in the browser. To exercise the
-          API directly, <code>POST /Orders</code> then <code>GET /Orders</code> against the <code>web</code> endpoint; the API root <code>/</code> has no
-          page and returns 404 by design. Confirm 201 then 200, that audit fields are stamped, that
-          soft-deleted rows are filtered out, and that an outbox row was written for the
-          <code>OrderOpenedIntegrationEvent</code>.</p>
-          <p>The app runs <strong>issuer-less</strong>: with no Identity module it registers a bare auth scheme and the
-          controller is <code>[AllowAnonymous]</code>, so nothing blocks you on day one. That attribute is load-bearing,
+          shares the pooled one), <code>web</code> (the REST API), <code>ui</code> (Blazor Server + MudBlazor), and two generated
+          secret parameters, <code>origin-signing-key</code> and <code>trusted-caller-secret</code>. Open the <strong><code>ui</code></strong> endpoint to
+          create and browse orders in the browser. The UI picks the tenant from the address you use:
+          <code>https://localhost:&lt;port&gt;</code> is <code>acme</code> and <code>https://globex.localhost:&lt;port&gt;</code> is <code>globex</code>.</p>
+          <p>To exercise the API directly, call the <code>web</code> endpoint and <strong>send the <code>X-Tenant-Id</code> header on every
+          request</strong>, reads included. The app requires a tenant, and a request without one gets a 400 titled
+          &quot;Tenant not resolved&quot; (only the health endpoints are exempt):</p>
+          <pre class="doc-pre" tabindex="0" data-lang="Shell"><code class="language-bash hljs">curl -k -X POST https://localhost:&lt;web-port&gt;/Orders \
+  -H <span class="hljs-string">&quot;Content-Type: application/json&quot;</span> \
+  -H <span class="hljs-string">&quot;X-Tenant-Id: acme&quot;</span> \
+  -d <span class="hljs-string">&#x27;{&quot;title&quot;:&quot;First order&quot;,&quot;description&quot;:&quot;Written by curl&quot;,&quot;requesterUserId&quot;:1}&#x27;</span>
+
+curl -k -H <span class="hljs-string">&quot;X-Tenant-Id: acme&quot;</span> https://localhost:&lt;web-port&gt;/Orders</code></pre>
+          <p>Expect 201 then 200. The API root <code>/</code> has no page and returns 404 by design. After a
+          <code>DELETE /Orders/1</code> the order is gone from the list while its row stays, marked deleted, with its audit
+          columns stamped. The <code>web</code> log shows <code>Integration event: order 1 opened by user 1</code>: with no broker
+          configured, <code>OrderOpenedIntegrationEvent</code> is dispatched in process after the commit and the outbox is
+          off, so no <code>OutboxMessages</code> row is written. <code>MessageBus:EnableOutbox=true</code> turns the outbox on without
+          a migration, and a broker turns it on by itself
+          (<a href="../adr/100-outbox-opt-in-resolved-from-messaging-mode.html">ADR-100</a>).</p>
+          <p>The app runs <strong>issuer-less</strong>: with no Identity module it registers authentication with no scheme and
+          the orders controller is <code>[AllowAnonymous]</code>, so nothing blocks you on day one. (The webhook
+          subscription endpoints under <code>Admin/WebhookSubscriptions</code> need a permission, so they stay closed until
+          people can sign in.) That attribute is load-bearing,
           not decoration: <code>AddAuthorizationPolicies()</code> installs a <strong>fallback authorization policy</strong> that
           requires an authenticated caller on any endpoint declaring no authorization of its own, so an
           endpoint you meant to be public has to say so with <code>[AllowAnonymous]</code> or <code>.AllowAnonymous()</code>.
@@ -266,21 +297,24 @@ dotnet test  <span class="hljs-literal">--solution</span> Contoso.Support.slnx</
           <p>The scaffold deliberately does not hand this one over, because renaming invalidates it and no fixed
           value is right for every name you could pick. It is covered in full in the
           <a href="common-TEMPLATES.html">templates guide</a>.</p>
-          <p><strong>Using-directive and alias order.</strong> <code>using Contoso.Support.Orders.Shared;</code> sorts above
+          <p><strong>Using-directive order.</strong> <code>using Contoso.Support.Orders.Shared;</code> sorts above
           <code>MMCA.Common.*</code>, but <code>using Zeta.App.Orders.Shared;</code> sorts below it, so no checked-in order survives
-          every name; <code>SA1211</code> is the same story for the identifier-alias file. Both ship as suggestions in a
-          marked <code>SCAFFOLD DELTA</code> block at the bottom of the generated <code>.editorconfig</code>, alongside <code>IDE0021</code>
+          every name. <code>SA1210</code> therefore ships as a suggestion in a marked <code>SCAFFOLD DELTA</code> block at the bottom of the generated <code>.editorconfig</code>, alongside <code>IDE0021</code>
           (which is there for the shape flags: turning several axes off can leave the aggregate&#39;s private
           constructor with a single statement). Sort them, then delete the whole block once you have stopped
           scaffolding:</p>
-          <pre class="doc-pre" tabindex="0" data-lang="PowerShell"><code class="language-powershell hljs">dotnet format analyzers Contoso.Support.slnx <span class="hljs-literal">--diagnostics</span> SA1210 SA1211 <span class="hljs-literal">--severity</span> info</code></pre>
+          <pre class="doc-pre" tabindex="0" data-lang="PowerShell"><code class="language-powershell hljs">dotnet format analyzers Contoso.Support.slnx <span class="hljs-literal">--diagnostics</span> SA1210 <span class="hljs-literal">--severity</span> info</code></pre>
+          <p>The build stays warning-free with the block gone. Every later slice arrives with the same skew, so run
+          the command again after scaffolding one.</p>
           <p><strong>Your integration-event wire contract ships frozen.</strong> Integration events cross service boundaries,
           so a renamed or retyped property breaks consumers elsewhere, and <code>IntegrationEventContractTestsBase</code>
           fails the build on a silent reshape. The subclass is emitted by the template holding <strong>your</strong> event
           under the names you scaffolded with, and it passes on arrival: member lists are compared as a set, so
           nothing about the order of your properties has to be fixed up first. Evolve an event on purpose,
           version it (<a href="../adr/010-integration-event-schema-versioning.html">ADR-010</a>), and update the literal in
-          the same commit. The failure prints the live value to paste:</p>
+          the same commit. The failure lists each missing and extra member; set the environment variable
+          <code>MMCA_CONTRACT_SNAPSHOT_OUT</code> to a file path and run it again, and the test writes the live contract
+          there as literals ready to paste:</p>
           <pre class="doc-pre" tabindex="0" data-lang="PowerShell"><code class="language-powershell hljs">dotnet test <span class="hljs-literal">--project</span> Tests/Architecture/Contoso.Support.Architecture.Tests/Contoso.Support.Architecture.Tests.csproj `
   <span class="hljs-literal">--</span> <span class="hljs-literal">--filter-class</span> <span class="hljs-string">&quot;*IntegrationEventContract*&quot;</span></code></pre>
           <hr>
@@ -298,12 +332,16 @@ Source/
   Hosting/Contoso.Support.Migrations.SqlServer.Orders
 Tests/
   Modules/Orders/             domain + application tests
-  Architecture/               the fitness functions, parameterized by SupportArchitectureMap</code></pre>
+  Architecture/               the fitness functions, parameterized by SupportArchitectureMap
+  Hosts/UI/                   component tests for the Blazor pages, and UI host tests
+build/add-module.ps1          adds a second module and wires it in
+infra/                        the Azure deploy recipe, with .github/workflows/deploy.yml
+AGENTS.md                     the same conventions, written for a coding agent</code></pre>
           <p>The <code>Order</code> aggregate arrives fully worked: a <code>Result</code>-returning factory, invariants, guarded
           mutations raising domain events, a child entity, soft-delete cascade, the caching pair, an
-          integration event through the outbox, <code>en-US</code> and <code>es</code> resource pairs, a REST controller, and two
-          Blazor pages.</p>
-          <p>Eight of those lines are load-bearing and quiet about it. Read the linked phase before you touch the
+          integration event published from the create handler, <code>en-US</code> and <code>es</code> resource pairs, a REST controller,
+          and five Blazor pages (list, detail, edit, change history and status change).</p>
+          <p>Eight rules hold that solution together. Read the linked phase before you touch the
           code around them:</p>
           <div class="table-wrap"><table>
           <thead>
@@ -319,8 +357,8 @@ Tests/
           <td><a href="common-BUILD-BY-HAND.html#phase-5-compose-the-monolith-host-and-run-it">Phase 5</a></td>
           </tr>
           <tr>
-          <td>the AppHost does <code>WaitFor(sql)</code>, never <code>WaitFor(db)</code></td>
-          <td>the host creates the database at startup, so waiting on the database resource deadlocks at &quot;Waiting&quot; forever</td>
+          <td><code>WithSQLServerDataSource(...)</code> already makes the API wait for its database</td>
+          <td>Aspire creates the empty database once the server is up and the host migrates it at startup, so an extra <code>WaitFor</code> on the database changes nothing</td>
           <td><a href="common-BUILD-BY-HAND.html#the-aspire-apphost">Phase 5</a></td>
           </tr>
           <tr>
@@ -330,7 +368,7 @@ Tests/
           </tr>
           <tr>
           <td>every module must appear in <code>IArchitectureMap</code></td>
-          <td>a module missing from the map is <strong>silently</strong> not covered by the layering and isolation rules</td>
+          <td>the layering and isolation rules read only the assemblies the map names; <code>ArchitectureMapCompletenessTests</code> fails when a layer project on disk is not in it</td>
           <td><a href="common-BUILD-BY-HAND.html#the-architecture-fitness-map-mandatory">Phase 6</a></td>
           </tr>
           <tr>
@@ -345,8 +383,8 @@ Tests/
           </tr>
           <tr>
           <td>there is <strong>one</strong> concrete DbContext per engine</td>
-          <td>module contexts are abstract and only list <code>DbSet</code>s; never write a concrete per-module context</td>
-          <td><a href="common-BUILD-BY-HAND.html#3d-infrastructure-ef-configuration-the-abstract-module-context-no-concrete-per-module-context">Phase 3d</a></td>
+          <td>the framework owns it and finds a module&#39;s entity configurations by scanning; never write a per-module context</td>
+          <td><a href="common-BUILD-BY-HAND.html#3d-infrastructure-ef-configuration-no-per-module-context">Phase 3d</a></td>
           </tr>
           <tr>
           <td><code>Result&lt;T&gt;</code> replaces exceptions for business failure</td>
@@ -375,10 +413,11 @@ dotnet new mmca<span class="hljs-literal">-query</span> <span class="hljs-litera
           two files it touches.</p>
           <p>The rule goes in the invariants class, not in the method, so it can be composed with
           <code>Result.Combine</code> and asserted directly in a domain test. It reuses a rule the scaffold already
-          enforces for comments: <code>Closed</code> is terminal:</p>
+          enforces for comments: a <code>Closed</code> order is locked. <code>Order.Status</code> is an <code>OrderLifecycle</code>, the Domain
+          layer&#39;s own status type, and <code>OrderStatus</code> is the enum the API sends and receives:</p>
           <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-comment">// Source/Modules/Orders/Contoso.Support.Orders.Domain/Orders/OrderInvariants.cs</span>
-<span class="hljs-function"><span class="hljs-keyword">public</span> <span class="hljs-keyword">static</span> Result <span class="hljs-title">EnsureStatusAllowsTransfer</span>(<span class="hljs-params">OrderStatus status, <span class="hljs-built_in">string</span> source</span>)</span>
-    =&gt; status == OrderStatus.Closed
+<span class="hljs-function"><span class="hljs-keyword">public</span> <span class="hljs-keyword">static</span> Result <span class="hljs-title">EnsureStatusAllowsTransfer</span>(<span class="hljs-params">OrderLifecycle status, <span class="hljs-built_in">string</span> source</span>)</span>
+    =&gt; status <span class="hljs-keyword">is</span> { IsLocked: <span class="hljs-literal">true</span> }
         ? Result.Failure(Error.Invariant(
             code: <span class="hljs-string">&quot;Order.Transfer.Closed&quot;</span>,
             message: <span class="hljs-string">&quot;A closed order cannot be transferred to another requester.&quot;</span>,
@@ -415,16 +454,20 @@ dotnet new mmca<span class="hljs-literal">-query</span> <span class="hljs-litera
           <a href="common-BUILD-BY-HAND.html#3a-domain-aggregate-invariants-events">Phase 3a</a>.</p>
           <p><strong>Give the command its payload.</strong> <code>--domain-method</code> carries only a name, so the scaffolded record
           holds just the aggregate id and the generated handler calls <code>order.TransferToRequester()</code> with no
-          arguments. Three one-line edits finish the slice: add the field to the command record, pass it at
-          the call site, and give the generated <code>TransferOrderCommandCacheBuilder</code> in the Application test
-          project the extra constructor argument (rewrite the scaffolded summary comments while you are in
-          there; they describe the delete slice the template is staged from):</p>
-          <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-function"><span class="hljs-keyword">public</span> <span class="hljs-keyword">sealed</span> <span class="hljs-keyword">record</span> <span class="hljs-title">TransferOrderCommand</span>(<span class="hljs-params">OrderIdentifierType OrderId, <span class="hljs-built_in">int</span> RequesterUserId</span>) : ICacheInvalidating</span></code></pre>
+          arguments. Three small edits finish the slice: add the field to the command record, pass it at
+          the call site, and give the generated validator a rule for it (rewrite the scaffolded summary comments
+          while you are in there; they describe the delete slice the template is staged from):</p>
+          <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-function"><span class="hljs-keyword">public</span> <span class="hljs-keyword">sealed</span> <span class="hljs-keyword">record</span> <span class="hljs-title">TransferOrderCommand</span>(<span class="hljs-params">OrderIdentifierType OrderId, <span class="hljs-built_in">int</span> RequesterUserId</span>) : ICommand&lt;Result&gt;, ICacheInvalidating&lt;Order&gt;</span>;</code></pre>
           <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-keyword">var</span> result = order.TransferToRequester(command.RequesterUserId);</code></pre>
-          <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-function"><span class="hljs-keyword">public</span> ICacheInvalidating <span class="hljs-title">Build</span>()</span> =&gt; <span class="hljs-keyword">new</span> TransferOrderCommand(<span class="hljs-literal">default</span>, <span class="hljs-literal">default</span>);</code></pre>
-          <p>That builder is how the module&#39;s cache-invalidation test reaches the new command: it discovers every
-          <code>ICacheInvalidating</code> command and fails by name on one it has no builder for, so the slice ships one
-          and it has to keep constructing the record.</p>
+          <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-function"><span class="hljs-keyword">public</span> <span class="hljs-title">TransferOrderCommandValidator</span>()</span>
+{
+    RuleFor(x =&gt; x.OrderId).NotEmpty();
+    RuleFor(x =&gt; x.RequesterUserId).GreaterThan(<span class="hljs-number">0</span>);
+}</code></pre>
+          <p>Keep the validator: <code>CommandValidatorCoverageTests</code> fails on a command that carries data and
+          has none. There is no cache test to write, because the module&#39;s cache-invalidation test finds every
+          <code>ICacheInvalidating</code> command by reflection and builds it itself. The solution builds and its 349 tests
+          pass at this point.</p>
           <p><strong>Name a child collection when the handler needs one eager-loaded.</strong> Both slices load through
           <code>GetByIdAsync</code>, whose <code>includes:</code> argument is required, so there is always a list. The
           <code>--child-collection Comments</code> above names the one collection a scaffolded <code>Order</code> owns; pass whichever
@@ -432,30 +475,34 @@ dotnet new mmca<span class="hljs-literal">-query</span> <span class="hljs-litera
           that ends up inside <code>nameof(...)</code>. Leave the parameter off and the handler passes an empty list, which
           is what you want when the command only touches the aggregate root.</p>
           <p><strong>Keep the query&#39;s <code>CacheKey</code> inside your module&#39;s <code>*CacheKeys.Prefix</code>,</strong> because a key that drifts
-          out of the prefix goes stale silently.</p>
+          out of the prefix goes stale silently. The generated query starts as a read by id under
+          <code>OrderCacheKeys.ById(Id)</code>, the key the scaffolded by-id query already uses, so give it a key of its own
+          when you change what it looks up.</p>
           <p><strong>A second module</strong> across all five layers plus its test and migrations projects:</p>
           <pre class="doc-pre" tabindex="0" data-lang="PowerShell"><code class="language-powershell hljs">pwsh build/<span class="hljs-built_in">add-module</span>.ps1 <span class="hljs-literal">-Name</span> Billing <span class="hljs-literal">-Aggregate</span> Invoice</code></pre>
           <p>That script ships inside every solution <code>mmca-app</code> generates. It runs <code>dotnet new mmca-module</code> (the
           same shape options, as PowerShell switches) and then applies every wire-up the template can only
           print, because <code>dotnet new</code> cannot patch files that already exist: the solution entries, the host and
           architecture-test project references, the identifier-alias link, the five architecture-map lines,
-          the host&#39;s <code>ModuleLoader</code> assembly and <code>AddErrorResources</code> entries, the module&#39;s own Aspire database
-          and <code>DataSources</code> routing in the Web host&#39;s <code>appsettings.json</code>, the new event appended to your frozen
-          wire contract, and the first EF migration. Until those are done the module is invisible to the host
-          and to the fitness rules. The <a href="common-TEMPLATES.html">templates guide</a> documents the script and lists
-          each wire-up as the manual fallback.</p>
+          the host&#39;s module discovery, <code>AddStronglyTypedIds</code> and <code>AddErrorResources</code> entries, the module&#39;s own
+          Aspire database and <code>DataSources</code> routing in the Web host&#39;s <code>appsettings.json</code>, the new event appended
+          to your frozen wire contract, the module name in <code>infra/main.bicepparam</code>, and the first EF migration. Until
+          those are done the host does not load the module and the architecture tests fail. The <a href="common-TEMPLATES.html">templates guide</a> documents the script and lists
+          each wire-up as the manual fallback. With both modules the solution has 21 projects and 418 passing tests.
+          The script adds no Blazor pages: generate them with
+          <a href="common-TEMPLATES.html#mmca-page"><code>mmca-page</code></a>.</p>
           <hr>
           <h2 id="surface-the-slice-at-the-edge">Surface the slice at the edge</h2>
           <p>The scaffold stops at the handler, and the template&#39;s closing instructions tell you to map the
           command in your module&#39;s controller. Every write in the generated app follows the same four touch
-          points, with <code>ChangeStatus</code> as the worked example to mirror in each one.</p>
+          points, with <code>ChangeStatus</code> as the worked example in each one.</p>
           <p><strong>A request record in Shared</strong>, carrying only the payload; the order id comes from the route, the
           same split <code>ChangeOrderStatusRequest</code> uses:</p>
           <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-comment">// Source/Modules/Orders/Contoso.Support.Orders.Shared/Orders/TransferOrderRequest.cs</span>
 <span class="hljs-function"><span class="hljs-keyword">public</span> <span class="hljs-keyword">sealed</span> <span class="hljs-keyword">record</span> <span class="hljs-title">TransferOrderRequest</span>(<span class="hljs-params"><span class="hljs-built_in">int</span> RequesterUserId</span>)</span>;</code></pre>
           <p><strong>A controller endpoint.</strong> Reads come from <code>EntityControllerBase</code>; writes inject their handler
           directly. Add <code>ICommandHandler&lt;TransferOrderCommand, Result&gt; transferHandler</code> to the controller&#39;s
-          primary constructor and map it:</p>
+          primary constructor, with a <code>using</code> for the <code>UseCases.TransferOrder</code> namespace, and map it:</p>
           <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-comment"><span class="hljs-doctag">///</span> <span class="hljs-doctag">&lt;summary&gt;</span>Transfers an order to another requester.<span class="hljs-doctag">&lt;/summary&gt;</span></span>
 [<span class="hljs-meta">HttpPut(<span class="hljs-string">&quot;{id}/transfer&quot;</span>)</span>]
 [<span class="hljs-meta">ProducesResponseType(StatusCodes.Status204NoContent)</span>]
@@ -473,10 +520,18 @@ dotnet new mmca<span class="hljs-literal">-query</span> <span class="hljs-litera
         cancellationToken).ConfigureAwait(<span class="hljs-literal">false</span>);
     <span class="hljs-keyword">return</span> result.IsFailure ? HandleFailure(result.Errors) : NoContent();
 }</code></pre>
-          <p>The command returns plain <code>Result</code>, so success maps to <code>204 No Content</code>; a command that returns the
-          refreshed DTO maps to <code>Ok(result.Value)</code> the way <code>ChangeStatusAsync</code> does.</p>
+          <p>The command returns plain <code>Result</code>, so success maps to <code>204 No Content</code>; a command that returns a
+          DTO maps to <code>Ok(result.Value)</code> the way <code>AddCommentAsync</code> does. <code>ChangeStatusAsync</code> goes one step
+          further: <code>[SupportsIfMatch]</code> and <code>HandleConditionalCommandWithResponseAsync</code> make the write conditional
+          on the version the caller read, so a stale one answers 412
+          (<a href="../adr/035-optimistic-concurrency.html">ADR-035</a>). Copy that shape when two people can edit the same
+          row.</p>
+          <p><code>OrdersControllerConditionalWriteTests</code> in the architecture test project builds the controller by hand,
+          so it stops compiling until its <code>CreateController</code> passes the new handler (it needs the same <code>using</code>):</p>
+          <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs">transferHandler: Mock.Of&lt;ICommandHandler&lt;TransferOrderCommand, Result&gt;&gt;(),</code></pre>
           <p><strong>A method on the typed client</strong> (<code>SupportApiClient</code> in the UI host), which runs server-side and
-          reaches the API through Aspire service discovery, so there is no CORS and no token. The client
+          reaches the API through Aspire service discovery, so there is no CORS and no token, and which already
+          sends the tenant header on every call. The client
           <strong>returns a <code>Result</code> and throws nothing for a server answer</strong>, so the method signature says it can
           fail:</p>
           <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-function"><span class="hljs-keyword">public</span> Task&lt;Result&gt; <span class="hljs-title">TransferOrderAsync</span>(<span class="hljs-params"><span class="hljs-built_in">int</span> id, <span class="hljs-built_in">int</span> requesterUserId, CancellationToken cancellationToken = <span class="hljs-literal">default</span></span>)</span> =&gt;
@@ -510,10 +565,9 @@ dotnet new mmca<span class="hljs-literal">-query</span> <span class="hljs-litera
             <span class="hljs-keyword">return</span> <span class="hljs-keyword">await</span> ProblemDetailsResultReader.ReadAsync&lt;OrderDTO&gt;(response, cancellationToken: cancellationToken).ConfigureAwait(<span class="hljs-literal">false</span>);
         },
         cancellationToken);</code></pre>
-          <p>Neither type needs registering: both are static, so the client just needs
-          <code>using MMCA.Common.Shared.Abstractions;</code> (for <code>Result</code>), <code>using MMCA.Common.Shared.Http;</code> and
-          <code>using MMCA.Common.UI.Services.Api;</code>. The host still registers only
-          <code>AddHttpClient&lt;SupportApiClient&gt;(...)</code>.</p>
+          <p>Neither type needs registering: both are static, and the generated client already has the usings they
+          need (<code>MMCA.Common.Shared.Abstractions</code> for <code>Result</code>, <code>MMCA.Common.Shared.Http</code> and
+          <code>MMCA.Common.UI.Services.Api</code>).</p>
           <p><strong>The page plus its resource pair.</strong> Add a panel to <code>OrderDetail.razor</code> shaped like the Status one (a
           <code>MudNumericField</code> for the new requester id and a button), with a <code>@code</code> handler shaped like
           <code>ChangeStatusAsync</code>. Feedback goes through the <code>IToastService Toast</code> the page already injects.
@@ -528,15 +582,16 @@ dotnet new mmca<span class="hljs-literal">-query</span> <span class="hljs-litera
 {
     Toast.Error(L[<span class="hljs-string">&quot;Snackbar.TransferFailed&quot;</span>, result.LocalizedErrorMessage(L) ?? <span class="hljs-built_in">string</span>.Empty]);
 }</code></pre>
-          <p><code>LocalizedErrorMessage</code> comes from <code>ResultUiExtensions</code> (<code>@using MMCA.Common.UI.Common</code> in
-          <code>_Imports.razor</code>); it composes the failure&#39;s distinct messages, most severe first, resolving each as
+          <p><code>LocalizedErrorMessage</code> comes from <code>ResultUiExtensions</code> (<code>_Imports.razor</code> already has
+          <code>@using MMCA.Common.UI.Common</code>); it composes the failure&#39;s distinct messages, most severe first, resolving each as
           a resource key with pass-through, so a message the API already translated renders as-is. For a
           result that carries a value, <code>result.TryGetValue(out var dto)</code> unwraps it inside the same
           conditional. A form that wants an inline block rather than a toast can drop the shared
-          <code>&lt;ErrorSummary Result=&quot;_result&quot; Localizer=&quot;L&quot; /&gt;</code> component into its markup instead, which renders
-          nothing when there is nothing to say.</p>
-          <p>Every new <code>L[...]</code> key needs an entry in <strong>both</strong> <code>OrderDetail.resx</code> and <code>OrderDetail.es.resx</code>; a
-          key missing from one language renders as the raw key name, not a fallback.</p>
+          <code>&lt;ErrorSummary Result=&quot;_result&quot; Localizer=&quot;L&quot; /&gt;</code> component into its markup instead
+          (<code>@using MMCA.Common.UI.Components.Forms</code>), which renders nothing when there is nothing to say.</p>
+          <p>Every new <code>L[...]</code> key needs an entry in <strong>both</strong> <code>OrderDetail.resx</code> and <code>OrderDetail.es.resx</code>. A key
+          missing from the Spanish file falls back to the English text and fails <code>TranslationCompletenessTests</code>; a
+          key missing from both renders as the raw key name.</p>
           <p>Two conventions pay off here without extra work. The command&#39;s <code>ICacheInvalidating</code> prefix means the
           page&#39;s reload after a transfer reads fresh data, not a stale cache entry. And transferring a closed
           order exercises the whole error pipeline end to end: the invariant fails, <code>HandleFailure</code> maps it to
@@ -548,15 +603,20 @@ dotnet new mmca<span class="hljs-literal">-query</span> <span class="hljs-litera
           <li><strong>Upgrade the framework.</strong> Bump every <code>MMCA.Common.*</code> entry in <code>Directory.Packages.props</code> together,
           in one pass. See <a href="common-BUILD-BY-HAND.html#phase-7-upgrading-the-framework-version">Phase 7</a> and the
           <a href="common-VERSIONING.html">versioning policy</a>.</li>
-          <li><strong>Add real authentication.</strong> Copy MMCA.Store&#39;s or MMCA.ADC&#39;s Identity module and rename the
-          namespaces (Store&#39;s is local-credential + RS256 only, the simpler base), set
-          <code>Authentication:JwtBearer:Authority</code>, and flip the controller back to <code>[Authorize]</code>. Keep
+          <li><strong>Add real authentication.</strong> On a new app, scaffold with <code>--sign-in</code>: it generates the Identity
+          module, its database, the sign-in and register pages and a first administrator, with every endpoint
+          and page behind them (see <a href="common-TEMPLATES.html#your-own-first-administrator">Your own first administrator</a>).
+          It needs SQL Server and the AppHost. On an app you already have, generate a throwaway <code>--sign-in</code>
+          solution under the same names and bring its Identity module and host wiring over, or point
+          <code>Authentication:JwtBearer:Authority</code> and <code>Jwt:Audience</code> at an issuer you run (a host with an
+          authority and no audience refuses to start), and switch the controller to <code>[Authorize]</code>. Keep
           <code>[AllowAnonymous]</code> on the endpoints that stay public: with the fallback policy on, an endpoint that
           declares nothing requires a signed-in caller, and a YARP gateway route (which carries no endpoint
           metadata of its own) declares <code>&quot;AuthorizationPolicy&quot;: &quot;anonymous&quot;</code> instead. See
-          <a href="common-BUILD-BY-HAND.html#phase-2-scaffold-the-module-project-set">Phase 2</a> and ADR-020.</li>
-          <li><strong>Extract a module into its own service.</strong> The generated solution already carries the plumbing (the
-          <code>.Contracts</code> proto convention and the <code>.Service</code> OpenAPI block). Your module code does not change:
+          <a href="../adr/020-permission-based-authorization.html">ADR-020</a>.</li>
+          <li><strong>Extract a module into its own service.</strong> The generated solution already carries the
+          <code>.Service</code> OpenAPI block in <code>Directory.Build.props</code>; you add the matching <code>.Contracts</code> proto block
+          yourself. Your module code does not change:
           only host wiring and transport are added. See
           <a href="common-BUILD-BY-HAND.html#phase-8-extract-a-module-into-its-own-service-the-payoff">Phase 8</a>.</li>
           </ul>
@@ -567,17 +627,18 @@ dotnet new mmca<span class="hljs-literal">-query</span> <span class="hljs-litera
           changed anything</strong>.</li>
           <li><code>dotnet build &lt;YourApp&gt;.slnx</code> is warning-free (TreatWarningsAsErrors + five analyzers). This is
           the primary automatable gate.</li>
-          <li><code>dotnet test --solution &lt;YourApp&gt;.slnx</code> passes all three projects with no database, including
+          <li><code>dotnet test --solution &lt;YourApp&gt;.slnx</code> passes all four projects with no database, including
           your own frozen integration-event contract.</li>
           <li>The migrations project holds your aggregate, its child entity, and the per-database
-          <code>OutboxMessages</code> table: shipped in the default shape, generated by <code>dotnet ef migrations add InitialCreate ...</code> after a shape flag; <code>has-pending-model-changes</code> reports none either way.</li>
-          <li>Run interactively: the dashboard shows <code>sql</code>, <code>web</code>, and <code>ui</code> healthy; a <code>POST</code> then <code>GET</code> returns
-          201 then 200 with audit fields stamped, soft-deleted rows filtered, and an outbox row written.</li>
+          <code>OutboxMessages</code> table: shipped in the default shape, generated by <code>dotnet ef migrations add InitialCreate ...</code> after a shape flag or <code>--no-tenancy</code>; <code>has-pending-model-changes</code> reports none either way.</li>
+          <li>Run interactively: the dashboard shows <code>sql</code>, <code>web</code>, and <code>ui</code> healthy; a <code>POST</code> then <code>GET</code> with
+          the <code>X-Tenant-Id</code> header returns 201 then 200, a deleted order leaves the list, and the <code>web</code> log
+          holds one <code>Integration event</code> line per order created.</li>
           </ol>
           <hr>
           <h2 id="where-to-look-next">Where to look next</h2>
           <ul>
-          <li><strong><a href="common-TEMPLATES.html">Templates</a></strong>: every parameter of all four templates, dropping the Blazor UI
+          <li><strong><a href="common-TEMPLATES.html">Templates</a></strong>: every parameter of all five templates, dropping the Blazor UI
           host, and how the pack is built. <a href="../adr/065-scaffolding-templates.html">ADR-065</a> explains why it is
           derived from the reference app rather than maintained beside it.</li>
           <li><strong><a href="common-SMALL-APPS.html">Small apps</a></strong>: the same scaffold with <code>--database sqlite --no-aspire</code>, the
