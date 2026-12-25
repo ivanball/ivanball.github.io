@@ -576,6 +576,12 @@ function makeRenderer(slugCounts) {
       const attrs = ext ? ' target="_blank" rel="noopener"' : "";
       return `<a href="${escapeAttr(nh)}"${t}${attrs}>${text}</a>`;
     },
+    /* A Markdown task list renders bare checkboxes, which a screen reader announces with
+       no name (axe label). The item text follows as ordinary content, so the box only
+       needs to say what its state means. */
+    checkbox({ checked }) {
+      return `<input ${checked ? 'checked="" ' : ""}disabled="" type="checkbox" aria-label="Done">`;
+    },
     code({ text, lang }) {
       const language = (lang || "").trim().split(/\s+/)[0].toLowerCase();
       if (language === "mermaid") {
