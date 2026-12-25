@@ -13,15 +13,23 @@ cd tools && npm run images                       # re-encode article heroes to W
 cd tools && PORT=8080 npm run resume-pdf         # re-export the resume PDF (needs a server)
 cd tools && PORT=8080 npm run og-image           # re-render the social card (needs a server)
 cd tools && PORT=8080 npm run a11y               # axe-core over every page type in both themes
+cd tools && PORT=8080 npm run overflow           # no root page or article may scroll sideways at 390 px
+cd tools && npm run check-figures                # hand-typed figures vs platform-facts.js, ADRs, scorecards
+cd tools && npm run check-figures -- --facts     # also platform-facts.js vs MMCA.Common's published FACTS.md
+cd tools && npm run site-drift                   # local only: names gone from the code, sources changed since review
 ```
 
 The generator prints a summary (pages per collection, mermaid pages, vendored fonts, highlighted blocks, card counts, feed and sitemap sizes, pruned orphans, dead cross-links). Check it. A non-zero dead-link count usually means a wrong relative path in the markdown, not a deliberate reference to something unpublished.
 
-CI (`ci.yml`) runs three jobs on push and PR:
+CI (`ci.yml`) runs five jobs on push and PR:
 
 1. **Freshness** rebuilds and fails if `git diff` is non-empty, converting "remember to run the build" into an enforced check. It needs a full clone, because sitemap `lastmod` comes from each file's last commit date.
 2. **Links** crawls the served site with linkinator; internal links fail the build, external ones are advisory. Two traps: linkinator only recurses beneath its entry point's own path (point it at the directory root, not `index.html`), and it crawls concurrently, so a single-threaded server reports healthy files as BROKEN.
-3. **Accessibility** runs `tools/a11y-check.mjs` (axe-core via puppeteer) over every page type in **both** themes, because the palette swaps entirely via `data-theme`. Deliberately not pa11y-ci: its bundled axe 4.2 cannot evaluate this stylesheet's custom properties or the `color-mix()` header background and reported contrast failures on text measuring 16.4:1.
+3. **Accessibility** runs `tools/a11y-check.mjs` (axe-core via puppeteer) over every page type in **both** themes, because the palette swaps entirely via `data-theme`. Deliberately not pa11y-ci: its bundled axe 4.2 cannot evaluate this stylesheet's custom properties or the `color-mix()` header background and reported contrast failures on text measuring 16.4:1. The same job runs `tools/overflow-check.mjs`: every root page and article at 390 px.
+4. **ADR index** runs `tools/adr-index.ps1`: the count and range in `docs-src/adr/README.md` must match the files.
+5. **Figures** runs `tools/check-figures.mjs`: package, ADR, fitness and scorecard figures typed by hand in articles, heroes, cards and page descriptions must match their owner. It also fails on a source line number or an attendee count in published article text (line numbers belong in the `*Notes` block).
+
+`npm run site-drift` is a report, not a gate, because it reads the sibling repos. Run it in the release sweep after refreshing `platform-facts.js`. It lists names an article prints that no repo contains, and the pages whose sources changed since they were last reviewed. `tools/page-sources.json` holds the sources of each Platform card and `ai.html`, and the names that are deliberate examples. After re-reading a listed page, set its `reviewed` date (for an article, date its `*Notes` entry).
 
 ## 1. Hand-authored pages (repo root)
 

@@ -132,6 +132,29 @@ jobs:
       - name: Check the ADR index
         run: pwsh tools/adr-index.ps1 -Quiet
 
+  figures:
+    name: Printed figures agree
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      # The build stamps figures into generated regions only. Articles, hero
+      # sources, cards and search descriptions are typed by hand, so this compares
+      # every copy with platform-facts.js, the ADR files and the scorecards.
+      # Needs no packages, so there is no npm ci.
+      - name: Check hand-typed figures
+        run: node tools/check-figures.mjs
+
+      # Advisory: a framework release moves FACTS.md before this repo can follow,
+      # so a mismatch here means "refresh platform-facts.js", not a broken change.
+      - name: Compare with MMCA.Common FACTS.md (advisory)
+        continue-on-error: true
+        run: node tools/check-figures.mjs --facts
+
   a11y:
     name: Accessibility (WCAG 2.1 AA)
     runs-on: ubuntu-latest
@@ -156,6 +179,13 @@ jobs:
       # See tools/a11y-check.mjs for why not pa11y-ci.
       - name: Run axe-core
         run: npm run a11y
+        working-directory: tools
+        env:
+          PORT: "8080"
+
+      # Every root page and article at 390 px; axe does not look for this.
+      - name: Check for sideways scrolling on a phone
+        run: npm run overflow
         working-directory: tools
         env:
           PORT: "8080"

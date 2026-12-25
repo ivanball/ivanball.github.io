@@ -6,7 +6,9 @@
    has no record in docs-src/adr/. Keep it to about a dozen: every summary here is
    hand-written, nothing regenerates it, and a longer list drifted from the code
    (24 rows of 84 were wrong or outdated when it was last checked, 2026-12-24).
-   Check each summary against the code when its ADR is revised.
+   Check each summary against the code when its ADR is revised, or when
+   `npm run site-drift` reports that a source listed for it in
+   tools/page-sources.json has changed.
    ============================================================================ */
 
 window.ADR_CARDS = {
@@ -19,7 +21,7 @@ window.ADR_CARDS = {
   "017": { title: "Request idempotency", summary: "One attribute replays the stored answer when a client retries with the same Idempotency-Key." },
   "035": { title: "Optimistic concurrency", summary: "The row version is read as an ETag and returned in If-Match. A stale write gets 412, and a write without one gets 428." },
   "073": { title: "Multi-tenancy", summary: "An opt-in tenant filter works alongside soft-delete, a write interceptor refuses cross-tenant writes, and a per-tenant connection string buys full isolation." },
-  "080": { title: "Rollout with automatic rollback", summary: "A production deploy ends in a smoke test. If it fails, apps return to their last healthy revision. The database schema is never rolled back." },
+  "080": { title: "Rollout with automatic rollback", summary: "A production deploy ends in a smoke test. If it fails, any app that is not serving returns to its last healthy revision. The database schema is never rolled back." },
   "120": { title: "A governed AI boundary", summary: "Language-model calls go through one boundary that applies prompt contracts, guardrails, and usage metering." },
   "138": { title: "MCP endpoint over module queries", summary: "Opt-in and read-only. Each tool declares who may call it, or the endpoint refuses to start." },
 };
