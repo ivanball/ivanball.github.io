@@ -6,21 +6,21 @@
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0e151f" media="(prefers-color-scheme: dark)">
   <title>ADR-141: Two .NET Framework Lines From One Source Tree (net10.0 and net11.0) · MMCA · Ivan Ball-llovera</title>
-  <meta name="description" content="Libraries multi-target; applications switch. MMCA.Common names its frameworks once, in MMCA.Common/build/Frameworks.props:23-24 (MmcaNetVersions =…">
+  <meta name="description" content="Libraries multi-target; applications switch. MMCA.Common names its frameworks once, in MMCA.Common/build/Frameworks.props (MmcaNetVersions =…">
   <link rel="canonical" href="https://ivanball.github.io/docs/adr/141-two-framework-lines-from-one-tree.html">
   <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
   <link rel="alternate" type="application/rss+xml" title="Ivan Ball-llovera: deep dives on enterprise .NET" href="https://ivanball.github.io/feed.xml">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="Ivan Ball-llovera">
   <meta property="og:title" content="ADR-141: Two .NET Framework Lines From One Source Tree (net10.0 and net11.0)">
-  <meta property="og:description" content="Libraries multi-target; applications switch. MMCA.Common names its frameworks once, in MMCA.Common/build/Frameworks.props:23-24 (MmcaNetVersions =…">
+  <meta property="og:description" content="Libraries multi-target; applications switch. MMCA.Common names its frameworks once, in MMCA.Common/build/Frameworks.props (MmcaNetVersions =…">
   <meta property="og:url" content="https://ivanball.github.io/docs/adr/141-two-framework-lines-from-one-tree.html">
   <meta property="og:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <meta property="og:image:alt" content="Ivan Ball-llovera, Principal Software Architect">
   <meta property="og:locale" content="en_US">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="ADR-141: Two .NET Framework Lines From One Source Tree (net10.0 and net11.0)">
-  <meta name="twitter:description" content="Libraries multi-target; applications switch. MMCA.Common names its frameworks once, in MMCA.Common/build/Frameworks.props:23-24 (MmcaNetVersions =…">
+  <meta name="twitter:description" content="Libraries multi-target; applications switch. MMCA.Common names its frameworks once, in MMCA.Common/build/Frameworks.props (MmcaNetVersions =…">
   <meta name="twitter:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Platform","item":"https://ivanball.github.io/platform.html"},{"@type":"ListItem","position":2,"name":"Reference","item":"https://ivanball.github.io/docs/index.html"},{"@type":"ListItem","position":3,"name":"Architecture Decision Records","item":"https://ivanball.github.io/docs/adr/index.html"},{"@type":"ListItem","position":4,"name":"141 · Two .NET Framework Lines From One Source Tree (net10.0 and net11.0)","item":"https://ivanball.github.io/docs/adr/141-two-framework-lines-from-one-tree.html"}]}</script>
   <script>(function(){try{var t=localStorage.getItem('mmca-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);if(localStorage.getItem('mmca-rail')==='hidden')document.documentElement.setAttribute('data-rail','hidden');if(localStorage.getItem('mmca-cites')==='shown')document.documentElement.setAttribute('data-cites','shown');}catch(e){}})();</script>
@@ -295,36 +295,33 @@
           lacks the runtime types the compiler needs.</p>
           <h2 id="decision">Decision</h2>
           <p><strong>1. Libraries multi-target; applications switch.</strong>
-          MMCA.Common names its frameworks once, in <code>MMCA.Common/build/Frameworks.props:23-24</code>
+          MMCA.Common names its frameworks once, in <code>MMCA.Common/build/Frameworks.props</code>
           (<code>MmcaNetVersions</code> = <code>net10.0;net11.0</code>, <code>MmcaDefaultNet</code> = <code>net11.0</code>), and every packaged library and
-          its tests build for both (<code>MMCA.Common/Directory.Build.props:7</code>). Projects that are run rather than
-          referenced build for the newest framework only (<code>Frameworks.props:27</code>); the benchmark harness is
-          held on the oldest because no stable BenchmarkDotNet recognizes <code>net11.0</code> (<code>Frameworks.props:33</code>).
+          its tests build for both (<code>MMCA.Common/Directory.Build.props</code>). Projects that are run rather than
+          referenced build for the newest framework only (<code>Frameworks.props</code>); the benchmark harness is
+          held on the oldest because no stable BenchmarkDotNet recognizes <code>net11.0</code> (<code>Frameworks.props</code>).
           The one MAUI package derives its platform targets from the same list, so it carries the four MAUI
           platforms once per framework
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/MMCA.Common.UI.Maui.csproj:18</code>).</p>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/MMCA.Common.UI.Maui.csproj</code>).</p>
           <p>An application does not multi-target. MMCA.ADC has one switch, <code>MmcaNet</code>, defaulting to <code>net11.0</code>
           and overridable by <code>-p:MmcaNet=net10.0</code> or an environment variable
-          (<code>MMCA.ADC/Directory.Build.props:17</code>, <code>:41-42</code>). Its hosts publish with no <code>-f</code> and each service
+          (<code>MMCA.ADC/Directory.Build.props</code>). Its hosts publish with no <code>-f</code> and each service
           writes one committed OpenAPI document, so an application builds for exactly one framework at a time.</p>
           <p><strong>2. Version-specific code is forward-only.</strong>
           Only <code>#if NET11_0_OR_GREATER</code> with the existing code as the <code>#else</code> branch, never <code>#if NET10_0</code>
-          (<code>Frameworks.props:11-17</code>). Retiring a framework is then: remove it from the list and delete the
+          (<code>Frameworks.props</code>). Retiring a framework is then: remove it from the list and delete the
           <code>#else</code> branches. The two PRs that introduced the policy needed one conditional each
-          (<code>MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/OpenApi/OpenApiBaselineTests.cs:44</code>,
-          <code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:117</code>); everything else was written in a form
+          (<code>MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/OpenApi/OpenApiBaselineTests.cs</code>, <code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs</code>); everything else was written in a form
           valid on both frameworks. MMCA.Common now carries eleven such conditionals in nine files: three in
-          source (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.cs:75</code>,
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/Fallback/FallbackAuthorizationHandler.cs:4</code>,
-          <code>:99</code>) and eight in tests (seven files). The <code>Program.cs:117</code> block is the only one in MMCA.ADC;
+          source (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.cs</code>, <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/Fallback/FallbackAuthorizationHandler.cs</code>) and eight in tests (seven files). The <code>Program.cs</code> block is the only one in MMCA.ADC;
           MMCA.Store and MMCA.Helpdesk have none.</p>
           <p><strong>3. The public API is identical on both frameworks.</strong>
           No new gate is needed for this. Every packable project except <code>MMCA.Common.UI.Maui</code> carries one
           <code>PublicAPI.Shipped.txt</code> checked by RS0016 and RS0017 at error severity
-          (<code>MMCA.Common/.editorconfig:840-842</code>, <code>MMCA.Common/Directory.Build.props:38</code>; the gate at
-          <code>MMCA.Common/Directory.Build.props:134-141</code>, the exclusion in the <code>:134</code> condition), and the
+          (<code>MMCA.Common/.editorconfig</code>, <code>MMCA.Common/Directory.Build.props</code>; the gate at
+          <code>MMCA.Common/Directory.Build.props</code>, the exclusion in the condition), and the
           analyzer runs once per target framework against that same file. A member present on one framework
-          only fails the build on the other. <code>MMCA.Common.UI.Maui</code> is outside the gate (<code>:130-132</code>), so its
+          only fails the build on the other. <code>MMCA.Common.UI.Maui</code> is outside the gate, so its
           surface on its eight
           targets is not checked this way. A deliberate framework-only member would need a per-framework
           PublicAPI file; none exists.</p>
@@ -334,37 +331,34 @@
           <code>MmcaMauiVersion</code> (10.0.130 / 11.0.20), <code>MmcaMauiToolkitVersion</code> (16.0.0 / 18.0.0) and
           <code>MmcaAndroidBiometricVersion</code> (1.1.0.30 / 1.1.0.33) cover the MAUI train. <code>MmcaEfCoreVersion</code> and
           <code>MmcaNpgsqlVersion</code> (decision 5), <code>MmcaExtensionsVersion</code>, <code>MmcaAspNetOAuthVersion</code> and
-          <code>MmcaSerilogAspNetCoreVersion</code> follow the same pattern (<code>MMCA.Common/Directory.Packages.props:45-55</code>
-          for <code>net10.0</code>, <code>:56-66</code> for <code>net11.0</code>).
+          <code>MmcaSerilogAspNetCoreVersion</code> follow the same pattern (<code>MMCA.Common/Directory.Packages.props</code>
+          for <code>net10.0</code>, for <code>net11.0</code>).
           Never a second <code>PackageVersion</code> item. A consumer that pins the same packages mirrors the properties
-          (<code>MMCA.ADC/Directory.Packages.props:38-53</code>).</p>
+          (<code>MMCA.ADC/Directory.Packages.props</code>).</p>
           <p><strong>5. EF Core and Npgsql follow the framework (reversed 2026-11-23).</strong>
           <code>MmcaEfCoreVersion</code> is 10.0.16 on <code>net10.0</code> and 11.0.1 on <code>net11.0</code>, and <code>MmcaNpgsqlVersion</code> is
-          10.0.4 and 11.0.0 (<code>MMCA.Common/Directory.Packages.props:47-48</code>, <code>:58-59</code>). A <code>net11.0</code> host runs
+          10.0.4 and 11.0.0 (<code>MMCA.Common/Directory.Packages.props</code>). A <code>net11.0</code> host runs
           EF Core 11; a <code>net10.0</code> host runs EF Core 10. This shipped as a breaking change for <code>net11.0</code>
-          consumers in v1.315.0 (<code>MMCA.Common/CHANGELOG.md:796-798</code>). MMCA.ADC mirrors the EF Core property
-          (<code>MMCA.ADC/Directory.Packages.props:40</code>, <code>:48</code>) and pins no Npgsql package.</p>
-          <p><strong>6. Both lines are gated.</strong>
-          MMCA.Common&#39;s test projects run on both frameworks, one CI leg per framework
-          (<code>build-and-test-tfm</code>, <code>MMCA.Common/.github/workflows/ci.yml:104</code>, matrix <code>:114</code>). MMCA.ADC adds a
-          required check (<code>MMCA.ADC/CONTRIBUTING.md:85-87</code>, <code>:106</code>), <code>build-and-test-net10</code>
-          (<code>MMCA.ADC/.github/workflows/deploy.yml:629</code>), which restores from a second lock file set
-          (<code>packages.net10.0.lock.json</code>, <code>MMCA.ADC/Directory.Build.props:90</code>; <code>deploy.yml:653-655</code>), builds
-          with analyzers at error severity (<code>:659-661</code>, stated in the job comment at <code>:622</code>), fails if the
-          build did not target <code>net10.0</code> (<code>:663-672</code>), and runs the <code>CI.slnf</code> unit, architecture and bUnit
-          suites (<code>:687-690</code>, described at <code>:619-628</code>). <code>CI.slnf</code>
-          holds no integration or E2E project, so the <code>net10.0</code> line runs neither tier.</p>
+          consumers in v1.315.0 (<code>MMCA.Common/CHANGELOG.md</code>). MMCA.ADC mirrors the EF Core property
+          (<code>MMCA.ADC/Directory.Packages.props</code>) and pins no Npgsql package.</p>
+          <p><strong>6. Both lines are gated.</strong> MMCA.Common&#39;s test projects run on both frameworks, one CI leg per framework
+          (<code>build-and-test-tfm</code>, <code>MMCA.Common/.github/workflows/ci.yml</code>, matrix). MMCA.ADC adds a required check
+          (<code>MMCA.ADC/CONTRIBUTING.md</code>), <code>build-and-test-net10</code> (<code>MMCA.ADC/.github/workflows/deploy.yml</code>), which restores
+          from a second lock file set (<code>packages.net10.0.lock.json</code>, <code>MMCA.ADC/Directory.Build.props</code>; <code>deploy.yml</code>),
+          builds with analyzers at error severity (stated in the job comment), fails if the build did not target
+          <code>net10.0</code>, and runs the <code>CI.slnf</code> unit, architecture and bUnit suites. <code>CI.slnf</code> holds no integration or E2E
+          project, so the <code>net10.0</code> line runs neither tier.</p>
           <p><strong>7. The second line is deployable.</strong>
-          <code>deploy.yml</code> takes a <code>runtime</code> input (<code>MMCA.ADC/.github/workflows/deploy.yml:23</code>, <code>:38</code>). Each
+          <code>deploy.yml</code> takes a <code>runtime</code> input (<code>MMCA.ADC/.github/workflows/deploy.yml</code>). Each
           Dockerfile selects one of two digest-pinned runtime stages from one build argument
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Dockerfile:9</code>, <code>:20</code>, <code>:22</code>, <code>:24</code>). A build for
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Dockerfile</code>). A build for
           the second line pushes its commit tag only, never <code>:latest</code>, and uses its own build cache reference.</p>
           <p><strong>8. The MAUI head follows the application switch (2026-11-11).</strong>
           MMCA.ADC&#39;s mobile head targets <code>$(MmcaNet)-android</code> and the other platforms
-          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MMCA.ADC.UI.csproj:8</code>), so the store build comes from the
+          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MMCA.ADC.UI.csproj</code>), so the store build comes from the
           default <code>net11.0</code> line and the second line still proves the head compiles on <code>net10.0</code>. The head has
           a lock file per line like every other project. The Android target API level is pinned per line,
-          37 on <code>net11.0</code> and 36 on <code>net10.0</code> (<code>MMCA.ADC.UI.csproj:69-70</code>): each Android workload accepts only
+          37 on <code>net11.0</code> and 36 on <code>net10.0</code> (<code>MMCA.ADC.UI.csproj</code>): each Android workload accepts only
           its own level, and the .NET 11 one rejects 36.0 outright (NETSDK1140). Targeting 37 for the store
           build, instead of compiling against 37 while still declaring 36, was the owner&#39;s choice.</p>
           <h2 id="rationale">Rationale</h2>
@@ -381,11 +375,10 @@
           <li>The two lines no longer share an EF Core major (decision 5). A <code>runtime=net10.0</code> rollback runs
           EF Core 10 against databases the <code>net11.0</code> line migrated with EF Core 11.
           <code>build-and-test-net10</code> omits the EF model-drift gate because the migrations are one set shared by
-          both lines, checked once on the default line (<code>MMCA.ADC/.github/workflows/deploy.yml:625-628</code>; the
-          gate itself at <code>:602</code>); no gate covers the cross-major rollback combination.</li>
+          both lines, checked once on the default line (<code>MMCA.ADC/.github/workflows/deploy.yml</code>; the
+          gate itself); no gate covers the cross-major rollback combination.</li>
           <li>The Blazor WebAssembly payload grew with the .NET 11 runtime: MMCA.ADC&#39;s compressed budget went
-          from 5900 KB to 6510 KB (<code>MMCA.ADC/.github/workflows/deploy.yml:735</code>, the earlier budget noted at
-          <code>:700</code>).</li>
+          from 5900 KB to 6510 KB (<code>MMCA.ADC/.github/workflows/deploy.yml</code>, the earlier budget noted).</li>
           <li>The MAUI package builds eight targets instead of four, and its Android bindings need a version
           per framework (decision 4). <code>Xamarin.Firebase.Messaging</code> is held at 124.1.2 on both: the newer
           release fails restore on either MAUI line.</li>
@@ -395,8 +388,8 @@
           rejects a collection expression whose target is a read-only interface (CsWinRT1032), and the
           spellings that avoid it trip other rules.</li>
           <li>One toolchain: a repo that builds MMCA.Common from source needs the .NET 11 SDK. All four repos
-          pin 11.0.101 (<code>MMCA.Store/global.json:3</code>); MMCA.Store and MMCA.Helpdesk still target <code>net10.0</code>
-          (<code>MMCA.Store/Directory.Build.props:14</code>, <code>MMCA.Helpdesk/Directory.Build.props:9</code>).</li>
+          pin 11.0.101 (<code>MMCA.Store/global.json</code>); MMCA.Store and MMCA.Helpdesk still target <code>net10.0</code>
+          (<code>MMCA.Store/Directory.Build.props</code>, <code>MMCA.Helpdesk/Directory.Build.props</code>).</li>
           <li>Both frameworks reach end of support on the same date, so the second line buys consumer choice,
           not a longer support window.</li>
           </ul>
@@ -425,9 +418,9 @@
           ASP.NET Core 11 stamps a different patch version, sorts tags and defaults to OpenAPI 3.2.
           MMCA.Common keeps one baseline per framework. The composed service-host start-up pins the
           specification version to 3.1
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:127-129</code>),
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs</code>),
           and MMCA.ADC commits the default line&#39;s output only. The build-time generator ignores that option
-          and is passed the version explicitly (<code>MMCA.ADC/Directory.Build.props:246</code>).</li>
+          and is passed the version explicitly (<code>MMCA.ADC/Directory.Build.props</code>).</li>
           <li><strong>A cross-framework public-API fitness test</strong> (2026-11-10). Redundant with decision 3: the
           existing analyzer already compares each framework against one file. Revisit when a per-framework
           PublicAPI file is introduced.</li>
@@ -435,157 +428,131 @@
           inflates every lock file. An accepted advisory is a <code>NuGetAuditSuppress</code> item instead. Neither
           repo carries one today: MMCA.Common 1.318.0 drops the direct <code>System.Security.Cryptography.Pkcs</code>
           pin and its pair, because the packages that brought the vulnerable transitive now require patched
-          versions themselves (<code>MMCA.Common/Directory.Build.props:65-69</code>, no entries), and MMCA.ADC has no
-          suppression item (<code>MMCA.ADC/Directory.Build.props:78-83</code> names the form for a future advisory).</li>
+          versions themselves (<code>MMCA.Common/Directory.Build.props</code>, no entries), and MMCA.ADC has no
+          suppression item (<code>MMCA.ADC/Directory.Build.props</code> names the form for a future advisory).</li>
           </ul>
           <h2 id="consequences">Consequences</h2>
           <ul>
-          <li>A consumer adopting <code>net11.0</code> needs: the SDK pin, an analyzer pass, the per-framework version
-          properties, and, if it keeps the second line, a second lock file set excluded from the default
-          content globs (<code>MMCA.ADC/Directory.Build.props:96</code>, rationale at <code>:92-95</code>); without that exclusion the Web and Razor
-          SDKs publish the file and fail on a duplicate path.</li>
+          <li>A consumer adopting <code>net11.0</code> needs: the SDK pin, an analyzer pass, the per-framework version properties,
+          and, if it keeps the second line, a second lock file set excluded from the default content globs
+          (<code>MMCA.ADC/Directory.Build.props</code>); without that exclusion the Web and Razor SDKs publish the file and fail
+          on a duplicate path.</li>
           <li>A lock file regeneration in MMCA.ADC is two restores, the second with <code>-p:MmcaNet=net10.0</code>.</li>
           <li>A build compiler server left running across MAUI or second-line builds can report a wall of
           Razor errors on a clean tree; <code>dotnet build-server shutdown</code> clears it.</li>
           <li>The <code>net11.0</code> mobile head is in the stores: mobile 1.11.0 (build 111) is live
-          (<code>MMCA.ADC/Docs/ManualTestSuite/02-attendee.md:853</code>), and store builds from 1.11.0 on target
-          Android API 37 (<code>MMCA.ADC/Docs/ManualTestSuite/07-cross.md:206</code>).</li>
+          (<code>MMCA.ADC/Docs/ManualTestSuite/02-attendee.md</code>), and store builds from 1.11.0 on target
+          Android API 37 (<code>MMCA.ADC/Docs/ManualTestSuite/07-cross.md</code>).</li>
           <li>Open: the iOS launch on the <code>net11.0</code> head is not yet confirmed on a device, and the manual suite
-          marks that step release-blocking for iOS (<code>MMCA.ADC/Docs/ManualTestSuite/07-cross.md:206</code>). The
+          marks that step release-blocking for iOS (<code>MMCA.ADC/Docs/ManualTestSuite/07-cross.md</code>). The
           R8 Android store build has only a partial run on a physical phone: the Play-installed 1.11.0 passed
           its QR, share sheet and app link checks on 2026-12-07. No full walk of that build on a phone (the
-          suite&#39;s Android step, <code>07-cross.md:203</code>) is recorded. The head&#39;s R8 note calls the build
-          device-verified (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MMCA.ADC.UI.csproj:115</code>), but the change that
+          suite&#39;s Android step, <code>07-cross.md</code>) is recorded. The head&#39;s R8 note calls the build
+          device-verified (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MMCA.ADC.UI.csproj</code>), but the change that
           wrote it records an emulator run (API 35), not a device.
           The <code>runtime=net10.0</code> deploy path has not been exercised against production, and with
           decision 5 that path would now run EF Core 10 against databases migrated by EF Core 11, a
-          cross-major combination no gate covers (<code>MMCA.ADC/.github/workflows/deploy.yml:21</code>, <code>:625-628</code>).
+          cross-major combination no gate covers (<code>MMCA.ADC/.github/workflows/deploy.yml</code>).
           The <code>net10.0</code> line also runs no integration tier and no E2E (decision 6), so a rollback deploys a
           line whose database and browser behavior no gate has exercised.</li>
           </ul>
           <h2 id="revision-2026-11-23">Revision (2026-11-23)</h2>
-          <p>Re-verified against current source. Decisions 1 and 6 to 8 hold as written; decisions 2 to 4
-          hold in substance, with the text corrections in items 3 to 5; decision 5 is reversed, and several
-          anchors moved.</p>
+          <p>Re-verified against current source. Decisions 1 and 6 to 8 hold as written; decisions 2 to 4 hold in
+          substance, with the text corrections in items 3 to 5; decision 5 is reversed.</p>
           <ol>
           <li>Decision 5 reversed. Its exit condition (a stable Npgsql provider 11.0.0) is met: the <code>net11.0</code>
           group sets <code>MmcaEfCoreVersion</code> and <code>MmcaNpgsqlVersion</code> to 11.0.0, while <code>net10.0</code> stays on
-          10.0.15 and 10.0.4 (<code>MMCA.Common/Directory.Packages.props:47-48</code>, <code>:59-60</code>). Shipped as a
-          breaking change in v1.315.0 (<code>MMCA.Common/CHANGELOG.md:7-9</code>); MMCA.ADC mirrors EF Core 11.0.0
-          on <code>net11.0</code> (<code>MMCA.ADC/Directory.Packages.props:48</code>). The trade-off, the rejected alternative and
+          10.0.15 and 10.0.4 (<code>MMCA.Common/Directory.Packages.props</code>). Shipped as a
+          breaking change in v1.315.0 (<code>MMCA.Common/CHANGELOG.md</code>); MMCA.ADC mirrors EF Core 11.0.0
+          on <code>net11.0</code> (<code>MMCA.ADC/Directory.Packages.props</code>). The trade-off, the rejected alternative and
           the open item that depended on the hold are updated to match.</li>
           <li>The two lines no longer share an EF Core major. The <code>build-and-test-net10</code> job still omits the
           EF model-drift gate on the premise that EF Core is the same on both
-          (<code>MMCA.ADC/.github/workflows/deploy.yml:555-558</code>), and a <code>runtime=net10.0</code> rollback would run
+          (<code>MMCA.ADC/.github/workflows/deploy.yml</code>), and a <code>runtime=net10.0</code> rollback would run
           EF Core 10 against databases the <code>net11.0</code> line migrated. Added to Trade-offs and Open.</li>
           <li>Decision 2: the conditional count moved. MMCA.Common has ten <code>#if NET11_0_OR_GREATER</code> blocks in
-          eight files (source: <code>WebApplicationBuilderExtensions.cs:75</code>, <code>FallbackAuthorizationHandler.cs:4</code>,
-          <code>:98</code>); MMCA.ADC has one (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:125</code>). Rationale
+          eight files (source: <code>WebApplicationBuilderExtensions.cs</code>, <code>FallbackAuthorizationHandler.cs</code>); MMCA.ADC has one (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs</code>). Rationale
           updated to match.</li>
           <li>Decision 3: <code>MMCA.Common.UI.Maui</code> is excluded from the PublicAPI gate
-          (<code>MMCA.Common/Directory.Build.props:144-148</code>), so &quot;every packable project&quot; is narrowed.</li>
+          (<code>MMCA.Common/Directory.Build.props</code>), so &quot;every packable project&quot; is narrowed.</li>
           <li>Decision 4: <code>MmcaOpenApiVersion</code> is 2.13.1 / 3.11.1, and the list now names the other per-line
-          properties (<code>MMCA.Common/Directory.Packages.props:45-68</code>).</li>
+          properties (<code>MMCA.Common/Directory.Packages.props</code>).</li>
           <li>The OpenAPI 3.1 pin lives in MMCA.Common&#39;s composed service-host start-up, not in each ADC
-          <code>Program.cs</code> (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:125-127</code>;
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:80</code> keeps a bare <code>AddOpenApi()</code>).</li>
+          <code>Program.cs</code> (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs</code>; <code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs</code> keeps a bare <code>AddOpenApi()</code>).</li>
           <li>The audit suppression pair is unconditional in MMCA.Common (NU1105) and <code>net11.0</code>-only in
-          MMCA.ADC (<code>MMCA.Common/Directory.Build.props:80-87</code>, <code>MMCA.ADC/Directory.Build.props:322-325</code>).
-          Its removal condition is not met (<code>MMCA.Common/Directory.Packages.props:285</code>).</li>
-          <li>The SDK pin and the target framework are cited separately: <code>MMCA.Store/global.json:3</code> is the
-          pin, <code>MMCA.Store/Directory.Build.props:14</code> and <code>MMCA.Helpdesk/Directory.Build.props:9</code> the target.</li>
-          <li>Anchors re-verified against current source: <code>MMCA.ADC/Directory.Build.props:17</code>, <code>:41-42</code>,
-          <code>:89</code>, <code>:95</code>, <code>:245</code>; <code>MMCA.ADC/Directory.Packages.props:38-53</code>;
-          <code>MMCA.ADC/.github/workflows/deploy.yml:559</code>, <code>:645</code>;
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Dockerfile:9</code>, <code>:20</code>, <code>:22</code>, <code>:24</code>;
-          <code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MMCA.ADC.UI.csproj:69-70</code>;
-          <code>MMCA.Common/Directory.Build.props:138-155</code>; <code>MMCA.Common/.github/workflows/ci.yml:100</code>, <code>:110</code>.</li>
+          MMCA.ADC (<code>MMCA.Common/Directory.Build.props</code>, <code>MMCA.ADC/Directory.Build.props</code>).
+          Its removal condition is not met (<code>MMCA.Common/Directory.Packages.props</code>).</li>
+          <li>The SDK pin and the target framework are cited separately: <code>MMCA.Store/global.json</code> is the
+          pin, <code>MMCA.Store/Directory.Build.props</code> and <code>MMCA.Helpdesk/Directory.Build.props</code> the target.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
-          <p>Re-verified against current source. Decisions 1, 4, 5, 7 and 8 hold as written and decision 3
-          holds in substance; decisions 2 and 6, the pruning alternative, one trade-off and the open item
-          are corrected, and most anchors moved.</p>
+          <p>Re-verified against current source. Decisions 1, 4, 5, 7 and 8 hold as written and decision 3 holds in
+          substance; decisions 2 and 6, the pruning alternative, one trade-off and the open item are corrected.</p>
           <ol>
           <li>Decision 2 and Rationale: the conditional count moved. MMCA.Common has eleven
           <code>#if NET11_0_OR_GREATER</code> blocks in nine files, three in source
-          (<code>WebApplicationBuilderExtensions.cs:75</code>, <code>FallbackAuthorizationHandler.cs:4</code>, <code>:99</code>) and eight in
-          seven test files (<code>WebApplicationBuilderExtensionsTests.cs:134</code>, <code>:146</code> among them). MMCA.ADC
-          still has one (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:117</code>); MMCA.Store and
+          (<code>WebApplicationBuilderExtensions.cs</code>, <code>FallbackAuthorizationHandler.cs</code>) and eight in
+          seven test files (<code>WebApplicationBuilderExtensionsTests.cs</code>, among them). MMCA.ADC
+          still has one (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs</code>); MMCA.Store and
           MMCA.Helpdesk have none. The total across the repos is twelve, not eleven.</li>
           <li>Decision 6: &quot;runs the same suites&quot; is narrowed. <code>build-and-test-net10</code> runs <code>CI.slnf</code> only
-          (<code>MMCA.ADC/.github/workflows/deploy.yml:686</code>, described at <code>:620-628</code>), so the <code>net10.0</code> line runs
+          (<code>MMCA.ADC/.github/workflows/deploy.yml</code>, described), so the <code>net10.0</code> line runs
           no integration tier and no E2E. Added to the open item.</li>
           <li>Trade-offs: the stated reason <code>build-and-test-net10</code> omits the EF model-drift gate is that the
           migrations are one set shared by both lines, checked once on the default line
-          (<code>MMCA.ADC/.github/workflows/deploy.yml:625-628</code>), not that EF Core is the same major on both.
+          (<code>MMCA.ADC/.github/workflows/deploy.yml</code>), not that EF Core is the same major on both.
           The cross-major rollback gap still has no gate.</li>
           <li>Pruning alternative: MMCA.ADC carries no <code>NuGetAuditSuppress</code> item; in
-          <code>MMCA.ADC/Directory.Build.props</code> only a comment (<code>:78-83</code>) names the form. The sentence saying ADC conditions a copy
+          <code>MMCA.ADC/Directory.Build.props</code> only a comment names the form. The sentence saying ADC conditions a copy
           on <code>net11.0</code> is replaced. Items 5 and 7 of the 2026-11-23 revision (<code>MmcaOpenApiVersion</code> and the
           Common suppression pair) are superseded by the 2026-11-24 Status note: neither exists in
           MMCA.Common&#39;s props today.</li>
-          <li>Anchors re-verified against current source: <code>MMCA.Common/Directory.Build.props:65-69</code>,
-          <code>:130-132</code>, <code>:134-141</code>; <code>MMCA.Common/Directory.Packages.props:43-53</code>, <code>:54-64</code>, <code>:45-46</code>, <code>:56-57</code>;
-          <code>MMCA.Common/CHANGELOG.md:619-621</code>; <code>MMCA.Common/.github/workflows/ci.yml:104</code>, <code>:114</code>;
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:127-129</code>;
-          <code>MMCA.ADC/.github/workflows/deploy.yml:21</code>, <code>:602</code>, <code>:629</code>, <code>:651</code>, <code>:657</code>, <code>:659-668</code>, <code>:696</code>,
-          <code>:731</code>; <code>MMCA.ADC/CONTRIBUTING.md:103</code>; <code>MMCA.ADC/Directory.Build.props:90</code>, <code>:92-96</code>, <code>:246</code>.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
-          <p>Re-verified against current source. Decisions 1 to 5, 7 and 8 hold as written and decision 6 holds
-          in substance; the open item gains its evidence, and several anchors moved.</p>
+          <p>Re-verified against current source. Decisions 1 to 5, 7 and 8 hold as written and decision 6 holds in
+          substance; the open item gains its evidence.</p>
           <ol>
           <li>Consequences: the open item (no device run, no store upload) stays open. The manual suite&#39;s
           release case says the stores still carry 1.10.0 (build 100), built before the .NET 11 head,
           and that the device checklist must run on a build from <code>main</code> before any store upload, the iOS
-          launch being release-blocking (<code>MMCA.ADC/Docs/ManualTestSuite/07-cross.md:205</code>). The head&#39;s R8
+          launch being release-blocking (<code>MMCA.ADC/Docs/ManualTestSuite/07-cross.md</code>). The head&#39;s R8
           note calls the Android store build device-verified
-          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MMCA.ADC.UI.csproj:115</code>), but the change that wrote it
+          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MMCA.ADC.UI.csproj</code>), but the change that wrote it
           (ADC PR #380) records an API 35 emulator run, so the note does not close the device half.</li>
           <li>Decision 6: MMCA.ADC&#39;s required-check list now names ten checks, <code>build-and-test-net10</code> among
-          them (<code>MMCA.ADC/CONTRIBUTING.md:84-86</code>, the applied configuration at <code>:105</code>). The <code>net10.0</code>
+          them (<code>MMCA.ADC/CONTRIBUTING.md</code>, the applied configuration). The <code>net10.0</code>
           test step carries the same solution-wide floor as the default leg
-          (<code>--minimum-expected-tests 6800</code>, <code>MMCA.ADC/.github/workflows/deploy.yml:690</code>).</li>
-          <li>Anchors re-verified against current source: <code>MMCA.Common/Directory.Packages.props:45-55</code>,
-          <code>:56-66</code>, <code>:47-48</code>, <code>:58-59</code>; <code>MMCA.Common/CHANGELOG.md:688-690</code>;
-          <code>MMCA.ADC/.github/workflows/deploy.yml:21</code>, <code>:23</code>, <code>:38</code>, <code>:602</code>, <code>:619-628</code>, <code>:622</code>, <code>:629</code>,
-          <code>:653-655</code>, <code>:659-661</code>, <code>:663-672</code>, <code>:687-690</code>, <code>:700</code>, <code>:735</code>; <code>MMCA.ADC/CONTRIBUTING.md:84-86</code>,
-          <code>:105</code>; <code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MMCA.ADC.UI.csproj:115</code>;
-          <code>MMCA.ADC/Docs/ManualTestSuite/07-cross.md:205</code>.</li>
+          (<code>--minimum-expected-tests 6800</code>, <code>MMCA.ADC/.github/workflows/deploy.yml</code>).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
-          <p>Re-verified against current source. Decisions 1 to 3, 7 and 8 hold as written, and decisions 4 to 6
-          hold in substance; the pinned versions moved, the store half of the open item closed, and a few
-          anchors moved.</p>
+          <p>Re-verified against current source. Decisions 1 to 3, 7 and 8 hold as written, and decisions 4 to 6 hold in
+          substance; the pinned versions moved and the store half of the open item closed.</p>
           <ol>
           <li>Consequences: the open item&#39;s store half is closed. Mobile 1.11.0 (build 111) is live in the
-          stores (<code>MMCA.ADC/Docs/ManualTestSuite/02-attendee.md:853</code>), and store builds from 1.11.0 on
-          target Android API 37 on the .NET 11 head (<code>MMCA.ADC/Docs/ManualTestSuite/07-cross.md:206</code>). The
+          stores (<code>MMCA.ADC/Docs/ManualTestSuite/02-attendee.md</code>), and store builds from 1.11.0 on
+          target Android API 37 on the .NET 11 head (<code>MMCA.ADC/Docs/ManualTestSuite/07-cross.md</code>). The
           statement that the stores still carry 1.10.0 (build 100) is removed.</li>
           <li>Consequences: the device half is narrowed, not closed. The iOS launch is still &quot;not yet confirmed
-          on a device&quot; and release-blocking for iOS (<code>07-cross.md:206</code>). On Android, the workspace&#39;s private
+          on a device&quot; and release-blocking for iOS (<code>07-cross.md</code>). On Android, the workspace&#39;s private
           test records (not in the MMCA.ADC repo) show two runs on a physical phone: local run 21
           (2026-11-27), a full-suite run on a build of <code>main</code> at ADC PR #377, which predates R8 (ADC PR
           #380); and the owner session of run 22 (2026-12-07), where the Play-installed 1.11.0, an R8 build
-          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MMCA.ADC.UI.csproj:118-121</code>), passed the in-app QR, share
+          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MMCA.ADC.UI.csproj</code>), passed the in-app QR, share
           sheet and verified app link checks. What stays open there is a recorded full walk of the R8 store
-          build on a phone (<code>07-cross.md:203</code>).</li>
+          build on a phone (<code>07-cross.md</code>).</li>
           <li>Decisions 4 and 5: <code>MmcaFrameworkVersion</code> and <code>MmcaEfCoreVersion</code> are 10.0.16 / 11.0.1,
           <code>MmcaMauiVersion</code> is 10.0.130 / 11.0.20 and <code>MmcaMauiToolkitVersion</code> is 16.0.0 / 18.0.0
-          (<code>MMCA.Common/Directory.Packages.props:46-50</code>, <code>:57-61</code>). MMCA.ADC mirrors the EF Core pair
-          (<code>MMCA.ADC/Directory.Packages.props:40</code>, <code>:48</code>). Npgsql is unchanged at 10.0.4 / 11.0.0.
+          (<code>MMCA.Common/Directory.Packages.props</code>). MMCA.ADC mirrors the EF Core pair
+          (<code>MMCA.ADC/Directory.Packages.props</code>). Npgsql is unchanged at 10.0.4 / 11.0.0.
           The framework and EF Core values come from the December .NET security patch in v1.343.0
-          (<code>MMCA.Common/CHANGELOG.md:58</code>); the MAUI and toolkit values from the v1.346.0 dependency refresh.</li>
+          (<code>MMCA.Common/CHANGELOG.md</code>); the MAUI and toolkit values from the v1.346.0 dependency refresh.</li>
           <li>Decision 6: MMCA.ADC&#39;s required checks are eleven, not ten: ADC PR #421
-          (2026-12-15) adds <code>coverage-risk</code> (<code>MMCA.ADC/CONTRIBUTING.md:88</code>, <code>:110</code>; the full list at
-          <code>:85-91</code>, the applied configuration at <code>:105-115</code>). <code>build-and-test-net10</code> is still among them.</li>
-          <li>Trade-offs: all four repos pin SDK 11.0.101 (<code>global.json:3</code> in each).</li>
-          <li>Anchors re-verified against current source: <code>MMCA.Common/Directory.Packages.props:45-55</code>,
-          <code>:56-66</code>, <code>:47-48</code>, <code>:58-59</code>; <code>MMCA.Common/CHANGELOG.md:796-798</code>;
-          <code>MMCA.ADC/CONTRIBUTING.md:85-87</code>, <code>:106</code>; <code>MMCA.Store/global.json:3</code>;
-          <code>MMCA.ADC/Docs/ManualTestSuite/02-attendee.md:853</code>;
-          <code>MMCA.ADC/Docs/ManualTestSuite/07-cross.md:203</code>, <code>:206</code>;
-          <code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MMCA.ADC.UI.csproj:115</code>, <code>:118-121</code>.</li>
+          (2026-12-15) adds <code>coverage-risk</code> (<code>MMCA.ADC/CONTRIBUTING.md</code>; the full list, the applied configuration). <code>build-and-test-net10</code> is still among them.</li>
+          <li>Trade-offs: all four repos pin SDK 11.0.101 (<code>global.json</code> in each).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           
         <div class="doc-foot btn-row">

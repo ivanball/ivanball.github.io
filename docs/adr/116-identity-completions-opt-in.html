@@ -310,17 +310,14 @@
           <h2 id="context">Context</h2>
           <p>The framework already owns the hard, uniform parts of identity. <code>AuthenticationServiceBase&lt;TUser&gt;</code>
           carries login, registration, refresh-token rotation with reuse detection and revocation
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:71</code>, a partial
-          class whose workflows sit in its <code>.Login.cs</code>, <code>.Registration.cs</code>, <code>.Sessions.cs</code>, <code>.SignInGates.cs</code>
-          and <code>.AlternateSignIn.cs</code> files), the apps
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs</code>, a partial
+          class whose workflows sit in its <code>.Login.cs</code>, <code>.Registration.cs</code>, <code>.Sessions.cs</code>, <code>.SignInGates.cs</code> and <code>.AlternateSignIn.cs</code> files), the apps
           subclass it and supply hooks for the pieces that are genuinely theirs (their <code>User</code> factory, their
           claim set, their lookups). Password reset ships the same way: a cache-backed, hashed-at-rest,
           single-use token service
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/PasswordResetTokenService.cs:34</code>,
-          <a href="091-cache-backed-password-reset.html">ADR-091</a>) plus two handler bases the apps derive from.
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/PasswordResetTokenService.cs</code>, <a href="091-cache-backed-password-reset.html">ADR-091</a>) plus two handler bases the apps derive from.
           Authorization is a compiled role-to-permission map behind <code>IPermissionRegistry</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Permissions/IPermissionRegistry.cs:14</code>,
-          <a href="020-permission-based-authorization.html">ADR-020</a>), consulted by the CQRS authorization decorators and
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Permissions/IPermissionRegistry.cs</code>, <a href="020-permission-based-authorization.html">ADR-020</a>), consulted by the CQRS authorization decorators and
           by the <code>[HasPermission]</code> policy handler.</p>
           <p>Four things that a production identity module needs were still missing, and every consumer either
           lived without them or would have written its own: a second authentication factor, email
@@ -338,8 +335,8 @@
           <p><strong>Sign-in is a chain no consumer can afford to have changed under it.</strong> ADC and Store both run their
           production sign-in through the shared base. A new mandatory step in that chain is a behaviour change
           in a deployed system, and the framework&#39;s own history says so: the 1.188.0 release needed an
-          <code>UPGRADING.md</code> section with eight items (<code>MMCA.Common/UPGRADING.md:2852</code>), one of which (the fallback
-          authorization policy, item 1 at <code>:2858</code>) broke unannotated endpoints.</p>
+          <code>UPGRADING.md</code> section with eight items (<code>MMCA.Common/UPGRADING.md</code>), one of which (the fallback
+          authorization policy, item 1) broke unannotated endpoints.</p>
           <p><strong>Pages are where apps diverge most.</strong> The framework ships credential pages in <code>MMCA.Common.UI</code>, and
           their existence is already the exception rather than the rule. A two-factor enrollment page has to
           render a QR code, present recovery codes once, and fit an app&#39;s layout and copy, so a shared page
@@ -355,49 +352,48 @@
           (item 10).</strong></p>
           <ol>
           <li><p><strong>Two-factor is a contract plus a challenge, not a feature.</strong> <code>ITwoFactorService</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/TwoFactor/ITwoFactorService.cs:16</code>) is
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/TwoFactor/ITwoFactorService.cs</code>) is
           stateless cryptography: secrets, provisioning URIs, code verification inside a configured skew
-          window, and recovery codes returned as a <code>RecoveryCodeSet</code> of plaintext plus hashes (<code>:97</code>).
-          <code>ITwoFactorStore</code> (<code>.../Auth/TwoFactor/ITwoFactorStore.cs:24</code>) is the persistence the consumer
+          window, and recovery codes returned as a <code>RecoveryCodeSet</code> of plaintext plus hashes.
+          <code>ITwoFactorStore</code> (<code>.../Auth/TwoFactor/ITwoFactorStore.cs</code>) is the persistence the consumer
           implements over its own <code>User</code>, which exposes <code>ITwoFactorUserState</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/ITwoFactorUserState.cs:27</code>). The framework ships
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/ITwoFactorUserState.cs</code>). The framework ships
           no user table and no migration for this.</p>
           </li>
           <li><p><strong>The sign-in hook is optional, and a host that registers no authenticator is unchanged.</strong>
           <code>AuthenticationServiceBase</code> gained <code>ITwoFactorAuthenticator? twoFactor = null</code> and
           <code>IOptions&lt;EmailConfirmationSettings&gt;? emailConfirmationSettings = null</code>
-          (<code>.../Auth/AuthenticationServiceBase.cs:77-78</code>), the optional trailing-parameter shape
+          (<code>.../Auth/AuthenticationServiceBase.cs</code>), the optional trailing-parameter shape
           <code>ChangePasswordHandlerBase</code> uses for its <code>TimeProvider? timeProvider = null</code>
-          (<code>.../Users/UseCases/ChangePassword/ChangePasswordHandlerBase.cs:61</code>). While that argument is null,
-          <code>ChallengeSecondFactorAsync</code> (<code>.../Auth/AuthenticationServiceBase.SignInGates.cs:49</code>) takes the
-          authenticator from <code>AuthenticationValidators.TwoFactor</code> (<code>:53</code>). MMCA.Common registers no <code>AuthenticationValidators</code>:
-          the consumer does, and when it registers the type for constructor discovery (MMCA.Store does,
-          <code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/DependencyInjection.cs:40</code>)
+          (<code>.../Users/UseCases/ChangePassword/ChangePasswordHandlerBase.cs</code>). While that argument is null,
+          <code>ChallengeSecondFactorAsync</code> (<code>.../Auth/AuthenticationServiceBase.SignInGates.cs</code>) takes the
+          authenticator from <code>AuthenticationValidators.TwoFactor</code>. MMCA.Common registers no <code>AuthenticationValidators</code>:
+          the consumer does, and when it registers the type for constructor discovery (MMCA.Store does, <code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/DependencyInjection.cs</code>)
           the container fills <code>TwoFactor</code> only when an <code>ITwoFactorAuthenticator</code> is registered
-          (<code>.../Auth/AuthenticationValidators.cs:33</code>, <code>:43-48</code>, <code>:56-63</code>, <code>:91</code>; constructor doc
-          <code>AuthenticationServiceBase.cs:59-65</code>). A host that builds the bundle itself leaves <code>TwoFactor</code>
+          (<code>.../Auth/AuthenticationValidators.cs</code>; constructor doc
+          <code>AuthenticationServiceBase.cs</code>). A host that builds the bundle itself leaves <code>TwoFactor</code>
           null unless it passes the authenticator. With neither it answers <code>NotEnrolled</code>
-          outright (<code>AuthenticationServiceBase.SignInGates.cs:54</code>), so an unadopted consumer pays not even a query, and every existing subclass
+          outright (<code>AuthenticationServiceBase.SignInGates.cs</code>), so an unadopted consumer pays not even a query, and every existing subclass
           keeps compiling because it simply passes fewer arguments.</p>
           <p>The challenge covers both ways in that can carry a code. A password sign-in runs it in <code>LoginAsync</code>, an outside
           sign-in (<a href="036-external-oauth-login.html">ADR-036</a>) in <code>IssueTokensAsync</code>
-          (<code>.../Auth/AuthenticationServiceBase.Sessions.cs:187-209</code>), and both check the same lockout first and count a
-          wrong code against the account (<code>AuthenticationServiceBase.SignInGates.cs:70-85</code>, <code>:114-137</code>). An app&#39;s
+          (<code>.../Auth/AuthenticationServiceBase.Sessions.cs</code>), and both check the same lockout first and count a
+          wrong code against the account (<code>AuthenticationServiceBase.SignInGates.cs</code>). An app&#39;s
           <code>ExternalLoginAsync</code> passes the code it receives to <code>IssueTokensAsync</code> and never answers the factor itself.</p>
           </li>
           <li><p><strong>The step-up assertion is a claim, and presence is the whole test.</strong> A verified challenge stamps
-          the <code>amr</code>-style <code>mfa</code> claim (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/AuthClaimTypes.cs:64</code>)
-          with the method that satisfied it (<code>:67</code>, <code>:70</code>; the passkey method <code>:77</code> belongs to
+          the <code>amr</code>-style <code>mfa</code> claim (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/AuthClaimTypes.cs</code>)
+          with the method that satisfied it (the passkey method belongs to
           <a href="139-passkeys-webauthn-opt-in-sign-in.html">ADR-139</a>), the way <code>sid</code> gets there: the base passes the
           method to the app&#39;s <code>CreateAccessToken</code> hook in an <code>AccessTokenContext</code>
-          (<code>.../Auth/Sessions/AccessTokenContext.cs:20</code>), and <code>MintAccessToken</code>
-          (<code>.../Auth/AuthenticationServiceBase.Sessions.cs:255</code>), which the hook returns, adds <code>sid</code>
-          (<code>AccessTokenContext.cs:34</code>), <code>mfa</code> (<code>:38</code>) and the <code>auth_time</code> claim of ADR-139 (<code>:43-46</code>) to the
+          (<code>.../Auth/Sessions/AccessTokenContext.cs</code>), and <code>MintAccessToken</code>
+          (<code>.../Auth/AuthenticationServiceBase.Sessions.cs</code>), which the hook returns, adds <code>sid</code>
+          (<code>AccessTokenContext.cs</code>), <code>mfa</code> and the <code>auth_time</code> claim of ADR-139 to the
           app&#39;s own claims (<a href="097-multi-device-refresh-sessions.html">ADR-097</a>). <code>IRequiresMfa</code>
-          (<code>.../UseCases/Markers/IRequiresMfa.cs:28</code>) is checked by the decorators through the shared
-          <code>AuthorizationGate</code> (<code>.../UseCases/Decorators/AuthorizationGate.cs:41</code>), which reads the claim via
+          (<code>.../UseCases/Markers/IRequiresMfa.cs</code>) is checked by the decorators through the shared
+          <code>AuthorizationGate</code> (<code>.../UseCases/Decorators/AuthorizationGate.cs</code>), which reads the claim via
           <code>ClaimsPrincipalExtensions.HasMultiFactor</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:191</code>) rather than
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs</code>) rather than
           widening <code>ICurrentUserService</code>. Absence denies; there is no &quot;this account has no second factor so
           let it through&quot; branch. (<strong>Superseded in part by the Revision (2026-11-30)</strong>: <code>IRequiresMfa</code> and the
           decorator step-up branch are removed; the claim is stamped as described and read through
@@ -405,200 +401,180 @@
           </li>
           <li><p><strong>Email confirmation reuses the password-reset design and gates nothing by default.</strong>
           <code>IEmailConfirmationTokenService</code>
-          (<code>.../Auth/EmailConfirmation/IEmailConfirmationTokenService.cs:15</code>) mirrors
-          <code>IPasswordResetTokenService</code> (<code>IssueAsync</code> and <code>ValidateAndConsumeAsync</code>) and adds <code>ValidateAsync</code>
-          (<code>:43</code>), which checks a token without consuming it so the account-proof flow of the Revision
+          (<code>.../Auth/EmailConfirmation/IEmailConfirmationTokenService.cs</code>) mirrors
+          <code>IPasswordResetTokenService</code> (<code>IssueAsync</code> and <code>ValidateAndConsumeAsync</code>) and adds <code>ValidateAsync</code>, which checks a token without consuming it so the account-proof flow of the Revision
           (2026-12-04) can ask for a password and post again. The implementation
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/EmailConfirmationTokenService.cs:42</code>)
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/EmailConfirmationTokenService.cs</code>)
           mirrors its record shape, hashing, attempt cap and throttle, under its own <code>emailconfirm:</code> key
           prefix so issuing a confirmation link cannot invalidate an outstanding reset link.
           <code>RequireConfirmedEmail</code> defaults to false
-          (<code>.../Auth/EmailConfirmation/EmailConfirmationSettings.cs:55</code>, under the
-          <code>Authentication:EmailConfirmation</code> section at <code>:13</code>), because turning it on locks out every
+          (<code>.../Auth/EmailConfirmation/EmailConfirmationSettings.cs</code>, under the
+          <code>Authentication:EmailConfirmation</code> section), because turning it on locks out every
           existing account whose address was never confirmed. The existing <code>IEmailSender</code> is reused; no
           mail abstraction ships with this.</p>
           </li>
           <li><p><strong>Stored grants union with the compiled registry and can never deny.</strong> <code>PermissionGrant</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/PermissionGrant.cs:26</code>) is a flat
-          <code>(Role, Permission)</code> row with no soft-delete flag
-          (<code>PermissionGrant.cs:17</code>). The DI call is
-          the whole opt-in: <code>AddStoredPermissionGrants(configuration)</code> registers the internal
-          <code>PermissionGrantModelContributor</code>, an <code>IModelContributor</code> in the sense of
-          <a href="148-model-contributors-for-optional-framework-tables.html">ADR-148</a>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:193-194</code>,
-          type at <code>.../Infrastructure/Persistence/Auth/PermissionGrantModelBuilderExtensions.cs:84</code>), whose
-          <code>AppliesTo</code> matches the physical source named by <code>Authentication:PermissionGrants:DataSourceName</code>
-          ordinally (<code>PermissionGrantModelBuilderExtensions.cs:90-91</code>). <code>ApplicationDbContext</code> resolves the
-          registered contributors, keeps the ones that apply to this context instance&#39;s source, and maps
-          their tables (<code>.../Persistence/DbContexts/ApplicationDbContext.Model.cs:64-68</code>, applied at <code>:180</code>
-          through <code>:189-196</code>; field documented at <code>ApplicationDbContext.cs:52-68</code>). That happens on
-          relational engines only (<code>ApplicationDbContext.Model.cs:64</code>), and the applying contributor types
-          join the model cache key (<code>ApplicationDbContext.cs:84-100</code>). No consumer calls the model-builder
-          extension by hand, a host that never opts in keeps a byte-identical model, and the other databases
-          in an opted-in host stay unchanged because one database owns the rows (the refresh-session
-          precedent).
-          <code>LayeredPermissionRegistry</code> (<code>.../Auth/Permissions/LayeredPermissionRegistry.cs:30</code>) decorates
-          whatever <code>IPermissionRegistry</code> the host already registered and adds the stored set to the compiled
-          one. There is no deny row: a stored edit can only widen a role, so the effective permission set
-          never depends on evaluation order and a data change can never disable an endpoint the code
-          guarantees.</p>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/PermissionGrant.cs</code>) is a flat <code>(Role, Permission)</code> row
+          with no soft-delete flag (<code>PermissionGrant.cs</code>). The DI call is the whole opt-in:
+          <code>AddStoredPermissionGrants(configuration)</code> registers the internal <code>PermissionGrantModelContributor</code>, an
+          <code>IModelContributor</code> in the sense of <a href="148-model-contributors-for-optional-framework-tables.html">ADR-148</a>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs</code>, type at
+          <code>.../Infrastructure/Persistence/Auth/PermissionGrantModelBuilderExtensions.cs</code>), whose <code>AppliesTo</code> matches
+          the physical source named by <code>Authentication:PermissionGrants:DataSourceName</code> ordinally
+          (<code>PermissionGrantModelBuilderExtensions.cs</code>). <code>ApplicationDbContext</code> resolves the registered contributors,
+          keeps the ones that apply to this context instance&#39;s source, and maps their tables
+          (<code>.../Persistence/DbContexts/ApplicationDbContext.Model.cs</code>, the field is documented at
+          <code>ApplicationDbContext.cs</code>). That happens on relational engines only (<code>ApplicationDbContext.Model.cs</code>), and
+          the applying contributor types join the model cache key (<code>ApplicationDbContext.cs</code>). No consumer calls the
+          model-builder extension by hand, a host that never opts in keeps a byte-identical model, and the other
+          databases in an opted-in host stay unchanged because one database owns the rows (the refresh-session
+          precedent). <code>LayeredPermissionRegistry</code> (<code>.../Auth/Permissions/LayeredPermissionRegistry.cs</code>) decorates
+          whatever <code>IPermissionRegistry</code> the host already registered and adds the stored set to the compiled one.
+          There is no deny row: a stored edit can only widen a role, so the effective permission set never depends on
+          evaluation order and a data change can never disable an endpoint the code guarantees.</p>
           </li>
           <li><p><strong>The authorization read stays synchronous, so the cache is part of the contract.</strong>
           <code>IPermissionRegistry.HasPermission</code> is synchronous and sits on the hot path of every gated request.
           Rather than block on I/O there, the grants are held as a per-role <code>IMemoryCache</code> snapshot behind
-          <code>IPermissionGrantCache</code> (<code>.../Auth/Permissions/IPermissionGrantCache.cs:21</code>), rebuilt by a hosted
+          <code>IPermissionGrantCache</code> (<code>.../Auth/Permissions/IPermissionGrantCache.cs</code>), rebuilt by a hosted
           service on <code>Authentication:PermissionGrants:CacheSeconds</code>
-          (<code>.../Auth/Permissions/PermissionGrantSettings.cs:12</code>, <code>:34</code>, default 30 seconds) and immediately by
-          <code>IPermissionGrantCacheInvalidator</code> (<code>.../Auth/Permissions/IPermissionGrantCache.cs:53</code>) after an
+          (<code>.../Auth/Permissions/PermissionGrantSettings.cs</code>, default 30 seconds) and immediately by
+          <code>IPermissionGrantCacheInvalidator</code> (<code>.../Auth/Permissions/IPermissionGrantCache.cs</code>) after an
           edit. A cold cache grants nothing, which is the safe direction, and the compiled layer answers
           from the first request either way.</p>
           </li>
           <li><p><strong>The administration API is two controller bases over two services, one of which ships filled in.</strong>
           <code>UsersAdminControllerBase&lt;TUserDto&gt;</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/UsersAdminControllerBase.cs:59</code>)
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/UsersAdminControllerBase.cs</code>)
           takes a consumer-implemented <code>IUserAdministrationService&lt;TUserDto&gt;</code>
-          (<code>.../Auth/Administration/IUserAdministrationService.cs:27</code>), because only the app knows its user
+          (<code>.../Auth/Administration/IUserAdministrationService.cs</code>), because only the app knows its user
           table. Who may act on whom is decided in that service, not in the controller: <code>SetLockedAsync</code> and
-          <code>SetRolesAsync</code> take the acting principal first (<code>:55</code>, <code>:69</code>), and the shared
+          <code>SetRolesAsync</code> take the acting principal first, and the shared
           <code>UserAdministrationServiceBase</code> applies <code>UserAdministrationRules</code>
-          (<code>.../Auth/Administration/UserAdministrationRules.cs:20</code>). Nobody acts on their own account
-          (<code>:32</code>), nobody gives a role that carries a permission they do not hold, or touches an account with
-          such a role (<code>:47</code>), and a role that needs a second factor goes only to an enrolled account (<code>:63</code>). The
+          (<code>.../Auth/Administration/UserAdministrationRules.cs</code>). Nobody acts on their own account, nobody gives a role that carries a permission they do not hold, or touches an account with
+          such a role, and a role that needs a second factor goes only to an enrolled account. The
           controller hands the caller over and maps the refusals. A service written without that base calls
           the rules itself. <code>RolesAdminControllerBase</code> takes <code>IRoleAdministrationService</code>
-          (<code>.../Auth/Administration/IRoleAdministrationService.cs:40</code>), which the framework CAN implement in
+          (<code>.../Auth/Administration/IRoleAdministrationService.cs</code>), which the framework CAN implement in
           full because both halves are framework-owned, so <code>AddStoredPermissionGrants</code> registers a default.
           Both bases are gated on capabilities, not role names
-          (<code>.../Controllers/Administration/UsersAdminControllerBase.cs:58</code>,
-          <code>.../Controllers/Administration/RolesAdminControllerBase.cs:69</code>), against
+          (<code>.../Controllers/Administration/UsersAdminControllerBase.cs</code>, <code>.../Controllers/Administration/RolesAdminControllerBase.cs</code>), against
           <code>AdministrationPermissions.ManageUsers</code> / <code>ManageRoles</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Permissions/AdministrationPermissions.cs:18</code>,
-          <code>:21</code>). The roles base serves three reads and one write, the third read being the catalog an editor
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Permissions/AdministrationPermissions.cs</code>). The roles base serves three reads and one write, the third read being the catalog an editor
           draws from: <code>GetCatalogAsync</code> on the literal route <code>catalog</code>, which takes precedence over the
           <code>{role}</code> template so no role named &quot;catalog&quot; can shadow it
-          (<code>.../Controllers/Administration/RolesAdminControllerBase.cs:107</code>, <code>:111</code>), returning
+          (<code>.../Controllers/Administration/RolesAdminControllerBase.cs</code>), returning
           <code>PermissionCatalogResponse</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Responses/PermissionCatalogResponse.cs:22</code>) over
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Responses/PermissionCatalogResponse.cs</code>) over
           <code>IRoleAdministrationService.GetCatalogAsync</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/IRoleAdministrationService.cs:69</code>).
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/IRoleAdministrationService.cs</code>).
           A consumer routes its subclass at <code>Admin/Roles</code>, so the catalog read is <code>GET Admin/Roles/catalog</code>.</p>
           </li>
           <li><p><strong>Three separate DI calls, none of them in <code>AddInfrastructure</code>.</strong>
           <code>AddTwoFactorAuthentication(config)</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:49</code>),
-          <code>AddEmailConfirmation(config)</code> (<code>:85</code>) and <code>AddStoredPermissionGrants(config)</code> (<code>:185</code>) are opted
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs</code>),
+          <code>AddEmailConfirmation(config)</code> and <code>AddStoredPermissionGrants(config)</code> are opted
           into one at a time. The two-factor call comes with a requirement: once it is made, the host must
-          register its own <code>ITwoFactorStore</code>, because the <code>ITwoFactorAuthenticator</code> the call registers (<code>:68</code>)
-          cannot be built without it (<code>:44-45</code>;
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TwoFactor/TwoFactorAuthenticator.cs:45</code>).
+          register its own <code>ITwoFactorStore</code>, because the <code>ITwoFactorAuthenticator</code> the call registers
+          cannot be built without it (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TwoFactor/TwoFactorAuthenticator.cs</code>).
           The base picks the authenticator up through a container-built <code>AuthenticationValidators</code> with no
-          change to the app&#39;s constructor (<code>DependencyInjection.Auth.cs:38-47</code>; item 2). Registering email
+          change to the app&#39;s constructor (<code>DependencyInjection.Auth.cs</code>; item 2). Registering email
           confirmation is still not the same as changing behaviour: email confirmation only
           gates sign-in once <code>RequireConfirmedEmail</code> is set AND the app&#39;s <code>User</code> implements
           <code>IEmailConfirmableUser</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/IEmailConfirmableUser.cs:22</code>).</p>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/IEmailConfirmableUser.cs</code>).</p>
           </li>
           <li><p><strong>One new package, in Infrastructure only.</strong> (<strong>Superseded by the Amendment (2026-11-24)</strong>: no
           MMCA.Common project references <code>Otp.NET</code>; <code>TotpTwoFactorService</code>, at
-          <code>.../Auth/TwoFactor/TotpTwoFactorService.cs:34</code>, runs on the internal <code>Totp</code> and <code>Base32</code> types.
+          <code>.../Auth/TwoFactor/TotpTwoFactorService.cs</code>, runs on the internal <code>Totp</code> and <code>Base32</code> types.
           MMCA.Store keeps the package in two test projects only, as an independent code generator
-          (<code>MMCA.Store/Directory.Packages.props:105</code>). The original decision follows.)
+          (<code>MMCA.Store/Directory.Packages.props</code>). The original decision follows.)
           <code>Otp.NET</code> (MIT, netstandard2.0, no transitive graph)
           supplies the RFC 6238 grammar and the Base32 alphabet, which the BCL has no primitive for. It is
           referenced by <code>MMCA.Common.Infrastructure</code> alone
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/MMCA.Common.Infrastructure.csproj:75</code>, used by
-          <code>.../Auth/TwoFactor/TotpTwoFactorService.cs:35</code>); Application, Domain and Shared stay
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/MMCA.Common.Infrastructure.csproj</code>, used by
+          <code>.../Auth/TwoFactor/TotpTwoFactorService.cs</code>); Application, Domain and Shared stay
           dependency-free, matching the <code>Cronos</code> precedent.</p>
           </li>
           <li><p><strong>Pages stay with the consumers apart from three; the administration surface ships as routeless
           components.</strong> Three pages of this decision ship in <code>MMCA.Common.UI</code>. The email confirmation
           landing page is anonymous at <code>/confirm-email</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/ConfirmEmail.razor:1-3</code>). The
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/ConfirmEmail.razor</code>). The
           sign-in link page of item 14 is at <code>/auth/sign-in-link</code>
-          (<code>.../Pages/Auth/SignInLinks/SignInLink.razor:1</code>). The two-factor account page is at
-          <code>/profile/two-factor</code> (<code>.../Pages/Auth/TwoFactor/TwoFactorAccount.razor:1</code>): the status, set-up
+          (<code>.../Pages/Auth/SignInLinks/SignInLink.razor</code>). The two-factor account page is at
+          <code>/profile/two-factor</code> (<code>.../Pages/Auth/TwoFactor/TwoFactorAccount.razor</code>): the status, set-up
           with a QR code and a text key, recovery codes shown once, new recovery codes, and turning it off
-          (<code>TwoFactorAccount.razor.cs:17-21</code>). It is routable only in a host that calls <code>AddTwoFactorUI()</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/TwoFactor/DependencyInjection.cs:24</code>), and
+          (<code>TwoFactorAccount.razor.cs</code>). It is routable only in a host that calls <code>AddTwoFactorUI()</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/TwoFactor/DependencyInjection.cs</code>), and
           MMCA.Store is the one consumer that does
-          (<code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:65</code>,
-          <code>.../MMCA.Store.UI.Web.Client/Program.cs:39</code>, <code>.../MMCA.Store.UI/MauiProgram.cs:63</code>); MMCA.ADC and
+          (<code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs</code>, <code>.../MMCA.Store.UI.Web.Client/Program.cs</code>, <code>.../MMCA.Store.UI/MauiProgram.cs</code>); MMCA.ADC and
           MMCA.Helpdesk do not. (The package also ships routable pages outside this decision: the
-          credential and notification screens of the Context above and the <code>Home</code>, <code>Forbidden</code> and
-          <code>NotFound</code> shell pages. With the three above that is 16 <code>@page</code> directives across 15 components,
-          from <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/Login.razor:1</code> to
-          <code>.../Pages/Notifications/NotificationInbox.razor:1-2</code>.)
+          credential and notification screens of the Context above and the <code>Home</code>, <code>Forbidden</code> and <code>NotFound</code> shell pages. With the three above that is 16 <code>@page</code> directives across 15 components, from <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/Login.razor</code> to
+          <code>.../Pages/Notifications/NotificationInbox.razor</code>.)
           <code>RoleAdminList</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Administration/RoleAdminList.razor.cs:28</code>),
-          <code>RoleAdminEdit</code> (<code>.../Pages/Administration/RoleAdminEdit.razor.cs:36</code>) and <code>UserAdminList&lt;TUser&gt;</code>
-          (<code>.../Pages/Administration/UserAdminList.razor.cs:44</code>) are components the app routes, authorizes
-          and links for itself (<code>RoleAdminList.razor.cs:13-14</code>). They were promoted under the rule the
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Administration/RoleAdminList.razor.cs</code>),
+          <code>RoleAdminEdit</code> (<code>.../Pages/Administration/RoleAdminEdit.razor.cs</code>) and <code>UserAdminList&lt;TUser&gt;</code>
+          (<code>.../Pages/Administration/UserAdminList.razor.cs</code>) are components the app routes, authorizes
+          and links for itself (<code>RoleAdminList.razor.cs</code>). They were promoted under the rule the
           framework already applies to shared components, two consumers wanting the same one. The two role
           components are non-generic because roles and permissions are strings the framework already owns,
           so there is no app DTO to name
-          (<code>.../Presentation/MMCA.Common.UI/DependencyInjection.cs:337-338</code>); the roster is generic instead,
+          (<code>.../Presentation/MMCA.Common.UI/DependencyInjection.cs</code>); the roster is generic instead,
           over an app-owned DTO that only has to implement <code>IUserAdminDTO</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Administration/IUserAdminDTO.cs:25</code>), which is
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Administration/IUserAdminDTO.cs</code>), which is
           the one place a routeless component still names app shape. The role pair talks to the controller
           base through <code>IRoleAdminUIService</code>
-          (<code>.../UI/Services/Administration/IRoleAdminUIService.cs:22</code>) and its typed-client implementation
-          <code>RoleAdminService</code> (<code>.../UI/Services/Administration/RoleAdminService.cs:24-27</code>), registered by
-          <code>AddRoleAdministrationUI()</code> (<code>.../UI/DependencyInjection.cs:344</code>); the roster registers through
-          <code>AddUserAdministrationUI&lt;TUserDto&gt;()</code> (<code>.../UI/DependencyInjection.cs:318</code>). An app that serves no
+          (<code>.../UI/Services/Administration/IRoleAdminUIService.cs</code>) and its typed-client implementation
+          <code>RoleAdminService</code> (<code>.../UI/Services/Administration/RoleAdminService.cs</code>), registered by
+          <code>AddRoleAdministrationUI()</code> (<code>.../UI/DependencyInjection.cs</code>); the roster registers through
+          <code>AddUserAdministrationUI&lt;TUserDto&gt;()</code> (<code>.../UI/DependencyInjection.cs</code>). An app that serves no
           role-administration endpoints registers nothing and renders neither role component, and an app
           that serves no <code>Admin/Users</code> endpoints never renders the roster.</p>
           </li>
           <li><p><strong>The editor draws a closed catalog, and the surface cannot be locked out from inside it.</strong>
           <code>IPermissionCatalog</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Permissions/IPermissionCatalog.cs:24</code>) is the
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Permissions/IPermissionCatalog.cs</code>) is the
           compiled universe an administration screen may offer: every role the registry grants something to
           and every permission its code can grant, both sorted ordinally. It is implemented explicitly by
           <code>PermissionRegistry</code>
-          (<code>.../Shared/Auth/Permissions/PermissionRegistry.cs:16</code>, <code>:55</code>, <code>:58</code>), so the same frozen map
+          (<code>.../Shared/Auth/Permissions/PermissionRegistry.cs</code>), so the same frozen map
           answers both questions while the hot authorization path keeps a registry that deliberately cannot
           enumerate; <code>AddPermissions</code> registers the one instance under both contracts
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/AuthorizationExtensions.cs:211-212</code>),
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/AuthorizationExtensions.cs</code>),
           and an unconfigured host falls back to <code>UnconfiguredPermissionRegistry</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/UnconfiguredPermissionRegistry.cs:20-21</code>,
-          registered at <code>.../Application/DependencyInjection.cs:171</code>, <code>:177</code>). <code>SetStoredPermissionsAsync</code> refuses
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/UnconfiguredPermissionRegistry.cs</code>, registered at <code>.../Application/DependencyInjection.cs</code>). <code>SetStoredPermissionsAsync</code> refuses
           two things against that list
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/Administration/StoredPermissionRoleAdministrationService.cs:256-262</code>,
-          <code>:265-277</code>): <code>AdministrationPermissions.ManageRoles</code>, outright, because granting the key to this
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/Administration/StoredPermissionRoleAdministrationService.cs</code>): <code>AdministrationPermissions.ManageRoles</code>, outright, because granting the key to this
           surface from a row would make access to role administration a matter of data and deleting the row
           would lock every operator out of the screen that could restore it; and any permission outside the
           catalog, because a stored row no endpoint checks is a typo rather than a silently inert grant.
           It also applies a privilege ceiling, the rule the users-admin surface already follows: no operator
           grants more than they hold. <code>SetStoredPermissionsAsync(role, permissions, callerHoldsPermission, changedBy, ct)</code> takes the ceiling as a predicate
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/IRoleAdministrationService.cs:89-94</code>,
-          contract at <code>:80-85</code>), and every permission the set ADDS, the submitted set minus the stored one
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/IRoleAdministrationService.cs</code>, contract), and every permission the set ADDS, the submitted set minus the stored one
           read under the role&#39;s edit lock inside the same transaction, must pass it, or the set is refused
           with 403 <code>UserAdministration.PrivilegeCeiling</code> and the refusal names no permission
-          (<code>StoredPermissionRoleAdministrationService.cs:279-289</code>, code at <code>:349</code>, rule at <code>:33-39</code>). The check
+          (<code>StoredPermissionRoleAdministrationService.cs</code>, code, rule). The check
           covers additions only, because the request replaces the whole stored list: a full-set check would
           stop an operator from keeping or removing a permission they do not hold. <code>RolesAdminControllerBase</code>
           supplies the predicate from the caller&#39;s principal, evaluated exactly as
           <code>PermissionAuthorizationHandler.Holds</code> evaluates a permission check, and supplies none only on a
           host with no <code>IPermissionRegistry</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/RolesAdminControllerBase.cs:161</code>,
-          <code>:181-189</code>, documented at <code>:60-64</code>). A <code>null</code> predicate applies no ceiling, which is for a trusted
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/RolesAdminControllerBase.cs</code>, documented). A <code>null</code> predicate applies no ceiling, which is for a trusted
           caller with no principal such as a seeder.</p>
           </li>
           <li><p><strong>The token carries the permissions, so a service that never sees the grants still honours them.</strong>
           <code>TokenService</code> takes the host&#39;s <code>IPermissionRegistry</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TokenService.cs:74</code>) and emits one
-          <code>AuthClaimTypes.Permission</code> claim (<code>permission</code>,
-          <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/AuthClaimTypes.cs:24</code>) per permission granted to
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TokenService.cs</code>) and emits one
+          <code>AuthClaimTypes.Permission</code> claim (<code>permission</code>, <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/AuthClaimTypes.cs</code>) per permission granted to
           the token&#39;s role, ordinally ordered and de-duplicated against claims the caller already supplied
-          (<code>TokenService.cs:164-176</code>); because the registry it resolves is the layered one, stored grants are
+          (<code>TokenService.cs</code>); because the registry it resolves is the layered one, stored grants are
           baked in alongside the compiled ones. Both authorization paths accept that claim: the CQRS
           <code>AuthorizationGate</code> passes a request whose permission the registry grants to the caller&#39;s roles OR
           that the principal carries as a claim
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/AuthorizationGate.cs:47-48</code>,
-          through <code>ClaimsPrincipalExtensions.HoldsPermission</code>, which composes the registry check with
-          <code>HasPermissionClaim</code>, <code>.../Shared/Auth/ClaimsPrincipalExtensions.cs:154</code>, <code>:159</code>, <code>:129</code>), and the
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/AuthorizationGate.cs</code>, through <code>ClaimsPrincipalExtensions.HoldsPermission</code>, which composes the registry check with
+          <code>HasPermissionClaim</code>, <code>.../Shared/Auth/ClaimsPrincipalExtensions.cs</code>), and the
           UI gates a navigation entry on <code>NavItem.RequiredPermission</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/NavItem.cs:20</code>,
-          <code>.../UI/Layout/NavMenu.razor.cs:125</code>). The deployment consequence is a design rule, not framework
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/NavItem.cs</code>, <code>.../UI/Layout/NavMenu.razor.cs</code>). The deployment consequence is a design rule, not framework
           code: where modules run as separate services, the host that mints tokens (the Identity service)
           registers every module&#39;s compiled grants so a token carries the full permission set, and the
           stored grants live only in that host, reaching the other services through the claims alone.
@@ -608,116 +584,101 @@
           </li>
           <li><p><strong>Versioned Terms of Service acceptance is a fifth completion of the same shape.</strong>
           <code>AddLegalAcceptance(configuration)</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:150</code>) is a fourth
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs</code>) is a fourth
           separate DI call, like the three of item 8 called by nothing in the framework: it binds only
           <code>LegalAcceptanceOptions</code> (section <code>Legal</code>, <code>CurrentTermsVersion</code>), deliberately registers no
-          <code>ILegalAcceptanceService</code> (<code>:139-141</code>), and with no version configured changes nothing. The app&#39;s
+          <code>ILegalAcceptanceService</code>, and with no version configured changes nothing. The app&#39;s
           <code>User</code> implements <code>ILegalAcceptingUser</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/ILegalAcceptingUser.cs:21</code>), the app supplies the
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/ILegalAcceptingUser.cs</code>), the app supplies the
           service, and it routes a subclass of <code>LegalAcceptanceControllerBase</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Legal/LegalAcceptanceControllerBase.cs:45</code>).
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Legal/LegalAcceptanceControllerBase.cs</code>).
           The version is the server&#39;s: at registration the client sends only an <code>AcceptedTerms</code> flag and the
-          server stamps its own configured version (<code>MMCA.Common/CHANGELOG.md:2533</code>), a <code>POST</code> naming any
+          server stamps its own configured version (<code>MMCA.Common/CHANGELOG.md</code>), a <code>POST</code> naming any
           other version is refused with <code>Legal.VersionNotCurrent</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Legal/LegalAcceptancePolicy.cs:33</code>), and
-          both controller answers pass through <code>LegalAcceptancePolicy.Normalize</code> (<code>:47</code>), which re-derives
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Legal/LegalAcceptancePolicy.cs</code>), and
+          both controller answers pass through <code>LegalAcceptancePolicy.Normalize</code>, which re-derives
           the standing against the configured version so a consumer&#39;s own <code>IsCurrent</code> is never trusted. In
           the UI, <code>TermsAcceptanceGate</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Legal/TermsAcceptanceGate.razor.cs:29</code>)
-          is a layout component the host adds itself; its dialog cannot be dismissed (no backdrop click,
-          Escape, close on navigation or close button, <code>:39-42</code>), so a user whose accepted version is no
-          longer current re-accepts or signs out. It shipped in 1.223.0 (<code>MMCA.Common/CHANGELOG.md:2527</code>).
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Legal/TermsAcceptanceGate.razor.cs</code>)
+          is a layout component the host adds itself; its dialog cannot be dismissed (no backdrop click, Escape, close on navigation or close button), so a user whose accepted version is no
+          longer current re-accepts or signs out. It shipped in 1.223.0 (<code>MMCA.Common/CHANGELOG.md</code>).
           MMCA.ADC adopts it
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:195</code>,
-          <code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs:40</code>,
-          <code>.../Identity.API/Controllers/LegalAcceptanceController.cs:24</code>,
-          <code>.../Identity.UI/IdentityUIModule.cs:49</code>); MMCA.Store and MMCA.Helpdesk do not.</p>
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs</code>, <code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs</code>, <code>.../Identity.API/Controllers/LegalAcceptanceController.cs</code>, <code>.../Identity.UI/IdentityUIModule.cs</code>); MMCA.Store and MMCA.Helpdesk do not.</p>
           </li>
           <li><p><strong>Sign-in links are a sixth completion of the same shape.</strong> <code>AddSignInLinks(configuration)</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:117</code>) is another
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs</code>) is another
           separate DI call that nothing in the framework makes. It binds <code>SignInLinkSettings</code> (section
-          <code>Authentication:SignInLinks</code>,
-          <code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SignInLinks/SignInLinkSettings.cs:13</code>) and
+          <code>Authentication:SignInLinks</code>, <code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SignInLinks/SignInLinkSettings.cs</code>) and
           registers <code>SignInLinkTokenService</code> behind <code>ISignInLinkTokenService</code>
-          (<code>.../Auth/SignInLinks/ISignInLinkTokenService.cs:18</code>). <code>Enabled</code> defaults to false (<code>:20</code>), and
+          (<code>.../Auth/SignInLinks/ISignInLinkTokenService.cs</code>). <code>Enabled</code> defaults to false, and
           registering the call issues nothing on its own: a link is sent or redeemed only once the app wires
-          the handler bases and a controller AND turns <code>Enabled</code> on (<code>DependencyInjection.Auth.cs:114-115</code>).</p>
+          the handler bases and a controller AND turns <code>Enabled</code> on (<code>DependencyInjection.Auth.cs</code>).</p>
           <ul>
           <li><strong>The token follows the email-confirmation design.</strong> The service
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/SignInLinks/SignInLinkTokenService.cs:45</code>)
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/SignInLinks/SignInLinkTokenService.cs</code>)
           lives over <code>ICacheService</code> under its own <code>signinlink:</code> key prefix. It keeps only the SHA-256 of
           the token, so the token is hashed at rest, and redeeming consumes it, so it is single use. It
-          enforces a per-address request throttle and a validation-attempt cap (<code>:17-24</code>).</li>
+          enforces a per-address request throttle and a validation-attempt cap.</li>
           <li><strong>One active token per address AND purpose.</strong> A token is keyed by address, not by account
-          (<code>ISignInLinkTokenService.cs:13-16</code>), because an invitation goes to an address that may have no
-          account yet. <code>SignInLinkPurpose</code> (<code>:78</code>) has two values, <code>SignIn</code> and <code>Invite</code>, each with its
-          own lifetime: 15 minutes and 14 days (<code>SignInLinkSettings.cs:35</code>, <code>:39</code>). Asking for a sign-in
+          (<code>ISignInLinkTokenService.cs</code>), because an invitation goes to an address that may have no
+          account yet. <code>SignInLinkPurpose</code> has two values, <code>SignIn</code> and <code>Invite</code>, each with its
+          own lifetime: 15 minutes and 14 days (<code>SignInLinkSettings.cs</code>). Asking for a sign-in
           link therefore never voids an outstanding invitation. <code>HasOutstandingAsync</code>
-          (<code>ISignInLinkTokenService.cs:71</code>) tells a caller whether a token of a purpose is still
+          (<code>ISignInLinkTokenService.cs</code>) tells a caller whether a token of a purpose is still
           redeemable, so it can avoid superseding a live link; MMCA.ADC checks it before re-issuing an
           invitation
-          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/SendSignInLink/SendSignInLinkHandler.cs:82</code>).</li>
-          <li><strong>The token rides in the URL fragment.</strong> <code>SignInLinkSettings.ComposeLink</code> (<code>:74</code>) puts the
+          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/SendSignInLink/SendSignInLinkHandler.cs</code>).</li>
+          <li><strong>The token rides in the URL fragment.</strong> <code>SignInLinkSettings.ComposeLink</code> puts the
           address and the token after the <code>#</code>, for the reason <code>ForgotPasswordHandlerBase.ComposeResetLink</code>
-          documents (<code>SignInLinkSettings.cs:69-72</code>). A fragment never reaches a server, so the token
+          documents (<code>SignInLinkSettings.cs</code>). A fragment never reaches a server, so the token
           stays out of logs and <code>Referer</code> headers, and a mail scanner that prefetches the link with a GET
           never sees it.</li>
           <li><strong>Redemption waits for an explicit tap.</strong> The <code>/auth/sign-in-link</code> page
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/SignInLinks/SignInLink.razor:1</code>)
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/SignInLinks/SignInLink.razor</code>)
           reads the fragment and redeems only on a tap of Continue
-          (<code>.../Pages/Auth/SignInLinks/SignInLink.razor.cs:30-32</code>), so a scanner that renders the page with
+          (<code>.../Pages/Auth/SignInLinks/SignInLink.razor.cs</code>), so a scanner that renders the page with
           script enabled still cannot spend the token. It shows a Terms and Privacy consent line when the
-          host publishes a Terms URL (<code>:93-94</code>). After a redeem it lands on
+          host publishes a Terms URL. After a redeem it lands on
           <code>SignInSettings.SignInLinkLandingPath</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/Settings/SignInSettings.cs:37</code>).
-          <code>SignInSettings.OfferSignInLink</code> (<code>:23</code>, default false) adds &quot;Email me a sign-in link&quot; to the
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/Settings/SignInSettings.cs</code>).
+          <code>SignInSettings.OfferSignInLink</code> (default false) adds &quot;Email me a sign-in link&quot; to the
           sign-in page.</li>
-          <li><strong>Send answers the same for every address and never creates an account.</strong>
-          <code>SendSignInLinkHandlerBase</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/SignInLinks/SendSignInLinkHandlerBase.cs:63</code>)
-          answers the same for every address. A disabled feature answers success (<code>:84-88</code>); otherwise
-          the inline call only writes one internal-command queue row and answers success, failing only
-          when the row cannot be queued, which does not depend on the address (<code>:90-106</code>). The scheduled
-          execution resolves, issues and sends (<code>:109-150</code>): a malformed address, an address with no
-          account and a throttled request each end in success, and a send failure propagates to the
-          processor, which logs and retries the row (<code>:141-146</code>). By default an address with no account
-          gets no email (<code>:122-127</code>): that branch calls the overridable <code>OnNoAccountAsync</code> hook (<code>:166</code>,
-          called at <code>:195</code>), a no-op unless the app overrides it to re-issue a pending invitation
-          (<code>:152-162</code>), and anything the hook throws other than a cancellation is logged and swallowed
-          (<code>:191-200</code>, the filter at <code>:197</code>). The endpoint
-          on <code>SignInLinkControllerBase</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/SignInLinks/SignInLinkControllerBase.cs:39</code>),
-          <code>POST sign-in-link</code> (<code>:86</code>), therefore answers 202 to a well-formed request whether or not the
-          address holds an account; besides the per-IP rate limit (429) and the <code>[Idempotent]</code> filter&#39;s
-          409/422 (<code>:87</code>), only a malformed payload (400) or a failure to queue the row, which goes to
-          <code>HandleFailure</code> (<code>:101-102</code>), answers otherwise (<code>:77-104</code>). That keeps the anti-enumeration posture
-          <code>ForgotPasswordHandlerBase</code> already has. The endpoint and its <code>POST sign-in-link/redeem</code> peer
-          (<code>:114</code>) are anonymous and sit under the <code>auth-ip</code> limiter (<code>:89</code>, <code>:117</code>).</li>
-          <li><strong>Redeem spends the token first, and provisions only through a hook.</strong>
-          <code>RedeemSignInLinkHandlerBase</code>
-          (<code>.../Users/UseCases/SignInLinks/RedeemSignInLinkHandlerBase.cs:62</code>) consumes the token
-          (<code>ValidateAndConsumeAsync</code>, <code>:101</code>) before it looks up the account (<code>:188</code>), so a caller with no
-          token learns nothing from how the request fails. When the address has no account, the handler
-          creates one only if the grant carries a <code>SignInLinkProfile</code>, and only through the overridable
-          <code>ProvisionUser</code> hook (<code>:144</code>, called at <code>:237</code>). The default hook refuses (<code>:145</code>), and a plain
-          sign-in link never carries a profile. Redeeming confirms an unconfirmed address (<code>:357</code>).
-          <code>OnUserProvisionedAsync</code> (<code>:154</code>) and <code>OnEmailOwnershipProvedAsync</code> (<code>:172</code>) are the app&#39;s
-          post-save hooks.</li>
+          <li><strong>Send answers the same for every address and never creates an account.</strong> <code>SendSignInLinkHandlerBase</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/SignInLinks/SendSignInLinkHandlerBase.cs</code>)
+          answers the same for every address. A disabled feature answers success; otherwise the inline call only
+          writes one internal-command queue row and answers success, failing only when the row cannot be queued,
+          which does not depend on the address. The scheduled execution resolves, issues and sends: a malformed
+          address, an address with no account and a throttled request each end in success, and a send failure
+          propagates to the processor, which logs and retries the row. By default an address with no account gets
+          no email: that branch calls the overridable <code>OnNoAccountAsync</code> hook, a no-op unless the app overrides it
+          to re-issue a pending invitation, and anything the hook throws other than a cancellation is logged and
+          swallowed. The endpoint on <code>SignInLinkControllerBase</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/SignInLinks/SignInLinkControllerBase.cs</code>),
+          <code>POST sign-in-link</code>, therefore answers 202 to a well-formed request whether or not the address holds an
+          account; besides the per-IP rate limit (429) and the <code>[Idempotent]</code> filter&#39;s 409/422, only a malformed
+          payload (400) or a failure to queue the row, which goes to <code>HandleFailure</code>, answers otherwise. That
+          keeps the anti-enumeration posture <code>ForgotPasswordHandlerBase</code> already has. The endpoint and its <code>POST sign-in-link/redeem</code> peer are anonymous and sit under the <code>auth-ip</code> limiter.</li>
+          <li><strong>Redeem spends the token first, and provisions only through a hook.</strong> <code>RedeemSignInLinkHandlerBase</code>
+          (<code>.../Users/UseCases/SignInLinks/RedeemSignInLinkHandlerBase.cs</code>) consumes the token
+          (<code>ValidateAndConsumeAsync</code>) before it looks up the account, so a caller with no token learns nothing
+          from how the request fails. When the address has no account, the handler creates one only if the grant
+          carries a <code>SignInLinkProfile</code>, and only through the overridable <code>ProvisionUser</code> hook. The default hook
+          refuses, and a plain sign-in link never carries a profile. Redeeming confirms an unconfirmed address.
+          <code>OnUserProvisionedAsync</code> and <code>OnEmailOwnershipProvedAsync</code> are the app&#39;s post-save hooks.</li>
           <li><strong>A link never bypasses a second factor.</strong> <code>IAuthenticationService.SignInVerifiedEmailOwnerAsync</code>
-          (<code>.../Auth/IAuthenticationService.cs:205</code>) is a default member that rejects (<code>:209-210</code>), so existing
+          (<code>.../Auth/IAuthenticationService.cs</code>) is a default member that rejects, so existing
           implementations keep compiling. <code>AuthenticationServiceBase</code> implements it
-          (<code>.../Auth/AuthenticationServiceBase.AlternateSignIn.cs:48</code>): it refuses a service account
-          (<code>:56</code>), runs the app&#39;s sign-in gate (<code>:62</code>) and refuses any account whose challenge answers
-          anything but <code>NotEnrolled</code> (<code>:68-72</code>), because owning the
+          (<code>.../Auth/AuthenticationServiceBase.AlternateSignIn.cs</code>): it refuses a service account, runs the app&#39;s sign-in gate and refuses any account whose challenge answers
+          anything but <code>NotEnrolled</code>, because owning the
           mailbox does not prove the second factor.</li>
           </ul>
-          <p>The same release (1.273.0, <code>MMCA.Common/CHANGELOG.md:1623</code>) also changed the shared credential pages. A
+          <p>The same release (1.273.0, <code>MMCA.Common/CHANGELOG.md</code>) also changed the shared credential pages. A
           registration refused with <code>EmailAlreadyExists</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/Register.razor:266-268</code>) now goes
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/Register.razor</code>) now goes
           straight to <code>/login</code>, with the address prefilled. <code>AuthEmailPrefill</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Navigation/AuthEmailPrefill.cs:11</code>)
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Navigation/AuthEmailPrefill.cs</code>)
           carries the address in navigation history state, never the URL, and the sign-in page passes it on
-          to Forgot password the same way (<code>.../Pages/Auth/Login.razor.cs:211</code>). The 409 already says the
+          to Forgot password the same way (<code>.../Pages/Auth/Login.razor.cs</code>). The 409 already says the
           account exists, so the hand-off reveals nothing new.</p>
           </li>
           </ol>
@@ -759,7 +720,7 @@
           <code>User</code>, plus the columns behind <code>ITwoFactorUserState</code>. Serving enrollment as well takes thin
           subclasses of the shared bases: MMCA.Store, the one adopter, has a <code>TwoFactorControllerBase</code>
           subclass
-          (<code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.API/Controllers/TwoFactorController.cs:35</code>)
+          (<code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.API/Controllers/TwoFactorController.cs</code>)
           and four handler subclasses (begin, confirm, disable, regenerate recovery codes). The store class
           is deliberate duplication, and it is the same trade
           the framework already made for <code>FindUntrackedByEmailAsync</code>: a framework-owned user table would cost
@@ -775,15 +736,13 @@
           <li><code>EFPermissionGrantStore</code> hard-deletes a revoked grant, so it joins the framework&#39;s short
           soft-delete allowlist (<a href="005-soft-delete-vs-erasure.html">ADR-005</a>). The shared fitness rule carries
           that allowlist itself
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Domain/SoftDeleteEnforcementTestsBase.cs:50</code>,
-          merged with the repo&#39;s own list at <code>:93</code>), so a consumer running it lists nothing for this type;
-          <code>AllowedHardDeleteTypes</code> is for the consumer&#39;s own erasure types (<code>:73-80</code>).</li>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Domain/SoftDeleteEnforcementTestsBase.cs</code>, merged with the repo&#39;s own list), so a consumer running it lists nothing for this type;
+          <code>AllowedHardDeleteTypes</code> is for the consumer&#39;s own erasure types.</li>
           <li>Adopting the <code>PermissionGrants</code> table is a migration in the consumer&#39;s Identity database, as
           <code>RefreshSessions</code> was. <code>AddStoredPermissionGrants(configuration)</code> is what maps it, and only in the
           context whose physical source <code>Authentication:PermissionGrants:DataSourceName</code> names
-          (through <code>PermissionGrantModelContributor.AppliesTo</code>,
-          <code>.../Persistence/Auth/PermissionGrantModelBuilderExtensions.cs:90-91</code>, resolved at
-          <code>.../Persistence/DbContexts/ApplicationDbContext.Model.cs:64-68</code>), so a host that never opts in gets no
+          (through <code>PermissionGrantModelContributor.AppliesTo</code>, <code>.../Persistence/Auth/PermissionGrantModelBuilderExtensions.cs</code>, resolved at
+          <code>.../Persistence/DbContexts/ApplicationDbContext.Model.cs</code>), so a host that never opts in gets no
           table in any of its databases and an opted-in host gets it in exactly one.</li>
           <li>A permission granted by a stored row reaches another service only through a token claim, so it lands
           on the holder&#39;s next sign-in rather than within <code>CacheSeconds</code>. That is the same latency a role
@@ -791,18 +750,14 @@
           replicating it.</li>
           </ul>
           <h2 id="revision-2026-10-01">Revision (2026-10-01)</h2>
-          <p>Item 10 said no confirmation page ships in <code>MMCA.Common.UI</code>. One now does: <code>ConfirmEmail.razor</code>
-          carries <code>@page &quot;/confirm-email&quot;</code> and <code>[AllowAnonymous]</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/ConfirmEmail.razor:1-3</code>), added by
-          MMCA.Common #443 (1.211.0), so the package carries 14 <code>@page</code> directives across 13 components, and
-          item 10 and Status now say so. No two-factor enrollment page ships, and the opt-in posture of the
-          four completions is unchanged. Item 2 named <code>IRefreshSessionStore</code> on <code>ChangePasswordHandlerBase</code>
-          as the optional-argument precedent; that parameter is now required
-          (<code>.../Users/UseCases/ChangePassword/ChangePasswordHandlerBase.cs:46</code>), so item 2 now cites the
-          optional <code>TimeProvider</code> at <code>:48</code>. Citations refreshed: the three <code>Add*</code> calls and the grant-model gate
-          registration now live in <code>DependencyInjection.Auth.cs</code> (<code>:39</code>, <code>:67</code>, <code>:108</code>, <code>:116</code>), the gate logic
-          is <code>ApplicationDbContext.cs:916-921</code>, the 1.188.0 section is <code>UPGRADING.md:532</code>, and the remaining
-          anchors in the Context and items 1 to 12 point at their current lines.</p>
+          <p>Item 10 said no confirmation page ships in <code>MMCA.Common.UI</code>. One now does: <code>ConfirmEmail.razor</code> carries <code>@page &quot;/confirm-email&quot;</code> and <code>[AllowAnonymous]</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/ConfirmEmail.razor</code>), added by MMCA.Common #443
+          (1.211.0), so the package carries 14 <code>@page</code> directives across 13 components, and item 10 and Status now say
+          so. No two-factor enrollment page ships, and the opt-in posture of the four completions is unchanged. Item 2
+          named <code>IRefreshSessionStore</code> on <code>ChangePasswordHandlerBase</code> as the optional-argument precedent; that parameter
+          is now required (<code>.../Users/UseCases/ChangePassword/ChangePasswordHandlerBase.cs</code>), so item 2 now cites the
+          optional <code>TimeProvider</code>. The three <code>Add*</code> calls and the grant-model gate registration now live in
+          <code>DependencyInjection.Auth.cs</code>.</p>
           <h2 id="revision-2026-10-06">Revision (2026-10-06)</h2>
           <ul>
           <li>Item 13 is new: versioned Terms of Service acceptance (MMCA.Common 1.223.0) is recorded as a fifth
@@ -812,108 +767,49 @@
           <li>Status said <code>MMCA.Common.UI</code> ships 13 <code>@page</code> directives in the credential and notification pages,
           although the 2026-10-01 Revision above says Status had been updated. It now says 14 across 13
           components, the shell pages included, which is what item 10 already said.</li>
-          <li>The 2026-10-01 Revision&#39;s anchors have moved since: the three <code>Add*</code> calls are now
-          <code>DependencyInjection.Auth.cs:40</code>, <code>:68</code> and <code>:136</code> and the gate registration <code>:144</code>; the gate logic
-          is <code>ApplicationDbContext.cs:913-918</code>, applied at <code>:936-944</code>; and the 1.188.0 section is
-          <code>UPGRADING.md:803</code>.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           <li>Line anchors in the Context, items 2, 3, 5, 8, 9, 10, 11 and 12, and the Trade-offs were
           re-verified against current source and refreshed.</li>
           </ul>
           <h2 id="revision-2026-10-07">Revision (2026-10-07)</h2>
-          <p>Re-verified against current source. The decision, the five opt-in completions and their behaviour
-          are unchanged: <code>AddStoredPermissionGrants</code> still registers the <code>PermissionGrantModelGate</code> marker,
-          and <code>ApplicationDbContext</code> still maps the grant table only when that marker resolves AND the context
-          targets the source named by <code>Authentication:PermissionGrants:DataSourceName</code>. Only line anchors
-          moved.</p>
+          <p>Re-verified against current source. The decision, the five opt-in completions and their behaviour are
+          unchanged: <code>AddStoredPermissionGrants</code> still registers the <code>PermissionGrantModelGate</code> marker, and
+          <code>ApplicationDbContext</code> still maps the grant table only when that marker resolves AND the context targets the
+          source named by <code>Authentication:PermissionGrants:DataSourceName</code>.</p>
           <ol>
-          <li>Anchors re-verified against current source: <code>AddStoredPermissionGrants</code> is
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:139</code> and the gate
-          registration <code>:147</code> (<code>AddTwoFactorAuthentication</code> <code>:40</code>, <code>AddEmailConfirmation</code> <code>:68</code>,
-          <code>AddLegalAcceptance</code> <code>:104</code> and the no-<code>ILegalAcceptanceService</code> note <code>:93-95</code> are unchanged);
-          the gate logic is
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:914-919</code>,
-          applied at <code>:937-945</code>; <code>IPermissionGrantCacheInvalidator</code> is
-          <code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Permissions/IPermissionGrantCache.cs:53</code>;
-          and in item 13 the server-stamped version is <code>MMCA.Common/CHANGELOG.md:230</code> and the 1.223.0
-          release is <code>MMCA.Common/CHANGELOG.md:224</code>. Items 5, 6, 8 and 13 and the Trade-offs now cite these.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-21">Revision (2026-10-21)</h2>
-          <p>Re-verified against current source. The decision, the five opt-in completions and their behaviour
-          are unchanged: <code>ChangePasswordHandlerBase</code> still takes <code>TimeProvider? timeProvider = null</code> as its
-          optional trailing parameter, <code>ApplicationDbContext</code> still maps the grant table only when the
-          <code>PermissionGrantModelGate</code> marker resolves AND the context targets the source named by
-          <code>Authentication:PermissionGrants:DataSourceName</code>, and MMCA.ADC still adopts Terms of Service
-          acceptance while MMCA.Store and MMCA.Helpdesk still do not. Only line anchors moved.</p>
+          <p>Re-verified against current source. The decision, the five opt-in completions and their behaviour are
+          unchanged: <code>ChangePasswordHandlerBase</code> still takes <code>TimeProvider? timeProvider = null</code> as its optional
+          trailing parameter, <code>ApplicationDbContext</code> still maps the grant table only when the <code>PermissionGrantModelGate</code>
+          marker resolves AND the context targets the source named by <code>Authentication:PermissionGrants:DataSourceName</code>,
+          and MMCA.ADC still adopts Terms of Service acceptance while MMCA.Store and MMCA.Helpdesk still do not.</p>
           <ol>
-          <li>Anchors re-verified against current source: the 1.188.0 section is <code>MMCA.Common/UPGRADING.md:1219</code>
-          and its item 1 <code>:1225</code>; the optional <code>TimeProvider</code> is
-          <code>.../Users/UseCases/ChangePassword/ChangePasswordHandlerBase.cs:62</code>; the gate logic is
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:920-925</code>,
-          applied at <code>:943-951</code>; <code>UsersAdminControllerBase</code> is
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/UsersAdminControllerBase.cs:43</code>
-          with its capability gate at <code>:42</code>, and <code>IUserAdministrationService</code> is
-          <code>.../Auth/Administration/IUserAdministrationService.cs:25</code>; <code>Otp.NET</code> is referenced at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/MMCA.Common.Infrastructure.csproj:82</code>;
-          <code>UserAdminList&lt;TUser&gt;</code> is <code>.../Pages/Administration/UserAdminList.razor.cs:44</code>, <code>IUserAdminDTO</code> is
-          <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Administration/IUserAdminDTO.cs:25</code>, and in
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs</code> the non-generic rationale
-          is <code>:300-301</code>, <code>AddRoleAdministrationUI</code> <code>:307</code> and <code>AddUserAdministrationUI&lt;TUserDto&gt;</code> <code>:281</code>; in
-          item 13 the server-stamped version is <code>MMCA.Common/CHANGELOG.md:549</code> and the 1.223.0 release
-          <code>:543</code>, and MMCA.ADC registers <code>AddLegalAcceptance</code> at
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:242</code> and <code>TermsAcceptanceGate</code> at
-          <code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.UI/IdentityUIModule.cs:33</code>. The Context,
-          items 2, 5, 7, 9, 10 and 13 and the Trade-offs now cite these.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-26">Revision (2026-10-26)</h2>
-          <p>Re-verified against current source. The decision, the five opt-in completions and their behaviour
-          are unchanged: the two optional sign-in collaborators still default to null and an absent
-          authenticator still answers <code>NotEnrolled</code> without a query, <code>Otp.NET</code> is still referenced by
-          <code>MMCA.Common.Infrastructure</code> alone, <code>SetStoredPermissionsAsync</code> still refuses <code>ManageRoles</code> and any
-          permission outside the catalog, and MMCA.ADC still adopts Terms of Service acceptance. Only line
-          anchors moved.</p>
+          <p>Re-verified against current source. The decision, the five opt-in completions and their behaviour are
+          unchanged: the two optional sign-in collaborators still default to null and an absent authenticator still
+          answers <code>NotEnrolled</code> without a query, <code>Otp.NET</code> is still referenced by <code>MMCA.Common.Infrastructure</code> alone,
+          <code>SetStoredPermissionsAsync</code> still refuses <code>ManageRoles</code> and any permission outside the catalog, and MMCA.ADC
+          still adopts Terms of Service acceptance.</p>
           <ol>
-          <li>Anchors re-verified against current source: <code>AuthenticationServiceBase</code> is
-          <code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:67</code>, its
-          optional arguments <code>:73-74</code>, <code>ChallengeSecondFactorAsync</code> <code>:550</code> and its null-authenticator branch
-          <code>:554-555</code>; the <code>sid</code> and <code>mfa</code> stamping runs through <code>CreateAccessTokenForSession</code> (<code>:515-516</code>)
-          into <code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/AuthSessionIssuer.cs:587</code>,
-          <code>:592</code>; <code>EmailConfirmationTokenService</code> is
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/EmailConfirmationTokenService.cs:41</code>;
-          <code>Otp.NET</code> is referenced at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/MMCA.Common.Infrastructure.csproj:74</code>; the two
-          refusals are
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/Administration/StoredPermissionRoleAdministrationService.cs:147-154</code>
-          and <code>:156-168</code>; the 1.188.0 section is <code>MMCA.Common/UPGRADING.md:1447</code> and its item 1 <code>:1453</code>; in
-          item 13 the server-stamped version is <code>MMCA.Common/CHANGELOG.md:764</code> and the 1.223.0 release
-          <code>:758</code>, and MMCA.ADC registers <code>AddLegalAcceptance</code> at
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:248</code> and declares
-          <code>ILegalAcceptingUser</code> at
-          <code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs:36</code>. The Context and items
-          2, 3, 4, 9, 11 and 13 now cite these.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-28">Revision (2026-10-28)</h2>
-          <p>Re-verified against current source. The decision, the five opt-in completions and their behaviour
-          are unchanged: <code>Otp.NET</code> is still referenced by <code>MMCA.Common.Infrastructure</code> alone, the navigation
-          filter still admits an entry whose <code>RequiredPermission</code> is null or carried as a claim,
-          <code>LegalAcceptancePolicy.EnsureAcceptsCurrentVersion</code> (<code>:33</code>) still refuses a non-current version with
-          <code>Legal.VersionNotCurrent</code> (<code>:36</code>), and MMCA.ADC still adopts Terms of Service acceptance. Only line
-          anchors moved.</p>
+          <p>Re-verified against current source. The decision, the five opt-in completions and their behaviour are
+          unchanged: <code>Otp.NET</code> is still referenced by <code>MMCA.Common.Infrastructure</code> alone, the navigation filter still
+          admits an entry whose <code>RequiredPermission</code> is null or carried as a claim,
+          <code>LegalAcceptancePolicy.EnsureAcceptsCurrentVersion</code> still refuses a non-current version with
+          <code>Legal.VersionNotCurrent</code>, and MMCA.ADC still adopts Terms of Service acceptance.</p>
           <ol>
           <li>The Status line records a 2026-09-19 revision that has no <code>## Revision (2026-09-19)</code> section
           below. The file history shows none was ever written, not that one was dropped: the 2026-09-19
           change (Website #197) edited item 10 in place and recorded the change only in the Status
           parenthetical. The Status sentence is accurate as a record of that change; its &quot;13 of them&quot; figure
           was later corrected to 14 across 13 components (see the 2026-10-01 and 2026-10-06 Revisions).</li>
-          <li>Anchors re-verified against current source: <code>ClaimsPrincipalExtensions.HasMultiFactor</code> is
-          <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:128</code> and
-          <code>HasPermissionClaim</code> <code>:95</code>; <code>Otp.NET</code> is referenced at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/MMCA.Common.Infrastructure.csproj:78</code>; the
-          <code>RequiredPermission</code> filter is
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Layout/NavMenu.razor:265</code>; in item 13 the
-          server-stamped version is <code>MMCA.Common/CHANGELOG.md:807</code> and the 1.223.0 release <code>:801</code>, and
-          MMCA.ADC registers <code>AddLegalAcceptance</code> at
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:249</code>. Items 3, 9, 12 and 13 now
-          cite these.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-11-02">Revision (2026-11-02)</h2>
           <ul>
@@ -932,15 +828,15 @@
           <ul>
           <li><code>PermissionGrantSettings.CacheSeconds</code> defaults to 30 seconds (MMCA.Common 1.277.0), within its
           <code>[Range(5, 3600)]</code> bound
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Permissions/PermissionGrantSettings.cs:33-34</code>).
-          Item 6 now cites the property at <code>:34</code> and the Trade-offs bullet on per-process caching states the
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Permissions/PermissionGrantSettings.cs</code>).
+          Item 6 now cites the property and the Trade-offs bullet on per-process caching states the
           new default and why it is cheap enough: the stored grants are read only by the token-minting
           Identity service, the permission claims it writes are trusted for the access token&#39;s lifetime
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/JwtSettings.cs:66</code>, 15 minutes), so the
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/JwtSettings.cs</code>, 15 minutes), so the
           cross-replica lag is added on top of that lifetime, and the interval costs one small query per
-          Identity replica with no broker on the authorization path (<code>PermissionGrantSettings.cs:19-25</code>).</li>
+          Identity replica with no broker on the authorization path (<code>PermissionGrantSettings.cs</code>).</li>
           <li>Each cached entry lives three intervals, so the snapshot survives up to two failed reloads before
-          stored grants fail closed (<code>PermissionGrantSettings.cs:28-30</code>).</li>
+          stored grants fail closed (<code>PermissionGrantSettings.cs</code>).</li>
           <li>The other anchors in items 1 to 14 were not re-verified in this revision.</li>
           </ul>
           <h2 id="revision-2026-11-08">Revision (2026-11-08)</h2>
@@ -954,256 +850,182 @@
           <li>The anchors in items 1 to 14 were not re-verified in this revision.</li>
           </ul>
           <h2 id="revision-2026-11-23">Revision (2026-11-23)</h2>
-          <p>Re-verified against current source. The opt-in posture is unchanged: every completion is still its
-          own <code>Add*</code> call, the sign-in collaborators are still optional, stored grants still only widen a
-          role, and MMCA.ADC still adopts Terms of Service acceptance while MMCA.Store and MMCA.Helpdesk do
-          not. Two decision-level behaviours moved (items 1 and 2 below), item 3 records smaller behaviour
-          additions, and the anchors moved with the releases since v1.281.0.</p>
+          <p>Re-verified against current source. The opt-in posture is unchanged: every completion is still its own <code>Add*</code>
+          call, the sign-in collaborators are still optional, stored grants still only widen a role, and MMCA.ADC still
+          adopts Terms of Service acceptance while MMCA.Store and MMCA.Helpdesk do not. Two decision-level behaviours
+          moved (items 1 and 2 below), and item 3 records smaller behaviour additions.</p>
           <ol>
           <li>Item 10 said no two-factor enrollment page ships in <code>MMCA.Common.UI</code> and that only the email
           confirmation page belongs to this decision. The package now ships a two-factor account page at
           <code>/profile/two-factor</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/TwoFactor/TwoFactorAccount.razor:1</code>),
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/TwoFactor/TwoFactorAccount.razor</code>),
           routable only after <code>AddTwoFactorUI()</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/TwoFactor/DependencyInjection.cs:24</code>) and called
-          by MMCA.Store alone (<code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:71</code>), and the
-          sign-in link page of item 14 (<code>.../Pages/Auth/SignInLinks/SignInLink.razor:1</code>) also belongs to
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/TwoFactor/DependencyInjection.cs</code>) and called
+          by MMCA.Store alone (<code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs</code>), and the
+          sign-in link page of item 14 (<code>.../Pages/Auth/SignInLinks/SignInLink.razor</code>) also belongs to
           this decision. Item 10, the Context and the Decision summary now say so, and the package count is
           16 <code>@page</code> directives across 15 components. The 2026-09-19 Status parenthetical keeps its
           historical figure.</li>
           <li>Items 2 and 8 said two-factor reaches sign-in only once the app passes the authenticator to its
           base constructor. While that argument is null the base now takes the authenticator from
           <code>AuthenticationValidators.TwoFactor</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:859</code>), which
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs</code>), which
           the container fills once <code>AddTwoFactorAuthentication</code> registers an <code>ITwoFactorAuthenticator</code>,
           provided the consumer registers <code>AuthenticationValidators</code> by type, as MMCA.Store does
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationValidators.cs:34-35</code>, <code>:73</code>;
-          <code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/DependencyInjection.cs:47</code>),
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationValidators.cs</code>; <code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/DependencyInjection.cs</code>),
           so the call plus the app&#39;s <code>ITwoFactorStore</code> arms the challenge. A host with neither still answers
-          <code>NotEnrolled</code> without a query (<code>AuthenticationServiceBase.cs:860</code>).</li>
-          <li>Item 3 now records that <code>MintForSession</code> also stamps <code>auth_time</code> (<code>AuthSessionIssuer.cs:787</code>,
-          ADR-139). Item 14 now records that <code>SignInVerifiedEmailOwnerAsync</code> refuses a service account
-          (<code>AuthenticationServiceBase.cs:566</code>) and that the send handler&#39;s no-account branch runs the
+          <code>NotEnrolled</code> without a query (<code>AuthenticationServiceBase.cs</code>).</li>
+          <li>Item 3 now records that <code>MintForSession</code> also stamps <code>auth_time</code> (<code>AuthSessionIssuer.cs</code>, ADR-139). Item 14 now records that <code>SignInVerifiedEmailOwnerAsync</code> refuses a service account
+          (<code>AuthenticationServiceBase.cs</code>) and that the send handler&#39;s no-account branch runs the
           overridable <code>OnNoAccountAsync</code> hook
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/SignInLinks/SendSignInLinkHandlerBase.cs:139</code>).</li>
-          <li>Anchors re-verified against current source: <code>AuthenticationServiceBase.cs:74</code>, <code>:80-81</code>, <code>:558</code>,
-          <code>:578-582</code>, <code>:818-819</code>, <code>:855</code>; <code>AuthSessionIssuer.cs:164</code>, <code>:173</code>, <code>:776</code>, <code>:781</code>;
-          <code>AuthClaimTypes.cs:63</code>, <code>:66</code>, <code>:69</code>; <code>ChangePasswordHandlerBase.cs:61</code>; in
-          <code>DependencyInjection.Auth.cs</code> <code>AddTwoFactorAuthentication</code> <code>:46</code>, <code>AddEmailConfirmation</code> <code>:79</code>,
-          <code>AddSignInLinks</code> <code>:106</code>, <code>AddLegalAcceptance</code> <code>:139</code>, <code>AddStoredPermissionGrants</code> <code>:174</code> and the
-          gate registration <code>:182</code>; <code>ApplicationDbContext.cs:1069-1074</code>, applied at <code>:1164-1172</code>;
-          <code>PermissionGrant.cs:17</code> for the no-soft-delete statement; <code>MMCA.Common.Infrastructure.csproj:75</code>;
-          <code>UsersAdminControllerBase.cs:67-68</code>; <code>AuthorizationExtensions.cs:208-209</code>;
-          <code>MMCA.Common.Application/DependencyInjection.cs:141</code>, <code>:147</code>; <code>TokenService.cs:74</code>, <code>:159-171</code>;
-          <code>NavMenu.razor.cs:127</code>; <code>MMCA.Common.UI/DependencyInjection.cs:319</code>, <code>:338-339</code>, <code>:345</code>;
-          <code>RoleAdminService.cs:24-27</code>; <code>UPGRADING.md:2225</code>, <code>:2231</code>; <code>CHANGELOG.md:1738</code>, <code>:1744</code>, <code>:834</code>,
-          <code>:854</code>; MMCA.ADC <code>Program.cs:215</code>, <code>User.cs:39</code>, <code>LegalAcceptanceController.cs:24</code>,
-          <code>IdentityUIModule.cs:49</code>; <code>SendSignInLinkHandlerBase.cs:44</code>, <code>:67-113</code>, <code>:78-82</code>;
-          <code>RedeemSignInLinkHandlerBase.cs:58</code>, <code>:96-97</code>, <code>:104</code>, <code>:147-148</code>, <code>:157</code>, <code>:169</code>, <code>:183-189</code>,
-          <code>:293</code>; <code>IAuthenticationService.cs:174</code>, <code>:179-180</code>; <code>SignInSettings.cs:23</code>, <code>:37</code>;
-          <code>Register.razor:266-268</code>; <code>Login.razor.cs:211</code>. The Context, items 2, 3, 5 and 7 to 14 and the
-          Trade-offs now cite these.</li>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/SignInLinks/SendSignInLinkHandlerBase.cs</code>).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="amendment-2026-11-24-no-third-party-totp-package">Amendment (2026-11-24): no third-party TOTP package</h2>
           <p><strong>Decision.</strong> Decision 9 is superseded: the two-factor path adds no package. <code>Otp.NET</code> is replaced by
           two internal types in <code>MMCA.Common.Infrastructure</code>, an RFC 6238 TOTP
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TwoFactor/Totp.cs:24</code>) and an RFC 4648
-          Base32 codec (<code>.../Auth/TwoFactor/Base32.cs:13</code>), which <code>TotpTwoFactorService</code> calls to mint secrets
-          and recovery codes and to verify a code (<code>.../Auth/TwoFactor/TotpTwoFactorService.cs:39</code>, <code>:70</code>, <code>:87</code>,
-          <code>:107</code>). Codes and the accepted window are identical; one behavior changes: a stored secret that
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TwoFactor/Totp.cs</code>) and an RFC 4648
+          Base32 codec (<code>.../Auth/TwoFactor/Base32.cs</code>), which <code>TotpTwoFactorService</code> calls to mint secrets
+          and recovery codes and to verify a code (<code>.../Auth/TwoFactor/TotpTwoFactorService.cs</code>). Codes and the accepted window are identical; one behavior changes: a stored secret that
           decodes to no key now verifies false instead of throwing (<code>MMCA.Common/CHANGELOG.md</code>, 1.318.0).
           Application, Domain and Shared remain dependency-free, as Decision 9 intended. The revisions above keep
           their <code>Otp.NET</code> citations as recorded.</p>
           <h2 id="revision-2026-11-30">Revision (2026-11-30)</h2>
-          <p>MMCA.Common v1.324.0 (<code>MMCA.Common/CHANGELOG.md:23</code>). The step-up assertion of item 3 stays a claim;
+          <p>MMCA.Common v1.324.0 (<code>MMCA.Common/CHANGELOG.md</code>). The step-up assertion of item 3 stays a claim;
           only its decorator-level consumer is removed.</p>
           <ol>
           <li><strong><code>IRequiresMfa</code> is removed</strong>, with the step-up branch it drove in the shared <code>AuthorizationGate</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/AuthorizationGate.cs:18</code>, which
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/AuthorizationGate.cs</code>, which
           now evaluates permissions only). The marker shipped in v1.323.0 and earlier
           (<code>.../UseCases/Markers/IRequiresMfa.cs</code>) and no command or query in MMCA.ADC, MMCA.Store or
           MMCA.Helpdesk ever implemented it, so the removal changes no consumer&#39;s behavior. A host that needs a
           step-up checks the principal where the request enters: in the API or the UI, as the upgrade notes say
           (<code>MMCA.Common/UPGRADING.md</code>, [1.324.0] section).</li>
           <li><strong>What stays.</strong> A verified second factor still stamps the <code>mfa</code> claim
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/AuthClaimTypes.cs:63</code>, appended at
-          <code>.../Application/Auth/Sessions/AuthSessionIssuer.cs:781</code>), and <code>ClaimsPrincipalExtensions.HasMultiFactor</code>
-          still tests its presence (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:128-129</code>).
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/AuthClaimTypes.cs</code>, appended at
+          <code>.../Application/Auth/Sessions/AuthSessionIssuer.cs</code>), and <code>ClaimsPrincipalExtensions.HasMultiFactor</code>
+          still tests its presence (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs</code>).
           Its readers are the API&#39;s multi-factor role requirement
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/MultiFactor/MultiFactorRoleAuthorizationHandler.cs:75</code>,
-          <code>MultiFactorRoleWithholding.cs:96</code>) and the UI&#39;s two-factor account page
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/TwoFactor/TwoFactorAccount.razor.cs:131</code>).</li>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/MultiFactor/MultiFactorRoleAuthorizationHandler.cs</code>, <code>MultiFactorRoleWithholding.cs</code>) and the UI&#39;s two-factor account page
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/TwoFactor/TwoFactorAccount.razor.cs</code>).</li>
           <li>Marked in place: the <code>IRequiresMfa</code> sentences of item 3. The dated Revisions keep their wording.</li>
           </ol>
           <h2 id="revision-2026-12-03">Revision (2026-12-03)</h2>
-          <p>MMCA.Common v1.331.0. Stored grants, the catalog and the two existing refusals are unchanged; their
-          anchors in item 11 are refreshed. One rule is added to item 11: a role edit cannot ADD a permission
-          the caller does not hold. <code>IRoleAdministrationService.SetStoredPermissionsAsync</code> takes a
-          <code>callerHoldsPermission</code> predicate as its third parameter
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/IRoleAdministrationService.cs:84-89</code>),
-          the default service checks the added permissions against it under the role&#39;s edit lock and refuses
-          with 403 <code>UserAdministration.PrivilegeCeiling</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/Administration/StoredPermissionRoleAdministrationService.cs:279-289</code>),
+          <p>MMCA.Common v1.331.0. Stored grants, the catalog and the two existing refusals are unchanged. One rule is
+          added to item 11: a role edit cannot ADD a permission the caller does not hold.
+          <code>IRoleAdministrationService.SetStoredPermissionsAsync</code> takes a <code>callerHoldsPermission</code> predicate as its third
+          parameter
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/IRoleAdministrationService.cs</code>), the
+          default service checks the added permissions against it under the role&#39;s edit lock and refuses with 403
+          <code>UserAdministration.PrivilegeCeiling</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/Administration/StoredPermissionRoleAdministrationService.cs</code>),
           and <code>RolesAdminControllerBase</code> passes the caller&#39;s predicate
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/RolesAdminControllerBase.cs:180-189</code>).
-          The ceiling binds wherever a <code>ManageRoles</code> holder does not already hold every catalog permission, and
-          it makes the two administration surfaces answer the same question the same way. A caller that passed
-          <code>changedBy</code> positionally passes <code>null</code> for the new parameter or names its arguments.</p>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/RolesAdminControllerBase.cs</code>).
+          The ceiling binds wherever a <code>ManageRoles</code> holder does not already hold every catalog permission, and it makes
+          the two administration surfaces answer the same question the same way. A caller that passed <code>changedBy</code>
+          positionally passes <code>null</code> for the new parameter or names its arguments.</p>
           <h2 id="revision-2026-12-04">Revision (2026-12-04)</h2>
-          <p>MMCA.Common v1.332.0 (<code>MMCA.Common/CHANGELOG.md:13</code>, <code>:33</code>). Two rules are added to item 10 (email
+          <p>MMCA.Common v1.332.0 (<code>MMCA.Common/CHANGELOG.md</code>). Two rules are added to item 10 (email
           confirmation) and to the external sign-in path the shared workflow serves.</p>
           <ol>
           <li><strong>The confirmation link proves the mailbox, not the account.</strong> When the unconfirmed account holds a
           password credential, the token alone confirms nothing
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/EmailConfirmation/ConfirmEmailHandlerBase.cs:27-42</code>).
-          <code>ProveAccountAsync</code> (<code>:195-229</code>) completes the confirmation only when the caller is signed in as that
-          account (<code>:205-208</code>), supplies its current password, verified under the same lockout accounting as a
-          password sign-in (<code>:210-212</code>, <code>:239-248</code>), or supplies a new password that claims the account
-          (<code>:215-219</code>): <code>IAccountClaimService.ClaimWithNewPasswordAsync</code> (<code>:262-268</code>) revokes every refresh
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/EmailConfirmation/ConfirmEmailHandlerBase.cs</code>).
+          <code>ProveAccountAsync</code> completes the confirmation only when the caller is signed in as that
+          account, supplies its current password, verified under the same lockout accounting as a
+          password sign-in, or supplies a new password that claims the account: <code>IAccountClaimService.ClaimWithNewPasswordAsync</code> revokes every refresh
           session, removes any enrolled second factor and replaces the password. Otherwise the answer is
-          <code>EmailConfirmation.PasswordRequired</code> (<code>:228</code>) and nothing changes: the token is checked without being
+          <code>EmailConfirmation.PasswordRequired</code> and nothing changes: the token is checked without being
           spent, so the page can ask for a password and post again. An account with no password credential is
-          confirmed by the token alone (<code>:200-203</code>). <code>ConfirmEmailHandlerBase</code> now takes <code>ICurrentUserService</code>
-          and <code>IAccountClaimService</code> after the logger (<code>:68</code>), and the shipped confirmation page asks for one of
-          the two passwords on that error (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/ConfirmEmail.razor.cs:266</code>,
-          request built at <code>:329-331</code>).</li>
+          confirmed by the token alone. <code>ConfirmEmailHandlerBase</code> now takes <code>ICurrentUserService</code>
+          and <code>IAccountClaimService</code> after the logger, and the shipped confirmation page asks for one of
+          the two passwords on that error (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/ConfirmEmail.razor.cs</code>, request built).</li>
           <li><strong>An unverified provider email never confirms an account or links an existing one.</strong>
           <code>IAuthenticationService.ExternalLoginAsync</code> takes <code>bool emailVerified</code>, the only proof of the address the
           call receives: an implementation marks a NEW account&#39;s address confirmed, and links the login to an
           EXISTING account found by address, only when it is true
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/IAuthenticationService.cs:144-149</code>, parameter at
-          <code>:169</code>). <code>AuthenticationServiceBase</code> declares it abstract (<code>.../Auth/AuthenticationServiceBase.cs:550</code>), so
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/IAuthenticationService.cs</code>, parameter). <code>AuthenticationServiceBase</code> declares it abstract (<code>.../Auth/AuthenticationServiceBase.cs</code>), so
           an app that drifts fails to compile. <code>OAuthControllerBase</code> reads the normalized <code>email_verified</code> claim and
           fails closed: an absent or unparseable assertion reads as unverified
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/OAuthControllerBase.cs:413-415</code>). Google and
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/OAuthControllerBase.cs</code>). Google and
           Apple map their <code>email_verified</code> assertion onto that claim and GitHub asserts nothing
-          (<code>.../MMCA.Common.API/Authentication/ExternalAuthExtensions.cs:29-32</code>).</li>
+          (<code>.../MMCA.Common.API/Authentication/ExternalAuthExtensions.cs</code>).</li>
           <li>Item 10&#39;s earlier wording and the dated Revisions keep their values; the upgrade steps are
-          <code>MMCA.Common/UPGRADING.md:49-50</code>.</li>
+          <code>MMCA.Common/UPGRADING.md</code>.</li>
           </ol>
           <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
-          <p>Re-verified against current source. The opt-in posture is unchanged: every completion is still its
-          own <code>Add*</code> call, the sign-in collaborators are still optional, stored grants still only widen a role,
-          MMCA.Store alone calls <code>AddTwoFactorUI()</code>, MMCA.Store and MMCA.ADC both register
-          <code>AuthenticationValidators</code>, and MMCA.ADC alone
-          adopts Terms of Service acceptance. Two mechanisms moved (items 1 and 2 below), one name changed
-          (item 3), and the anchors moved with the releases since v1.332.0.</p>
+          <p>Re-verified against current source. The opt-in posture is unchanged: every completion is still its own <code>Add*</code>
+          call, the sign-in collaborators are still optional, stored grants still only widen a role, MMCA.Store alone
+          calls <code>AddTwoFactorUI()</code>, MMCA.Store and MMCA.ADC both register <code>AuthenticationValidators</code>, and MMCA.ADC alone
+          adopts Terms of Service acceptance. Two mechanisms moved (items 1 and 2 below), and one name changed (item 3).</p>
           <ol>
           <li>Item 5 and the Trade-offs said <code>AddStoredPermissionGrants</code> registers a marker,
           <code>PermissionGrantModelGate</code>, that <code>ApplicationDbContext</code> resolves with <code>GetService</code>. That type no
           longer exists. The call registers the internal <code>PermissionGrantModelContributor</code> as an
           <code>IModelContributor</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:191-192</code>,
-          type at <code>.../Persistence/Auth/PermissionGrantModelBuilderExtensions.cs:84</code>, source match at
-          <code>:90-91</code>), the extension point of
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs</code>, type at <code>.../Persistence/Auth/PermissionGrantModelBuilderExtensions.cs</code>, source match), the extension point of
           <a href="148-model-contributors-for-optional-framework-tables.html">ADR-148</a>. The context keeps the
           contributors that apply to its source, on relational engines only
-          (<code>.../Persistence/DbContexts/ApplicationDbContext.cs:553-556</code>), applies them at <code>:680</code>, and adds
-          their types to the model cache key (<code>:100-115</code>). The behaviour holds: a host that never opts in
+          (<code>.../Persistence/DbContexts/ApplicationDbContext.cs</code>), applies them, and adds
+          their types to the model cache key. The behaviour holds: a host that never opts in
           keeps a byte-identical model and one database owns the rows.</li>
           <li>Item 14 said the send handler returns success for every case, a failed send included. The inline
           call now queues one internal command and answers success, failing only when the row cannot be
           queued; the scheduled execution resolves, issues and sends, and a send failure propagates to the
           processor, which logs and retries the row
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/SignInLinks/SendSignInLinkHandlerBase.cs:90-106</code>,
-          <code>:109-150</code>). The endpoint still answers 202 whether or not the address holds an account
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/SignInLinks/SignInLinkControllerBase.cs:77-104</code>).
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/SignInLinks/SendSignInLinkHandlerBase.cs</code>). The endpoint still answers 202 whether or not the address holds an account
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/SignInLinks/SignInLinkControllerBase.cs</code>).
           An exception from <code>OnNoAccountAsync</code> other than a cancellation is logged and swallowed
-          (<code>SendSignInLinkHandlerBase.cs:191-200</code>, <code>:197</code>).</li>
+          (<code>SendSignInLinkHandlerBase.cs</code>).</li>
           <li>Item 12 named <code>HasPermissionClaim</code> as what <code>AuthorizationGate</code> calls. The gate calls
           <code>ClaimsPrincipalExtensions.HoldsPermission</code>, which composes the registry check with
           <code>HasPermissionClaim</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/AuthorizationGate.cs:47-48</code>;
-          <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:154</code>, <code>:159</code>). The
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/AuthorizationGate.cs</code>; <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs</code>). The
           registry-OR-claim rule is unchanged.</li>
-          <li>Anchors re-verified against current source: <code>AuthenticationServiceBase.cs:78</code>, <code>:84-85</code>, <code>:66-72</code>,
-          <code>:461</code>, <code>:570</code>, <code>:578</code>, <code>:590-591</code>, <code>:754</code>, <code>:826</code>, <code>:863</code>, <code>:867</code>, <code>:868</code>;
-          <code>AuthenticationValidators.cs:33</code>, <code>:43-48</code>, <code>:56-63</code>, <code>:91</code>; MMCA.Store
-          <code>Identity.Application/DependencyInjection.cs:42</code>; <code>AuthSessionIssuer.cs:828</code>, <code>:833</code>, <code>:836-841</code>;
-          <code>AuthClaimTypes.cs:64</code>, <code>:67</code>, <code>:70</code>, <code>:77</code>; <code>ClaimsPrincipalExtensions.cs:129</code>, <code>:191</code>; in
-          <code>DependencyInjection.Auth.cs</code> <code>AddTwoFactorAuthentication</code> <code>:48</code>, <code>AddEmailConfirmation</code> <code>:83</code>,
-          <code>AddSignInLinks</code> <code>:115</code>, <code>AddLegalAcceptance</code> <code>:148</code>, <code>AddStoredPermissionGrants</code> <code>:183</code>, the
-          <code>ITwoFactorAuthenticator</code> registration <code>:66</code>, its remarks <code>:38-45</code>, the no-<code>ILegalAcceptanceService</code>
-          note <code>:137-139</code> and the <code>Enabled</code> remark <code>:112-113</code>; <code>RolesAdminControllerBase.cs:69</code>, <code>:107</code>,
-          <code>:111</code>, <code>:161</code>, <code>:181-189</code>, <code>:60-64</code>; <code>IRoleAdministrationService.cs:40</code>, <code>:69</code>;
-          <code>IAuthenticationService.cs:190</code>, <code>:195-196</code>; MMCA.Store <code>UI.Web/Program.cs:65</code>,
-          <code>UI.Web.Client/Program.cs:39</code>, <code>MauiProgram.cs:63</code>; MMCA.ADC <code>Program.cs:195</code>;
-          <code>CHANGELOG.md:2350</code>, <code>:2356</code>, <code>:1446</code>; <code>UPGRADING.md:2593</code>, <code>:2599</code>;
-          <code>RedeemSignInLinkHandlerBase.cs:62</code>, <code>:101</code>, <code>:144</code>, <code>:145</code>, <code>:154</code>, <code>:172</code>, <code>:188</code>, <code>:237</code>,
-          <code>:357</code>; <code>SignInLinkControllerBase.cs:39</code>, <code>:86</code>, <code>:89</code>, <code>:114</code>, <code>:117</code>;
-          <code>SignInLinkTokenService.cs:45</code>; <code>SignInLinkPurpose</code> <code>:63</code>; <code>SignInLink.razor.cs:30-32</code>, <code>:91-92</code>;
-          <code>TokenService.cs:164-176</code>; <code>NavMenu.razor.cs:125</code>; <code>MMCA.Common.UI/DependencyInjection.cs:330</code>,
-          <code>:349</code>, <code>:356</code>; <code>MMCA.Common.Application/DependencyInjection.cs:158</code>, <code>:164</code>;
-          <code>AuthorizationExtensions.cs:210-211</code>; <code>PasswordResetTokenService.cs:34</code>;
-          <code>EmailConfirmationTokenService.cs:42</code>; <code>PermissionGrant.cs:26</code>. The Context, items 2 to 5, 7, 8 and
-          10 to 14 and the Trade-offs now cite these. The dated Revisions and the Amendment keep their values.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
           <p>Re-verified against current source. The decision and every behaviour are unchanged: the two sign-in
           collaborators are still optional and default to null, a null authenticator still falls back to
           <code>AuthenticationValidators.TwoFactor</code> and, with neither, answers <code>NotEnrolled</code> without a query, and
-          <code>SignInVerifiedEmailOwnerAsync</code> still refuses a service account and any account whose challenge
-          answers anything but <code>NotEnrolled</code>. Only the file layout and the anchors moved:
-          <code>AuthenticationServiceBase&lt;TUser&gt;</code> is now a partial class whose workflows sit in separate files.</p>
+          <code>SignInVerifiedEmailOwnerAsync</code> still refuses a service account and any account whose challenge answers
+          anything but <code>NotEnrolled</code>. Only the file layout moved: <code>AuthenticationServiceBase&lt;TUser&gt;</code> is now a partial
+          class whose workflows sit in separate files.</p>
           <ol>
-          <li>Anchors re-verified against current source: the class declaration is
-          <code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:70</code>, its
-          optional arguments <code>:76-77</code> and the <code>twoFactor</code> parameter doc <code>:58-64</code>;
-          <code>ChallengeSecondFactorAsync</code> is <code>.../Auth/AuthenticationServiceBase.SignInGates.cs:50</code>, its
-          <code>validators.TwoFactor</code> fallback <code>:54</code> and its <code>NotEnrolled</code> answer <code>:55</code>;
-          <code>CreateAccessTokenForSession</code> is <code>.../Auth/AuthenticationServiceBase.Sessions.cs:261</code>, called from
-          <code>RefreshTokenAsync</code> at <code>:81</code> and from the token-issuing path at <code>:237</code>;
-          <code>SignInVerifiedEmailOwnerAsync</code> is <code>.../Auth/AuthenticationServiceBase.AlternateSignIn.cs:42</code>, its
-          service-account refusal <code>:50</code>, the app sign-in gate <code>:56</code> and the second-factor refusal <code>:62-66</code>;
-          <code>ExternalLoginAsync</code> is declared abstract at <code>AuthenticationServiceBase.AlternateSignIn.cs:19</code>. The
-          Context and items 2, 3 and 14 now cite these. The dated Revisions keep their values.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
-          <p>Re-verified against current source. The opt-in posture is unchanged: every completion is still its
-          own <code>Add*</code> call, the sign-in collaborators are still optional, and stored grants still only widen a
-          role. Five statements are corrected or completed (items 1 to 5), one member is added to item 14
-          (item 6), and the anchors moved with the releases since v1.338.0 and the split of
-          <code>ApplicationDbContext</code> into partial class files.</p>
+          <p>Re-verified against current source. The opt-in posture is unchanged: every completion is still its own <code>Add*</code>
+          call, the sign-in collaborators are still optional, and stored grants still only widen a role. Five statements
+          are corrected or completed (items 1 to 5), one member is added to item 14 (item 6), and <code>ApplicationDbContext</code>
+          is split into partial class files.</p>
           <ol>
           <li>The Trade-offs said a consumer running the soft-delete fitness rule has to add
           <code>EFPermissionGrantStore</code> to its own <code>AllowedHardDeleteTypes</code>. The shared base allows MMCA.Common&#39;s
-          own erasure types itself since 1.298.0 (<code>MMCA.Common/CHANGELOG.md:1150</code>), this one included
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Domain/SoftDeleteEnforcementTestsBase.cs:50</code>,
-          <code>:93</code>), so a consumer lists nothing for it. MMCA.Store&#39;s list names only a Store type
-          (<code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Domain/SoftDeleteEnforcementTests.cs:27</code>);
+          own erasure types itself since 1.298.0 (<code>MMCA.Common/CHANGELOG.md</code>), this one included
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Domain/SoftDeleteEnforcementTestsBase.cs</code>), so a consumer lists nothing for it. MMCA.Store&#39;s list names only a Store type
+          (<code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Domain/SoftDeleteEnforcementTests.cs</code>);
           MMCA.ADC and MMCA.Helpdesk override nothing.</li>
           <li>Item 4 said <code>IEmailConfirmationTokenService</code> mirrors <code>IPasswordResetTokenService</code> member for member.
           It has a third member, <code>ValidateAsync</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/EmailConfirmation/IEmailConfirmationTokenService.cs:43</code>),
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/EmailConfirmation/IEmailConfirmationTokenService.cs</code>),
           which checks a token without consuming it and which <code>ConfirmEmailHandlerBase</code> calls first
-          (<code>.../Users/UseCases/EmailConfirmation/ConfirmEmailHandlerBase.cs:107</code>). The reset contract has only
+          (<code>.../Users/UseCases/EmailConfirmation/ConfirmEmailHandlerBase.cs</code>). The reset contract has only
           <code>IssueAsync</code> and <code>ValidateAndConsumeAsync</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/IPasswordResetTokenService.cs:23</code>, <code>:36</code>).</li>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/IPasswordResetTokenService.cs</code>).</li>
           <li>Item 8 read as if <code>AddTwoFactorAuthentication</code> were inert until the host registers an
           <code>ITwoFactorStore</code>. The store is required once the call is made: the authenticator takes it as a
           non-optional constructor argument
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TwoFactor/TwoFactorAuthenticator.cs:45</code>)
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TwoFactor/TwoFactorAuthenticator.cs</code>)
           and the registration documents the requirement
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:44-45</code>).</li>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs</code>).</li>
           <li>Item 9 now carries an in-place marker that the Amendment (2026-11-24) supersedes it.</li>
           <li>The Trade-offs said two-factor costs a consumer one class. That holds for persistence; MMCA.Store
           also writes a controller subclass and four handler subclasses for enrollment
-          (<code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.API/Controllers/TwoFactorController.cs:35</code>).</li>
-          <li>Item 14 now records <code>ISignInLinkTokenService.HasOutstandingAsync</code> (1.345.0,
-          <code>MMCA.Common/CHANGELOG.md:33</code>;
-          <code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SignInLinks/ISignInLinkTokenService.cs:71</code>),
+          (<code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.API/Controllers/TwoFactorController.cs</code>).</li>
+          <li>Item 14 now records <code>ISignInLinkTokenService.HasOutstandingAsync</code> (1.345.0, <code>MMCA.Common/CHANGELOG.md</code>; <code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SignInLinks/ISignInLinkTokenService.cs</code>),
           which MMCA.ADC checks before re-issuing an invitation.</li>
-          <li>Anchors re-verified against current source: in <code>DependencyInjection.Auth.cs</code>
-          <code>AddTwoFactorAuthentication</code> <code>:49</code>, its remarks <code>:38-47</code>, the <code>ITwoFactorAuthenticator</code> registration
-          <code>:68</code>, <code>AddEmailConfirmation</code> <code>:85</code>, the <code>Enabled</code> remark <code>:114-115</code>, <code>AddSignInLinks</code> <code>:117</code>, the
-          no-<code>ILegalAcceptanceService</code> note <code>:139-141</code>, <code>AddLegalAcceptance</code> <code>:150</code>,
-          <code>AddStoredPermissionGrants</code> <code>:185</code> and the contributor registration <code>:193-194</code>;
-          <code>ApplicationDbContext.Model.cs:64-68</code>, <code>:180</code>, <code>:189-196</code>; <code>ApplicationDbContext.cs:52-68</code>,
-          <code>:84-100</code>; <code>IRoleAdministrationService.cs:89-94</code>, <code>:80-85</code>; <code>MMCA.Common.UI/DependencyInjection.cs</code>
-          <code>:341</code>, <code>:360-361</code>, <code>:367</code>; <code>ISignInLinkTokenService.cs:78</code>; <code>SignInLink.razor.cs:93-94</code>;
-          <code>TotpTwoFactorService.cs:34</code>; MMCA.ADC <code>User.cs:40</code>; <code>CHANGELOG.md:2527</code>, <code>:2533</code>, <code>:1623</code>;
-          <code>UPGRADING.md:2852</code>, <code>:2858</code>. The Context, items 5, 8 to 11, 13 and 14 and the Trade-offs now cite
-          these. The dated Revisions and the Amendment keep their values.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-24">Revision (2026-12-24)</h2>
           <ol>
@@ -1211,7 +1033,7 @@
           ceiling and the second-factor check were private methods of <code>UsersAdminControllerBase</code>, so only an
           HTTP request met them: a console, a job or a second controller over the same service did not. They
           are now <code>UserAdministrationRules</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/UserAdministrationRules.cs:20</code>),
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/UserAdministrationRules.cs</code>),
           registered by <code>AddApplication</code> and applied by <code>UserAdministrationServiceBase</code>. For that the mutating
           members take the acting <code>ClaimsPrincipal</code> first, and <code>GetRoleAsync</code>, which existed only so that the
           controller could check the ceiling, is gone. The error codes and statuses are the same, except on a
@@ -1230,7 +1052,7 @@
           <p>Turning a second factor on used to lock an account out of its Google, Apple, GitHub or OpenID Connect sign-in:
           <code>IssueTokensAsync</code> ran the challenge without a code and nothing could supply one. The completion now keeps the
           identity on the server and asks for the code, for 5 minutes and up to 5 wrong codes
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Authentication/WaitingExternalSignIns.cs:32</code>, <code>:38</code>). Item 2
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Authentication/WaitingExternalSignIns.cs</code>). Item 2
           states the rule. An emailed sign-in link still refuses such an account (item 14). An app that registers no authenticator sees no
           change beyond the three new arguments.</p>
           <h2 id="related">Related</h2>

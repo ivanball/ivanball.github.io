@@ -306,9 +306,8 @@
           <li><p><strong>Only the human-facing <code>message</code> is localized; every machine field crosses the wire verbatim.</strong>
           <code>ErrorHttpMapping.BuildErrorsExtension</code> localizes <code>Message</code> by the stable <code>Code</code> and leaves
           <code>Code</code>, <code>Type</code>, <code>Source</code> and <code>Target</code> untranslated
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/ErrorHttpMapping.cs:65-74</code>,
-          localization at <code>:69</code>), and <code>ProblemDetailsResultReader</code> reads those machine fields back on the
-          client (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Http/ProblemDetailsResultReader.cs:373-385</code>).
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/ErrorHttpMapping.cs</code>, localization), and <code>ProblemDetailsResultReader</code> reads those machine fields back on the
+          client (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Http/ProblemDetailsResultReader.cs</code>).
           Updated 2026-08-27: the client no longer branches on the ProblemDetails <code>title</code> at all. The
           removed <code>ServiceExceptionHelper</code> matched three fixed English title strings, which coupled the
           client to wording that could never be translated without breaking it; the reader matches the
@@ -333,7 +332,7 @@
           is the cross-device source of truth; the cookie is the runtime channel. Every completed sign-in
           (password, passkey, external provider or emailed link) leaves its page through one internal service,
           <code>PostSignInNavigator</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/Completion/PostSignInNavigator.cs:20</code>),
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/Completion/PostSignInNavigator.cs</code>),
           which applies the stored culture before it lands the user on the page&#39;s own destination: on a web
           head it sets the cookie when the stored culture differs from the current one. A preference read that
           fails counts as no preference, because the tokens are already stored by then. An authenticated switch
@@ -387,22 +386,21 @@
           <p><strong>The pseudo pass is also a required CI gate (since 2026-07-03).</strong> The backend-less gallery host
           (test-only, never packaged) enables <code>qps-Ploc</code> unconditionally, and <code>PseudoLocalizationE2ETests</code>
           renders <code>/login</code>, <code>/register</code>, <code>/forgot-password</code>, <code>/reset-password</code>, and <code>/components</code> under it
-          (<code>MMCA.Common/Tests/Presentation/MMCA.Common.UI.E2E.Tests/PseudoLocalizationE2ETests.cs:33</code>),
+          (<code>MMCA.Common/Tests/Presentation/MMCA.Common.UI.E2E.Tests/PseudoLocalizationE2ETests.cs</code>),
           asserting (a) the bracket sentinel appears (every displayed string made the resource round-trip)
           and (b) the page does not overflow horizontally under the ~40% expansion (the layout-tolerance
           criterion). The sentinel check runs once, not in a retry loop: the test sets the ASP.NET culture
           cookie to <code>qps-Ploc</code> so the interactive Server circuit renders under it as well as the prerender,
-          then waits for network idle before reading the page (<code>:49-63</code>), because a reload-and-retry only
-          repeats the race between the two renders (<code>:36-43</code>). The gate is <strong>required on
+          then waits for network idle before reading the page, because a reload-and-retry only
+          repeats the race between the two renders. The gate is <strong>required on
           all three browser engines</strong>, not just one: <code>ui-e2e</code> is a <code>chromium, firefox, webkit</code> matrix whose
-          legs are each a required merge check (<code>MMCA.Common/.github/workflows/ci.yml:368</code>, the matrix at
-          <code>:377</code>, the required-gate comment at <code>:378-380</code>), and the run step executes the whole E2E
-          project on every leg with no per-class or per-browser filter (<code>:523-531</code>, the <code>dotnet test</code>
-          command at <code>:531</code>). That command passes <code>--minimum-expected-tests 145</code>, a floor about 5 percent
+          legs are each a required merge check (<code>MMCA.Common/.github/workflows/ci.yml</code>, the matrix, the required-gate comment), and the run step executes the whole E2E
+          project on every leg with no per-class or per-browser filter (the <code>dotnet test</code>
+          command). That command passes <code>--minimum-expected-tests 145</code>, a floor about 5 percent
           under the measured per-engine total, so a discovery fault that runs a fraction of the gallery
-          fails the leg instead of passing on one test (<code>:528-531</code>). The run step is gated on a
-          code change (<code>:524</code>), so a docs-only PR skips it while each leg&#39;s check still reports. A leak-guard
-          test asserts the sentinel is absent under <code>en-US</code> (<code>PseudoLocalizationE2ETests.cs:71-72</code>).
+          fails the leg instead of passing on one test. The run step is gated on a
+          code change, so a docs-only PR skips it while each leg&#39;s check still reports. A leak-guard
+          test asserts the sentinel is absent under <code>en-US</code> (<code>PseudoLocalizationE2ETests.cs</code>).
           Production hosts are unchanged: they keep
           <code>qps-Ploc</code> Development-only.</p>
           </li>
@@ -419,7 +417,7 @@
           noun (&quot;Evento creado&quot; against &quot;Sesion creada&quot;), so one shared template cannot serve both nouns.
           The shared <code>Common.Error.Load/Save/Delete</code> templates take the entity noun alone and never append
           raw <code>ex.Message</code>, which is neither localizable nor safe to surface
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/ErrorMessages.cs:49-65</code>).</p>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/ErrorMessages.cs</code>).</p>
           <p><strong>Carve-out (2026-07-09, narrowed 2026-08-27): a server message is shown verbatim, and the
           channel that carries it is now the <code>Result</code>.</strong> The rule the carve-out exists for is unchanged:
           text the API produced is curated domain wording already localized server-side to the request
@@ -432,8 +430,8 @@
           shared <code>ErrorSummary</code> component, each resolving every message as a resource key <strong>with
           pass-through</strong> so an already-translated server message renders as-is and a client-side message
           that happens to be a key gets translated
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/ResultUiExtensions.cs:23-34</code>, the
-          pass-through lookup at <code>:423-432</code>). The one exception is a failure the client synthesized itself,
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/ResultUiExtensions.cs</code>, the
+          pass-through lookup). The one exception is a failure the client synthesized itself,
           with no server-phrased message to pass through (a bodiless HTTP status, a transport failure, a
           client timeout, a 2xx body that could not be deserialized, a downloaded file over the caller&#39;s
           size cap):
@@ -441,29 +439,27 @@
           <code>Http.Status</code> format, <code>Http.TransportFailure</code>, <code>Http.Timeout</code>, <code>Http.MalformedResponse</code>,
           <code>Http.FileTooLarge</code>). When the caller
           supplies a localizer, each code lookup tries that localizer, then the framework&#39;s own
-          <code>SharedResource</code> pair for the current UI culture (<code>:389-408</code>, the <code>ResourceManager</code> at <code>:85</code>), and
-          falls back to the English message only when neither holds the key (<code>:362-385</code>, the code branches
-          at <code>:372-382</code>). The localizer parameter is optional and defaults to <code>null</code>, and with no localizer
-          <code>LocalizeError</code> returns the error&#39;s English <code>Message</code> at once, without consulting <code>SharedResource</code>
-          (<code>:364-367</code>). A transport, timeout or file-too-large failure
+          <code>SharedResource</code> pair for the current UI culture (the <code>ResourceManager</code>), and
+          falls back to the English message only when neither holds the key (the code branches). The localizer parameter is optional and defaults to <code>null</code>, and with no localizer
+          <code>LocalizeError</code> returns the error&#39;s English <code>Message</code> at once, without consulting <code>SharedResource</code>. A transport, timeout or file-too-large failure
           is re-keyed only when its message is the client&#39;s own English sentence, so a caller that reuses
           one of those codes with a message of its own keeps that message; a malformed 2xx body is re-keyed
-          whatever its message, because that message is raw serializer text (<code>:410-421</code>).
+          whatever its message, because that message is raw serializer text.
           <code>ErrorMessages.LoadError</code> / <code>SaveError</code> / <code>DeleteError</code> cover the narrow
           remainder, and the type says so: they are for the exceptions a page can still raise on its own
           behalf (a JS-interop failure, a mapping bug, a callback the page supplied), never for a server
-          answer (<code>.../MMCA.Common.UI/Pages/Common/ErrorMessages.cs:14-22</code>). Every one of them renders the
+          answer (<code>.../MMCA.Common.UI/Pages/Common/ErrorMessages.cs</code>). Every one of them renders the
           localized template for its entity noun; the exception&#39;s own <code>Message</code> reaches the resource as a
           second format argument that the shipped templates deliberately ignore, because raw exception text
-          is neither localizable nor safe to surface (<code>:49-65</code>).</p>
+          is neither localizable nor safe to surface.</p>
           <p><code>NavItem</code> carries a required <code>TitleResource</code> type in positional slot 4
-          (<code>.../MMCA.Common.UI/Common/NavItem.cs:20</code>): the shared <code>NavMenu</code> treats <code>Title</code> and <code>Group</code> as
+          (<code>.../MMCA.Common.UI/Common/NavItem.cs</code>): the shared <code>NavMenu</code> treats <code>Title</code> and <code>Group</code> as
           resource keys resolved against it per circuit at render time, so module nav menus follow the
           active culture, and a key the resource type does not declare renders as the raw string rather
-          than as a blank entry (<code>:13-18</code>). MudBlazor&#39;s own component chrome localizes through
+          than as a blank entry. MudBlazor&#39;s own component chrome localizes through
           <code>ResxMudLocalizer</code> over the <code>MudTranslations</code> resource pair (MudBlazor&#39;s own <code>LanguageResource</code>
-          keys as of v9.6.0, en + es, <code>.../MMCA.Common.UI/Resources/MudTranslations.cs:7-8</code>), registered in <code>AddUIShared</code> and covered by the same completeness gate.
-          The pinned MudBlazor 9.15.0 (<code>MMCA.Common/Directory.Packages.props:275</code>) declares 21 keys the pair
+          keys as of v9.6.0, en + es, <code>.../MMCA.Common.UI/Resources/MudTranslations.cs</code>), registered in <code>AddUIShared</code> and covered by the same completeness gate.
+          The pinned MudBlazor 9.15.0 (<code>MMCA.Common/Directory.Packages.props</code>) declares 21 keys the pair
           does not mirror, and those render MudBlazor&#39;s built-in English under <code>es</code>; the gate compares the
           pair&#39;s own siblings, so it does not report them.</p>
           </li>
@@ -521,49 +517,42 @@
           locale needs the same language fallback request localization does, so
           <code>SupportedCultures.ResolveClosest</code> supplies it for the hybrid head (<code>es-MX</code> resolves to <code>es</code>), and it
           never returns the pseudo locale
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Globalization/SupportedCultures.cs:149</code>, called from
-          <code>.../MMCA.Common.UI.Maui/Globalization/MauiCultureStore.cs:43</code>); web heads keep the parent-culture
-          matching of ASP.NET request localization (<code>UseCommonRequestLocalization</code>,
-          <code>.../MMCA.Common.API/Startup/WebApplicationExtensions.cs:53-73</code>). The other callers are
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Globalization/SupportedCultures.cs</code>, called from
+          <code>.../MMCA.Common.UI.Maui/Globalization/MauiCultureStore.cs</code>); web heads keep the parent-culture
+          matching of ASP.NET request localization (<code>UseCommonRequestLocalization</code>, <code>.../MMCA.Common.API/Startup/WebApplicationExtensions.cs</code>). The other callers are
           server-side. The account emails resolve a recipient&#39;s stored preference through it and run the
           composition under that <code>CurrentUICulture</code>, restoring the previous culture afterwards
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Users/Emails/UserEmailResources.cs:34</code>,
-          restored at <code>:43</code>). Registration stores the request&#39;s UI culture, resolved through it, as a new
-          account&#39;s preference when the user implements <code>IUserPreferences</code> and has none, skipping the
-          pseudo-locale and storing nothing for the default
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Registration.cs:61</code>,
-          the seeding at <code>:126-134</code>, resolved at <code>:151</code>), so the confirmation email, composed later outside the request, speaks the
-          language the account registered in. The active culture still reaches the services as <code>Accept-Language</code>: the
-          hybrid head already shares <code>CultureDelegatingHandler</code> through <code>AddUIShared</code>, so once
-          <code>CurrentUICulture</code> is right, localized backend errors follow with no extra wiring.</p>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Users/Emails/UserEmailResources.cs</code>). Registration
+          stores the request&#39;s UI culture, resolved through it, as a new account&#39;s preference when the user
+          implements <code>IUserPreferences</code> and has none, skipping the pseudo-locale and storing nothing for the default
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Registration.cs</code>), so the
+          confirmation email, composed later outside the request, speaks the language the account registered in. The
+          active culture still reaches the services as <code>Accept-Language</code>: the hybrid head already shares
+          <code>CultureDelegatingHandler</code> through <code>AddUIShared</code>, so once <code>CurrentUICulture</code> is right, localized backend
+          errors follow with no extra wiring.</p>
           </li>
           <li><p><strong>Displayed times follow the viewer&#39;s clock, except a schedule, which follows the event&#39;s own
           zone (added 2026-10-06).</strong> Instants are stored and serialized in UTC. <code>MMCA.Common.UI</code> renders
           them on the viewer&#39;s clock through <code>ViewerTimeZone</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Culture/ViewerTimeZone.cs:23</code>, registered
-          by <code>AddUIShared</code> at <code>.../MMCA.Common.UI/DependencyInjection.cs:256</code>): it reads the browser&#39;s IANA
-          zone once per scope through JS interop and resolves it with <code>TimeZoneInfo</code> (<code>:55-91</code>, <code>:122-125</code>).
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Culture/ViewerTimeZone.cs</code>, registered
+          by <code>AddUIShared</code> at <code>.../MMCA.Common.UI/DependencyInjection.cs</code>): it reads the browser&#39;s IANA
+          zone once per scope through JS interop and resolves it with <code>TimeZoneInfo</code>.
           Until the zone resolves (SSR prerender, the first interactive render, a host without JS),
-          <code>ToViewerTime</code> converts to UTC (<code>:37</code>, <code>:101</code>) but <code>Format</code> renders an empty placeholder rather
-          than a UTC time, so a prerendered UTC time never paints only to jump after hydration
-          (<code>:112-113</code>). A UTC time is displayed only when resolution completes without a usable zone (the
-          browser answers with a <code>JSException</code>, or a missing id or one the runtime does not know,
-          <code>:82-86</code>, <code>:122-125</code>). The server&#39;s own zone is never used, because on Blazor Server and during
-          prerender <code>DateTime.ToLocalTime</code> is the server&#39;s clock (<code>:16-17</code>). Formatting uses
-          <code>CurrentCulture</code> (<code>:112-113</code>), so Decision 7 still governs the shape of the string. Common&#39;s own
-          pages use it (notifications, sessions), and so do Store&#39;s (<code>ReviewList</code>, <code>ProductReviewsPanel</code>,
-          <code>OrderSummaryPanel</code>, for example
-          <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Pages/Orders/OrderSummaryPanel.razor.cs:26</code>)
+          <code>ToViewerTime</code> converts to UTC but <code>Format</code> renders an empty placeholder rather
+          than a UTC time, so a prerendered UTC time never paints only to jump after hydration. A UTC time is displayed only when resolution completes without a usable zone (the
+          browser answers with a <code>JSException</code>, or a missing id or one the runtime does not know). The server&#39;s own zone is never used, because on Blazor Server and during
+          prerender <code>DateTime.ToLocalTime</code> is the server&#39;s clock. Formatting uses
+          <code>CurrentCulture</code>, so Decision 7 still governs the shape of the string. Common&#39;s own
+          pages use it (notifications, sessions), and so do Store&#39;s (<code>ReviewList</code>, <code>ProductReviewsPanel</code>, <code>OrderSummaryPanel</code>, for example
+          <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Pages/Orders/OrderSummaryPanel.razor.cs</code>)
           and ADC&#39;s non-schedule pages (points, check-ins, user administration). Helpdesk source references
           no <code>ViewerTimeZone</code> of its own; the Common pages it hosts carry the rule.</p>
           <p>A conference schedule is the one place-bound fact: a session starts at 10:00 in the venue&#39;s zone
           for everyone, wherever they read it. MMCA.ADC therefore shows schedule times in the event&#39;s own
           IANA zone. Session times are wall-clock local to that zone in the DTOs, never UTC
-          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Services/HappeningNow/SessionReminderPlanner.cs:32-39</code>,
-          which converts them to instants only to schedule reminders); the live window is computed from the
-          event&#39;s zone (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Events/CurrentEventSelector.cs:67-87</code>,
-          zone lookup at <code>:85</code>), and the UI carries that zone in <code>LiveEventContext</code>
-          (<code>.../MMCA.ADC.Engagement.UI/Services/SessionLive/LiveEventContext.cs:13-31</code>), whose
+          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Services/HappeningNow/SessionReminderPlanner.cs</code>, which converts them to instants only to schedule reminders); the live window is computed from the
+          event&#39;s zone (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Events/CurrentEventSelector.cs</code>, zone lookup), and the UI carries that zone in <code>LiveEventContext</code>
+          (<code>.../MMCA.ADC.Engagement.UI/Services/SessionLive/LiveEventContext.cs</code>), whose
           <code>ToEventLocal</code> puts the current instant on the event&#39;s clock to compare with the schedule. The rule:
           a schedule is shown in the event zone; everything else is viewer-relative.</p>
           </li>
@@ -602,18 +591,16 @@
           MudBlazor&#39;s built-in English, and <code>en-US</code> deliberately keeps the built-ins.</li>
           </ul>
           <h2 id="revision-2026-10-01">Revision (2026-10-01)</h2>
-          <p>No decision or rationale changed; four statements were corrected to match the code and several
-          citations were refreshed. Decision 2: the composite-key example now matches the shipped
-          <code>Common.Error.Load</code> value <code>&quot;Error loading {0}.&quot;</code> (<code>.../MMCA.Common.UI/Resources/SharedResource.resx:82-83</code>),
-          which takes the entity noun alone as Decision 9 states, and the example key is <code>Common.Button.Cancel</code>
-          (<code>:268</code>) because no <code>Common.Button.Save</code> key exists. Decision 8: the pseudo-locale gate scans five pages,
-          not three (<code>PseudoLocalizationE2ETests.cs:31</code>), and retries the sentinel check (<code>:40</code>). Decision 9: the
-          <code>MudTranslations</code> pair mirrors MudBlazor <code>LanguageResource</code> keys as of v9.6.0 (<code>MudTranslations.cs:7-8</code>)
-          while the pin is 9.11.0 (<code>MMCA.Common/Directory.Packages.props:180</code>), so it is no longer described as
-          covering every key of the pinned version. Decision 10: <code>SupportedCultures.ResolveClosest</code> is called only by
-          the hybrid head (<code>MauiCultureStore.cs:43</code>); web heads use request localization&#39;s own parent-culture
-          fallback (<code>WebApplicationExtensions.cs:73-93</code>). Refreshed anchors: <code>ProblemDetailsResultReader.cs:344-356</code>
-          (was 342-354), <code>ResultUiExtensions.cs:329-338</code> (was 325-334), <code>NavItem.cs:20</code> and <code>:13-18</code> (were 16 and 9-14).</p>
+          <p>No decision or rationale changed; four statements were corrected to match the code. Decision 2: the
+          composite-key example now matches the shipped <code>Common.Error.Load</code> value <code>&quot;Error loading {0}.&quot;</code>
+          (<code>.../MMCA.Common.UI/Resources/SharedResource.resx</code>), which takes the entity noun alone as Decision 9 states,
+          and the example key is <code>Common.Button.Cancel</code> because no <code>Common.Button.Save</code> key exists. Decision 8: the
+          pseudo-locale gate scans five pages, not three (<code>PseudoLocalizationE2ETests.cs</code>), and retries the sentinel
+          check. Decision 9: the <code>MudTranslations</code> pair mirrors MudBlazor <code>LanguageResource</code> keys as of v9.6.0
+          (<code>MudTranslations.cs</code>) while the pin is 9.11.0 (<code>MMCA.Common/Directory.Packages.props</code>), so it is no longer
+          described as covering every key of the pinned version. Decision 10: <code>SupportedCultures.ResolveClosest</code> is
+          called only by the hybrid head (<code>MauiCultureStore.cs</code>); web heads use request localization&#39;s own
+          parent-culture fallback (<code>WebApplicationExtensions.cs</code>).</p>
           <h2 id="revision-2026-10-06">Revision (2026-10-06)</h2>
           <ul>
           <li>Decision 11 added: displayed instants follow the viewer&#39;s clock (<code>ViewerTimeZone</code>, UTC fallback
@@ -624,12 +611,9 @@
           localize by error code (<code>Http.{status}</code>, <code>Http.Status</code>, <code>Http.TransportFailure</code>, <code>Http.Timeout</code>)
           before the message pass-through; the earlier text described pass-through only.</li>
           <li>Decision 2: the co-location example is now <code>ChangePasswordCard.razor</code> with its <code>.resx</code> pair; no
-          <code>Login.resx</code> exists (<code>Login.razor:22</code> injects <code>IStringLocalizer&lt;SharedResource&gt;</code>).</li>
+          <code>Login.resx</code> exists (<code>Login.razor</code> injects <code>IStringLocalizer&lt;SharedResource&gt;</code>).</li>
           <li>A stray closing code fence at the end of the file was removed.</li>
-          <li>Anchors re-verified against current source: <code>ErrorHttpMapping.cs:62-70</code> / <code>:66</code> (were 61-69 / 65),
-          <code>ProblemDetailsResultReader.cs:373-385</code> (the 2026-10-01 <code>:344-356</code> is stale), <code>ResultUiExtensions.cs:19-29</code>
-          and <code>:376-385</code> (the 2026-10-01 <code>:329-338</code> is stale); the MudBlazor 9.11.0 pin recorded above now sits
-          at <code>MMCA.Common/Directory.Packages.props:176</code>.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ul>
           <h2 id="revision-2026-10-07">Revision (2026-10-07)</h2>
           <p>Re-verified against current source. No decision or rationale changed; Decision 9 now states the
@@ -638,42 +622,31 @@
           <li>Decision 9: when the caller supplies a localizer, a client-synthesized failure&#39;s code is looked
           up in that localizer, then in the framework <code>SharedResource</code> pair for the current UI culture, and
           only then falls back to the English message
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/ResultUiExtensions.cs:377-396</code>, the
-          <code>ResourceManager</code> at <code>:84</code>); with no localizer (the parameter defaults to <code>null</code>) the English
-          message is returned at once and <code>SharedResource</code> is not consulted (<code>:352-355</code>). The keys ship in
-          both cultures: <code>Http.Status</code> (<code>.../MMCA.Common.UI/Resources/SharedResource.resx:799</code>), the twelve
-          <code>Http.{status}</code> keys (<code>:802-832</code>), <code>Http.TransportFailure</code> (<code>:835</code>) and <code>Http.Timeout</code> (<code>:838</code>),
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/ResultUiExtensions.cs</code>, the
+          <code>ResourceManager</code>); with no localizer (the parameter defaults to <code>null</code>) the English
+          message is returned at once and <code>SharedResource</code> is not consulted. The keys ship in
+          both cultures: <code>Http.Status</code> (<code>.../MMCA.Common.UI/Resources/SharedResource.resx</code>), the twelve
+          <code>Http.{status}</code> keys, <code>Http.TransportFailure</code> and <code>Http.Timeout</code>,
           at the same lines in <code>SharedResource.es.resx</code>. A transport or timeout failure is re-keyed only when its message is the
-          executor&#39;s own English sentence (<code>ResultUiExtensions.cs:400-405</code>).</li>
+          executor&#39;s own English sentence (<code>ResultUiExtensions.cs</code>).</li>
           <li>Decision 8: the <code>ui-e2e</code> job has no coverage step on any leg, and its run step is identical on
-          every leg apart from <code>E2E_BROWSER</code> (<code>MMCA.Common/.github/workflows/ci.yml:287-292</code>), so the
+          every leg apart from <code>E2E_BROWSER</code> (<code>MMCA.Common/.github/workflows/ci.yml</code>), so the
           &quot;only coverage collection is chromium-only&quot; parenthetical is removed.</li>
-          <li>Anchors re-verified against current source: <code>ResultUiExtensions.cs:23-33</code> (the Localization
-          remarks) and <code>:407-416</code> (the pass-through <code>Localize</code> helper), replacing the 2026-10-06 <code>:19-29</code>
-          and <code>:376-385</code>; <code>LocalizeError</code> at <code>:350-373</code> with its code branches at <code>:360-370</code> (were
-          <code>:339-365</code> and <code>:346-362</code>).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-21">Revision (2026-10-21)</h2>
           <p>Re-verified against current source. No decision or rationale changed; Decision 10 now names the
           second caller of <code>SupportedCultures.ResolveClosest</code>, and one count recorded on 2026-10-07 is corrected.</p>
           <ol>
-          <li>Decision 10: besides the hybrid head (<code>MauiCultureStore.cs:43</code>), the account emails call
+          <li>Decision 10: besides the hybrid head (<code>MauiCultureStore.cs</code>), the account emails call
           <code>SupportedCultures.ResolveClosest</code> on the server to run their composition in the recipient&#39;s
           stored culture
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Users/Emails/UserEmailResources.cs:34</code>, previous
-          culture restored at <code>:43</code>), so the 2026-10-01 statement that only the hybrid head calls it no
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Users/Emails/UserEmailResources.cs</code>, previous
+          culture restored), so the 2026-10-01 statement that only the hybrid head calls it no
           longer holds. No caller exists in ADC, Store or Helpdesk source.</li>
           <li>Decision 9: the framework <code>SharedResource</code> pair carries eleven <code>Http.{status}</code> keys (400, 401,
           403, 404, 408, 409, 429, 500, 502, 503, 504), not the twelve recorded on 2026-10-07.</li>
-          <li>Anchors re-verified against current source: <code>ViewerTimeZone</code> registration at
-          <code>.../MMCA.Common.UI/DependencyInjection.cs:198</code> (was <code>:190</code>); <code>Http.Status</code>
-          (<code>.../MMCA.Common.UI/Resources/SharedResource.resx:796</code>), the <code>Http.{status}</code> keys (<code>:799-829</code>),
-          <code>Http.TransportFailure</code> (<code>:832</code>) and <code>Http.Timeout</code> (<code>:835</code>), at the same lines in
-          <code>SharedResource.es.resx</code> (the 2026-10-07 <code>:799</code>, <code>:802-832</code>, <code>:835</code>, <code>:838</code> are stale);
-          <code>Common.Error.Load</code> at <code>SharedResource.resx:79-80</code> and <code>Common.Button.Cancel</code> at <code>:265-266</code> (the
-          2026-10-01 <code>:82-83</code> and <code>:268</code> are stale); the MudBlazor 9.11.0 pin at
-          <code>MMCA.Common/Directory.Packages.props:183</code> (the 2026-10-01 <code>:180</code> and 2026-10-06 <code>:176</code> are
-          stale).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-26">Revision (2026-10-26)</h2>
           <p>Re-verified against current source. No decision or rationale changed; Decision 8 no longer
@@ -681,184 +654,100 @@
           <ol>
           <li>Decision 8: the pseudo-locale sentinel check is not retried. The test sets the ASP.NET culture
           cookie to <code>qps-Ploc</code> and waits for network idle before one assertion
-          (<code>MMCA.Common/Tests/Presentation/MMCA.Common.UI.E2E.Tests/PseudoLocalizationE2ETests.cs:49-63</code>),
+          (<code>MMCA.Common/Tests/Presentation/MMCA.Common.UI.E2E.Tests/PseudoLocalizationE2ETests.cs</code>),
           because the circuit opened on <code>/_blazor</code> carries no query string and a reload only repeats the
-          race (<code>:36-43</code>). The retry recorded in Decision 8 and in the 2026-10-01 revision no longer exists.</li>
+          race. The retry recorded in Decision 8 and in the 2026-10-01 revision no longer exists.</li>
           <li>Decision 11: before the zone resolves, <code>ViewerTimeZone.Format</code> returns an empty placeholder, not
-          a UTC time (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Culture/ViewerTimeZone.cs:118-119</code>);
-          <code>ToViewerTime</code> still converts to UTC then (<code>:36</code>, <code>:106</code>). UTC is displayed only when resolution
-          completes without a usable zone (<code>:81-88</code>, <code>:128-131</code>).</li>
-          <li>Anchors re-verified against current source: <code>PseudoLocalizationE2ETests.cs:33</code> (the five scanned
-          paths) and <code>:71-72</code> (the leak guard), replacing <code>:31</code>; the <code>ui-e2e</code> matrix at
-          <code>MMCA.Common/.github/workflows/ci.yml:232</code> and its run step at <code>:344-345</code> (the 2026-10-07
-          <code>:287-292</code> is stale); <code>ResultUiExtensions.cs</code> <code>LocalizeError</code> at <code>:316-339</code>, its code branches at
-          <code>:326-336</code>, the null-localizer return at <code>:318-321</code>, the code lookups at <code>:343-362</code>, the re-key
-          rule at <code>:364-371</code> and the pass-through <code>Localize</code> at <code>:373-382</code> (the 2026-10-07 <code>:350-373</code>,
-          <code>:360-370</code>, <code>:352-355</code>, <code>:377-396</code>, <code>:400-405</code> and <code>:407-416</code> are stale; <code>:23-33</code> and <code>:84</code> still
-          hold); <code>UseCommonRequestLocalization</code> at <code>WebApplicationExtensions.cs:74-94</code> (pseudo locale under
-          <code>IsDevelopment()</code> at <code>:81-84</code>); <code>ViewerTimeZone.cs:22</code> (class), <code>:54-90</code> (<code>EnsureResolvedAsync</code>),
-          <code>:128-131</code> (<code>ResolveZone</code>), <code>:36</code> (UTC default), <code>:15-16</code> (server-zone remark) and <code>:118-119</code>
-          (<code>Format</code>), replacing <code>:18</code>, <code>:49-87</code>, <code>:122-125</code>, <code>:32</code>, <code>:13-16</code> and <code>:112-113</code>.</li>
+          a UTC time (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Culture/ViewerTimeZone.cs</code>);
+          <code>ToViewerTime</code> still converts to UTC then. UTC is displayed only when resolution
+          completes without a usable zone.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-28">Revision (2026-10-28)</h2>
           <p>Re-verified against current source. No decision or rationale changed; the Decision 8 statement that
           the <code>ui-e2e</code> run step executes the whole E2E project on every leg with no per-class or per-browser
-          filter still holds, and only its anchors moved.</p>
+          filter still holds.</p>
           <ol>
-          <li>Anchors re-verified against current source: the <code>ui-e2e</code> matrix still at
-          <code>MMCA.Common/.github/workflows/ci.yml:232</code>; its run step at <code>:372-377</code>, with <code>E2E_BROWSER</code> taken
-          from the matrix at <code>:376</code> and the <code>dotnet test</code> command at <code>:377</code> passing only
-          <code>--minimum-expected-tests 1</code> (the 2026-10-26 <code>:344-345</code> is stale); the MudBlazor 9.11.0 pin at
-          <code>MMCA.Common/Directory.Packages.props:239</code> (the 2026-10-21 <code>:183</code> is stale).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-31">Revision (2026-10-31)</h2>
           <p>Decision 10 gains a third caller of <code>SupportedCultures.ResolveClosest</code>; no decision or rationale
           changed.</p>
           <ol>
           <li>Decision 10: registration now seeds a new account&#39;s <code>PreferredCulture</code> from the request&#39;s UI
-          culture (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:286</code>,
-          resolved at <code>:535</code>). Store had done this in its own <code>CreateUser</code> override while ADC did not, so
+          culture (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs</code>, resolved). Store had done this in its own <code>CreateUser</code> override while ADC did not, so
           an ADC account registered from the Spanish UI received its confirmation email in English (drift
           analysis 2026-10-31, D1). The 2026-10-21 statement that no caller exists in ADC, Store or
           Helpdesk source was true on that date and is left as written.</li>
           </ol>
           <h2 id="revision-2026-11-23">Revision (2026-11-23)</h2>
           <p>Re-verified against current source. No decision or rationale changed; Decision 8 now states that
-          the <code>ui-e2e</code> run step is skipped on a docs-only change, and the anchors moved.</p>
+          the <code>ui-e2e</code> run step is skipped on a docs-only change.</p>
           <ol>
           <li>Decision 8: the <code>ui-e2e</code> run step carries <code>if: needs.changes.outputs.code == &#39;true&#39;</code>
-          (<code>MMCA.Common/.github/workflows/ci.yml:485</code>), so a change with no code skips the E2E run on
+          (<code>MMCA.Common/.github/workflows/ci.yml</code>), so a change with no code skips the E2E run on
           every leg while the leg itself still reports. When it runs, it still executes the whole E2E
-          project with no per-class or per-browser filter, passing only <code>--minimum-expected-tests 1</code>
-          (<code>:489</code>).</li>
+          project with no per-class or per-browser filter, passing only <code>--minimum-expected-tests 1</code>.</li>
           <li>Decision 9: the <code>MudTranslations</code> pair still mirrors MudBlazor <code>LanguageResource</code> keys as of
-          v9.6.0 (<code>.../MMCA.Common.UI/Resources/MudTranslations.cs:7-8</code>), while the MudBlazor pin is now
-          9.14.0 (<code>MMCA.Common/Directory.Packages.props:313</code>), so the gap between the mirrored keys and the
+          v9.6.0 (<code>.../MMCA.Common.UI/Resources/MudTranslations.cs</code>), while the MudBlazor pin is now
+          9.14.0 (<code>MMCA.Common/Directory.Packages.props</code>), so the gap between the mirrored keys and the
           pinned version is wider than the 9.11.0 recorded on 2026-10-28.</li>
-          <li>Anchors re-verified against current source: <code>ErrorHttpMapping.cs:65-74</code> with the localizer
-          call at <code>:69</code> (<code>Code</code> at <code>:68</code>, <code>Type</code>, <code>Source</code> and <code>Target</code> at <code>:70-72</code>), replacing the
-          2026-10-06 <code>:62-70</code> and <code>:66</code>; the <code>ui-e2e</code> job at <code>ci.yml:331</code>, its matrix at <code>:340</code>, the
-          required-gate comment at <code>:341-343</code>, the run step at <code>:484-489</code> with <code>E2E_BROWSER</code> at <code>:488</code> and
-          <code>dotnet test</code> at <code>:489</code> (the 2026-10-28 <code>:232</code>, <code>:372-377</code>, <code>:376</code> and <code>:377</code> are stale);
-          <code>Http.Status</code> at <code>.../MMCA.Common.UI/Resources/SharedResource.resx:844</code>, the eleven
-          <code>Http.{status}</code> keys at <code>:847-877</code>, <code>Http.TransportFailure</code> at <code>:880</code> and <code>Http.Timeout</code> at
-          <code>:883</code>, at the same lines in <code>SharedResource.es.resx</code> (the 2026-10-21 <code>:796</code>, <code>:799-829</code>, <code>:832</code>
-          and <code>:835</code> are stale); <code>Common.Error.Load</code> at <code>SharedResource.resx:82-83</code> and
-          <code>Common.Button.Cancel</code> at <code>:271-272</code> (the 2026-10-21 <code>:79-80</code> and <code>:265-266</code> are stale);
-          registration&#39;s culture seeding called at <code>AuthenticationServiceBase.cs:342</code>, the
-          <code>SeedRegistrationCulture</code> method at <code>:768-776</code>, and <code>RequestCulture</code> at <code>:785-795</code> skipping the
-          pseudo-locale at <code>:788</code>, calling <code>SupportedCultures.ResolveClosest</code> at <code>:793</code> and storing
-          nothing for the default at <code>:794</code> (the 2026-10-31 <code>:286</code> and <code>:535</code> are stale);
-          <code>ViewerTimeZone</code> registered by <code>AddUIShared</code> at <code>.../MMCA.Common.UI/DependencyInjection.cs:229</code>
-          (the 2026-10-21 <code>:198</code> is stale; every <code>ViewerTimeZone.cs</code> anchor still holds); Store&#39;s
-          <code>OrderSummaryPanel.razor.cs:26</code> (was <code>:24</code>).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
           <p>Re-verified against current source. No decision or rationale changed; Decision 9 now names two more
-          code-keyed client failures, Decision 8 states the <code>ui-e2e</code> test-count floor, and the anchors moved.</p>
+          code-keyed client failures and Decision 8 states the <code>ui-e2e</code> test-count floor.</p>
           <ol>
           <li>Decision 9: the code-keyed client failures also cover a 2xx body that could not be deserialized
-          (<code>Http.MalformedResponse</code>,
-          <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Http/ProblemDetailsResultReader.cs:329-331</code>) and a
-          downloaded file over the caller&#39;s size cap (<code>Http.FileTooLarge</code>,
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/ApiFileFetcher.cs:39-41</code>, raised at
-          <code>:188</code>), keyed in <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/ResultUiExtensions.cs:418-419</code>.
-          A 2xx with an empty body, or one that deserializes to null (<code>Http.EmptyResponse</code>,
-          <code>ProblemDetailsResultReader.cs:309-326</code>), is not code-keyed: it falls through to the pass-through
-          lookup (<code>ResultUiExtensions.cs:384</code>) and renders its English message. A
+          (<code>Http.MalformedResponse</code>, <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Http/ProblemDetailsResultReader.cs</code>) and a
+          downloaded file over the caller&#39;s size cap (<code>Http.FileTooLarge</code>, <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/ApiFileFetcher.cs</code>, raised), keyed in <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/ResultUiExtensions.cs</code>.
+          A 2xx with an empty body, or one that deserializes to null (<code>Http.EmptyResponse</code>, <code>ProblemDetailsResultReader.cs</code>), is not code-keyed: it falls through to the pass-through
+          lookup (<code>ResultUiExtensions.cs</code>) and renders its English message. A
           file-too-large failure is re-keyed only when its message is the client&#39;s own English sentence,
           like a transport or timeout failure, while a malformed body is re-keyed whatever its message,
-          because the reader puts raw serializer text there (<code>:410-421</code>). Both keys ship in both cultures
-          (<code>.../MMCA.Common.UI/Resources/SharedResource.resx:898</code> and <code>:901</code>, at the same lines in
+          because the reader puts raw serializer text there. Both keys ship in both cultures
+          (<code>.../MMCA.Common.UI/Resources/SharedResource.resx</code> and at the same lines in
           <code>SharedResource.es.resx</code>).</li>
           <li>Decision 8: the <code>ui-e2e</code> run step passes <code>--minimum-expected-tests 145</code>, about 5 percent under
           the measured per-engine total, not the <code>--minimum-expected-tests 1</code> recorded on 2026-10-28 and
-          2026-11-23 (<code>MMCA.Common/.github/workflows/ci.yml:516-519</code>).</li>
-          <li>Anchors re-verified against current source: the <code>ui-e2e</code> job at <code>ci.yml:356</code>, its matrix at
-          <code>:364-365</code>, the required-gate comment at <code>:366-368</code>, the run step at <code>:511-519</code> with its <code>if</code> at
-          <code>:512</code>, <code>E2E_BROWSER</code> at <code>:515</code> and <code>dotnet test</code> at <code>:519</code> (the 2026-11-23 <code>:331</code>, <code>:340</code>,
-          <code>:341-343</code>, <code>:484-489</code>, <code>:485</code>, <code>:488</code> and <code>:489</code> are stale); <code>ResultUiExtensions.cs</code> remarks at
-          <code>:23-34</code>, the <code>ResourceManager</code> at <code>:85</code>, <code>LocalizeError</code> at <code>:362-385</code> with its null-localizer
-          return at <code>:364-367</code> and code branches at <code>:372-382</code>, the code lookups at <code>:389-408</code>, the re-key
-          rule at <code>:410-421</code> and the pass-through <code>Localize</code> at <code>:423-432</code> (the 2026-10-26 <code>:23-33</code>,
-          <code>:84</code>, <code>:316-339</code>, <code>:318-321</code>, <code>:326-336</code>, <code>:343-362</code>, <code>:364-371</code> and <code>:373-382</code> are stale);
-          <code>Http.Status</code> at <code>SharedResource.resx:856</code>, the eleven <code>Http.{status}</code> keys at <code>:859-889</code>,
-          <code>Http.TransportFailure</code> at <code>:892</code> and <code>Http.Timeout</code> at <code>:895</code>, at the same lines in
-          <code>SharedResource.es.resx</code> (the 2026-11-23 <code>:844</code>, <code>:847-877</code>, <code>:880</code> and <code>:883</code> are stale;
-          <code>Common.Error.Load</code> at <code>:82-83</code> and <code>Common.Button.Cancel</code> at <code>:271-272</code> still hold); the
-          MudBlazor 9.14.0 pin at <code>MMCA.Common/Directory.Packages.props:267</code> (the 2026-11-23 <code>:313</code> is
-          stale; <code>MudTranslations.cs:7-8</code> still holds); <code>UseCommonRequestLocalization</code> at
-          <code>.../MMCA.Common.API/Startup/WebApplicationExtensions.cs:53-73</code> with the pseudo locale under
-          <code>IsDevelopment()</code> at <code>:60-63</code> (the 2026-10-26 <code>:74-94</code> and <code>:81-84</code> are stale); registration&#39;s
-          culture seeding called at <code>AuthenticationServiceBase.cs:340</code>, <code>SeedRegistrationCulture</code> at
-          <code>:776-784</code>, and <code>RequestCulture</code> at <code>:793-803</code> skipping the pseudo-locale at <code>:796</code>, calling
-          <code>SupportedCultures.ResolveClosest</code> at <code>:801</code> and storing nothing for the default at <code>:802</code> (the
-          2026-11-23 <code>:342</code>, <code>:768-776</code>, <code>:785-795</code>, <code>:788</code>, <code>:793</code> and <code>:794</code> are stale); <code>ViewerTimeZone</code>
-          registered by <code>AddUIShared</code> at <code>.../MMCA.Common.UI/DependencyInjection.cs:245</code> (the 2026-11-23
-          <code>:229</code> is stale); <code>ViewerTimeZone.cs:23</code> (class), <code>:37</code> (UTC default), <code>:55-91</code>
-          (<code>EnsureResolvedAsync</code>), <code>:82-86</code> (the <code>JSException</code> catch), <code>:101</code> (<code>ToViewerTime</code>),
-          <code>:112-113</code> (<code>Format</code>), <code>:122-125</code> (<code>ResolveZone</code>) and <code>:16-17</code> (server-zone remark), replacing
-          the 2026-10-26 <code>:22</code>, <code>:36</code>, <code>:54-90</code>, <code>:81-88</code>, <code>:106</code>, <code>:118-119</code>, <code>:128-131</code> and <code>:15-16</code>;
-          ADC&#39;s <code>CurrentEventSelector.cs:67-87</code> (<code>GetLiveWindowUtc</code>) with the zone lookup at <code>:85</code> (were
-          <code>:66-76</code> and <code>:74</code>).</li>
+          2026-11-23 (<code>MMCA.Common/.github/workflows/ci.yml</code>).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
           <p>Re-verified against current source. The cultures, the gates and the hybrid path are unchanged in
           behavior; Decisions 1 and 8 now state that the supported list is host-configurable and how a host
-          can gate the cultures it adds, Decision 10 names the argument <code>UseMauiDeviceCapabilities</code> takes, and
-          the anchors moved.</p>
+          can gate the cultures it adds, and Decision 10 names the argument <code>UseMauiDeviceCapabilities</code> takes.</p>
           <ol>
           <li>Decision 1: <code>SupportedCultures.All</code> is no longer a fixed list. The framework ships
           <code>FrameworkCultures</code> = <code>en-US</code>, <code>es</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Globalization/SupportedCultures.cs:42</code>), and a host
-          widens it through the <code>Localization:SupportedCultures</code> key (<code>:26</code>), applied by <code>Configure</code>
-          (<code>:64-92</code>, called from <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:64</code>
-          and <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:50</code>) and checked by
-          <code>Validate</code> (<code>SupportedCultures.cs:101-126</code>: well-formed names, the default required, the pseudo
-          locale and duplicates rejected). <code>All</code> returns the configured list, default first (<code>:52</code>).</li>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Globalization/SupportedCultures.cs</code>), and a host
+          widens it through the <code>Localization:SupportedCultures</code> key, applied by <code>Configure</code>
+          (called from <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs</code> and <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs</code>) and checked by
+          <code>Validate</code> (<code>SupportedCultures.cs</code>: well-formed names, the default required, the pseudo
+          locale and duplicates rejected). <code>All</code> returns the configured list, default first.</li>
           <li>Decision 8: Common&#39;s <code>LocalizationResourceTests</code> runs <code>ResourceTranslationsAreComplete</code> against
           <code>FrameworkCultures</code> minus the default, not <code>All</code>, with <code>MinimumBaseResources</code> 3
-          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Ui/LocalizationResourceTests.cs:14-21</code>;
-          the rule&#39;s <code>minimumBaseResources</code> parameter at
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Ui/ArchitectureRules.Localization.cs:22</code>).
-          A culture a host adds is gated only by a host subclass of the opt-in
-          <code>AddedCultureTranslationTestsBase</code>
-          (<code>.../MMCA.Common.Testing.Architecture/Bases/Ui/AddedCultureTranslationTestsBase.cs:10</code>), which
-          reads the host settings files and requires the framework resource anchors the subclass lists in
-          <code>FrameworkResourceTranslations</code> (<code>:27</code>, checked at <code>:42-43</code>) and every host resource (<code>:46-47</code>) to
-          translate each configured culture whose language the framework does not ship (<code>:50-62</code>). No
-          consumer subclasses it today: ADC&#39;s and Store&#39;s completeness gates hard-code
-          <code>RequiredCultures =&gt; [&quot;es&quot;]</code>
-          (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Ui/TranslationCompletenessTests.cs:15</code>,
-          <code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Ui/TranslationCompletenessTests.cs:15</code>),
-          so step (c) of the locale-addition process is writing that subclass. The pseudo locale stays out of
-          any configured list because <code>Validate</code> rejects it (<code>SupportedCultures.cs:111-113</code>). The host supplies those translations through
-          <code>AddErrorResources&lt;TResource&gt;</code> (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:146</code>)
+          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Ui/LocalizationResourceTests.cs</code>; the
+          rule&#39;s <code>minimumBaseResources</code> parameter is in
+          <code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Ui/ArchitectureRules.Localization.cs</code>).
+          A culture a host adds is gated only by a host subclass of the opt-in <code>AddedCultureTranslationTestsBase</code>
+          (<code>.../MMCA.Common.Testing.Architecture/Bases/Ui/AddedCultureTranslationTestsBase.cs</code>), which reads the host
+          settings files and requires the framework resource anchors the subclass lists in
+          <code>FrameworkResourceTranslations</code> and every host resource to translate each configured culture whose language
+          the framework does not ship. No consumer subclasses it today: ADC&#39;s and Store&#39;s completeness gates
+          hard-code <code>RequiredCultures =&gt; [&quot;es&quot;]</code>
+          (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Ui/TranslationCompletenessTests.cs</code>,
+          <code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Ui/TranslationCompletenessTests.cs</code>), so step
+          (c) of the locale-addition process is writing that subclass. The pseudo locale stays out of any configured
+          list because <code>Validate</code> rejects it (<code>SupportedCultures.cs</code>). The host supplies those translations through
+          <code>AddErrorResources&lt;TResource&gt;</code> (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs</code>)
           and <code>AddUiResourceTranslations&lt;TFrameworkResource, TTranslations&gt;</code>
-          (<code>.../MMCA.Common.UI/DependencyInjection.cs:386</code>). The locale-addition steps are rewritten to match.</li>
+          (<code>.../MMCA.Common.UI/DependencyInjection.cs</code>). The locale-addition steps are rewritten to match.</li>
           <li>Decision 10: <code>UseMauiDeviceCapabilities</code> takes a <code>sensitiveFileStagingFolderName</code> argument and has
           no parameterless overload
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/HostingDependencyInjection.cs:40</code>); it calls
-          <code>UseMauiCulture()</code> at <code>:51</code>.</li>
-          <li>Anchors re-verified against current source: the <code>ui-e2e</code> job at <code>ci.yml:368</code>, its matrix at
-          <code>:377</code> (<code>fail-fast: false</code> at <code>:375</code>), the required-gate comment at <code>:378-380</code>, the run step at
-          <code>:523-531</code> with its <code>if</code> at <code>:524</code>, <code>E2E_BROWSER</code> at <code>:527</code>, the floor comment at <code>:528-530</code> and
-          <code>dotnet test</code> at <code>:531</code> (the 2026-12-06 <code>:356</code>, <code>:364-365</code>, <code>:366-368</code>, <code>:511-519</code>, <code>:512</code>,
-          <code>:515</code>, <code>:516-519</code> and <code>:519</code> are stale); <code>Http.Status</code> at <code>SharedResource.resx:859</code>, the eleven
-          <code>Http.{status}</code> keys at <code>:862-892</code>, <code>Http.TransportFailure</code> at <code>:895</code>, <code>Http.Timeout</code> at <code>:898</code>,
-          <code>Http.MalformedResponse</code> at <code>:901</code> and <code>Http.FileTooLarge</code> at <code>:904</code>, at the same lines in
-          <code>SharedResource.es.resx</code> (the 2026-12-06 <code>:856</code>, <code>:859-889</code>, <code>:892</code>, <code>:895</code>, <code>:898</code> and <code>:901</code>
-          are stale; <code>Common.Error.Load</code> at <code>:82</code> and <code>Common.Button.Cancel</code> at <code>:271</code> still hold); the
-          MudBlazor 9.14.0 pin at <code>MMCA.Common/Directory.Packages.props:269</code> (the 2026-12-06 <code>:267</code> is
-          stale; <code>MudTranslations.cs:7-8</code> still holds, so the gap between the v9.6.0 keys and the pin
-          remains); <code>SupportedCultures.ResolveClosest</code> at <code>SupportedCultures.cs:149</code> (was <code>:51</code>);
-          registration&#39;s culture seeding, now in the partial
-          <code>.../MMCA.Common.Application/Auth/AuthenticationServiceBase.Registration.cs</code>, called at <code>:61</code>,
-          <code>SeedRegistrationCulture</code> at <code>:126-134</code>, and <code>RequestCulture</code> at <code>:143-153</code> skipping the
-          pseudo-locale at <code>:146</code>, calling <code>ResolveClosest</code> at <code>:151</code> and storing nothing for the default at
-          <code>:152</code> (the 2026-12-06 <code>AuthenticationServiceBase.cs:340</code>, <code>:776-784</code>, <code>:793-803</code>, <code>:796</code>, <code>:801</code>
-          and <code>:802</code> are stale); <code>ViewerTimeZone</code> registered by <code>AddUIShared</code> at
-          <code>.../MMCA.Common.UI/DependencyInjection.cs:256</code> (the 2026-12-06 <code>:245</code> is stale).</li>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/HostingDependencyInjection.cs</code>); it calls
+          <code>UseMauiCulture()</code>.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
           <p>Re-verified against current source. The supported cultures, the gates and the culture-switch paths are
@@ -866,39 +755,35 @@
           two statements, and two Related notes are corrected.</p>
           <ol>
           <li>Decision 6: only a sign-in that finishes on the login page applies the stored culture. Password
-          sign-in (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/Login.razor:368</code>) and passkey
-          sign-in (<code>.../MMCA.Common.UI/Pages/Auth/Login.razor.cs:208-209</code>) both call
-          <code>ApplyStoredPreferencesAndNavigateAsync</code> (<code>Login.razor:387-407</code>), which calls the culture applier
-          only when a stored culture exists and differs from the current one (<code>:396-404</code>). External sign-in completes at
-          <code>.../MMCA.Common.UI/Pages/Auth/OAuthComplete.razor:104-113</code> and emailed-link sign-in at
-          <code>.../MMCA.Common.UI/Pages/Auth/SignInLinks/SignInLink.razor.cs:251-256</code>; neither reads the stored
+          sign-in (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/Login.razor</code>) and passkey
+          sign-in (<code>.../MMCA.Common.UI/Pages/Auth/Login.razor.cs</code>) both call
+          <code>ApplyStoredPreferencesAndNavigateAsync</code> (<code>Login.razor</code>), which calls the culture applier
+          only when a stored culture exists and differs from the current one. External sign-in completes at
+          <code>.../MMCA.Common.UI/Pages/Auth/OAuthComplete.razor</code> and emailed-link sign-in at
+          <code>.../MMCA.Common.UI/Pages/Auth/SignInLinks/SignInLink.razor.cs</code>; neither reads the stored
           preference. This is recorded as a current limitation.</li>
           <li>Decision 8: Helpdesk runs the completeness gate too, with the same hard-coded
           <code>RequiredCultures =&gt; [&quot;es&quot;]</code>
-          (<code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:147-149</code>),
+          (<code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs</code>),
           so all three consumers have it. No consumer subclasses <code>AddedCultureTranslationTestsBase</code>.</li>
-          <li>Decision 9: the MudBlazor pin is 9.15.0 (<code>MMCA.Common/Directory.Packages.props:275</code>), whose embedded
+          <li>Decision 9: the MudBlazor pin is 9.15.0 (<code>MMCA.Common/Directory.Packages.props</code>), whose embedded
           <code>LanguageResource</code> declares 166 keys against the 145 in <code>MudTranslations.resx</code>, which still mirrors
-          v9.6.0 (<code>MudTranslations.cs:7-8</code>). The 21 unmirrored keys fall back to built-in English under
+          v9.6.0 (<code>MudTranslations.cs</code>). The 21 unmirrored keys fall back to built-in English under
           <code>es</code>. Three of them are new since 9.14.0: <code>MudBaseDatePicker_Year</code>, <code>MudSplitButton_ToggleMenu</code>
           and <code>MudSplitButton_ToggleMenuFor</code>.</li>
-          <li>Related: <code>MA0076</code> is an analyzer severity (<code>MMCA.Common/.editorconfig:573</code>, the same line in the
+          <li>Related: <code>MA0076</code> is an analyzer severity (<code>MMCA.Common/.editorconfig</code>, the same line in the
           three consumers), not a fitness function of ADR-015. The theme toggle of ADR-028 does have a hybrid
           counterpart: <code>MauiThemeStore</code> reads and writes device preferences
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/Theme/MauiThemeStore.cs:28</code>, <code>:37</code>),
-          <code>MauiInitialThemeModeSource</code> is registered at <code>.../MMCA.Common.UI.Maui/DependencyInjection.cs:97</code>,
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/Theme/MauiThemeStore.cs</code>),
+          <code>MauiInitialThemeModeSource</code> is registered at <code>.../MMCA.Common.UI.Maui/DependencyInjection.cs</code>,
           and a known native value is adopted and reseeded into the WebView storage
-          (<code>.../MMCA.Common.UI/Theme/ThemeService.cs:72-92</code>).</li>
-          <li>Anchors re-verified against current source: <code>AddErrorResources&lt;TResource&gt;</code> at
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:147</code> (the 2026-12-08 <code>:146</code>
-          is stale); the MudBlazor pin at <code>MMCA.Common/Directory.Packages.props:275</code> (the 2026-12-08 <code>:269</code>
-          is stale).</li>
+          (<code>.../MMCA.Common.UI/Theme/ThemeService.cs</code>).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-22">Revision (2026-12-22)</h2>
           <p>MMCA.Common v1.350.0 removes the limitation Decision 6 recorded: external sign-in
-          (<code>OAuthComplete.razor:114</code>) and emailed-link sign-in (<code>SignInLink.razor.cs:257</code>) now apply the stored
-          culture and theme too, through the same <code>PostSignInNavigator</code> the login page uses (<code>Login.razor:369</code>,
-          <code>Login.razor.cs:209</code>), so a new device picks them up whichever way the user signs in.</p>
+          (<code>OAuthComplete.razor</code>) and emailed-link sign-in (<code>SignInLink.razor.cs</code>) now apply the stored
+          culture and theme too, through the same <code>PostSignInNavigator</code> the login page uses (<code>Login.razor</code>, <code>Login.razor.cs</code>), so a new device picks them up whichever way the user signs in.</p>
           <h2 id="related">Related</h2>
           <p><a href="011-single-locale-i18n.html">ADR-011</a> (superseded), <a href="013-result-pattern.html">ADR-013</a> (the <code>Error.Code</code>
           this localizes on), <a href="015-architecture-fitness-functions.html">ADR-015</a> (the fitness-function layer

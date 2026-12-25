@@ -6,9 +6,12 @@
    search descriptions are typed by hand, and those are what went stale. This
    finds every printed copy and fails when one disagrees.
 
-   It also holds two editorial rules for articles: published text carries no
-   source line numbers (they go in the *Notes block, which is not rendered), and
-   no conference attendee counts.
+   It also holds two editorial rules. Published text carries no source line
+   numbers, because they go stale with every edit to the source: an article keeps
+   them in its *Notes block, which is not rendered, and an ADR, a guide or an
+   onboarding page names the file and the member. (The three generated onboarding
+   lists and the governance scorecards keep theirs.) Articles also carry no
+   conference attendee counts.
 
    Run: npm run check-figures            (CI, blocking, offline)
         npm run check-figures -- --facts (also compares platform-facts.js with
@@ -134,6 +137,23 @@ for (const f of articles) {
     for (const m of text.matchAll(LINE_NUMBER)) report(file, line, `source line number "${m[0]}": put it in the *Notes block`);
     for (const m of text.matchAll(ATTENDEES)) report(file, line, `attendee count "${m[0]}"`);
   });
+}
+
+/* ADRs, guides and onboarding pages: the same line-number rule over the whole page. A bare
+   `:8080` is a port, not a line, when the words around it say so, and `:30` beside `:00` is a clock time. */
+const GENERATED_LISTS = new Set(["00-inventory.md", "00-dependency-manifest.md", "00-group-taxonomy.md"]);
+const PORT_CONTEXT = /\bports?\b|localhost|https?:|listen|h2c|Kestrel/i;
+for (const dir of ["adr", "guides", "onboarding"]) {
+  for (const f of readdirSync(path.join(ROOT, "docs-src", dir)).filter((f) => f.endsWith(".md") && !GENERATED_LISTS.has(f))) {
+    const file = `docs-src/${dir}/${f}`;
+    read(file).split("\n").forEach((text, i) => {
+      for (const m of text.matchAll(LINE_NUMBER)) {
+        const near = text.slice(Math.max(0, m.index - 60), m.index + m[0].length + 40);
+        if (m[0].startsWith("`") && (near.includes("`:00`") || PORT_CONTEXT.test(near))) continue;
+        report(file, i + 1, `source line number "${m[0]}": name the file and the member instead`);
+      }
+    });
+  }
 }
 
 if (process.argv.includes("--facts")) {

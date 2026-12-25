@@ -283,21 +283,21 @@
           Revised 2026-12-08: <code>license-scan</code> (added in 1.339.0) is recorded as the ninth first-party action, a fail-closed licence allow-list gate that CI runs beside the audit, the local-path <code>uses:</code> lines number ten, and the CHANGELOG anchors are refreshed after the v1.339.0 to v1.341.0 releases (see the Revision below).
           Revised 2026-12-18: anchors refreshed after the v1.342.0 to v1.346.0 releases. Revised 2026-12-24: the Rationale and Related name the MassTransit ban of ADR-118 instead of the retired v8 pin.</p>
           <h2 id="context">Context</h2>
-          <p>MMCA.Common is a published framework: on every <code>v*</code> tag (release.yml:3-5) it packs its NuGet packages
-          and pushes them to both GitHub Packages (release.yml:234-237) and nuget.org through OIDC trusted
-          publishing (release.yml:239-259), where the two production apps and the reference seed consume
+          <p>MMCA.Common is a published framework: on every <code>v*</code> tag (release.yml) it packs its NuGet packages
+          and pushes them to both GitHub Packages (release.yml) and nuget.org through OIDC trusted
+          publishing (release.yml), where the two production apps and the reference seed consume
           them. A published framework is a supply-chain amplifier: a vulnerable, substituted, or unreproducible
           dependency does not stay in one repo, it ships downstream to every consumer. Rubric §32 (Dependency &amp;
           Supply-Chain Management) is weighted higher for exactly this reason: its default weight rises to 3 for
-          a published framework such as MMCA.Common (ArchitectureEvaluationCriteria.md:861), and it asks for
+          a published framework such as MMCA.Common (ArchitectureEvaluationCriteria.md), and it asks for
           provenance and integrity (SBOM, lock files, trusted sources only) on top of the versioning hygiene
-          §15 covers (ArchitectureEvaluationCriteria.md:852).</p>
+          §15 covers (ArchitectureEvaluationCriteria.md).</p>
           <p>ADR-016 answers two dependency-governance questions (how the packages version and roll out, and the
           MassTransit-v8 license pin), but it deliberately stops there. The four controls that actually
           establish provenance and integrity, an SBOM release gate, committed lock files, a CI vulnerability
           audit, and package source mapping, already live in the release and CI workflows,
           <code>Directory.Build.props</code>, and <code>nuget.config</code>, and are summarized for consumers in SECURITY.md
-          (SECURITY.md:48-57). No ADR owned them as a single coherent posture. This record does, and it exceeds
+          (SECURITY.md). No ADR owned them as a single coherent posture. This record does, and it exceeds
           ADR-016&#39;s scope: ADR-016 gestures at lock files as sweep mechanics, this ADR owns supply-chain
           integrity as the decision.</p>
           <h2 id="decision">Decision</h2>
@@ -305,72 +305,71 @@
           posture ADR-015 applies to architecture rules. Four controls, each a hard gate:</p>
           <ol>
           <li><p><strong>A CycloneDX SBOM is a hard release gate.</strong> The release workflow&#39;s <code>pack</code> job calls the shared
-          <code>cyclonedx-sbom</code> composite action with output directory <code>./sbom</code> (release.yml:161-167), which
-          installs the CycloneDX tool (.github/actions/cyclonedx-sbom/action.yml:55-56) and generates a JSON
-          software bill of materials for the whole solution (action.yml:70). It then fails the release
-          (<code>exit 1</code>) when the BOM file is missing or empty (<code>test -s &quot;$bom&quot;</code>, action.yml:72) or lists zero
-          components (action.yml:73-75), and the upload step sets <code>if-no-files-found: error</code>
-          (release.yml:169-174). <code>pack-maui</code> runs the same action over <code>./sbom-maui</code> (release.yml:423-431)
-          with its own upload (release.yml:433-438). The step runs as a blocking gate (release.yml:157-160),
-          and both publish jobs need both pack jobs (release.yml:186, :451), so no packages are pushed
+          <code>cyclonedx-sbom</code> composite action with output directory <code>./sbom</code> (release.yml), which
+          installs the CycloneDX tool (.github/actions/cyclonedx-sbom/action.yml) and generates a JSON
+          software bill of materials for the whole solution (action.yml). It then fails the release
+          (<code>exit 1</code>) when the BOM file is missing or empty (<code>test -s &quot;$bom&quot;</code>, action.yml) or lists zero
+          components (action.yml), and the upload step sets <code>if-no-files-found: error</code>
+          (release.yml). <code>pack-maui</code> runs the same action over <code>./sbom-maui</code> (release.yml)
+          with its own upload (release.yml). The step runs as a blocking gate (release.yml),
+          and both publish jobs need both pack jobs (release.yml), so no packages are pushed
           unless both SBOM gates passed. Each publish job attests its SBOM together with its packages, and
           a <code>github-release</code> job attaches both SBOMs to the GitHub release (see Trade-offs).</p>
           </li>
           <li><p><strong>NuGet lock files are committed for reproducible restores.</strong> <code>RestorePackagesWithLockFile</code> is set
-          repo-wide (Directory.Build.props:20), so each project records its full resolved transitive graph in
+          repo-wide (Directory.Build.props), so each project records its full resolved transitive graph in
           a committed <code>packages.lock.json</code> (for example Source/Core/MMCA.Common.Domain/packages.lock.json).
           Restore in CI and in the release pack jobs runs against that committed graph in locked mode
-          (ci.yml:149, :244, release.yml:117, :401), so the versions CI vets and the release packs are the
+          (ci.yml, release.yml), so the versions CI vets and the release packs are the
           ones on record.</p>
           </li>
           <li><p><strong>CI fails on any non-suppressed vulnerable package.</strong> The audit step calls the shared
-          <code>nuget-vulnerability-audit</code> composite action in CI&#39;s <code>build-and-test-checks</code> job (ci.yml:246-257;
-          skipped with the rest of the code steps on a docs-only change, ci.yml:247), and the release <code>pack</code>
-          job runs the same action (release.yml:131-136) before Test (release.yml:146) and Pack
-          (release.yml:152), as does <code>pack-maui</code> over its own project graph (release.yml:405-410) before
-          its Build (release.yml:413-416) and Pack (release.yml:418-421), so an
+          <code>nuget-vulnerability-audit</code> composite action in CI&#39;s <code>build-and-test-checks</code> job (ci.yml; skipped with the rest of the code steps on a docs-only change), and the release <code>pack</code>
+          job runs the same action (release.yml) before Test (release.yml) and Pack
+          (release.yml), as does <code>pack-maui</code> over its own project graph (release.yml) before
+          its Build (release.yml) and Pack (release.yml), so an
           advisory published between the PR run and the tag also stops the push. The action runs <code>dotnet list &lt;solution&gt; package --vulnerable --include-transitive</code>
-          (.github/actions/nuget-vulnerability-audit/action.yml:54) and fails the build (<code>exit 1</code>) on any
-          vulnerable-package row (action.yml:86-92). Accepted advisories are the sole
+          (.github/actions/nuget-vulnerability-audit/action.yml) and fails the build (<code>exit 1</code>) on any
+          vulnerable-package row (action.yml). Accepted advisories are the sole
           exception, and their single source of truth is the <code>NuGetAuditSuppress</code> list in
           <code>Directory.Build.props</code>. Because <code>dotnet list --vulnerable</code> ignores <code>NuGetAuditSuppress</code>, the action
           re-derives that accept-list itself by reading only the <code>Include</code> value of each
           <code>&lt;NuGetAuditSuppress&gt;</code> element in <code>Directory.Build.props</code>, so a bare <code>GHSA-*</code> id mentioned in a
-          comment does not silence anything (action.yml:74-84). The match is a line-based <code>grep</code>
-          (action.yml:82) that does not skip XML comments, so an element-shaped
+          comment does not silence anything (action.yml). The match is a line-based <code>grep</code>
+          (action.yml) that does not skip XML comments, so an element-shaped
           <code>&lt;NuGetAuditSuppress Include=&quot;...GHSA-...&quot; /&gt;</code> written inside a comment with a real id would
-          count; the example in the accept-list comment (Directory.Build.props:66) uses the placeholder
+          count; the example in the accept-list comment (Directory.Build.props) uses the placeholder
           <code>GHSA-...</code>, which the pattern does not match. The action accepts the bare-id form or the
-          advisory-URL form (action.yml:82); only the URL form, which NuGet restore honors, satisfies both
-          gates (action.yml:76-77). Each entry goes in an ItemGroup in <code>Directory.Build.props</code>, in
+          advisory-URL form (action.yml); only the URL form, which NuGet restore honors, satisfies both
+          gates (action.yml). Each entry goes in an ItemGroup in <code>Directory.Build.props</code>, in
           advisory-URL form, with its reachability argument in a comment, for the CI audit action to
-          re-apply (Directory.Build.props:65-69). The list holds no entries today (Directory.Build.props:68-69).
+          re-apply (Directory.Build.props). The list holds no entries today (Directory.Build.props).
           The two <code>net11.0</code> <code>System.Security.Cryptography.Pkcs</code> false-positive entries (GHSA-846f-f764-76mx,
           GHSA-2fmv-rv2c-59x7), added in 1.286.0, left in 1.318.0 together with the direct Pkcs pin, because
           Microsoft.Data.SqlClient 7.1.2, Aspire.Hosting.SqlServer 17.0.0 and Microsoft.AspNetCore.OpenApi now
           require patched versions themselves and the restore audit is clean on both framework lines
-          (CHANGELOG.md:733 under header :719). An empty list stays a handled case, not an error: the action reports <code>&lt;none&gt;</code>
-          as the accepted set (action.yml:85), skips the filter (action.yml:87-89), and so fails on every
-          vulnerable row (action.yml:90-91). The five <code>SixLabors.ImageSharp</code> 3.1.12 entries that preceded
+          (CHANGELOG.md). An empty list stays a handled case, not an error: the action reports <code>&lt;none&gt;</code>
+          as the accepted set (action.yml), skips the filter (action.yml), and so fails on every
+          vulnerable row (action.yml). The five <code>SixLabors.ImageSharp</code> 3.1.12 entries that preceded
           the Pkcs pair were removed in 1.258.0 when image normalization stopped depending on ImageSharp
-          (CHANGELOG.md:1824 under header :1820); see the 2026-10-25 Revision. The earlier SQLite advisory GHSA-2m69-gcr7-jv3q
+          (CHANGELOG.md); see the 2026-10-25 Revision. The earlier SQLite advisory GHSA-2m69-gcr7-jv3q
           (CVE-2025-6965) was suppressed from 2026-06-19 while SQLitePCLRaw shipped no patched build, then
           replaced on 2026-07-20 by a direct <code>SQLitePCLRaw.bundle_e_sqlite3</code> pin. That pin is retired too:
           1.307.0 removed it, together with the MessagePack, SSH.NET and System.Formats.Cbor security pins,
           because upstream now floors a patched build (EF Core Sqlite floors SQLitePCLRaw 2.1.13, past the
-          vulnerable range; CHANGELOG.md:1008 under header :977), and no <code>.props</code>, <code>.csproj</code> or <code>.targets</code>
+          vulnerable range; CHANGELOG.md), and no <code>.props</code>, <code>.csproj</code> or <code>.targets</code>
           file in MMCA.Common references SQLitePCLRaw today. This complements the build-time audit:
-          <code>NuGetAudit</code> with <code>NuGetAuditMode=all</code> (Directory.Build.props:21-22)
-          under repo-wide <code>TreatWarningsAsErrors</code> (Directory.Build.props:19) already promotes an advisory to a
+          <code>NuGetAudit</code> with <code>NuGetAuditMode=all</code> (Directory.Build.props)
+          under repo-wide <code>TreatWarningsAsErrors</code> (Directory.Build.props) already promotes an advisory to a
           build failure, and the CI step adds a solution-wide, transitive check carrying an auditable
           accept-list.</p>
           </li>
           <li><p><strong>Package source mapping pins every dependency to an explicit feed.</strong> <code>nuget.config</code> clears
-          inherited sources and declares nuget.org only (nuget.config:9-12), then a <code>packageSourceMapping</code>
-          block routes package pattern <code>*</code> to that source (nuget.config:13-17). This is the
+          inherited sources and declares nuget.org only (nuget.config), then a <code>packageSourceMapping</code>
+          block routes package pattern <code>*</code> to that source (nuget.config). This is the
           dependency-confusion and typosquat defense: a package from any other feed cannot be silently
-          substituted (nuget.config:3-8). MMCA.Common needs only the single <code>* -&gt; nuget.org</code> mapping because it
-          publishes the <code>MMCA.*</code> packages rather than consuming them (nuget.config:6-7), so no GitHub Packages
+          substituted (nuget.config). MMCA.Common needs only the single <code>* -&gt; nuget.org</code> mapping because it
+          publishes the <code>MMCA.*</code> packages rather than consuming them (nuget.config), so no GitHub Packages
           token is required to build or restore it.</p>
           </li>
           </ol>
@@ -378,49 +377,48 @@
           <ul>
           <li><strong>Provenance is a gate, not a document.</strong> A hard-failing SBOM step means the bill of materials
           cannot silently go missing on a release: the artifact is produced or the release stops
-          (.github/actions/cyclonedx-sbom/action.yml:72-75, release.yml:174). That is the section 32 provenance criterion enforced, not merely asserted
-          (ArchitectureEvaluationCriteria.md:852).</li>
+          (.github/actions/cyclonedx-sbom/action.yml, release.yml). That is the section 32 provenance criterion enforced, not merely asserted
+          (ArchitectureEvaluationCriteria.md).</li>
           <li><strong>One accept-list, re-applied where the tool ignores it.</strong> The audit keeps <code>Directory.Build.props</code>
           as the only place an advisory is accepted, and re-reads that file in CI precisely because
-          <code>dotnet list --vulnerable</code> does not honor <code>NuGetAuditSuppress</code> (.github/actions/nuget-vulnerability-audit/action.yml:5). A <code>NuGetAuditSuppress</code>
+          <code>dotnet list --vulnerable</code> does not honor <code>NuGetAuditSuppress</code> (.github/actions/nuget-vulnerability-audit/action.yml). A <code>NuGetAuditSuppress</code>
           item is the sanctioned way to silence an advisory, whether an accepted risk or a false positive,
-          paired with its reachability argument in an adjacent comment (Directory.Build.props:65-69), so a
+          paired with its reachability argument in an adjacent comment (Directory.Build.props), so a
           reviewer sees every silenced advisory in one place rather than a blanket suppression.
-          No suppression is active today (Directory.Build.props:68-69).</li>
+          No suppression is active today (Directory.Build.props).</li>
           <li><strong>Build-gates-invariants, at the supply-chain layer.</strong> SBOM, audit, and source mapping turn
           &quot;remember to check the dependencies&quot; into red builds, the same lever ADR-015 uses for the layer and
           event rules and <a href="118-message-transport-library-policy.html">ADR-118</a> uses for the MassTransit ban.</li>
-          <li><strong>Reproducibility feeds the audit.</strong> Committed lock files (Directory.Build.props:20) record the exact
+          <li><strong>Reproducibility feeds the audit.</strong> Committed lock files (Directory.Build.props) record the exact
           transitive graph the audit and SBOM run against, so the release ships the versions CI actually
           vetted.</li>
           </ul>
           <h2 id="trade-offs">Trade-offs</h2>
           <ul>
           <li><strong>The packages and the SBOM are attested; the release asset comes last.</strong> Both publish jobs
-          download the packages and the SBOM their pack job handed on (release.yml:200-212 in <code>publish</code>,
-          :464-474 in <code>publish-maui</code>) and attach a signed SLSA build-provenance attestation to every
+          download the packages and the SBOM their pack job handed on (release.yml, in <code>publish</code> and <code>publish-maui</code>) and attach a signed SLSA build-provenance attestation to every
           <code>.nupkg</code> and to the BOM through <code>actions/attest-build-provenance</code>, whose <code>subject-path</code> names
-          both (release.yml:217-222, :479-484). The SBOM gate proves a bill of materials exists for each
-          release (.github/actions/cyclonedx-sbom/action.yml:72-75) and hands its path to the job
-          (action.yml:76); a separate Upload SBOM step in each pack job stores it as a workflow artifact
-          (release.yml:169-174 in <code>pack</code>, :433-438 in <code>pack-maui</code>), and neither upload sets
-          <code>retention-days</code>. A <code>github-release</code> job that needs both publish jobs (release.yml:268-269)
-          downloads both BOMs (:281-286), refuses to create the release unless exactly two are present
-          (:317-322), and attaches them as release assets (:323), so the SBOM outlives the artifact
+          both (release.yml). The SBOM gate proves a bill of materials exists for each
+          release (.github/actions/cyclonedx-sbom/action.yml) and hands its path to the job
+          (action.yml); a separate Upload SBOM step in each pack job stores it as a workflow artifact
+          (release.yml, in <code>pack</code> and <code>pack-maui</code>), and neither upload sets
+          <code>retention-days</code>. A <code>github-release</code> job that needs both publish jobs (release.yml)
+          downloads both BOMs, refuses to create the release unless exactly two are present,
+          and attaches them as release assets, so the SBOM outlives the artifact
           retention. Two limits remain: the attachment runs only after the irreversible registry pushes, and
-          a re-run on a tag whose release already exists skips the job&#39;s work (:301-304), so a release
+          a re-run on a tag whose release already exists skips the job&#39;s work, so a release
           created by other means carries no BOM. Nothing in the pipeline forces a consumer to run
           <code>gh attestation verify</code> before restoring a package.</li>
           <li><strong>Accept-list drift is possible.</strong> A <code>NuGetAuditSuppress</code> entry silences the audit for that id until
           someone removes it, and its accompanying rationale comment is a review reminder, not an automated
-          expiry. The list is empty today (Directory.Build.props:68-69), but the last two entries (the
-          <code>net11.0</code> Pkcs pair) left in 1.318.0 together with the direct pin (CHANGELOG.md:733), and the five
+          expiry. The list is empty today (Directory.Build.props), but the last two entries (the
+          <code>net11.0</code> Pkcs pair) left in 1.318.0 together with the direct pin (CHANGELOG.md), and the five
           ImageSharp entries before them left only because the package itself left the graph
-          (CHANGELOG.md:1824), not because anything checked a removal condition.</li>
+          (CHANGELOG.md), not because anything checked a removal condition.</li>
           <li><strong>Audit granularity is text-matched.</strong> The audit action matches vulnerable rows and <code>GHSA-*</code> ids by
-          parsing tool output (.github/actions/nuget-vulnerability-audit/action.yml:82-91). It is deliberately simple and depends on the <code>dotnet list</code>
+          parsing tool output (.github/actions/nuget-vulnerability-audit/action.yml). It is deliberately simple and depends on the <code>dotnet list</code>
           output shape rather than a structured feed.</li>
-          <li><strong>Source mapping constrains where packages come from.</strong> Restricting to nuget.org (nuget.config:15)
+          <li><strong>Source mapping constrains where packages come from.</strong> Restricting to nuget.org (nuget.config)
           is the point, but it means adding a dependency from any other feed is a deliberate <code>nuget.config</code>
           edit, not an ambient possibility.</li>
           </ul>
@@ -430,43 +428,42 @@
           <ol>
           <li><strong>Actions are pinned by commit SHA, not by a mutable tag</strong> (SEC-Common-59). Every <code>uses:</code> in
           MMCA.Common&#39;s pipelines names a 40-character SHA with the tag as a trailing comment, in CI
-          (<code>MMCA.Common/.github/workflows/ci.yml:51</code>, <code>:96</code>, <code>:245</code>) and in the release
-          (<code>MMCA.Common/.github/workflows/release.yml:22</code>, <code>:44</code>, <code>:89</code>, and <code>NuGet/login</code> at <code>:109</code>). A tag
+          (<code>MMCA.Common/.github/workflows/ci.yml</code>) and in the release
+          (<code>MMCA.Common/.github/workflows/release.yml</code>, <code>NuGet/login</code>). A tag
           is a movable pointer in someone else&#39;s repository; the SHA is what a supply-chain record can
           actually claim.</li>
           <li><strong>Global tools are version-pinned</strong> (SEC-Common-58 / SEC-ADC-35). <code>CycloneDX</code> is installed at
-          <code>--version 6.2.0</code> in both release jobs (<code>release.yml:83</code>, <code>:186</code>) and <code>dotnet-coverage</code> at
-          <code>--version 18.11.0</code> in CI (<code>ci.yml:172</code>, <code>:336</code>). The SBOM generator in particular ran unpinned
+          <code>--version 6.2.0</code> in both release jobs (<code>release.yml</code>) and <code>dotnet-coverage</code> at
+          <code>--version 18.11.0</code> in CI (<code>ci.yml</code>). The SBOM generator in particular ran unpinned
           inside the job that goes on to publish, which put an unreviewed binary upstream of the artifact
           the SBOM describes.</li>
           <li><strong>The two gating restores run in locked mode</strong> (SEC-Common-63 / SEC-ADC-34).
           <code>dotnet restore MMCA.Common.slnx --locked-mode</code> is an explicit step in exactly two jobs: CI&#39;s
-          <code>build-and-test</code> (<code>ci.yml:120-129</code>, whose Build then runs <code>--no-restore</code> at <code>:133</code>) and the
-          release&#39;s <code>publish</code> (<code>release.yml:57-62</code>, whose Build runs <code>--no-restore</code> at <code>:69</code> and whose Test
-          and Pack then run <code>--no-build</code> at <code>:72</code> and <code>:75</code>). Those are the only two <code>--locked-mode</code>
+          <code>build-and-test</code> (<code>ci.yml</code>, whose Build then runs <code>--no-restore</code>) and the
+          release&#39;s <code>publish</code> (<code>release.yml</code>, whose Build runs <code>--no-restore</code> and whose Test
+          and Pack then run <code>--no-build</code>). Those are the only two <code>--locked-mode</code>
           restores in either workflow: the identical sentence at
-          <code>ci.yml:103</code>, <code>:217</code>, <code>:296</code>, <code>:395</code>, <code>:559</code>, <code>:714</code>, <code>:829</code> and at
-          <code>release.yml:163</code> is a comment inside a <code>setup-dotnet</code> cache block explaining the cache key, not a
+          <code>ci.yml</code> and at
+          <code>release.yml</code> is a comment inside a <code>setup-dotnet</code> cache block explaining the cache key, not a
           restore command. Every other job that compiles restores implicitly, without the flag, from its
-          build, run, test or pack command: <code>build-maui</code> (<code>ci.yml:263</code>), <code>ui-e2e</code> (<code>:309</code>),
-          <code>performance-smoke</code> (<code>:410</code>), <code>consumer-source-build</code> (<code>:587</code>), <code>package-consumption</code> (<code>:725</code>),
-          <code>redis-integration</code> (<code>:845</code>), <code>postgresql-integration</code> (<code>:880</code>), <code>apphost-testing</code> (<code>:939</code>), and
-          the release&#39;s <code>publish-maui</code>, which has no restore step at all (<code>release.yml:178</code>). The FACTS
-          drift gate inside <code>build-and-test</code> restores implicitly too (<code>ci.yml:118</code>), because <code>build/facts</code>
+          build, run, test or pack command: <code>build-maui</code> (<code>ci.yml</code>), <code>ui-e2e</code>,
+          <code>performance-smoke</code>, <code>consumer-source-build</code>, <code>package-consumption</code>,
+          <code>redis-integration</code>, <code>postgresql-integration</code>, <code>apphost-testing</code>, and
+          the release&#39;s <code>publish-maui</code>, which has no restore step at all (<code>release.yml</code>). The FACTS
+          drift gate inside <code>build-and-test</code> restores implicitly too (<code>ci.yml</code>), because <code>build/facts</code>
           sits outside <code>MMCA.Common.slnx</code> and carries no lock file. So the enforcement is deliberately
           placed rather than universal: it covers the graph that gets built, audited, SBOM&#39;d, packed and
           pushed. The lock files were committed but never enforced anywhere, so a drifted graph silently
           re-resolved on that path rather than failing.</li>
           <li><strong>The vulnerability gate fails closed</strong> (SEC-Common-62). The audit step captures the tool&#39;s exit
-          code and fails the job when <code>dotnet list --vulnerable</code> itself errors (<code>ci.yml:146-149</code>) instead of
+          code and fails the job when <code>dotnet list --vulnerable</code> itself errors (<code>ci.yml</code>) instead of
           reading an empty log as a clean result, and it honors the same accepted-advisory list the build
-          uses, sourced from <code>Directory.Build.props</code> (<code>:154-166</code>).</li>
+          uses, sourced from <code>Directory.Build.props</code>.</li>
           <li><strong>The publish is gated</strong> (SEC-Common-64). Both release jobs declare <code>environment: release</code>
-          (<code>release.yml:16</code>, <code>:127</code>) and assert the tagged commit is on merged <code>main</code> before doing anything
-          (<code>:34</code>, <code>:145</code>). A push to nuget.org is irreversible, so the one ref that is not reviewed through
+          (<code>release.yml</code>) and assert the tagged commit is on merged <code>main</code> before doing anything. A push to nuget.org is irreversible, so the one ref that is not reviewed through
           a pull request gets a check that it descends from one that was.</li>
           <li><strong>Store watches its base images.</strong> A <code>docker</code> ecosystem joins the GitHub Actions one in Store&#39;s
-          Dependabot configuration (<code>MMCA.Store/.github/dependabot.yml:32</code>, beside <code>:15</code>), which is what
+          Dependabot configuration (<code>MMCA.Store/.github/dependabot.yml</code>), which is what
           keeps a digest-pinned base image (ADR-093) from becoming a pin to a stale layer.</li>
           </ol>
           <h2 id="revision-2026-09-22-attestations-and-one-implementation-of-each-gate">Revision (2026-09-22): attestations, and one implementation of each gate</h2>
@@ -486,105 +483,68 @@
           both report headers the SDK has printed and fails closed on any other output, exactly as the inline
           block did; the SBOM action fails on a zero-component bill of materials and normalises a <code>.slnf</code> itself.</p>
           <h2 id="revision-2026-10-01">Revision (2026-10-01)</h2>
-          <p>No decision or rationale changed; the current-state sections now describe the gates where they live
-          today. Context names both registries a tag publishes to: GitHub Packages (<code>release.yml:117-118</code>) and
-          nuget.org through OIDC trusted publishing (<code>release.yml:129-138</code>). Decision 1 describes the SBOM gate
-          as the <code>cyclonedx-sbom</code> composite action (<code>release.yml:104-108</code>), which fails on a missing or empty
-          file (<code>.github/actions/cyclonedx-sbom/action.yml:68</code>) or a zero-component BOM (<code>action.yml:69-71</code>)
-          rather than on an empty directory; the earlier <code>continue-on-error</code> history is no longer anchored in
-          the workflow. Decision 3 records that the release <code>publish</code> job re-runs the same audit action before
-          Test and Pack (<code>release.yml:75-82</code>) and that the accept-list reads only <code>&lt;NuGetAuditSuppress&gt;</code>
-          <code>Include</code> values (<code>.github/actions/nuget-vulnerability-audit/action.yml:74-83</code>). Two statements in the
-          2026-09-22 Revision are now incomplete and are corrected here rather than in place: MMCA.Store&#39;s
-          <code>deploy.yml</code> consumes both actions too (<code>MMCA.Store/.github/workflows/deploy.yml:580</code>, <code>:605</code>), and a
-          third Common action, <code>freshness-gate</code>, is also referenced <code>@main</code> by both consumers
-          (<code>MMCA.ADC/.github/workflows/deploy.yml:861</code>, <code>MMCA.Store/.github/workflows/deploy.yml:834</code>), so the
-          audit and SBOM pair is not the only first-party action referenced by branch. Refreshed citations:
-          <code>ArchitectureEvaluationCriteria.md</code> (section 32 at <code>:843-861</code>), <code>SECURITY.md:43-52</code>, the locked
-          restores (<code>ci.yml:132</code>, <code>release.yml:66</code>), the upload step (<code>release.yml:110-115</code>, <code>:226-231</code>) and
-          <code>MMCA.Common.Infrastructure.csproj:38-40</code>. Anchors inside the earlier Revision sections are left as
-          recorded.</p>
+          <p>No decision or rationale changed; the current-state sections now describe the gates where they live today.
+          Context names both registries a tag publishes to: GitHub Packages (<code>release.yml</code>) and nuget.org through OIDC
+          trusted publishing (<code>release.yml</code>). Decision 1 describes the SBOM gate as the <code>cyclonedx-sbom</code> composite
+          action (<code>release.yml</code>), which fails on a missing or empty file (<code>.github/actions/cyclonedx-sbom/action.yml</code>)
+          or a zero-component BOM (<code>action.yml</code>) rather than on an empty directory; the workflow no longer records the
+          earlier <code>continue-on-error</code> history. Decision 3 records that the release <code>publish</code> job re-runs the same audit
+          action before Test and Pack (<code>release.yml</code>) and that the accept-list reads only <code>&lt;NuGetAuditSuppress&gt;</code>
+          <code>Include</code> values (<code>.github/actions/nuget-vulnerability-audit/action.yml</code>). Two statements in the 2026-09-22
+          Revision are now incomplete and are corrected here rather than in place: MMCA.Store&#39;s <code>deploy.yml</code> consumes
+          both actions too (<code>MMCA.Store/.github/workflows/deploy.yml</code>), and a third Common action, <code>freshness-gate</code>, is
+          also referenced <code>@main</code> by both consumers (<code>MMCA.ADC/.github/workflows/deploy.yml</code>,
+          <code>MMCA.Store/.github/workflows/deploy.yml</code>), so the audit and SBOM pair is not the only first-party action
+          referenced by branch.</p>
           <h2 id="revision-2026-10-06">Revision (2026-10-06)</h2>
           <ul>
           <li>The SQLite fix in Decision 3 now names the pin&#39;s current version, 3.0.5
-          (<code>Directory.Packages.props:58</code>), and the second project that references it directly,
-          <code>MMCA.Common.Aspire</code> (<code>MMCA.Common.Aspire.csproj:73</code>), beside <code>MMCA.Common.Infrastructure</code>
-          (<code>MMCA.Common.Infrastructure.csproj:42</code>).</li>
+          (<code>Directory.Packages.props</code>), and the second project that references it directly,
+          <code>MMCA.Common.Aspire</code> (<code>MMCA.Common.Aspire.csproj</code>), beside <code>MMCA.Common.Infrastructure</code>
+          (<code>MMCA.Common.Infrastructure.csproj</code>).</li>
           <li>The branch-referenced first-party actions number four, not three: <code>wasm-payload-budget</code> is also
-          consumed <code>@main</code> (<code>MMCA.Store/.github/workflows/deploy.yml:510</code>, <code>MMCA.ADC/.github/workflows/deploy.yml:478</code>).
-          Current consumer locations of the others: audit and SBOM at Store <code>deploy.yml:617</code>, <code>:642</code> and ADC
-          <code>deploy.yml:647</code>, <code>:672</code>; <code>freshness-gate</code> at Store <code>deploy.yml:876</code>, <code>:901</code>, <code>:929</code>, <code>:968</code> and ADC
-          <code>deploy.yml:908</code>, <code>:933</code>, <code>:962</code>, <code>:1014</code>.</li>
-          <li>Facts recorded in the 2026-09-07 Revision still hold at moved anchors. Every <code>uses:</code> remains
-          SHA-pinned (CI checkout <code>ci.yml:51</code>, setup-dotnet <code>:99</code>, cache <code>:223</code>; release checkout
-          <code>release.yml:26</code>, <code>:159</code>, attest <code>:96</code>, <code>:213</code>, <code>NuGet/login</code> <code>:131</code>, <code>:245</code>). CycloneDX is no
-          longer installed in <code>release.yml</code>: both release jobs call the <code>cyclonedx-sbom</code> action
-          (<code>release.yml:105</code>, <code>:221</code>), whose <code>tool-version</code> input defaults to 6.2.0
-          (<code>.github/actions/cyclonedx-sbom/action.yml:29</code>) and installs at <code>action.yml:51-52</code>;
-          <code>dotnet-coverage --version 18.11.0</code> is at <code>ci.yml:150</code>, <code>:314</code>. The two locked restores are
-          <code>ci.yml:132</code> (Build <code>--no-restore</code> at <code>:136</code>) and <code>release.yml:66</code>; the cache-key comments naming
-          <code>--locked-mode</code> sit at <code>ci.yml:106</code>, <code>:195</code>, <code>:274</code>, <code>:373</code>, <code>:545</code>, <code>:713</code>, <code>:860</code> and
-          <code>release.yml:55</code>, <code>:189</code>. The fail-closed audit logic lives in the composite action
-          (<code>.github/actions/nuget-vulnerability-audit/action.yml:63-68</code>, header check <code>:69-73</code>,
-          accept-list <code>:74-84</code>). The release jobs declare <code>environment: release</code> at <code>release.yml:19</code>, <code>:152</code>.</li>
-          <li>Anchors in the live sections were re-verified against current source; SECURITY.md&#39;s supply-chain
-          section moved to <code>SECURITY.md:44-53</code>.</li>
+          consumed <code>@main</code> (<code>MMCA.Store/.github/workflows/deploy.yml</code>, <code>MMCA.ADC/.github/workflows/deploy.yml</code>).
+          Current consumer locations of the others: audit and SBOM at Store <code>deploy.yml</code> and ADC
+          <code>deploy.yml</code>; <code>freshness-gate</code> at Store <code>deploy.yml</code> and ADC
+          <code>deploy.yml</code>.</li>
+          <li>The code references in this ADR were re-checked against the source. Facts recorded in the 2026-09-07
+          Revision still hold. Every <code>uses:</code> remains SHA-pinned. CycloneDX is no longer installed in <code>release.yml</code>:
+          both release jobs call the <code>cyclonedx-sbom</code> action, whose <code>tool-version</code> input defaults to 6.2.0
+          (<code>.github/actions/cyclonedx-sbom/action.yml</code>); <code>dotnet-coverage</code> is pinned at <code>--version 18.11.0</code> in
+          <code>ci.yml</code>. The two locked restores are in <code>ci.yml</code> (Build runs <code>--no-restore</code>) and <code>release.yml</code>. The
+          fail-closed audit logic lives in the composite action
+          (<code>.github/actions/nuget-vulnerability-audit/action.yml</code>). The release jobs declare <code>environment: release</code>.</li>
           </ul>
           <h2 id="revision-2026-10-07">Revision (2026-10-07)</h2>
-          <p>Re-verified against current source. No decision, gate or rationale changed: the SBOM gate, the two
-          locked-mode restores, the fail-closed audit in both CI and the release <code>publish</code> job, and nuget.org
-          source mapping all hold, and both consumers still reference the four first-party actions
-          (<code>nuget-vulnerability-audit</code>, <code>cyclonedx-sbom</code>, <code>freshness-gate</code>, <code>wasm-payload-budget</code>) <code>@main</code>.
-          One fact recorded in an earlier Revision moved, and the workflow anchors shifted.</p>
+          <p>Re-verified against current source. No decision, gate or rationale changed: the SBOM gate, the two locked-mode
+          restores, the fail-closed audit in both CI and the release <code>publish</code> job, and nuget.org source mapping all
+          hold, and both consumers still reference the four first-party actions (<code>nuget-vulnerability-audit</code>,
+          <code>cyclonedx-sbom</code>, <code>freshness-gate</code>, <code>wasm-payload-budget</code>) <code>@main</code>. One fact recorded in an earlier Revision
+          moved.</p>
           <ol>
           <li><strong><code>dotnet-coverage</code> is installed once, not twice.</strong> CI installs it pinned at <code>--version 18.11.0</code>
-          in <code>build-and-test</code> only (<code>MMCA.Common/.github/workflows/ci.yml:152</code>); no other job in <code>ci.yml</code>
+          in <code>build-and-test</code> only (<code>MMCA.Common/.github/workflows/ci.yml</code>); no other job in <code>ci.yml</code>
           installs it, so the second location recorded in the 2026-09-07 and 2026-10-06 Revisions no longer
           exists.</li>
-          <li>Anchors re-verified against current source:<ul>
-          <li><code>release.yml</code>: tag trigger <code>:5</code>; release audit step <code>:79-84</code> (comment from <code>:75</code>), before Test
-          <code>:86</code> and Pack <code>:91</code>; attest <code>:98</code>, <code>:215</code>; SBOM gate comment <code>:102-105</code>, Generate SBOM
-          <code>:106-110</code> (<code>uses</code> <code>:107</code>) and <code>:219-226</code> (<code>uses</code> <code>:223</code>) in <code>publish-maui</code>; Upload SBOM
-          <code>:112-117</code> (<code>if-no-files-found: error</code> at <code>:117</code>) and <code>:228-233</code>; GitHub Packages push
-          <code>:119-120</code>; nuget.org block <code>:122-140</code> (<code>NuGet/login</code> <code>:133</code>, <code>:247</code>; push <code>:140</code>); checkout
-          <code>:26</code>, <code>:161</code>; <code>environment: release</code> <code>:19</code>, <code>:154</code>; locked restore <code>:66</code>; cache-key comments
-          naming <code>--locked-mode</code> <code>:55</code>, <code>:191</code>.</li>
-          <li><code>ci.yml</code>: checkout <code>:51</code>, setup-dotnet <code>:99</code>, <code>actions/cache</code> <code>:270</code>; locked restore <code>:132</code>,
-          Build <code>--no-restore</code> <code>:136</code>; audit step <code>:138-148</code> (<code>uses</code> <code>:144</code>, docs-only guard <code>:139</code>);
-          cache-key comments naming <code>--locked-mode</code> <code>:106</code>, <code>:197</code>, <code>:249</code>, <code>:328</code>, <code>:492</code>, <code>:660</code>,
-          <code>:807</code>.</li>
-          <li>Consumers: <code>MMCA.Store/.github/workflows/deploy.yml</code> <code>wasm-payload-budget</code> <code>:511</code>, audit <code>:558</code>,
-          SBOM <code>:572</code>, <code>freshness-gate</code> <code>:792</code>, <code>:811</code>, <code>:832</code>, <code>:864</code>;
-          <code>MMCA.ADC/.github/workflows/deploy.yml</code> <code>wasm-payload-budget</code> <code>:481</code>, audit <code>:595</code>, SBOM <code>:610</code>,
-          <code>freshness-gate</code> <code>:835</code>, <code>:854</code>, <code>:877</code>, <code>:917</code>.</li>
-          </ul>
-          </li>
+          <li>The code references in this ADR were re-checked against the source. In <code>release.yml</code> the release audit
+          step runs before Test and Pack, and Upload SBOM sets <code>if-no-files-found: error</code>.</li>
           </ol>
           <h2 id="revision-2026-10-21">Revision (2026-10-21)</h2>
           <p>Re-verified against current source. The four controls, the single accept-list re-applied by the
           audit action, and the four first-party actions referenced <code>@main</code> by both consumers are unchanged.
           What moved is the content of the accept-list: it is no longer empty.</p>
           <ol>
-          <li><strong>Five ImageSharp advisories are accepted.</strong> <code>MMCA.Common/Directory.Build.props:47-53</code> holds five
-          active <code>NuGetAuditSuppress</code> entries in advisory-URL form (<code>:48-52</code>): GHSA-j9gm-c75j-xc9q,
+          <li><strong>Five ImageSharp advisories are accepted.</strong> <code>MMCA.Common/Directory.Build.props</code> holds five
+          active <code>NuGetAuditSuppress</code> entries in advisory-URL form: GHSA-j9gm-c75j-xc9q,
           GHSA-jjfr-hcj7-qf5w, GHSA-wmxv-xphr-5c9g, GHSA-j3p4-wp97-rph4 and GHSA-gwg2-r3hj-4w44, all
-          against <code>SixLabors.ImageSharp</code> 3.1.12 (<code>Directory.Packages.props:144</code>), published 2026-10-07 and
+          against <code>SixLabors.ImageSharp</code> 3.1.12 (<code>Directory.Packages.props</code>), published 2026-10-07 and
           patched only in 4.1.2, which the v3 license pin rules out. The rationale comment
-          (<code>Directory.Build.props:33-46</code>) argues reachability per advisory and accepts GHSA-gwg2-r3hj-4w44
+          (<code>Directory.Build.props</code>) argues reachability per advisory and accepts GHSA-gwg2-r3hj-4w44
           as reachable in principle, a bounded denial-of-service risk. The audit action matches the
-          advisory-URL form (<code>.github/actions/nuget-vulnerability-audit/action.yml:74-82</code>), so the entries
+          advisory-URL form (<code>.github/actions/nuget-vulnerability-audit/action.yml</code>), so the entries
           are in force in CI and in the release <code>publish</code> job as well as in restore. Decision 3, Rationale
           and Trade-offs now say so in place of &quot;the accept-list is empty&quot;.</li>
-          <li>Anchors re-verified against current source:<ul>
-          <li><code>MMCA.Common.Infrastructure.csproj</code>: security-pin comment <code>:43-44</code>, <code>SQLitePCLRaw.bundle_e_sqlite3</code>
-          reference <code>:45</code>. <code>MMCA.Common.Aspire.csproj:69-73</code> and <code>Directory.Packages.props:58</code> (comment
-          from <code>:54</code>) hold.</li>
-          <li>Consumers: <code>MMCA.Store/.github/workflows/deploy.yml</code> <code>wasm-payload-budget</code> <code>:512</code>, audit <code>:559</code>,
-          SBOM <code>:573</code>, <code>freshness-gate</code> <code>:794</code>, <code>:813</code>, <code>:834</code>, <code>:866</code>;
-          <code>MMCA.ADC/.github/workflows/deploy.yml</code> <code>wasm-payload-budget</code> <code>:495</code>, audit <code>:609</code>, SBOM <code>:624</code>,
-          <code>freshness-gate</code> <code>:850</code>, <code>:869</code>, <code>:892</code>, <code>:932</code>.</li>
-          </ul>
-          </li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-25-accept-list-empty-again">Revision (2026-10-25, accept-list empty again)</h2>
           <p>Re-verified against current source. The four controls, the single accept-list in
@@ -595,81 +555,54 @@
           <li><strong>The five ImageSharp entries are removed.</strong> In 1.258.0 image normalization moved from
           <code>SixLabors.ImageSharp</code> to SkiaSharp, MMCA.Common.Infrastructure stopped depending on ImageSharp,
           and with the package out of the dependency graph the five accepted 3.1.12 advisories no longer
-          apply, so their <code>NuGetAuditSuppress</code> entries were deleted (<code>MMCA.Common/CHANGELOG.md:23</code>). In
-          1.259.0 image normalization left the framework entirely (<code>CHANGELOG.md:17</code>), so the list did not
-          refill with a replacement package&#39;s advisories. <code>MMCA.Common/Directory.Build.props:33-36</code> now holds
+          apply, so their <code>NuGetAuditSuppress</code> entries were deleted (<code>MMCA.Common/CHANGELOG.md</code>). In
+          1.259.0 image normalization left the framework entirely (<code>CHANGELOG.md</code>), so the list did not
+          refill with a replacement package&#39;s advisories. <code>MMCA.Common/Directory.Build.props</code> now holds
           only a comment: no advisory is accepted today, and a future entry is a <code>NuGetAuditSuppress</code> item in
           advisory-URL form with its reachability argument in a comment, re-applied by the CI audit action.</li>
           <li><strong>An empty list is handled, not special-cased.</strong> The action prints <code>&lt;none&gt;</code> as the accepted set
-          (<code>.github/actions/nuget-vulnerability-audit/action.yml:85</code>), applies no filter
-          (<code>action.yml:87-89</code>), and fails on any vulnerable row (<code>action.yml:90-91</code>). Decision 3, Rationale
+          (<code>.github/actions/nuget-vulnerability-audit/action.yml</code>), applies no filter
+          (<code>action.yml</code>), and fails on any vulnerable row (<code>action.yml</code>). Decision 3, Rationale
           and Trade-offs now describe the empty list in place of the five active entries.</li>
           <li><strong>The consumer mirrors went in the same sweep.</strong> Store, ADC and Helpdesk each deleted the ImageSharp
           suppress block they had mirrored from MMCA.Common, in their 2026-10-25 version-bump PRs (Store #227,
           ADC #293, Helpdesk #192). On each repository&#39;s <code>main</code>, <code>Directory.Build.props</code> holds no
           <code>NuGetAuditSuppress</code> item; Store&#39;s states the empty list in a comment
-          (<code>MMCA.Store/Directory.Build.props:39-42</code>).</li>
-          <li>Anchors re-verified against current source: the audit action&#39;s report check <code>action.yml:71</code>,
-          accept-list <code>:74-84</code> (both forms <code>:82</code>), vulnerable-row match <code>:86</code>; the SQLite pin
-          <code>Directory.Packages.props:59</code> (comment <code>:54-58</code>), <code>MMCA.Common.Infrastructure.csproj:36-38</code> and
-          <code>MMCA.Common.Aspire.csproj:54-58</code>.</li>
+          (<code>MMCA.Store/Directory.Build.props</code>).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-26">Revision (2026-10-26)</h2>
-          <p>Re-verified against current source. The four controls, the empty accept-list, the SBOM gate in both
-          release jobs and the fail-closed audit are unchanged. What moved is the 1.261.0 CHANGELOG section,
-          which pushed the 1.258.0 and 1.259.0 entries down, plus one workflow anchor and the SECURITY.md
-          section; and one statement in the 2026-10-06 Revision needs a qualifier.</p>
+          <p>Re-verified against current source. The four controls, the empty accept-list, the SBOM gate in both release
+          jobs and the fail-closed audit are unchanged. One statement in the 2026-10-06 Revision needs a qualifier.</p>
           <ol>
           <li><strong>&quot;Every <code>uses:</code> remains SHA-pinned&quot; covers third-party actions only.</strong> The 2026-09-07 Revision
           records that every <code>uses:</code> in MMCA.Common&#39;s pipelines names a 40-character SHA, which held when it
           was written: the composite actions arrived with the 2026-09-22 change. The 2026-10-06 Revision
           restates it (&quot;Every <code>uses:</code> remains SHA-pinned&quot;) after that change, so it was already too broad
           then. Every third-party action still names a SHA, but four <code>uses:</code> lines reference the repository&#39;s own composite actions by local path,
-          which carries no SHA: <code>nuget-vulnerability-audit</code> at <code>MMCA.Common/.github/workflows/ci.yml:144</code>
-          and <code>MMCA.Common/.github/workflows/release.yml:80</code>, and <code>cyclonedx-sbom</code> at <code>release.yml:107</code> and
-          <code>:225</code>. That is the local-path consumption the 2026-09-22 Revision describes; the code reviewed is
+          which carries no SHA: <code>nuget-vulnerability-audit</code> at <code>MMCA.Common/.github/workflows/ci.yml</code>
+          and <code>MMCA.Common/.github/workflows/release.yml</code>, and <code>cyclonedx-sbom</code> at <code>release.yml</code>. That is the local-path consumption the 2026-09-22 Revision describes; the code reviewed is
           the same commit being built, so there is no external ref to pin.</li>
-          <li>Anchors re-verified against current source:<ul>
-          <li><code>MMCA.Common/CHANGELOG.md</code>: the 1.258.0 entry (SkiaSharp replaces ImageSharp, the
-          <code>NuGetAuditSuppress</code> entries go) is <code>:55</code> under header <code>:51</code>; the 1.259.0 entry (image
-          normalization leaves the framework) is <code>:49</code> under header <code>:45</code>. Decision 3 and Trade-offs now
-          cite <code>:55</code>; the 2026-10-25 Revision&#39;s <code>:23</code> and <code>:17</code> are left as recorded.</li>
-          <li><code>MMCA.Common/SECURITY.md</code>: &quot;Dependency &amp; supply-chain security&quot; header <code>:48</code>, bullets <code>:50-57</code>
-          (CycloneDX SBOM bullet <code>:56</code>), cited in Context and Related.</li>
-          <li><code>release.yml</code>: <code>publish-maui</code> Generate SBOM <code>:221-228</code> (<code>uses</code> <code>:225</code>), Upload SBOM <code>:230-235</code>
-          (<code>if-no-files-found: error</code> at <code>:235</code>), cited in Decision 1. The <code>publish</code> job anchors in
-          Decision 1 (<code>:102-105</code>, <code>:106-110</code>, <code>:112-117</code>) and Context (<code>:119-120</code>, <code>:122-140</code>) and the locked restores
-          (<code>ci.yml:132</code>, <code>release.yml:66</code>) hold.</li>
-          </ul>
-          </li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-28">Revision (2026-10-28)</h2>
-          <p>Re-verified against current source. The four controls, the empty accept-list, the SBOM gate, the
-          fail-closed audit and the four first-party actions both consumers reference <code>@main</code> are unchanged.
-          What moved is one live Trade-offs bullet that still described the pre-2026-09-22 state in the present
-          tense, plus the CHANGELOG and SQLitePCLRaw anchors.</p>
+          <p>Re-verified against current source. The four controls, the empty accept-list, the SBOM gate, the fail-closed
+          audit and the four first-party actions both consumers reference <code>@main</code> are unchanged. What moved is one live
+          Trade-offs bullet that still described the pre-2026-09-22 state in the present tense.</p>
           <ol>
           <li><strong>The first Trade-offs bullet describes attestation as it is.</strong> It said the SBOM is &quot;not yet
           signed or attested&quot; and that the pipeline adds no cryptographic attestation, under an inline
           superseded marker. Both release jobs attest every packed nupkg with
-          <code>actions/attest-build-provenance</code> (<code>MMCA.Common/.github/workflows/release.yml:94-100</code> in
-          <code>publish</code>, <code>:213-219</code> in <code>publish-maui</code>), with <code>subject-path</code> naming the packages only (<code>:100</code>,
-          <code>:219</code>). The bullet now says the packages are attested; the SBOM action only writes the BOM and
-          its <code>bom-path</code> output (<code>.github/actions/cyclonedx-sbom/action.yml:68-72</code>), and a separate Upload
-          SBOM step stores it as a workflow artifact (<code>release.yml:112-117</code> in <code>publish</code>, <code>:230-235</code> in
+          <code>actions/attest-build-provenance</code> (<code>MMCA.Common/.github/workflows/release.yml</code> in
+          <code>publish</code>, in <code>publish-maui</code>), with <code>subject-path</code> naming the packages only. The bullet now says the packages are attested; the SBOM action only writes the BOM and
+          its <code>bom-path</code> output (<code>.github/actions/cyclonedx-sbom/action.yml</code>), and a separate Upload
+          SBOM step stores it as a workflow artifact (<code>release.yml</code> in <code>publish</code>, in
           <code>publish-maui</code>) with no <code>retention-days</code> and no release-asset step, so it expires under the
           repository&#39;s artifact retention and carries no attestation of its own; consumer-side
           verification is not enforced by the pipeline.</li>
-          <li>Anchors re-verified against current source:<ul>
-          <li><code>MMCA.Common/CHANGELOG.md</code>: the 1.258.0 entry (SkiaSharp replaces ImageSharp, the
-          <code>NuGetAuditSuppress</code> entries go) is <code>:98</code> under header <code>:94</code>; the 1.259.0 entry (image
-          normalization leaves the framework) is <code>:92</code> under header <code>:88</code>. Decision 3 and Trade-offs now
-          cite <code>:98</code>; the 2026-10-25 and 2026-10-26 Revisions&#39; anchors are left as recorded.</li>
-          <li><code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/MMCA.Common.Infrastructure.csproj</code>:
-          security-pin comment <code>:40-41</code>, <code>SQLitePCLRaw.bundle_e_sqlite3</code> reference <code>:42</code>, cited in
-          Decision 3 as <code>:40-42</code>.</li>
-          </ul>
-          </li>
+          <li>The code references in this ADR were re-checked against the source. In <code>MMCA.Common/CHANGELOG.md</code>, the 1.258.0 entry
+          records that SkiaSharp replaces ImageSharp and the <code>NuGetAuditSuppress</code> entries go; the 1.259.0 entry records
+          that image normalization leaves the framework.</li>
           </ol>
           <h2 id="revision-2026-11-23">Revision (2026-11-23)</h2>
           <p>Re-verified against current source. The four controls are unchanged: a CycloneDX SBOM hard gate,
@@ -678,230 +611,161 @@
           accept-list, the retirement of the SQLitePCLRaw pin, the shape of the release workflow, the CI job
           layout, and how the consumers reference the first-party actions.</p>
           <ol>
-          <li><strong>The accept-list holds two entries.</strong> <code>MMCA.Common/Directory.Build.props:84-87</code> carries
-          GHSA-846f-f764-76mx (<code>:85</code>) and GHSA-2fmv-rv2c-59x7 (<code>:86</code>) in advisory-URL form, both
-          <code>System.Security.Cryptography.Pkcs</code> advisories that the comment at <code>:71-83</code> records as a <code>net11.0</code>
+          <li><strong>The accept-list holds two entries.</strong> <code>MMCA.Common/Directory.Build.props</code> carries
+          GHSA-846f-f764-76mx and GHSA-2fmv-rv2c-59x7 in advisory-URL form, both
+          <code>System.Security.Cryptography.Pkcs</code> advisories that the comment records as a <code>net11.0</code>
           false positive (the shared framework loads 11.0.0; restore audits an unpruned transitive 9.0.18)
-          with a removal condition, a Pkcs 11.0.1. The general comment is at <code>:65-69</code>. They were added in
-          1.286.0 (<code>MMCA.Common/CHANGELOG.md:626</code>). Decision 3, Rationale and Trade-offs now describe them in
+          with a removal condition, a Pkcs 11.0.1. They were added in
+          1.286.0 (<code>MMCA.Common/CHANGELOG.md</code>). Decision 3, Rationale and Trade-offs now describe them in
           place of the empty list recorded by the 2026-10-25 Revision.</li>
-          <li><strong>The SQLitePCLRaw pin is retired.</strong> 1.307.0 removed the <code>SQLitePCLRaw.bundle_e_sqlite3</code>,
-          <code>MessagePack</code>, <code>SSH.NET</code> and <code>System.Formats.Cbor</code> security pins because upstream now floors a
-          patched build; EF Core Sqlite floors SQLitePCLRaw 2.1.13, past the vulnerable range of
-          GHSA-2m69-gcr7-jv3q (<code>CHANGELOG.md:219</code>, header <code>:188</code>). No <code>.props</code>, <code>.csproj</code> or <code>.targets</code> file
-          in MMCA.Common references SQLitePCLRaw, MessagePack or ImageSharp, so the
-          <code>MMCA.Common.Infrastructure.csproj</code>, <code>Directory.Packages.props</code> and other csproj anchors in the
-          2026-10-01, 2026-10-06, 2026-10-21, 2026-10-25 and 2026-10-28 Revisions no longer resolve; they
-          are left as recorded.</li>
+          <li><strong>The SQLitePCLRaw pin is retired.</strong> 1.307.0 removed the <code>SQLitePCLRaw.bundle_e_sqlite3</code>, <code>MessagePack</code>,
+          <code>SSH.NET</code> and <code>System.Formats.Cbor</code> security pins because upstream now floors a patched build; EF Core
+          Sqlite floors SQLitePCLRaw 2.1.13, past the vulnerable range of GHSA-2m69-gcr7-jv3q (<code>CHANGELOG.md</code>). No
+          <code>.props</code>, <code>.csproj</code> or <code>.targets</code> file in MMCA.Common references SQLitePCLRaw, MessagePack or ImageSharp.</li>
           <li><strong>The release gates run in pack jobs.</strong> <code>release.yml</code> is split into <code>pack</code>, <code>publish</code>,
-          <code>github-release</code>, <code>pack-maui</code> and <code>publish-maui</code> (comment <code>:10-19</code>). Each <code>pack*</code> job holds
-          <code>contents: read</code> and runs the merged-main assertion (<code>:43-51</code>, <code>:257-266</code>), the locked restore,
-          the audit, the build, the pack and the SBOM gate; only <code>pack</code> also runs the tests (<code>:98-101</code>),
-          and <code>pack-maui</code> goes from Build (<code>:309-310</code>) straight to Pack (<code>:312-313</code>). Each <code>publish*</code> job declares
-          <code>environment: release</code> (<code>:140</code>, <code>:348</code>), needs both pack jobs (<code>:133</code>, <code>:342</code>), checks out and
-          restores nothing (<code>:135</code>, <code>:161-162</code>), and attests the downloaded packages (<code>:147-151</code> then
-          <code>:156-159</code>; <code>:355-359</code> then <code>:364-367</code>) before pushing them. So the 2026-09-07 item 5 (&quot;both
+          <code>github-release</code>, <code>pack-maui</code> and <code>publish-maui</code>. Each <code>pack*</code> job holds
+          <code>contents: read</code> and runs the merged-main assertion, the locked restore,
+          the audit, the build, the pack and the SBOM gate; only <code>pack</code> also runs the tests,
+          and <code>pack-maui</code> goes from Build straight to Pack. Each <code>publish*</code> job declares
+          <code>environment: release</code>, needs both pack jobs, checks out and
+          restores nothing, and attests the downloaded packages before pushing them. So the 2026-09-07 item 5 (&quot;both
           release jobs&quot; assert merged <code>main</code>) and the 2026-09-22 statement that attestation runs &quot;after
           <code>dotnet pack</code> in both publish jobs&quot; describe an earlier layout.</li>
           <li><strong>Four explicit locked restores, not two.</strong> <code>dotnet restore ... --locked-mode</code> runs in CI
-          <code>build-and-test-tfm</code> (<code>ci.yml:146</code>), CI <code>build-and-test-checks</code> (<code>ci.yml:219</code>), release <code>pack</code>
-          (<code>release.yml:75</code>) and release <code>pack-maui</code> (<code>release.yml:298</code>, project-scoped, followed by its own
-          audit at <code>:302-307</code>). This supersedes the &quot;exactly two jobs&quot; scope in the 2026-09-19 Status sentence
+          <code>build-and-test-tfm</code> (<code>ci.yml</code>), CI <code>build-and-test-checks</code> (<code>ci.yml</code>), release <code>pack</code>
+          (<code>release.yml</code>) and release <code>pack-maui</code> (<code>release.yml</code>, project-scoped, followed by its own
+          audit). This supersedes the &quot;exactly two jobs&quot; scope in the 2026-09-19 Status sentence
           and the 2026-09-07 item 3, including the statement that <code>publish-maui</code> has no restore step: the
           MAUI restore now lives in <code>pack-maui</code>, and neither publish job restores. The other <code>--locked-mode</code>
           mentions in <code>ci.yml</code> are comments. Outside those two workflows, <code>load-tests.yml</code> restores the load
-          project in locked mode as well (<code>MMCA.Common/.github/workflows/load-tests.yml:56</code>), so four is the
+          project in locked mode as well (<code>MMCA.Common/.github/workflows/load-tests.yml</code>), so four is the
           count for the CI and release workflows, not the repository.</li>
-          <li><strong>CI <code>build-and-test</code> is an aggregate gate.</strong> The required context (<code>ci.yml:236-237</code>, comment
-          <code>:233-235</code>) needs <code>build-and-test-tfm</code>, a <code>net10.0</code>/<code>net11.0</code> matrix (<code>:100-110</code>), and
-          <code>build-and-test-checks</code> (<code>:188</code>), which hosts the audit (<code>:221-231</code>, code guard <code>:222</code>).</li>
-          <li><strong><code>dotnet-coverage</code> has six pinned installs.</strong> <code>--version 18.11.0</code> is installed at <code>ci.yml:154</code>
-          (<code>build-and-test-tfm</code>, once per matrix leg) and at <code>:1062</code>, <code>:1122</code>, <code>:1182</code>, <code>:1242</code> and <code>:1309</code>
+          <li><strong>CI <code>build-and-test</code> is an aggregate gate.</strong> The required context (<code>ci.yml</code>) needs <code>build-and-test-tfm</code>, a <code>net10.0</code>/<code>net11.0</code> matrix, and
+          <code>build-and-test-checks</code>, which hosts the audit (code guard).</li>
+          <li><strong><code>dotnet-coverage</code> has six pinned installs.</strong> <code>--version 18.11.0</code> is installed at <code>ci.yml</code>
+          (<code>build-and-test-tfm</code>, once per matrix leg)
           (the integration tiers), so the 2026-10-07 item 1 (&quot;in <code>build-and-test</code> only&quot;) no longer holds.</li>
           <li><strong>Consumers pin the first-party actions by commit SHA.</strong> Both <code>deploy.yml</code> files reference the
           Common actions at <code>@e991c4707cacc90ab01217730eed5ec0960cac4c # v1.313.0</code>, not <code>@main</code>, and a fifth
           action, <code>coverage-ratchet</code>, joins the four. ADC (<code>MMCA.ADC/.github/workflows/deploy.yml</code>):
-          <code>wasm-payload-budget</code> <code>:642</code>, audit <code>:798</code>, SBOM <code>:815</code>, <code>coverage-ratchet</code> <code>:1147</code>, <code>:1157</code>,
-          <code>freshness-gate</code> <code>:1247</code>, <code>:1266</code>, <code>:1289</code>, <code>:1329</code>. Store
-          (<code>MMCA.Store/.github/workflows/deploy.yml</code>): <code>:541</code>, <code>:635</code>, <code>:649</code>, <code>:912</code>, <code>:922</code>, <code>:1009</code>,
-          <code>:1028</code>, <code>:1049</code>, <code>:1081</code>. Store states the policy at <code>deploy.yml:9-12</code>: a change merged to Common
+          <code>wasm-payload-budget</code>, audit, SBOM, <code>coverage-ratchet</code>,
+          <code>freshness-gate</code>. Store
+          (<code>MMCA.Store/.github/workflows/deploy.yml</code>):. Store states the policy at <code>deploy.yml</code>: a change merged to Common
           <code>main</code> reaches the pipeline only through a PR that the github-actions Dependabot group opens when
           Common tags a release. This reverses the 2026-09-22 rationale that a moving <code>@main</code> ref is the
           deliberate way a gate fix reaches every consumer; the 2026-10-01 through 2026-10-28 Revisions&#39;
           <code>@main</code> statements describe that earlier state.</li>
           <li><strong>Six local-path <code>uses:</code> lines.</strong> The repository&#39;s own composite actions are referenced by local
-          path at <code>ci.yml:227</code> (audit), <code>ci.yml:655</code> (<code>coverage-ratchet</code>), <code>release.yml:92</code> and <code>:303</code>
-          (audit), and <code>release.yml:111</code> and <code>:319</code> (SBOM), not the four the 2026-10-26 item 1 lists.
-          Every third-party <code>uses:</code> still names a 40-character SHA (for example <code>release.yml:30</code>, <code>:117</code>,
-          <code>:157</code>, <code>:181</code>).</li>
+          path at <code>ci.yml</code> (audit), <code>ci.yml</code> (<code>coverage-ratchet</code>), <code>release.yml</code>
+          (audit), and <code>release.yml</code> (SBOM), not the four the 2026-10-26 item 1 lists.
+          Every third-party <code>uses:</code> still names a 40-character SHA (for example <code>release.yml</code>).</li>
           <li><strong>The CycloneDX default is 6.2.1.</strong> The <code>tool-version</code> input defaults to 6.2.1
-          (<code>.github/actions/cyclonedx-sbom/action.yml:33</code>), because 6.2.0 crashes on two versions of one
+          (<code>.github/actions/cyclonedx-sbom/action.yml</code>), because 6.2.0 crashes on two versions of one
           package in the merged graph, which the per-framework EF Core and Npgsql lines produce
-          (<code>action.yml:27-30</code>).</li>
-          <li>Anchors re-verified against current source:<ul>
-          <li><code>release.yml</code>: tag trigger <code>:3-5</code>; <code>pack</code> locked restore <code>:75</code>, audit <code>:91-96</code> (<code>uses</code> <code>:92</code>),
-          Test <code>:98</code>, Pack <code>:103</code>, SBOM gate comment <code>:106-109</code>, Generate SBOM <code>:110-114</code> (<code>uses</code> <code>:111</code>),
-          Upload SBOM <code>:116-121</code> (<code>if-no-files-found: error</code> <code>:121</code>); <code>publish</code> GitHub Packages push
-          <code>:167-168</code>, OIDC comment <code>:170-178</code>, <code>NuGet/login</code> <code>:179-184</code>, nuget.org push <code>:186-188</code>;
-          <code>pack-maui</code> Generate SBOM <code>:315-322</code>, Upload SBOM <code>:324-329</code>; <code>publish-maui</code> pushes <code>:375-376</code>,
-          <code>:382-387</code>, <code>:389-391</code>.</li>
-          <li><code>.github/actions/cyclonedx-sbom/action.yml</code>: install <code>:55-56</code>, CycloneDX invocation <code>:70</code>,
-          <code>test -s</code> <code>:72</code>, zero-component check <code>:73-75</code>, <code>bom-path</code> <code>:76</code>.</li>
-          <li><code>.github/actions/nuget-vulnerability-audit/action.yml</code>: <code>dotnet list --vulnerable</code> <code>:54</code>,
-          accept-list <code>:74-84</code> (both forms <code>:82</code>), <code>&lt;none&gt;</code> <code>:85</code>, failure on a vulnerable row <code>:91</code>.</li>
-          <li><code>Directory.Build.props</code>: <code>TreatWarningsAsErrors</code> <code>:19</code>, <code>RestorePackagesWithLockFile</code> <code>:20</code>,
-          <code>NuGetAudit</code> <code>:21</code>, <code>NuGetAuditMode</code> <code>:22</code>.</li>
-          <li><code>CHANGELOG.md</code>: the 1.258.0 entry is <code>:1035</code> under header <code>:1031</code>; the 1.259.0 entry is
-          <code>:1029</code> under header <code>:1025</code>. Decision 3 and Trade-offs now cite <code>:1035</code>.</li>
-          </ul>
-          </li>
+          (<code>action.yml</code>).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-02">Revision (2026-12-02)</h2>
           <p>Two first-party composite actions join the five, each installing one exact tool release and verifying
           it against a pinned digest before it reaches PATH:</p>
           <ul>
-          <li><code>aspire-cli</code> (<code>.github/actions/aspire-cli/action.yml:1</code>) installs the Aspire CLI on a linux-x64
-          runner, verified against its SHA-512 before extraction, with inputs <code>version</code> (<code>:19</code>) and <code>sha512</code>
-          (<code>:23</code>) and a <code>path</code> output (<code>:31</code>); overriding <code>version</code> without <code>sha512</code> fails
-          (<code>CHANGELOG.md:19</code>). CI calls it by local path (<code>ci.yml:787</code>, <code>:1472</code>).</li>
-          <li><code>gitleaks-install</code> (<code>.github/actions/gitleaks-install/action.yml:1</code>) installs gitleaks on a
-          linux-x64 runner, verified against its SHA-256, with inputs <code>version</code> (<code>:15</code>) and <code>sha256</code> (<code>:19</code>)
-          and the binary&#39;s absolute path as the <code>path</code> output (<code>:27</code>); overriding <code>version</code> without <code>sha256</code>
-          fails (<code>CHANGELOG.md:20</code>). It is published for the consumers&#39; secret-scan workflows, and the scan
+          <li><code>aspire-cli</code> (<code>.github/actions/aspire-cli/action.yml</code>) installs the Aspire CLI on a linux-x64
+          runner, verified against its SHA-512 before extraction, with inputs <code>version</code> and <code>sha512</code> and a <code>path</code> output; overriding <code>version</code> without <code>sha512</code> fails
+          (<code>CHANGELOG.md</code>). CI calls it by local path (<code>ci.yml</code>).</li>
+          <li><code>gitleaks-install</code> (<code>.github/actions/gitleaks-install/action.yml</code>) installs gitleaks on a
+          linux-x64 runner, verified against its SHA-256, with inputs <code>version</code> and <code>sha256</code>
+          and the binary&#39;s absolute path as the <code>path</code> output; overriding <code>version</code> without <code>sha256</code>
+          fails (<code>CHANGELOG.md</code>). It is published for the consumers&#39; secret-scan workflows, and the scan
           itself stays in the caller.</li>
           </ul>
           <p>That makes seven actions under <code>.github/actions</code>. The new <code>failure-key-job-prefix</code> input of
-          <code>freshness-gate</code> (<code>CHANGELOG.md:21</code>) is deploy-gate behavior and is recorded in
+          <code>freshness-gate</code> (<code>CHANGELOG.md</code>) is deploy-gate behavior and is recorded in
           <a href="064-deploy-recency-gates.html">ADR-064</a>, Revision (2026-12-02).</p>
           <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
-          <p>Re-verified against current source. The four controls are unchanged: the CycloneDX SBOM hard gate in
-          both pack jobs, committed lock files restored in locked mode, the fail-closed audit that re-applies
-          the single <code>NuGetAuditSuppress</code> accept-list, and nuget.org-only source mapping. What moved is what
-          happens to the SBOM after the gate, two live passages that still described the retired Pkcs
-          entries, the scope of the accept-list&#39;s comment-proofing, the first-party action roster, and the
-          release and CI anchors.</p>
+          <p>Re-verified against current source. The four controls are unchanged: the CycloneDX SBOM hard gate in both pack
+          jobs, committed lock files restored in locked mode, the fail-closed audit that re-applies the single
+          <code>NuGetAuditSuppress</code> accept-list, and nuget.org-only source mapping. What moved is what happens to the SBOM
+          after the gate, two live passages that still described the retired Pkcs entries, the scope of the
+          accept-list&#39;s comment-proofing, and the first-party action roster.</p>
           <ol>
           <li><strong>The SBOM is attested and attached to the release.</strong> Each publish job downloads its SBOM
-          (<code>MMCA.Common/.github/workflows/release.yml:208-212</code>, <code>:468-472</code>) and attests it with the
-          packages: <code>subject-path</code> names <code>./nupkgs/*.nupkg</code> and <code>./sbom/*.cdx.json</code> (<code>:217-222</code>) and the
-          MAUI pair (<code>:477-482</code>). A <code>github-release</code> job (<code>:266-321</code>, needs both publish jobs <code>:267</code>)
-          downloads both BOMs (<code>:279-284</code>), refuses unless exactly two are present (<code>:315-320</code>) and attaches
-          them with <code>gh release create</code> (<code>:321</code>); it skips when the release already exists (<code>:299-302</code>).
-          Neither Upload SBOM step sets <code>retention-days</code> (<code>:169-174</code>, <code>:431-436</code>). Decision 1 and the first
+          (<code>MMCA.Common/.github/workflows/release.yml</code>) and attests it with the
+          packages: <code>subject-path</code> names <code>./nupkgs/*.nupkg</code> and <code>./sbom/*.cdx.json</code> and the
+          MAUI pair. A <code>github-release</code> job (needs both publish jobs)
+          downloads both BOMs, refuses unless exactly two are present and attaches
+          them with <code>gh release create</code>; it skips when the release already exists.
+          Neither Upload SBOM step sets <code>retention-days</code>. Decision 1 and the first
           Trade-offs bullet now say so, replacing the 2026-10-28 description of an unattested,
           artifact-only SBOM.</li>
           <li><strong>The accept-list is empty in every live section.</strong> The 2026-11-24 Status sentence corrected
           Decision 3 only; Rationale and the second Trade-offs bullet still described two active Pkcs
-          entries. <code>MMCA.Common/Directory.Build.props:65-69</code> holds only the accept-list comment (&quot;There are
-          no entries today&quot;), and <code>:71-83</code> are now the test-project <code>NoWarn</code> blocks. The Pkcs entries left
-          in 1.318.0 (<code>MMCA.Common/CHANGELOG.md:556</code>, header <code>:542</code>).</li>
+          entries. <code>MMCA.Common/Directory.Build.props</code> holds only the accept-list comment (&quot;There are
+          no entries today&quot;). The Pkcs entries left
+          in 1.318.0 (<code>MMCA.Common/CHANGELOG.md</code>).</li>
           <li><strong>Comment-proofing is line-based.</strong> The accept-list match
-          (<code>.github/actions/nuget-vulnerability-audit/action.yml:82</code>) is a <code>grep</code> anchored on the
+          (<code>.github/actions/nuget-vulnerability-audit/action.yml</code>) is a <code>grep</code> anchored on the
           <code>&lt;NuGetAuditSuppress ... Include=&quot;...GHSA-...&quot;&gt;</code> shape, not an XML parse, so a bare id in a
           comment is ignored but an element-shaped example with a real id inside a comment would be
-          accepted. The example at <code>Directory.Build.props:66</code> uses the placeholder <code>GHSA-...</code>, which the
+          accepted. The example at <code>Directory.Build.props</code> uses the placeholder <code>GHSA-...</code>, which the
           pattern rejects. Decision 3 now states that scope.</li>
           <li><strong>Eight first-party actions.</strong> <code>.github/actions</code> holds <code>aspire-cli</code>, <code>coverage-ratchet</code>,
           <code>cyclonedx-sbom</code>, <code>freshness-gate</code>, <code>gitleaks-install</code>, <code>lint-workflows</code>,
           <code>nuget-vulnerability-audit</code> and <code>wasm-payload-budget</code>. <code>lint-workflows</code>, added in 1.335.0
-          (<code>CHANGELOG.md:80</code>, header <code>:63</code>), fails on an unpinned <code>uses:</code>, an expression inside a <code>run:</code>
-          body, or a checkout without explicit <code>persist-credentials</code>; Common runs it at <code>ci.yml:222</code>, and
-          all three consumers pin it by commit SHA (<code>MMCA.ADC/.github/workflows/deploy.yml:860</code>,
-          <code>MMCA.Store/.github/workflows/deploy.yml:696</code>, <code>MMCA.Helpdesk/.github/workflows/ci.yml:93</code>
-          and <code>:98</code>). The 2026-12-02 count of seven predates it.</li>
+          (<code>CHANGELOG.md</code>), fails on an unpinned <code>uses:</code>, an expression inside a <code>run:</code>
+          body, or a checkout without explicit <code>persist-credentials</code>; Common runs it at <code>ci.yml</code>, and
+          all three consumers pin it by commit SHA (<code>MMCA.ADC/.github/workflows/deploy.yml</code>, <code>MMCA.Store/.github/workflows/deploy.yml</code>, <code>MMCA.Helpdesk/.github/workflows/ci.yml</code>). The 2026-12-02 count of seven predates it.</li>
           <li><strong>Nine local-path <code>uses:</code> lines, eight <code>dotnet-coverage</code> installs.</strong> The repository&#39;s own actions
-          are referenced by local path at <code>ci.yml:222</code> (<code>lint-workflows</code>), <code>:253</code> (audit), <code>:684</code>
-          (<code>coverage-ratchet</code>), <code>:809</code> and <code>:1528</code> (<code>aspire-cli</code>), and <code>release.yml:132</code>, <code>:404</code> (audit),
-          <code>:162</code>, <code>:425</code> (SBOM). <code>dotnet-coverage --version 18.11.0</code> is installed at <code>ci.yml:159</code>
-          (<code>build-and-test-tfm</code>) and <code>:1110</code>, <code>:1170</code>, <code>:1222</code>, <code>:1281</code>, <code>:1341</code>, <code>:1407</code>, <code>:1467</code> (the
-          integration tiers), superseding the six recorded in the 2026-11-23 Revision item 6.</li>
-          <li>Anchors re-verified against current source:<ul>
-          <li><code>release.yml</code>: GitHub Packages push <code>:232-235</code>, <code>:491-494</code>; nuget.org block <code>:237-257</code> (OIDC
-          comment <code>:237-245</code>, <code>NuGet/login</code> <code>:246-251</code>, push <code>:253-257</code>) and <code>:496-511</code>; locked restores
-          <code>:117</code>, <code>:399</code>; <code>pack</code> audit <code>:131-136</code> (<code>uses</code> <code>:132</code>), Build <code>:122-125</code>, Test <code>:146</code>, Pack
-          <code>:152</code>; SBOM gate comment <code>:157-160</code>, Generate SBOM <code>:161-167</code>, Upload SBOM <code>:169-174</code>;
-          <code>pack-maui</code> audit <code>:403-408</code>, Build <code>:411-414</code>, Pack <code>:416-419</code>, Generate SBOM <code>:421-429</code>,
-          Upload SBOM <code>:431-436</code>; publish <code>needs</code> <code>:186</code>, <code>:449</code>; <code>environment: release</code> <code>:193</code>, <code>:455</code>;
-          merged-main assertion <code>:62-70</code>, <code>:363-372</code>.</li>
-          <li><code>ci.yml</code>: <code>build-and-test-tfm</code> <code>:104</code>, locked restore <code>:149</code>; <code>build-and-test-checks</code> <code>:205</code>,
-          locked restore <code>:244</code>, audit <code>:246-257</code> (code guard <code>:247</code>); aggregate <code>build-and-test</code>
-          <code>:262-263</code>. <code>load-tests.yml</code> locked restore <code>:55</code>.</li>
-          <li><code>CHANGELOG.md</code>: 1.258.0 ImageSharp entry <code>:1647</code> (header <code>:1643</code>); 1.307.0 SQLitePCLRaw floor
-          <code>:831</code> (header <code>:800</code>); 1.329.0 <code>aspire-cli</code>, <code>gitleaks-install</code> and <code>failure-key-job-prefix</code>
-          entries <code>:261</code>, <code>:262</code>, <code>:263</code> (header <code>:251</code>); <code>aspire-cli</code> local uses <code>ci.yml:809</code>, <code>:1528</code>.</li>
-          <li><code>Directory.Build.props</code>: <code>TreatWarningsAsErrors</code> <code>:19</code>, <code>RestorePackagesWithLockFile</code> <code>:20</code>,
-          <code>NuGetAudit</code> <code>:21</code>, <code>NuGetAuditMode</code> <code>:22</code>.</li>
-          </ul>
-          </li>
+          are referenced by local path at <code>ci.yml</code> (<code>lint-workflows</code>, audit,
+          <code>coverage-ratchet</code>, <code>aspire-cli</code>) and <code>release.yml</code> (audit, SBOM). <code>dotnet-coverage --version 18.11.0</code> is installed in <code>ci.yml</code>
+          (<code>build-and-test-tfm</code> and the integration tiers), superseding the six recorded in the 2026-11-23 Revision item 6.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
-          <p>Re-verified against current source. The four controls are unchanged: the CycloneDX SBOM hard gate in
-          both pack jobs, committed lock files restored in locked mode, the fail-closed audit that re-applies
-          the single <code>NuGetAuditSuppress</code> accept-list (still empty, <code>MMCA.Common/Directory.Build.props:65-69</code>),
-          and nuget.org-only source mapping. What moved is the first-party action roster, which gained a
-          licence gate, the count of local-path <code>uses:</code> lines, and the CHANGELOG anchors in Decision 3 and
-          Trade-offs.</p>
+          <p>Re-verified against current source. The four controls are unchanged: the CycloneDX SBOM hard gate in both pack
+          jobs, committed lock files restored in locked mode, the fail-closed audit that re-applies the single
+          <code>NuGetAuditSuppress</code> accept-list (still empty, <code>MMCA.Common/Directory.Build.props</code>), and nuget.org-only source
+          mapping. What moved is the first-party action roster, which gained a licence gate, and the count of local-path
+          <code>uses:</code> lines.</p>
           <ol>
           <li><strong>Nine first-party actions: <code>license-scan</code> joins.</strong> <code>.github/actions</code> now holds <code>aspire-cli</code>,
           <code>coverage-ratchet</code>, <code>cyclonedx-sbom</code>, <code>freshness-gate</code>, <code>gitleaks-install</code>, <code>license-scan</code>,
           <code>lint-workflows</code>, <code>nuget-vulnerability-audit</code> and <code>wasm-payload-budget</code>. <code>license-scan</code>, added in
-          1.339.0 (<code>MMCA.Common/CHANGELOG.md:50</code>, header <code>:25</code>), reads every package of the restored graph,
+          1.339.0 (<code>MMCA.Common/CHANGELOG.md</code>), reads every package of the restored graph,
           direct and transitive, takes each licence from the package&#39;s <code>.nuspec</code> in the global packages
           folder (no network), and fails on any licence key not on the caller&#39;s allow-list unless the package id is listed there as a
-          <code>package:&lt;id&gt;</code> exception (<code>MMCA.Common/.github/actions/license-scan/scan-licenses.ps1:58-59</code>, <code>:169</code>), failing closed on
+          <code>package:&lt;id&gt;</code> exception (<code>MMCA.Common/.github/actions/license-scan/scan-licenses.ps1</code>), failing closed on
           a missing list, a failed listing, a missing nuspec or an empty graph. CI runs it in
           <code>build-and-test-checks</code> after the audit, on code changes only, over <code>MMCA.Common.slnx</code> with
-          <code>.github/license-allowlist.txt</code> (<code>MMCA.Common/.github/workflows/ci.yml:259-269</code>, <code>uses</code> <code>:264</code>).
+          <code>.github/license-allowlist.txt</code> (<code>MMCA.Common/.github/workflows/ci.yml</code>, <code>uses</code>).
           ADC consumes it pinned by commit SHA
-          (<code>MMCA.ADC/.github/workflows/deploy.yml:920</code>). It is a licence control beside the four
+          (<code>MMCA.ADC/.github/workflows/deploy.yml</code>). It is a licence control beside the four
           provenance controls, not a fifth vulnerability gate. The 2026-12-06 Status sentence and item 4
           count of eight predate it.</li>
           <li><strong>Ten local-path <code>uses:</code> lines.</strong> The repository&#39;s own actions are referenced by local path at
-          <code>ci.yml:222</code> (<code>lint-workflows</code>), <code>:253</code> (audit), <code>:264</code> (<code>license-scan</code>), <code>:696</code>
-          (<code>coverage-ratchet</code>), <code>:821</code> and <code>:1540</code> (<code>aspire-cli</code>; <code>:821</code> is written
+          <code>ci.yml</code> (<code>lint-workflows</code>, audit, <code>license-scan</code>,
+          <code>coverage-ratchet</code>, <code>aspire-cli</code>; the <code>aspire-cli</code> one is written
           <code>./MMCA.Common/.github/actions/aspire-cli</code> because that job checks the repository out under
-          <code>MMCA.Common/</code>, checkout <code>ci.yml:743</code>, comment <code>:817-818</code>), and <code>release.yml:132</code>, <code>:404</code> (audit), <code>:162</code>, <code>:425</code> (SBOM).
+          <code>MMCA.Common/</code>) and <code>release.yml</code> (audit, SBOM).
           This supersedes the nine recorded in the 2026-12-06 item 5.</li>
-          <li>Anchors re-verified against current source:<ul>
-          <li><code>MMCA.Common/CHANGELOG.md</code>: 1.318.0 Pkcs removal <code>:625</code> (header <code>:611</code>); 1.307.0 security-pin
-          retirement including the SQLitePCLRaw floor <code>:900</code> (header <code>:869</code>); 1.258.0 ImageSharp removal
-          <code>:1716</code> (header <code>:1712</code>). Decision 3 and Trade-offs now cite these.</li>
-          <li><code>ci.yml</code>: <code>dotnet-coverage --version 18.11.0</code> still installed eight times, at <code>:159</code> and
-          <code>:1122</code>, <code>:1182</code>, <code>:1234</code>, <code>:1293</code>, <code>:1353</code>, <code>:1419</code>, <code>:1479</code>; aggregate <code>build-and-test</code> <code>:274</code>
-          (<code>needs</code> <code>:275</code>, comment <code>:271-273</code>). <code>load-tests.yml</code> locked restore <code>:64</code>.</li>
+          <li>The code references in this ADR were re-checked against the source.<ul>
+          <li><code>dotnet-coverage --version 18.11.0</code> is still installed eight times.</li>
           <li>Consumers pin <code>lint-workflows</code> at <code>@b9639e2b84c7da26625217fe5a14bc7411c6b5e4 # v1.340.0</code>:
-          <code>MMCA.ADC/.github/workflows/deploy.yml:864</code>, <code>MMCA.Store/.github/workflows/deploy.yml:696</code>,
-          <code>MMCA.Helpdesk/.github/workflows/ci.yml:93</code> and <code>:98</code>.</li>
+          <code>MMCA.ADC/.github/workflows/deploy.yml</code>, <code>MMCA.Store/.github/workflows/deploy.yml</code>,
+          <code>MMCA.Helpdesk/.github/workflows/ci.yml</code>.</li>
           </ul>
           </li>
           </ol>
           <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
-          <p>Re-verified against current source. The four controls are unchanged: the CycloneDX SBOM hard gate in
-          both pack jobs, committed lock files restored in locked mode, the fail-closed audit that re-applies
-          the single <code>NuGetAuditSuppress</code> accept-list (still empty, <code>MMCA.Common/Directory.Build.props:65-69</code>),
-          and nuget.org-only source mapping. The roster of nine first-party actions and the ten local-path
-          <code>uses:</code> lines hold too. Only anchors moved: in <code>release.yml</code> from the GitHub Packages push in
-          <code>publish</code> onward, and in <code>CHANGELOG.md</code>.</p>
+          <p>Re-verified against current source. The four controls are unchanged: the CycloneDX SBOM hard gate in both pack
+          jobs, committed lock files restored in locked mode, the fail-closed audit that re-applies the single
+          <code>NuGetAuditSuppress</code> accept-list (still empty, <code>MMCA.Common/Directory.Build.props</code>), and nuget.org-only source
+          mapping. The roster of nine first-party actions and the ten local-path <code>uses:</code> lines hold too.</p>
           <ol>
-          <li>Anchors re-verified against current source:<ul>
-          <li><code>MMCA.Common/.github/workflows/release.yml</code>: <code>publish</code> GitHub Packages push <code>:234-237</code>;
-          nuget.org block <code>:239-259</code> (OIDC comment <code>:239-247</code>, <code>NuGet/login</code> <code>:248-253</code>, push
-          <code>:255-259</code>); <code>github-release</code> <code>:268</code> (<code>needs</code> <code>:269</code>), Download SBOMs <code>:281-286</code>, existing-release
-          skip <code>:301-304</code>, exactly-two check <code>:317-322</code>, <code>gh release create</code> <code>:323</code>; <code>pack-maui</code>
-          merged-main assertion <code>:365-374</code>, locked restore <code>:401</code>, audit <code>:405-410</code> (<code>uses</code> <code>:406</code>), Build
-          <code>:413-416</code>, Pack <code>:418-421</code>, Generate SBOM <code>:423-431</code> (<code>uses</code> <code>:427</code>), Upload SBOM <code>:433-438</code>;
-          <code>publish-maui</code> <code>needs</code> <code>:451</code>, <code>environment: release</code> <code>:457</code>, downloads <code>:464-474</code>, attestation
-          <code>:479-484</code>, pushes <code>:495-498</code> and <code>:504-515</code>. The <code>pack</code> job anchors and the <code>publish</code> ones up to
-          its attestation (<code>:217-222</code>) hold.</li>
-          <li><code>MMCA.Common/CHANGELOG.md</code>: 1.318.0 Pkcs removal <code>:733</code> (header <code>:719</code>); 1.307.0 security-pin
-          retirement including the SQLitePCLRaw floor <code>:1008</code> (header <code>:977</code>); 1.258.0 ImageSharp removal
-          <code>:1824</code> (header <code>:1820</code>); 1.339.0 <code>license-scan</code> <code>:158</code> (header <code>:133</code>).</li>
-          <li>Local-path <code>uses:</code> lines: <code>ci.yml:222</code>, <code>:253</code>, <code>:264</code>, <code>:696</code>, <code>:821</code> and <code>:1540</code>, and
-          <code>release.yml:132</code>, <code>:162</code>, <code>:406</code> and <code>:427</code>.</li>
+          <li>The code references in this ADR were re-checked against the source.<ul>
           <li>Consumers pin the first-party actions at
           <code>@ae9340d3faca629d08b068f0e3099f6f497299ec # v1.343.0</code>, for example the audit and SBOM gates at
-          <code>MMCA.ADC/.github/workflows/deploy.yml:908</code>, <code>:938</code> and
-          <code>MMCA.Store/.github/workflows/deploy.yml:738</code>, <code>:752</code>.</li>
+          <code>MMCA.ADC/.github/workflows/deploy.yml</code> and
+          <code>MMCA.Store/.github/workflows/deploy.yml</code>.</li>
           </ul>
           </li>
           </ol>
@@ -911,8 +775,8 @@
           (architecture invariants enforced as build-gating fitness functions; the same gate-the-build posture
           applied here to dependencies), ADR-010 (integration-event schema versioning; another release-discipline
           control that turns a contract into an enforced signal). See SECURITY.md (&quot;Dependency &amp; supply-chain
-          security&quot;, SECURITY.md:48-57) for the consumer-facing summary and rubric section 32
-          (ArchitectureEvaluationCriteria.md:843-861) for the evaluation criteria.</p>
+          security&quot;, SECURITY.md) for the consumer-facing summary and rubric section 32
+          (ArchitectureEvaluationCriteria.md) for the evaluation criteria.</p>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>

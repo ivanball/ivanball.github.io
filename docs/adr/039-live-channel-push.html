@@ -347,8 +347,7 @@
           <li>Since the ADR-003 revision of 2026-12-01, a local domain event that no handler in the host
           subscribes to writes no outbox row. <code>LivePollVoteChanged</code> and <code>SessionQuestionUpvoteChanged</code> each
           have a post-commit handler
-          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/LivePolls/DomainEventHandlers/LivePollVoteChangedHandler.cs:38-41</code>,
-          <code>.../SessionQuestions/DomainEventHandlers/SessionQuestionUpvoteChangedHandler.cs:39-43</code>), so each
+          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/LivePolls/DomainEventHandlers/LivePollVoteChangedHandler.cs</code>, <code>.../SessionQuestions/DomainEventHandlers/SessionQuestionUpvoteChangedHandler.cs</code>), so each
           vote and each upvote still costs one row. Removing that row needs an ephemeral-event marker, which
           does not exist.</li>
           </ul>
@@ -382,104 +381,96 @@
           <ol>
           <li><strong>Subscription can be authorized per channel.</strong> <code>NotificationHub</code> takes an optional
           <code>IChannelJoinAuthorizer</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/NotificationHub.cs:27</code>; contract
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/NotificationHub.cs</code>; contract
           at
           <code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Notifications/IChannelJoinAuthorizer.cs</code>)
           and consults it after the channel-key shape check. It stays optional because the framework cannot
           know what a channel key means: a host publishing anything that is not public to every signed-in
           user registers one, and a host whose channels are event-wide announcements does not.</li>
           <li><strong>Connections are capped per user.</strong> A connection past
-          <code>PushNotifications:MaxConnectionsPerUser</code> (default 20,
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/Push/PushNotificationSettings.cs:42</code>)
-          is refused (<code>NotificationHub.cs:56</code>). A hub connection is long-lived server state that the request
+          <code>PushNotifications:MaxConnectionsPerUser</code> (default 20, <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/Push/PushNotificationSettings.cs</code>)
+          is refused (<code>NotificationHub.cs</code>). A hub connection is long-lived server state that the request
           rate limiter never sees, so it needs its own bound.</li>
           <li><strong>The backplane is namespaced per application.</strong> The Redis backplane channel prefix defaults to
           the resolved application namespace
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Notifications.cs:59-61</code>, resolver at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/ApplicationNamespace.cs:53</code>).</li>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Notifications.cs</code>, resolver at
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/ApplicationNamespace.cs</code>).</li>
           <li><strong>ADC scopes what a live poll read returns.</strong> <code>GetPollResultsHandler</code> treats a poll as
           audience-readable only when it has reached <code>Open</code> or <code>Closed</code> <strong>and</strong> its event or session is
           published
-          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/LivePolls/UseCases/GetPollResults/GetPollResultsHandler.cs:65-66</code>,
-          applied at <code>:111</code> and <code>:126</code>). A <code>Draft</code> poll carries the question and every option an organizer
+          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/LivePolls/UseCases/GetPollResults/GetPollResultsHandler.cs</code>, applied). A <code>Draft</code> poll carries the question and every option an organizer
           has staged, so reading one by id was a preview of unannounced content to any authenticated
           caller. The authoring rights in BR-236 are unchanged: this is a read-scope rule, and the manage
-          surface (<code>GET /api/livepolls/manage</code>,
-          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.API/Controllers/LivePollsController.cs:183</code>)
+          surface (<code>GET /api/livepolls/manage</code>, <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.API/Controllers/LivePollsController.cs</code>)
           still returns every state to a caller who passes that check.</li>
           </ol>
           <h2 id="revision-2026-10-06">Revision (2026-10-06)</h2>
-          <p>No content change: the channel model, the per-user connection cap and its default are as recorded
-          on 2026-09-07. Two anchors recorded in that section have moved:</p>
+          <p>No content change: the channel model, the per-user connection cap and its default are as recorded on
+          2026-09-07. In the current source:</p>
           <ul>
           <li>The <code>MaxConnectionsPerUser</code> default of 20 is now declared at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/Push/PushNotificationSettings.cs:46</code>
-          (its <code>Range(0, 10_000)</code> bound at <code>:45</code>).</li>
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/Push/PushNotificationSettings.cs</code>
+          (its <code>Range(0, 10_000)</code> bound).</li>
           <li>The refusal of a connection past the cap is now in <code>NotificationHub.OnConnectedAsync</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/NotificationHub.cs:61</code>), which
-          reads the cap at <code>:63</code>, compares at <code>:69</code> and throws <code>HubException</code> at <code>:74</code>.</li>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/NotificationHub.cs</code>), which
+          reads the cap, compares and throws <code>HubException</code>.</li>
           </ul>
           <p>Anchors were re-verified against current source.</p>
           <h2 id="revision-2026-10-21">Revision (2026-10-21)</h2>
-          <p>Re-verified against current source. No content change: the channel model, the per-user connection
-          cap, its default and the ADC live poll read scope are as recorded on 2026-09-07 and 2026-10-06. One
-          anchor recorded on 2026-09-07 has moved since the 2026-10-06 refresh: the manage endpoint now
-          carries a doc comment above its route attribute.</p>
+          <p>Re-verified against current source. No content change: the channel model, the per-user connection cap, its
+          default and the ADC live poll read scope are as recorded on 2026-09-07 and 2026-10-06.</p>
           <ol>
           <li>Anchors re-verified against current source:<ul>
           <li>The ADC poll manage endpoint (<code>GET /api/livepolls/manage</code>) is now declared at
-          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.API/Controllers/LivePollsController.cs:186</code>.</li>
-          <li>The 2026-10-06 anchors still hold: the <code>MaxConnectionsPerUser</code> default of 20 at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/Push/PushNotificationSettings.cs:46</code>
-          (<code>Range(0, 10_000)</code> at <code>:45</code>), and the refusal in <code>NotificationHub.OnConnectedAsync</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/NotificationHub.cs:61</code>),
-          which reads the cap at <code>:63</code>, compares at <code>:69</code> and throws <code>HubException</code> at <code>:74</code>.</li>
+          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.API/Controllers/LivePollsController.cs</code>.</li>
+          <li>The <code>MaxConnectionsPerUser</code> default of 20 is in
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/Push/PushNotificationSettings.cs</code>
+          (<code>Range(0, 10_000)</code>), and <code>NotificationHub.OnConnectedAsync</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/NotificationHub.cs</code>) reads the cap,
+          compares and throws <code>HubException</code>.</li>
           </ul>
           </li>
           </ol>
           <h2 id="revision-2026-10-26">Revision (2026-10-26)</h2>
-          <p>Re-verified against current source. No change to the channel model, the per-user connection cap,
-          its default of 20, the per-application backplane prefix or the ADC live poll read scope recorded on
-          2026-09-07. The record now links the ADR that owns the application-namespace decision, and three
-          anchors have moved since the 2026-10-21 refresh.</p>
+          <p>Re-verified against current source. No change to the channel model, the per-user connection cap, its default
+          of 20, the per-application backplane prefix or the ADC live poll read scope recorded on 2026-09-07. The record
+          now links the ADR that owns the application-namespace decision.</p>
           <ol>
           <li><strong>Related record added.</strong> The backplane prefix in item 3 of the 2026-09-07 revision is one use
           of the application namespace; ADR-135 owns that decision for every shared keyspace and is listed
           under Related below.</li>
           <li>Anchors re-verified against current source:<ul>
           <li>The <code>MaxConnectionsPerUser</code> default of 20 is declared at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/Push/PushNotificationSettings.cs:50</code>
-          (<code>Range(0, 10_000)</code> at <code>:49</code>).</li>
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/Push/PushNotificationSettings.cs</code>
+          (<code>Range(0, 10_000)</code>).</li>
           <li>The refusal of a connection past the cap is in <code>NotificationHub.OnConnectedAsync</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/NotificationHub.cs:61</code>),
-          which reads the cap at <code>:63</code>, compares at <code>:69</code> and throws <code>HubException</code> at <code>:74</code>.</li>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/NotificationHub.cs</code>),
+          which reads the cap, compares and throws <code>HubException</code>.</li>
           <li>The Redis backplane prefix is resolved through <code>ApplicationNamespace.Resolve</code> at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Notifications.cs:56</code>
-          and applied as the channel prefix at <code>:57-58</code>; the resolver is still at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/ApplicationNamespace.cs:53</code>.</li>
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Notifications.cs</code>
+          and applied as the channel prefix; the resolver is still at
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/ApplicationNamespace.cs</code>.</li>
           <li><code>GetPollResultsHandler</code> still defines audience-readable at
-          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/LivePolls/UseCases/GetPollResults/GetPollResultsHandler.cs:65-66</code>
-          and applies it at <code>:109</code> and <code>:124</code>.</li>
+          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/LivePolls/UseCases/GetPollResults/GetPollResultsHandler.cs</code>
+          and applies it.</li>
           <li>The manage endpoint (<code>GET /api/livepolls/manage</code>) is still declared at
-          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.API/Controllers/LivePollsController.cs:186</code>.</li>
+          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.API/Controllers/LivePollsController.cs</code>.</li>
           </ul>
           </li>
           </ol>
           <h2 id="revision-2026-11-23">Revision (2026-11-23)</h2>
-          <p>Re-verified against current source. No change to the channel model, the per-application backplane
-          prefix or the ADC live poll manage surface recorded on 2026-09-07. Three anchors recorded in the
-          earlier revisions have moved; those sections stay as written and the current anchors are listed
-          here.</p>
+          <p>Re-verified against current source. No change to the channel model, the per-application backplane prefix or
+          the ADC live poll manage surface recorded on 2026-09-07.</p>
           <ol>
           <li>Anchors re-verified against current source:<ul>
           <li>The Redis backplane prefix is resolved through <code>ApplicationNamespace.Resolve</code> at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Notifications.cs:59</code>
-          and applied as the channel prefix at <code>:60-61</code>.</li>
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Notifications.cs</code>
+          and applied as the channel prefix.</li>
           <li>The resolver <code>ApplicationNamespace.Resolve(IConfiguration?, IHostEnvironment?)</code> is declared at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/ApplicationNamespace.cs:54</code>.</li>
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/ApplicationNamespace.cs</code>.</li>
           <li>The manage endpoint (<code>GET /api/livepolls/manage</code>) carries its route attribute at
-          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.API/Controllers/LivePollsController.cs:172</code>,
-          with <code>GetSessionManagePollsAsync</code> declared at <code>:176</code>.</li>
+          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.API/Controllers/LivePollsController.cs</code>,
+          with <code>GetSessionManagePollsAsync</code> declared.</li>
           </ul>
           </li>
           </ol>
@@ -491,63 +482,59 @@
           <ol>
           <li><strong>Joins fail closed without an authorizer.</strong> The <code>IChannelJoinAuthorizer</code> constructor parameter
           is still optional
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/NotificationHub.cs:38</code>), but
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/NotificationHub.cs</code>), but
           with none registered <code>EnsureAuthorizedForChannelAsync</code> refuses the join with
-          <code>HubException(&quot;Not authorized for this channel.&quot;)</code> (<code>NotificationHub.cs:215-221</code>). A host whose
+          <code>HubException(&quot;Not authorized for this channel.&quot;)</code> (<code>NotificationHub.cs</code>). A host whose
           channels are event-wide announcements therefore registers an authorizer too (ADC registers
-          <code>LiveChannelJoinAuthorizer</code>,
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:132</code>). <code>AddPushNotifications</code>
+          <code>LiveChannelJoinAuthorizer</code>, <code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs</code>). <code>AddPushNotifications</code>
           adds <code>ChannelJoinAuthorizerMissingWarningService</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Notifications.cs:107</code>),
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Notifications.cs</code>),
           which logs one startup Warning when no authorizer is registered
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/ChannelJoinAuthorizerMissingWarningService.cs:25-28</code>).
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/ChannelJoinAuthorizerMissingWarningService.cs</code>).
           This supersedes the &quot;a host whose channels are event-wide announcements does not&quot; sentence in
           item 1 of the 2026-09-07 revision.</li>
           <li><strong>Channels per connection and join attempts are bounded.</strong> <code>JoinChannelAsync</code> spends a
-          per-connection token bucket first (<code>NotificationHub.cs:153</code>), so a refused join costs the same as
-          an accepted one, then validates the key (<code>:158</code>), then reserves a slot against
-          <code>MaxChannelsPerConnection</code> (<code>:162</code>) before the authorizer runs. Defaults in
+          per-connection token bucket first (<code>NotificationHub.cs</code>), so a refused join costs the same as
+          an accepted one, then validates the key, then reserves a slot against
+          <code>MaxChannelsPerConnection</code> before the authorizer runs. Defaults in
           <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/Push/PushNotificationSettings.cs</code>:
-          <code>MaxChannelsPerConnection</code> 32 (<code>:63</code>), <code>ChannelJoinsPerMinute</code> 60 (<code>:76</code>), <code>ChannelJoinBurst</code> 32
-          (<code>:85</code>).</li>
+          <code>MaxChannelsPerConnection</code> 32, <code>ChannelJoinsPerMinute</code> 60, <code>ChannelJoinBurst</code> 32.</li>
           <li><strong>Default channel-key pattern.</strong> <code>ChannelKeyPattern</code> defaults to <code>NotificationScopeKey.Pattern</code>
-          (<code>PushNotificationSettings.cs:37</code>), declared as <code>^(event|session):[0-9]+\z</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Notifications/NotificationScopeKey.cs:36</code>); <code>\z</code>
+          (<code>PushNotificationSettings.cs</code>), declared as <code>^(event|session):[0-9]+\z</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Notifications/NotificationScopeKey.cs</code>); <code>\z</code>
           rejects a trailing newline that <code>$</code> would accept. The Decision text now states it.</li>
           <li>Anchors re-verified against current source:<ul>
           <li>The refusal of a connection past the cap is in <code>NotificationHub.OnConnectedAsync</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/NotificationHub.cs:76</code>),
-          which reads the cap at <code>:78</code>, compares at <code>:84</code> and throws <code>HubException</code> at <code>:89</code>; the
-          <code>MaxConnectionsPerUser</code> default of 20 is at <code>PushNotificationSettings.cs:50</code>.</li>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/NotificationHub.cs</code>),
+          which reads the cap, compares and throws <code>HubException</code>; the
+          <code>MaxConnectionsPerUser</code> default of 20 is at <code>PushNotificationSettings.cs</code>.</li>
           <li>The Redis backplane prefix is resolved through <code>ApplicationNamespace.Resolve</code> at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Notifications.cs:80</code>
-          and applied as the channel prefix at <code>:81-82</code>.</li>
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Notifications.cs</code>
+          and applied as the channel prefix.</li>
           <li>The resolver <code>ApplicationNamespace.Resolve(IConfiguration?, IHostEnvironment?)</code> is declared at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/ApplicationNamespace.cs:60</code>.</li>
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/ApplicationNamespace.cs</code>.</li>
           <li><code>GetPollResultsHandler</code> defines audience-readable at
-          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/LivePolls/UseCases/GetPollResults/GetPollResultsHandler.cs:66-67</code>
-          and applies it at <code>:107</code> (session) and <code>:120</code> (event).</li>
+          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/LivePolls/UseCases/GetPollResults/GetPollResultsHandler.cs</code>
+          and applies it to the session and to the event.</li>
           <li>The manage endpoint (<code>GET /LivePolls/manage</code>: controller route <code>[Route(&quot;[controller]&quot;)]</code> at
-          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.API/Controllers/LivePollsController.cs:37</code>,
-          no <code>/api</code> prefix) carries its action route attribute at <code>:179</code>, with
-          <code>GetSessionManagePollsAsync</code> declared at <code>:183</code>.</li>
+          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.API/Controllers/LivePollsController.cs</code>, no <code>/api</code> prefix) carries its action route attribute, with
+          <code>GetSessionManagePollsAsync</code> declared.</li>
           </ul>
           </li>
           </ol>
           <h2 id="revision-2026-12-21">Revision (2026-12-21)</h2>
           <p>MMCA.Common v1.349.0. With <code>Tenancy:Enabled</code> and a tenant claim on the connection,
           <code>NotificationHub.OnConnectedAsync</code> adds the connection to its tenant&#39;s group
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/NotificationHub.cs:110-116</code>), and
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/NotificationHub.cs</code>), and
           <code>SignalRPushNotificationSender.BroadcastAsync</code> targets that group when a tenant is resolved in the
           sending scope, so a broadcast stays inside the sender&#39;s tenant; with no tenant it reaches every
           connection, as before
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/Push/SignalRPushNotificationSender.cs:53-54</code>,
-          <code>:78-81</code>). The per-user connection cap counts the connection&#39;s user identifier
-          (<code>NotificationHub.cs:93-98</code>), which <code>ClaimBasedUserIdProvider</code> qualifies with the tenant, so it counts
-          per tenant and user (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/ClaimBasedUserIdProvider.cs:24</code>).
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/Push/SignalRPushNotificationSender.cs</code>). The per-user connection cap counts the connection&#39;s user identifier
+          (<code>NotificationHub.cs</code>), which <code>ClaimBasedUserIdProvider</code> qualifies with the tenant, so it counts
+          per tenant and user (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/ClaimBasedUserIdProvider.cs</code>).
           The tenant group prefix <code>mmca.tenant:</code> is reserved: a channel key that starts with it is refused
-          whatever <code>ChannelKeyPattern</code> allows (<code>NotificationHub.cs:262-268</code>, prefix at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/TenantDeliveryAddress.cs:34</code>).
+          whatever <code>ChannelKeyPattern</code> allows (<code>NotificationHub.cs</code>, prefix at
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/TenantDeliveryAddress.cs</code>).
           Channel groups themselves are not qualified by tenant; the Revision (2026-12-21) of
           <a href="073-multi-tenancy-model.html">ADR-073</a> states the addressing rules and their limits.</p>
           <h2 id="related">Related</h2>

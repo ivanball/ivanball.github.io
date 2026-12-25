@@ -316,8 +316,8 @@
           <h2 id="context">Context</h2>
           <p>Every entity needs an identity type. The framework&#39;s base entity is generic over that type:
           <code>BaseEntity&lt;TIdentifierType&gt;</code> constrains it to <code>notnull</code> and exposes a single <code>required init Id</code>
-          (<code>Source/Core/MMCA.Common.Domain/Entities/BaseEntity.cs:34-37</code>), over the equally generic
-          <code>IBaseEntity&lt;TIdentifierType&gt;</code> (<code>Source/Core/MMCA.Common.Domain/Interfaces/IBaseEntity.cs:7-11</code>). That
+          (<code>Source/Core/MMCA.Common.Domain/Entities/BaseEntity.cs</code>), over the equally generic
+          <code>IBaseEntity&lt;TIdentifierType&gt;</code> (<code>Source/Core/MMCA.Common.Domain/Interfaces/IBaseEntity.cs</code>). That
           generic parameter accepts either of the two common identity styles:</p>
           <ol>
           <li>A <strong>primitive</strong> (<code>int</code>, <code>Guid</code>) named through a per-entity alias (<code>UserIdentifierType = int</code>).</li>
@@ -328,11 +328,11 @@
           recorded trade-off. The wrapper-struct alternative was considered and left unadopted as the default:
           <strong>no entity in the Common, ADC or Store <code>Source</code> trees is identified by a wrapper struct</strong>, and Helpdesk
           identifies exactly one, <code>TicketComment : AuditableBaseEntity&lt;TicketCommentId&gt;</code>
-          (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Domain/Tickets/TicketComment.cs:17</code>). The
+          (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Domain/Tickets/TicketComment.cs</code>). The
           type itself ships as opt-in machinery under <a href="115-strongly-typed-identifiers-opt-in.html">ADR-115</a> in Common
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Identifiers/IStronglyTypedId.cs:60</code>), and the concrete
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Identifiers/IStronglyTypedId.cs</code>), and the concrete
           wrapper structs that pin its contract live in Common&#39;s test tree
-          (<code>MMCA.Common/Tests/Core/MMCA.Common.Shared.Tests/Identifiers/TestIdentifiers.cs:10</code>). This ADR records the
+          (<code>MMCA.Common/Tests/Core/MMCA.Common.Shared.Tests/Identifiers/TestIdentifiers.cs</code>). This ADR records the
           primitive-alias decision and its cost so the deferral is deliberate and legible.</p>
           <h2 id="decision">Decision</h2>
           <p>Model every module identifier as a <strong>primitive named through a global-using alias</strong>, declared per
@@ -340,73 +340,69 @@
           wrapper struct under <a href="115-strongly-typed-identifiers-opt-in.html">ADR-115</a>: it gets no alias, because the
           alias file is linked into every project and may only name a type every project can see, so code names
           the wrapper type directly
-          (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Shared/MMCA.Helpdesk.Tickets.GlobalUsings.IdentifierType.cs:3-7</code>).
+          (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Shared/MMCA.Helpdesk.Tickets.GlobalUsings.IdentifierType.cs</code>).
           Separately, three framework entities in Common are typed by a bare primitive with no alias at all:
           <code>MachineClient : AuditableBaseEntity&lt;Guid&gt;</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/MachineClients/MachineClient.cs:21</code>),
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/MachineClients/MachineClient.cs</code>),
           <code>WebhookSubscription : AuditableBaseEntity&lt;Guid&gt;</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Webhooks/WebhookSubscription.cs:38</code>) and
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Webhooks/WebhookSubscription.cs</code>) and
           <code>FeatureFlagOverride : AuditableBaseEntity&lt;string&gt;</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/FeatureFlags/FeatureFlagOverride.cs:24</code>).</p>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/FeatureFlags/FeatureFlagOverride.cs</code>).</p>
           <ul>
           <li><strong>Identity is a primitive behind an alias.</strong> Each module declares
           <code>global using {Entity}IdentifierType = &lt;primitive&gt;;</code> in its <code>.Shared</code> project. Common declares
           <code>UserIdentifierType = int</code> for itself
-          (<code>Source/Core/MMCA.Common.Domain/GlobalUsings.IdentifierType.cs:1</code>), with the push-notification
-          aliases alongside it (<code>Source/Core/MMCA.Common.Shared/GlobalUsings.NotificationIdentifierType.cs:1-2</code>).
+          (<code>Source/Core/MMCA.Common.Domain/GlobalUsings.IdentifierType.cs</code>), with the push-notification
+          aliases alongside it (<code>Source/Core/MMCA.Common.Shared/GlobalUsings.NotificationIdentifierType.cs</code>).
           Common owns no <code>User</code> aggregate of its own: that alias types the audit fields every auditable
           entity inherits, <code>CreatedBy</code> and <code>LastModifiedBy</code> on <code>AuditableBaseEntity</code>
-          (<code>Source/Core/MMCA.Common.Domain/Entities/AuditableBaseEntity.cs:27,31</code>), and constrains the user
+          (<code>Source/Core/MMCA.Common.Domain/Entities/AuditableBaseEntity.cs</code>), and constrains the user
           type parameter of <code>AuthenticationServiceBase&lt;TUser&gt;</code>
-          (<code>where TUser : AuditableAggregateRootEntity&lt;UserIdentifierType&gt;, IAuthUser, IEmailIdentifiedUser</code>,
-          <code>Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:78</code>), with each consuming
+          (<code>where TUser : AuditableAggregateRootEntity&lt;UserIdentifierType&gt;, IAuthUser, IEmailIdentifiedUser</code>, <code>Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs</code>), with each consuming
           app supplying the concrete <code>User</code> entity that satisfies it.
           Consumers follow the same pattern: ADC Identity
-          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Shared/MMCA.ADC.Identity.GlobalUsings.IdentifierType.cs:2</code>),
+          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Shared/MMCA.ADC.Identity.GlobalUsings.IdentifierType.cs</code>),
           ADC Conference with nineteen aliases
-          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs:10-28</code>),
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs</code>),
           and Store Catalog with six
-          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Shared/MMCA.Store.Catalog.GlobalUsings.IdentifierType.cs:3-8</code>).</li>
-          <li><strong>The alias is the type; there is no wrapping struct.</strong> The right-hand side is a bare primitive.
-          Most resolve to <code>int</code>, including the Conference entities imported from Sessionize: categories,
-          category items, questions, rooms and sessions carry Sessionize-assigned integer IDs, with
-          organizer-created questions, rooms and sessions taking ids from a reserved manual range
-          (<code>MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs:2-3</code>). The two deviations are both in
-          Conference, and the file header comment records a distinct reason for each.
+          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Shared/MMCA.Store.Catalog.GlobalUsings.IdentifierType.cs</code>).</li>
+          <li><strong>The alias is the type; there is no wrapping struct.</strong> The right-hand side is a bare primitive. Most
+          resolve to <code>int</code>, including the Conference entities imported from Sessionize: categories, category items,
+          questions, rooms and sessions carry Sessionize-assigned integer IDs, with organizer-created questions, rooms
+          and sessions taking ids from a reserved manual range (<code>MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs</code>).
+          The two deviations are both in Conference, and the file header comment records a distinct reason for each.
           <code>SpeakerIdentifierType = System.Guid</code> is a <code>Guid</code> because speaker IDs are client-assigned rather than
-          database-generated: the Sessionize id for an imported speaker, a new GUID otherwise (same file, lines
-          4-5). <code>SessionAssetIdentifierType = System.Guid</code> is a server-minted GUID because the id is a path
-          segment of the public blob name and so has to be unguessable rather than sequential (same file, lines
-          6-7).</li>
+          database-generated: the Sessionize id for an imported speaker, a new GUID otherwise (same file).
+          <code>SessionAssetIdentifierType = System.Guid</code> is a server-minted GUID because the id is a path segment of the
+          public blob name and so has to be unguessable rather than sequential (same file).</li>
           <li><strong>Aliases are linked solution-wide via <code>Directory.Build.props</code>.</strong> Each <code>GlobalUsings.*.cs</code> file is
           pulled into every project with a <code>&lt;Compile Include ... Link=... /&gt;</code> block, so the alias is visible
           everywhere without a project reference: Common
-          (<code>MMCA.Common/Directory.Build.props:176-186</code>), ADC
-          (<code>MMCA.ADC/Directory.Build.props:316-330</code>), Store (<code>MMCA.Store/Directory.Build.props:299-310</code>). Adding a
+          (<code>MMCA.Common/Directory.Build.props</code>), ADC
+          (<code>MMCA.ADC/Directory.Build.props</code>), Store (<code>MMCA.Store/Directory.Build.props</code>). Adding a
           solution-wide alias is a new <code>GlobalUsings.*.cs</code> plus a matching <code>&lt;Compile Include&gt;</code> line, nothing more.</li>
           <li><strong>The alias flows unchanged through every layer.</strong> Tracing the ADC <code>User</code> aggregate: the domain
           entity is <code>User : AuditableAggregateRootEntity&lt;UserIdentifierType&gt;</code>
-          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs:39</code>); the cross-context
-          reference to a speaker is typed <code>SpeakerIdentifierType? LinkedSpeakerId</code> (same file, line 89); the EF
+          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs</code>); the cross-context
+          reference to a speaker is typed <code>SpeakerIdentifierType? LinkedSpeakerId</code> (same file); the EF
           configuration is <code>EntityTypeConfigurationSQLServer&lt;User, UserIdentifierType&gt;</code>
-          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Infrastructure/Persistence/EntityConfiguration/UserConfiguration.cs:13</code>);
+          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Infrastructure/Persistence/EntityConfiguration/UserConfiguration.cs</code>);
           the repository handle is <code>GetRepository&lt;User, UserIdentifierType&gt;()</code>
-          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Infrastructure/Persistence/DbContexts/Seeding/IdentityModuleDbSeeder.cs:43</code>);
+          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Infrastructure/Persistence/DbContexts/Seeding/IdentityModuleDbSeeder.cs</code>);
           the API contract is <code>UserAdminDTO : IBaseDTO&lt;UserIdentifierType&gt;</code>
-          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Shared/Users/UserAdminDTO.cs:25,34</code>); and the
+          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Shared/Users/UserAdminDTO.cs</code>); and the
           integration event carries <code>UserIdentifierType UserId</code>
-          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Shared/Users/IntegrationEvents/UserRegistered.cs:39</code>).
+          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Shared/Users/IntegrationEvents/UserRegistered.cs</code>).
           No converter, serializer shim, or OpenAPI schema mapping appears at any hop: <code>int</code> and <code>Guid</code> are the
           values on the wire and in the store.</li>
           <li><strong>The wrapper-struct alternative stays opt-in, not the default.</strong> The framework ships the opt-in
-          machinery (<a href="115-strongly-typed-identifiers-opt-in.html">ADR-115</a>,
-          <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Identifiers/IStronglyTypedId.cs:60</code>), pinned by test
-          fixtures (<code>MMCA.Common/Tests/Core/MMCA.Common.Shared.Tests/Identifiers/TestIdentifiers.cs:10</code>).
+          machinery (<a href="115-strongly-typed-identifiers-opt-in.html">ADR-115</a>, <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Identifiers/IStronglyTypedId.cs</code>), pinned by test
+          fixtures (<code>MMCA.Common/Tests/Core/MMCA.Common.Shared.Tests/Identifiers/TestIdentifiers.cs</code>).
           Adoption is zero in the Common, ADC and Store <code>Source</code> trees and one identifier in Helpdesk:
           <code>TicketCommentId(int Value) : IStronglyTypedId&lt;TicketCommentId, int&gt;</code>
-          (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Shared/Tickets/TicketCommentId.cs:19</code>),
+          (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Shared/Tickets/TicketCommentId.cs</code>),
           which Helpdesk&#39;s architecture tests pin as the module&#39;s only wrapper
-          (<code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:253-269</code>).
+          (<code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs</code>).
           Every other identifier in the workspace is a primitive: behind an alias in every module, and bare
           in the three Common framework entities named above.</li>
           </ul>
@@ -433,7 +429,7 @@
           not a distinct type. Because most aliases resolve to <code>int</code>, the compiler will not stop code from
           passing a <code>SessionIdentifierType</code> where a <code>UserIdentifierType</code> is expected. The two <code>Guid</code>-backed
           aliases, <code>SessionAssetIdentifierType</code> and <code>SpeakerIdentifierType</code>
-          (<code>MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs:20,26</code>), are guarded against the <code>int</code> aliases
+          (<code>MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs</code>), are guarded against the <code>int</code> aliases
           only incidentally, because their underlying type differs, not by design, and nothing stops one being
           passed for the other. This is the exact safety a wrapper struct would buy and that this decision forgoes.</li>
           <li><strong>The alias is documentation-strength, erased at compile time.</strong> Reflection, tooling, serialized
@@ -470,28 +466,26 @@
           <p>No decision and no rationale changed. Two counts did, both because Conference gained an alias. The
           workspace census below is superseded by the Revision (2026-09-11), and Conference&#39;s seventeen aliases are
           superseded by the Revision (2026-09-19): Conference now declares nineteen.</p>
-          <p>Conference&#39;s alias file declares <strong>seventeen</strong> aliases, <code>ActivityIdentifierType = int</code> having been
-          added at the head of the list
-          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs:5-21</code>),
-          which also moved <code>SpeakerIdentifierType = System.Guid</code> down to line 19 (same file). The Decision
-          section above is re-anchored to both.</p>
+          <p>Conference&#39;s alias file declares <strong>seventeen</strong> aliases, <code>ActivityIdentifierType = int</code> having been added at
+          the head of the list
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs</code>).</p>
           <p>Recounting the alias files across the four repositories gives <strong>44 aliases across 10 files</strong>: Common
-          Domain 1 (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/GlobalUsings.IdentifierType.cs:1</code>) and Common
-          Shared 2 (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/GlobalUsings.NotificationIdentifierType.cs:1-2</code>);
+          Domain 1 (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/GlobalUsings.IdentifierType.cs</code>) and Common
+          Shared 2 (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/GlobalUsings.NotificationIdentifierType.cs</code>);
           ADC Notification 2
-          (<code>MMCA.ADC/Source/Modules/Notification/MMCA.ADC.Notification.Shared/MMCA.ADC.Notification.GlobalUsings.IdentifierType.cs:1-2</code>),
+          (<code>MMCA.ADC/Source/Modules/Notification/MMCA.ADC.Notification.Shared/MMCA.ADC.Notification.GlobalUsings.IdentifierType.cs</code>),
           Identity 1
-          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Shared/MMCA.ADC.Identity.GlobalUsings.IdentifierType.cs:2</code>),
+          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Shared/MMCA.ADC.Identity.GlobalUsings.IdentifierType.cs</code>),
           Engagement 10
-          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Shared/MMCA.ADC.Engagement.GlobalUsings.IdentifierType.cs:4-13</code>)
+          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Shared/MMCA.ADC.Engagement.GlobalUsings.IdentifierType.cs</code>)
           and Conference 17; Store Catalog 4
-          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Shared/MMCA.Store.Catalog.GlobalUsings.IdentifierType.cs:3-6</code>),
+          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Shared/MMCA.Store.Catalog.GlobalUsings.IdentifierType.cs</code>),
           Identity 2
-          (<code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Shared/MMCA.Store.Identity.GlobalUsings.IdentifierType.cs:3-4</code>)
+          (<code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Shared/MMCA.Store.Identity.GlobalUsings.IdentifierType.cs</code>)
           and Sales 3
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Shared/MMCA.Store.Sales.GlobalUsings.IdentifierType.cs:5-7</code>);
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Shared/MMCA.Store.Sales.GlobalUsings.IdentifierType.cs</code>);
           and Helpdesk Tickets 2
-          (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Shared/MMCA.Helpdesk.Tickets.GlobalUsings.IdentifierType.cs:6,8</code>).
+          (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Shared/MMCA.Helpdesk.Tickets.GlobalUsings.IdentifierType.cs</code>).
           43 of the 44 resolve to <code>int</code>; <code>SpeakerIdentifierType</code> remains the single <code>Guid</code>. The count in the
           Revision (2026-08-18) above is refreshed to those numbers, and ADR-085 carries the same pair.</p>
           <h2 id="revision-2026-09-11">Revision (2026-09-11)</h2>
@@ -500,73 +494,72 @@
           (2026-09-19) below, which is the current one; Catalog&#39;s six aliases stand.</p>
           <p>Catalog&#39;s alias file declares <strong>six</strong> aliases, <code>ProductReviewIdentifierType = int</code> and
           <code>VerifiedPurchaseIdentifierType = int</code> joining the original four
-          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Shared/MMCA.Store.Catalog.GlobalUsings.IdentifierType.cs:3-8</code>).
-          The Decision section above is re-anchored to that range.</p>
+          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Shared/MMCA.Store.Catalog.GlobalUsings.IdentifierType.cs</code>).</p>
           <p>Recounting every <code>GlobalUsings.*IdentifierType.cs</code> file in the four repositories, one
           <code>global using X = &lt;primitive&gt;;</code> line counting as one alias, gives <strong>46 aliases across 10 files</strong>: Common
-          Domain 1 (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/GlobalUsings.IdentifierType.cs:1</code>) and Common
-          Shared 2 (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/GlobalUsings.NotificationIdentifierType.cs:1-2</code>);
+          Domain 1 (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/GlobalUsings.IdentifierType.cs</code>) and Common
+          Shared 2 (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/GlobalUsings.NotificationIdentifierType.cs</code>);
           ADC Notification 2
-          (<code>MMCA.ADC/Source/Modules/Notification/MMCA.ADC.Notification.Shared/MMCA.ADC.Notification.GlobalUsings.IdentifierType.cs:1-2</code>),
+          (<code>MMCA.ADC/Source/Modules/Notification/MMCA.ADC.Notification.Shared/MMCA.ADC.Notification.GlobalUsings.IdentifierType.cs</code>),
           Identity 1
-          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Shared/MMCA.ADC.Identity.GlobalUsings.IdentifierType.cs:2</code>),
+          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Shared/MMCA.ADC.Identity.GlobalUsings.IdentifierType.cs</code>),
           Engagement 10
-          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Shared/MMCA.ADC.Engagement.GlobalUsings.IdentifierType.cs:4-13</code>)
+          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Shared/MMCA.ADC.Engagement.GlobalUsings.IdentifierType.cs</code>)
           and Conference 17
-          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs:5-21</code>);
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs</code>);
           Store Catalog 6, Identity 2
-          (<code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Shared/MMCA.Store.Identity.GlobalUsings.IdentifierType.cs:3-4</code>)
+          (<code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Shared/MMCA.Store.Identity.GlobalUsings.IdentifierType.cs</code>)
           and Sales 3
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Shared/MMCA.Store.Sales.GlobalUsings.IdentifierType.cs:5-7</code>);
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Shared/MMCA.Store.Sales.GlobalUsings.IdentifierType.cs</code>);
           and Helpdesk Tickets 2
-          (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Shared/MMCA.Helpdesk.Tickets.GlobalUsings.IdentifierType.cs:6,8</code>).
+          (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Shared/MMCA.Helpdesk.Tickets.GlobalUsings.IdentifierType.cs</code>).
           45 of the 46 resolve to <code>int</code>; <code>SpeakerIdentifierType = System.Guid</code> remains the single <code>Guid</code>. ADR-085
           carries the same pair.</p>
           <p>Three Decision citations moved without their text changing, each pushed down by an expanded XML doc
           comment: the <code>AuthenticationServiceBase&lt;TUser&gt;</code> constraint is at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:85</code>, ADC&#39;s
-          <code>SpeakerIdentifierType? LinkedSpeakerId</code> at <code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs:78</code>,
+          <code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs</code>, ADC&#39;s
+          <code>SpeakerIdentifierType? LinkedSpeakerId</code> at <code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs</code>,
           and the <code>UserIdentifierType UserId</code> record parameter at
-          <code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Shared/Users/IntegrationEvents/UserRegistered.cs:37</code>.</p>
+          <code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Shared/Users/IntegrationEvents/UserRegistered.cs</code>.</p>
           <h2 id="revision-2026-09-19">Revision (2026-09-19)</h2>
           <p>No decision and no rationale changed. Three facts stated above did, two of them counts and one of them a
           claim about what exists.</p>
           <p>Conference&#39;s alias file declares <strong>nineteen</strong> aliases, <code>SessionAiScoreIdentifierType = int</code> and
           <code>SessionAssetIdentifierType = System.Guid</code> having been added
-          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs:7-25</code>).
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs</code>).
           <code>SessionAssetIdentifierType</code> is the second <code>Guid</code>-backed alias in the workspace, for a reason of its own
-          rather than Sessionize&#39;s: the id is a path segment of the public blob name, so it has to be unguessable
-          rather than sequential (same file, lines 4-5). The Decision section above is re-anchored to both.</p>
+          rather than Sessionize&#39;s: the id is a path segment of the public blob name, so it has to be unguessable rather
+          than sequential (same file).</p>
           <p>Recounting every <code>GlobalUsings.*IdentifierType.cs</code> file in the four repositories, one
           <code>global using X = &lt;primitive&gt;;</code> line counting as one alias, gives <strong>48 aliases across 10 files</strong>: Common
-          Domain 1 (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/GlobalUsings.IdentifierType.cs:1</code>) and Common
-          Shared 2 (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/GlobalUsings.NotificationIdentifierType.cs:1-2</code>);
+          Domain 1 (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/GlobalUsings.IdentifierType.cs</code>) and Common
+          Shared 2 (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/GlobalUsings.NotificationIdentifierType.cs</code>);
           ADC Notification 2
-          (<code>MMCA.ADC/Source/Modules/Notification/MMCA.ADC.Notification.Shared/MMCA.ADC.Notification.GlobalUsings.IdentifierType.cs:1-2</code>),
+          (<code>MMCA.ADC/Source/Modules/Notification/MMCA.ADC.Notification.Shared/MMCA.ADC.Notification.GlobalUsings.IdentifierType.cs</code>),
           Identity 1
-          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Shared/MMCA.ADC.Identity.GlobalUsings.IdentifierType.cs:2</code>),
+          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Shared/MMCA.ADC.Identity.GlobalUsings.IdentifierType.cs</code>),
           Engagement 10
-          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Shared/MMCA.ADC.Engagement.GlobalUsings.IdentifierType.cs:4-13</code>)
+          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Shared/MMCA.ADC.Engagement.GlobalUsings.IdentifierType.cs</code>)
           and Conference 19; Store Catalog 6
-          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Shared/MMCA.Store.Catalog.GlobalUsings.IdentifierType.cs:3-8</code>),
+          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Shared/MMCA.Store.Catalog.GlobalUsings.IdentifierType.cs</code>),
           Identity 2
-          (<code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Shared/MMCA.Store.Identity.GlobalUsings.IdentifierType.cs:3-4</code>)
+          (<code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Shared/MMCA.Store.Identity.GlobalUsings.IdentifierType.cs</code>)
           and Sales 3
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Shared/MMCA.Store.Sales.GlobalUsings.IdentifierType.cs:5-7</code>);
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Shared/MMCA.Store.Sales.GlobalUsings.IdentifierType.cs</code>);
           and Helpdesk Tickets 2
-          (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Shared/MMCA.Helpdesk.Tickets.GlobalUsings.IdentifierType.cs:6,8</code>).
+          (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Shared/MMCA.Helpdesk.Tickets.GlobalUsings.IdentifierType.cs</code>).
           <strong>46 of the 48 resolve to <code>int</code></strong>, and the two <code>Guid</code> aliases are both in Conference:
-          <code>SessionAssetIdentifierType</code> (file line 17) and <code>SpeakerIdentifierType</code> (file line 23). The counts in the
+          <code>SessionAssetIdentifierType</code> and <code>SpeakerIdentifierType</code>. The counts in the
           Revisions (2026-08-23) and (2026-09-11) above are superseded by these, and ADR-085 carries the same pair.</p>
           <p>The Context and the Decision&#39;s last bullet claimed that no wrapper-struct identifier type existed anywhere
           in the workspace. That is no longer true, and both passages now say what is: the framework ships the
           opt-in wrapper-struct machinery
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Identifiers/IStronglyTypedId.cs:60</code>) under
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Identifiers/IStronglyTypedId.cs</code>) under
           <a href="115-strongly-typed-identifiers-opt-in.html">ADR-115</a>, and concrete wrapper structs exist as the test
           fixtures that pin its contract, five in Common&#39;s Shared tests
-          (<code>MMCA.Common/Tests/Core/MMCA.Common.Shared.Tests/Identifiers/TestIdentifiers.cs:10,17,24,31,38</code>) plus the
+          (<code>MMCA.Common/Tests/Core/MMCA.Common.Shared.Tests/Identifiers/TestIdentifiers.cs</code>) plus the
           architecture-rule fixtures
-          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/StronglyTypedIdFixtures/StronglyTypedIdFixtures.cs:17</code>).
+          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/StronglyTypedIdFixtures/StronglyTypedIdFixtures.cs</code>).
           What is zero is adoption: no entity in any of the four <code>Source</code> trees is identified by a wrapper struct,
           and no <code>Source</code> type in ADC, Store or Helpdesk references <code>IStronglyTypedId</code> at all. The decision this
           record makes is unchanged by that.</p>
@@ -574,24 +567,16 @@
           <p>No decision and no rationale changed. One Trade-offs statement and three Decision citations did.</p>
           <p>The Trade-offs entry on identifier swapping still treated <code>SpeakerIdentifierType</code> as the only
           <code>Guid</code>-backed alias. Conference declares two, <code>SessionAssetIdentifierType</code> and <code>SpeakerIdentifierType</code>
-          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs:17,23</code>),
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs</code>),
           so the incidental guard holds only against the <code>int</code> aliases and the two <code>Guid</code> aliases can be
           transposed silently; the entry now says so.</p>
-          <p>The Decision&#39;s Conference citation is re-anchored to the alias lines
-          (<code>MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs:7-25</code>, the nineteen aliases below a six-line header
-          comment), which the Revision (2026-09-19) reported but had not applied. The <code>Directory.Build.props</code> alias
-          link blocks moved without their content changing: ADC is at <code>MMCA.ADC/Directory.Build.props:125-139</code> and
-          Store at <code>MMCA.Store/Directory.Build.props:129-140</code>.</p>
+          <p>The code references in this ADR were re-checked against the source.</p>
           <h2 id="revision-2026-10-06">Revision (2026-10-06)</h2>
           <p>No decision and no rationale changed.</p>
           <ul>
           <li>The Status block omitted the Revision (2026-10-01); it is now listed there.</li>
-          <li>The Common <code>Directory.Build.props</code> alias link blocks moved without their content changing and are at
-          <code>MMCA.Common/Directory.Build.props:131-141</code>, the Common counterpart the Revision (2026-10-01) left
-          stale when it re-anchored ADC and Store.</li>
-          <li>The <code>AuthenticationServiceBase&lt;TUser&gt;</code> constraint is unchanged and now sits at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:72</code>; the Decision
-          is re-anchored (the <code>:85</code> recorded in the Revision (2026-09-11) stays as recorded on that date).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
+          <li>The <code>AuthenticationServiceBase&lt;TUser&gt;</code> constraint is unchanged.</li>
           <li>Every other anchor in the Context and Decision sections was re-verified against current source and
           holds.</li>
           </ul>
@@ -602,147 +587,97 @@
           <ol>
           <li>Engagement&#39;s alias file declares <strong>eleven</strong> aliases, <code>UserSessionBookmarkIdentifierType = int</code> having
           been added at the end of the list
-          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Shared/MMCA.ADC.Engagement.GlobalUsings.IdentifierType.cs:4-14</code>).</li>
+          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Shared/MMCA.ADC.Engagement.GlobalUsings.IdentifierType.cs</code>).</li>
           <li>Recounting every <code>GlobalUsings.*IdentifierType.cs</code> file in the four repositories, one
           <code>global using X = &lt;primitive&gt;;</code> line counting as one alias, gives <strong>49 aliases across 10 files</strong>: Common
-          Domain 1 (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/GlobalUsings.IdentifierType.cs:1</code>) and Common
-          Shared 2 (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/GlobalUsings.NotificationIdentifierType.cs:1-2</code>);
+          Domain 1 (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/GlobalUsings.IdentifierType.cs</code>) and Common
+          Shared 2 (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/GlobalUsings.NotificationIdentifierType.cs</code>);
           ADC Notification 2
-          (<code>MMCA.ADC/Source/Modules/Notification/MMCA.ADC.Notification.Shared/MMCA.ADC.Notification.GlobalUsings.IdentifierType.cs:1-2</code>),
+          (<code>MMCA.ADC/Source/Modules/Notification/MMCA.ADC.Notification.Shared/MMCA.ADC.Notification.GlobalUsings.IdentifierType.cs</code>),
           Identity 1
-          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Shared/MMCA.ADC.Identity.GlobalUsings.IdentifierType.cs:2</code>),
+          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Shared/MMCA.ADC.Identity.GlobalUsings.IdentifierType.cs</code>),
           Engagement 11 and Conference 19
-          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs:7-25</code>);
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs</code>);
           Store Catalog 6
-          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Shared/MMCA.Store.Catalog.GlobalUsings.IdentifierType.cs:3-8</code>),
+          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Shared/MMCA.Store.Catalog.GlobalUsings.IdentifierType.cs</code>),
           Identity 2
-          (<code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Shared/MMCA.Store.Identity.GlobalUsings.IdentifierType.cs:3-4</code>)
+          (<code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Shared/MMCA.Store.Identity.GlobalUsings.IdentifierType.cs</code>)
           and Sales 3
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Shared/MMCA.Store.Sales.GlobalUsings.IdentifierType.cs:5-7</code>);
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Shared/MMCA.Store.Sales.GlobalUsings.IdentifierType.cs</code>);
           and Helpdesk Tickets 2
-          (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Shared/MMCA.Helpdesk.Tickets.GlobalUsings.IdentifierType.cs:6,8</code>).
+          (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Shared/MMCA.Helpdesk.Tickets.GlobalUsings.IdentifierType.cs</code>).
           <strong>47 of the 49 resolve to <code>int</code></strong>; the two <code>Guid</code> aliases are unchanged, <code>SessionAssetIdentifierType</code>
-          and <code>SpeakerIdentifierType</code> (Conference file lines 17 and 23). The census in the Revision (2026-09-19)
+          and <code>SpeakerIdentifierType</code> (Conference file). The census in the Revision (2026-09-19)
           above is superseded by this one.</li>
-          <li>Anchors re-verified against current source: the Decision&#39;s <code>Directory.Build.props</code> alias link blocks
-          are at <code>MMCA.Common/Directory.Build.props:153-163</code> (the Common.Domain <code>UserIdentifierType</code> block at
-          153-157 and the Common.Shared notification block at 159-163), <code>MMCA.ADC/Directory.Build.props:138-152</code>
-          (four <code>&lt;Compile Include&gt;</code> entries: Identity, Conference, Engagement, Notification) and
-          <code>MMCA.Store/Directory.Build.props:138-149</code> (three: Catalog, Sales, Identity). The <code>:131-141</code> recorded
-          in the Revision (2026-10-06) stays as recorded on that date.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-26">Revision (2026-10-26)</h2>
           <p>Re-verified against current source. No decision, no rationale and no count changed: the alias census in
           the Revision (2026-10-21) stands, and the four ADC and three Store <code>&lt;Compile Include&gt;</code> entries are in the
           order that revision recorded. Five Decision citations moved without their text changing.</p>
           <ol>
-          <li>Anchors re-verified against current source: the <code>Directory.Build.props</code> alias link blocks are at
-          <code>MMCA.Common/Directory.Build.props:136-146</code> (the Common.Domain <code>UserIdentifierType</code> block at 136-140
-          and the Common.Shared notification block at 142-146), <code>MMCA.ADC/Directory.Build.props:122-136</code>
-          (Identity, Conference, Engagement, Notification) and <code>MMCA.Store/Directory.Build.props:124-135</code>
-          (Catalog, Sales, Identity); the <code>AuthenticationServiceBase&lt;TUser&gt;</code> constraint is at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:75</code>; ADC&#39;s
-          <code>User : AuditableAggregateRootEntity&lt;UserIdentifierType&gt;</code> is at
-          <code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs:35</code> and its
-          <code>SpeakerIdentifierType? LinkedSpeakerId</code> at line 79 of the same file. The ranges recorded in the
-          Revision (2026-10-21) and the <code>:72</code> recorded in the Revision (2026-10-06) stay as recorded on those
-          dates.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-11-23">Revision (2026-11-23)</h2>
-          <p>Re-verified against current source. The decision and its rationale are unchanged: no identifier in
-          the Common, ADC or Store <code>Source</code> trees is a wrapper struct, and both <code>Guid</code>-backed aliases are still
-          the only two. What moved is the adoption claim, because Helpdesk now identifies one entity by a
-          wrapper struct, plus the alias census (Engagement up two, Helpdesk Tickets down one), a correction
-          about unaliased framework identifiers, and a set of anchors.</p>
+          <p>Re-verified against current source. The decision and its rationale are unchanged: no identifier in the Common,
+          ADC or Store <code>Source</code> trees is a wrapper struct, and both <code>Guid</code>-backed aliases are still the only two. What
+          moved is the adoption claim, because Helpdesk now identifies one entity by a wrapper struct, plus the alias
+          census (Engagement up two, Helpdesk Tickets down one) and a correction about unaliased framework identifiers.</p>
           <ol>
           <li>Helpdesk adopts one wrapper-struct identifier. <code>TicketComment : AuditableBaseEntity&lt;TicketCommentId&gt;</code>
-          (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Domain/Tickets/TicketComment.cs:17</code>)
+          (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Domain/Tickets/TicketComment.cs</code>)
           over <code>TicketCommentId(int Value) : IStronglyTypedId&lt;TicketCommentId, int&gt;</code>
-          (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Shared/Tickets/TicketCommentId.cs:19</code>),
+          (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Shared/Tickets/TicketCommentId.cs</code>),
           pinned as the module&#39;s only wrapper by
-          <code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:237-252</code>.
+          <code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs</code>.
           No <code>Source</code> type in ADC or Store references <code>IStronglyTypedId</code>. The Context and the Decision&#39;s last
           bullet now say adoption is zero in Common, ADC and Store and one identifier in Helpdesk, rather than
           zero in all four trees.</li>
           <li>The Decision now names the sanctioned exception to &quot;every identifier is an alias&quot;: a wrapper-struct
           identifier gets no alias and code names the wrapper type directly, because the alias file is linked
           into every project and may only name a type every project can see
-          (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Shared/MMCA.Helpdesk.Tickets.GlobalUsings.IdentifierType.cs:3-7</code>).
+          (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Shared/MMCA.Helpdesk.Tickets.GlobalUsings.IdentifierType.cs</code>).
           The Decision also stops claiming that every identifier sits behind an alias: three Common framework
           entities are typed by a bare primitive, <code>MachineClient</code> and <code>WebhookSubscription</code> by <code>Guid</code> and
           <code>FeatureFlagOverride</code> by <code>string</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/MachineClients/MachineClient.cs:21</code>,
-          <code>MMCA.Common/Source/Core/MMCA.Common.Domain/Webhooks/WebhookSubscription.cs:38</code>,
-          <code>MMCA.Common/Source/Core/MMCA.Common.Domain/FeatureFlags/FeatureFlagOverride.cs:24</code>). No ADC or
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/MachineClients/MachineClient.cs</code>, <code>MMCA.Common/Source/Core/MMCA.Common.Domain/Webhooks/WebhookSubscription.cs</code>, <code>MMCA.Common/Source/Core/MMCA.Common.Domain/FeatureFlags/FeatureFlagOverride.cs</code>). No ADC or
           Store entity is typed by a bare primitive.</li>
-          <li>Recounting every <code>GlobalUsings.*IdentifierType.cs</code> file under the four <code>Source</code> trees, one
-          <code>global using X = &lt;primitive&gt;;</code> line counting as one alias, gives <strong>50 aliases across 10 files</strong>:
-          Common Domain 1 and Shared 2; ADC Notification 2, Identity 1, Engagement 13
-          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Shared/MMCA.ADC.Engagement.GlobalUsings.IdentifierType.cs:4-16</code>)
+          <li>Recounting every <code>GlobalUsings.*IdentifierType.cs</code> file under the four <code>Source</code> trees, one <code>global using X = &lt;primitive&gt;;</code> line counting as one alias, gives <strong>50 aliases across 10 files</strong>: Common Domain 1 and
+          Shared 2; ADC Notification 2, Identity 1, Engagement 13
+          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Shared/MMCA.ADC.Engagement.GlobalUsings.IdentifierType.cs</code>)
           and Conference 19; Store Catalog 6, Identity 2 and Sales 3; and Helpdesk Tickets 1, <code>TicketIdentifierType</code>
-          (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Shared/MMCA.Helpdesk.Tickets.GlobalUsings.IdentifierType.cs:8</code>).
-          <strong>48 of the 50 resolve to <code>int</code></strong>. Against the Revision (2026-10-21) census of 49, Engagement gained
-          two and Helpdesk Tickets lost its child-id alias (formerly line 6) when <code>TicketCommentId</code> replaced
-          it, so 49 + 2 - 1 = 50. The census in the Revision (2026-10-21) above is superseded by this
-          one. The gitignored template-staging copies under <code>MMCA.Helpdesk/artifacts/</code> are not counted.</li>
+          (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Shared/MMCA.Helpdesk.Tickets.GlobalUsings.IdentifierType.cs</code>).
+          <strong>48 of the 50 resolve to <code>int</code></strong>. Against the Revision (2026-10-21) census of 49, Engagement gained two
+          and Helpdesk Tickets lost its child-id alias when <code>TicketCommentId</code> replaced it, so 49 + 2 - 1 = 50. The
+          census in the Revision (2026-10-21) above is superseded by this one. The gitignored template-staging copies
+          under <code>MMCA.Helpdesk/artifacts/</code> are not counted.</li>
           <li>The Related list now names <a href="115-strongly-typed-identifiers-opt-in.html">ADR-115</a> alongside ADR-085.</li>
-          <li>Anchors re-verified against current source: the <code>AuthenticationServiceBase&lt;TUser&gt;</code> constraint is at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:82</code>; the
-          <code>Directory.Build.props</code> alias link blocks are at <code>MMCA.Common/Directory.Build.props:190-200</code> (the
-          Common.Domain <code>UserIdentifierType</code> block at 190-194 and the Common.Shared notification block at
-          196-200), <code>MMCA.ADC/Directory.Build.props:327-341</code> (Identity, Conference, Engagement, Notification)
-          and <code>MMCA.Store/Directory.Build.props:298-309</code> (Catalog, Sales, Identity); Conference&#39;s nineteen
-          aliases are at <code>MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs:8-26</code> below a seven-line header
-          comment, with <code>SessionAssetIdentifierType</code> at line 18, <code>SpeakerIdentifierType</code> at line 24 and the
-          <code>SessionAsset</code> reason on lines 5-6; ADC&#39;s <code>User : AuditableAggregateRootEntity&lt;UserIdentifierType&gt;</code>
-          is at <code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs:38</code> and its
-          <code>SpeakerIdentifierType? LinkedSpeakerId</code> at line 82; <code>GetRepository&lt;User, UserIdentifierType&gt;()</code> is
-          at <code>IdentityModuleDbSeeder.cs:43</code>; and the <code>UserIdentifierType UserId</code> parameter is at
-          <code>UserRegistered.cs:39</code>. The anchors recorded in earlier revisions stay as recorded on their dates.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
           <p>Re-verified against current source. The decision, its rationale and the alias census in the Revision
           (2026-11-23) are unchanged: Conference still declares nineteen aliases, <code>SessionAssetIdentifierType</code> and
-          <code>SpeakerIdentifierType</code> are still the only two <code>Guid</code>-backed ones, and Helpdesk&#39;s <code>TicketCommentId</code> is
-          still its only wrapper. What moved is one quoted constraint, one recorded reason, one newly recorded fact (the reserved
-          manual id range beside the Sessionize-assigned <code>int</code> ids) and a set of anchors.</p>
+          <code>SpeakerIdentifierType</code> are still the only two <code>Guid</code>-backed ones, and Helpdesk&#39;s <code>TicketCommentId</code> is still
+          its only wrapper. What changed is one quoted constraint, one recorded reason and one newly recorded fact (the
+          reserved manual id range beside the Sessionize-assigned <code>int</code> ids).</p>
           <ol>
           <li>The <code>AuthenticationServiceBase&lt;TUser&gt;</code> constraint now reads
           <code>where TUser : AuditableAggregateRootEntity&lt;UserIdentifierType&gt;, IAuthUser, IEmailIdentifiedUser</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:86</code>); the
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs</code>); the
           Decision quotes it in full. The <code>UserIdentifierType</code> part this record depends on is unchanged.</li>
           <li>The Conference alias file header grew to nine lines and restates the <code>Speaker</code> reason: speaker IDs
           are client-assigned GUIDs, the Sessionize id for an imported speaker and a new one otherwise, not
-          database-generated (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs:4-5</code>).
+          database-generated (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs</code>).
           The header also records that organizer-created questions, rooms and sessions take ids from a
-          reserved manual range (same file, lines 2-3). The Decision&#39;s second bullet now says both instead of
+          reserved manual range (same file). The Decision&#39;s second bullet now says both instead of
           attributing the <code>Guid</code> to Sessionize alone.</li>
-          <li>Anchors re-verified against current source: the <code>Directory.Build.props</code> alias link blocks are at
-          <code>MMCA.Common/Directory.Build.props:176-186</code> (the Common.Domain <code>UserIdentifierType</code> block at 176-180
-          and the Common.Shared notification block at 182-186), <code>MMCA.ADC/Directory.Build.props:316-330</code>
-          (Identity, Conference, Engagement, Notification) and <code>MMCA.Store/Directory.Build.props:299-310</code>
-          (Catalog, Sales, Identity); Conference&#39;s nineteen aliases are at
-          <code>MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs:10-28</code> below a nine-line header comment, with
-          <code>SessionAssetIdentifierType</code> at line 20, <code>SpeakerIdentifierType</code> at line 26 and the <code>SessionAsset</code>
-          reason on lines 6-7; ADC&#39;s <code>User : AuditableAggregateRootEntity&lt;UserIdentifierType&gt;</code> is at
-          <code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs:39</code> and its
-          <code>SpeakerIdentifierType? LinkedSpeakerId</code> at line 89; and Helpdesk&#39;s
-          <code>TheTicketsModule_DeclaresExactlyOneStronglyTypedId</code> is at
-          <code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:253-269</code>.
-          <code>IdentityModuleDbSeeder.cs:43</code>, <code>UserRegistered.cs:39</code>, <code>UserConfiguration.cs:13</code>,
-          <code>TicketComment.cs:17</code> and <code>TicketCommentId.cs:19</code> hold. The anchors recorded in earlier revisions
-          stay as recorded on their dates.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
-          <p>Re-verified against current source. The decision, its rationale, the alias census in the Revision
-          (2026-11-23) and the constraint text quoted in the Revision (2026-12-06) are unchanged. Only the
-          constraint&#39;s anchor moved.</p>
+          <p>Re-verified against current source. The decision, its rationale, the alias census in the Revision (2026-11-23)
+          and the constraint text quoted in the Revision (2026-12-06) are unchanged.</p>
           <ol>
-          <li>Anchors re-verified against current source: the <code>AuthenticationServiceBase&lt;TUser&gt;</code> constraint
-          <code>where TUser : AuditableAggregateRootEntity&lt;UserIdentifierType&gt;, IAuthUser, IEmailIdentifiedUser</code> is
-          at <code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:78</code>, below the
-          class declaration at line 70; the Decision now cites line 78. The anchors recorded in earlier
-          revisions stay as recorded on their dates.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           
         <div class="doc-foot btn-row">

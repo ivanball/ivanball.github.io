@@ -288,7 +288,7 @@
           action at <code>v1.343.0</code>; anchors refreshed.</p>
           <h2 id="context">Context</h2>
           <p>Rubric section 12 asks for hot-path efficiency that is <strong>measured, not assumed</strong>
-          (<code>Website/docs-src/governance/ArchitectureEvaluationCriteria.md:386</code>). MMCA.Common has a
+          (<code>Website/docs-src/governance/ArchitectureEvaluationCriteria.md</code>). MMCA.Common has a
           BenchmarkDotNet harness for its in-process hot paths, but a harness a maintainer runs by hand proves
           nothing about the pull request in front of them. The first CI wiring only proved the benchmarked
           code paths still compile and execute; it asserted nothing about the numbers they produced.</p>
@@ -300,7 +300,7 @@
           problem this record answers.</p>
           <p>No existing ADR covers it. ADR-015&#39;s fitness functions assert <strong>structure and registration</strong>, and
           say so explicitly: they are &quot;not runtime behavior&quot;
-          (<code>Website/docs-src/adr/015-architecture-fitness-functions.md:177</code>). ADR-038 gates the supply chain
+          (<code>Website/docs-src/adr/015-architecture-fitness-functions.md</code>). ADR-038 gates the supply chain
           (SBOM, lock files, vulnerability audit), which is provenance, not cost. ADR-041 instruments
           production, so it observes a regression <strong>after</strong> it deploys rather than failing the PR that
           introduced it. Nothing owned the statement &quot;a performance regression must fail the merge.&quot;</p>
@@ -311,101 +311,94 @@
           <ul>
           <li><p><strong>A dedicated CI job measures, then verifies.</strong> The <code>performance-smoke</code> job, named
           <code>Performance gate (BenchmarkDotNet Short + baseline verify)</code>
-          (<code>MMCA.Common/.github/workflows/ci.yml:549-550</code>), runs the suite with <code>--filter &quot;*&quot; --job Short --exporters json</code> (<code>ci.yml:585</code>) and then runs the verifier over the exported artifacts
-          (<code>ci.yml:594</code>). <code>--job Short</code> (3 warmup plus 3 iterations) is chosen to produce real
-          measurements inside the job&#39;s 15-minute budget (<code>ci.yml:553,583-584</code>); <code>--filter &quot;*&quot;</code> is required
+          (<code>MMCA.Common/.github/workflows/ci.yml</code>), runs the suite with <code>--filter &quot;*&quot; --job Short --exporters json</code> (<code>ci.yml</code>) and then runs the verifier over the exported artifacts
+          (<code>ci.yml</code>). <code>--job Short</code> (3 warmup plus 3 iterations) is chosen to produce real
+          measurements inside the job&#39;s 15-minute budget (<code>ci.yml</code>); <code>--filter &quot;*&quot;</code> is required
           because BenchmarkDotNet otherwise prompts for a selection and would hang the runner
-          (<code>ci.yml:582-583</code>).</p>
+          (<code>ci.yml</code>).</p>
           </li>
           <li><p><strong>The baseline is a committed JSON file, not a stored previous run.</strong>
-          <code>MMCA.Common/Tests/Performance/perf-baseline.json:1-22</code> holds an <code>allocationCeilingsBytes</code> object
+          <code>MMCA.Common/Tests/Performance/perf-baseline.json</code> holds an <code>allocationCeilingsBytes</code> object
           and a <code>ratioFloors</code> array, and its own header states the rule: update it deliberately, in the same
-          PR as the change that moves the numbers (<code>perf-baseline.json:2</code>).</p>
+          PR as the change that moves the numbers (<code>perf-baseline.json</code>).</p>
           </li>
           <li><p><strong>Allocations are gated absolutely.</strong> Each ceiling is per-operation managed bytes, and the verifier
           fails the run when the measured value is strictly greater
-          (<code>MMCA.Common/build/perfgate/Program.cs:67-70</code>). Ten ceilings are committed today, one per
-          specification, query-pipeline and command-pipeline benchmark (<code>perf-baseline.json:4-13</code>), from
+          (<code>MMCA.Common/build/perfgate/Program.cs</code>). Ten ceilings are committed today, one per
+          specification, query-pipeline and command-pipeline benchmark (<code>perf-baseline.json</code>), from
           <code>IsSatisfiedBy_CachedCompile</code> at <code>0</code> B/op to <code>CommandPipeline_SavesOneAggregate</code> at <code>172000</code> B/op.
-          They carry roughly 25% headroom over the measured value (<code>perf-baseline.json:2</code>).</p>
+          They carry roughly 25% headroom over the measured value (<code>perf-baseline.json</code>).</p>
           </li>
           <li><p><strong>Latency is gated only as a ratio between two benchmarks in the same run.</strong> A <code>ratioFloors</code> rule
           names a slow and a fast benchmark and a <code>minRatio</code>; the verifier divides
           <code>mean(slowBenchmark) / mean(fastBenchmark)</code> and fails when the quotient drops below the floor
-          (<code>Program.cs:74-93</code>). One floor is committed today: <code>IsSatisfiedBy_RecompileEachCall</code> over
-          <code>IsSatisfiedBy_CachedCompile</code> must stay at or above <code>1000</code> (<code>perf-baseline.json:16-20</code>), against a
-          measured value of roughly 120,000x (<code>perf-baseline.json:2</code>). <strong>No absolute latency threshold exists
-          anywhere in the gate</strong>: means are read (<code>Program.cs:43</code>) and printed for the run log
-          (<code>Program.cs:96-99</code>), but they are only ever compared to each other.</p>
+          (<code>Program.cs</code>). One floor is committed today: <code>IsSatisfiedBy_RecompileEachCall</code> over
+          <code>IsSatisfiedBy_CachedCompile</code> must stay at or above <code>1000</code> (<code>perf-baseline.json</code>), against a
+          measured value of roughly 120,000x (<code>perf-baseline.json</code>). <strong>No absolute latency threshold exists
+          anywhere in the gate</strong>: means are read (<code>Program.cs</code>) and printed for the run log
+          (<code>Program.cs</code>), but they are only ever compared to each other.</p>
           </li>
           <li><p><strong>A missing measurement fails, it does not pass.</strong> Every benchmark named by a rule must be present
           in the results, or the verifier reports that &quot;the gate would be vacuous&quot; and fails: once for
-          allocation ceilings (<code>Program.cs:59-62</code>) and once for either side of a ratio floor
-          (<code>Program.cs:82-86</code>). Two neighbouring holes are closed the same way: zero exported artifacts is a
-          failure rather than an empty pass (<code>Program.cs:29-33</code>), and a benchmark that reports no allocation
-          data fails with an instruction to keep <code>[MemoryDiagnoser]</code> on the suite (<code>Program.cs:63-66</code>). All
-          violations are listed together and the process exits 1 (<code>Program.cs:101-110</code>).</p>
+          allocation ceilings (<code>Program.cs</code>) and once for either side of a ratio floor
+          (<code>Program.cs</code>). Two neighbouring holes are closed the same way: zero exported artifacts is a
+          failure rather than an empty pass (<code>Program.cs</code>), and a benchmark that reports no allocation
+          data fails with an instruction to keep <code>[MemoryDiagnoser]</code> on the suite (<code>Program.cs</code>). All
+          violations are listed together and the process exits 1 (<code>Program.cs</code>).</p>
           </li>
           <li><p><strong>The verifier is a dependency-free local tool.</strong> <code>build/perfgate</code> has no <code>PackageReference</code> at all
           (BCL plus <code>System.Text.Json</code>), no lock file, no NuGet audit surface and no analyzer pass
-          (<code>MMCA.Common/build/perfgate/perfgate.csproj:2-21</code>), so the gate itself cannot become a restore or
+          (<code>MMCA.Common/build/perfgate/perfgate.csproj</code>), so the gate itself cannot become a restore or
           supply-chain problem. It reads BenchmarkDotNet&#39;s <code>*-report-full-compressed.json</code> exports from the
-          results directory it is handed (<code>Program.cs:26-33</code>), which CI points at
-          <code>BenchmarkDotNet.Artifacts/results</code> (<code>ci.yml:594</code>).</p>
+          results directory it is handed (<code>Program.cs</code>), which CI points at
+          <code>BenchmarkDotNet.Artifacts/results</code> (<code>ci.yml</code>).</p>
           </li>
           <li><p><strong>The job is a required merge gate, not advisory.</strong> It is listed among the thirteen required
-          merge gates in <code>MMCA.Common/CONTRIBUTING.md:60-82</code> (entry at <code>:68-71</code>) and in the reproducible
-          ruleset payload there, which lists the same thirteen contexts (<code>CONTRIBUTING.md:210-224</code>, this gate
-          at <code>:219</code>) and which the file says matches the live ruleset (<code>CONTRIBUTING.md:236</code>). The live
+          merge gates in <code>MMCA.Common/CONTRIBUTING.md</code> and in the reproducible
+          ruleset payload there, which lists the same thirteen contexts (<code>CONTRIBUTING.md</code>, this gate) and which the file says matches the live ruleset (<code>CONTRIBUTING.md</code>). The live
           branch protection on <code>ivanball/MMCA.Common</code> returns the same context (read 2026-07-28 via
           <code>gh api repos/ivanball/MMCA.Common/branches/main/protection --jq &#39;.required_status_checks.contexts[]&#39;</code>).
           Moving a number therefore requires editing the baseline in the same PR, and raising a ceiling to
-          silence a red gate is called out as defeating it (<code>CONTRIBUTING.md:70-71</code>).</p>
+          silence a red gate is called out as defeating it (<code>CONTRIBUTING.md</code>).</p>
           </li>
           </ul>
           <p>The suite the gate measures is twelve <code>[MemoryDiagnoser]</code> benchmarks in four classes
-          (<code>Tests/Performance/MMCA.Common.Benchmarks/SpecificationBenchmarks.cs:13</code>,
-          <code>QueryPipelineBenchmarks.cs:16</code>, <code>JwtTokenInfoBenchmarks.cs:14</code>, <code>CommandPipelineBenchmarks.cs:26</code>):
+          (<code>Tests/Performance/MMCA.Common.Benchmarks/SpecificationBenchmarks.cs</code>, <code>QueryPipelineBenchmarks.cs</code>, <code>JwtTokenInfoBenchmarks.cs</code>, <code>CommandPipelineBenchmarks.cs</code>):
           the specification compiled-delegate path and its recompile anti-pattern plus criteria composition
-          (<code>SpecificationBenchmarks.cs:37-52</code>), the per-request read pipeline, two filter shapes, dynamic
+          (<code>SpecificationBenchmarks.cs</code>), the per-request read pipeline, two filter shapes, dynamic
           sorting, and full-field versus sparse-field shaping of a 100-row page
-          (<code>QueryPipelineBenchmarks.cs:53-86</code>), the per-request bearer freshness check, a handler per call
-          against the production read of the <code>exp</code> claim alone (<code>JwtTokenInfoBenchmarks.cs:34-43</code>), and the
-          write path (<code>CommandPipelineBenchmarks.cs:95-100</code>): a fresh scope and the default decorator pipeline
+          (<code>QueryPipelineBenchmarks.cs</code>), the per-request bearer freshness check, a handler per call
+          against the production read of the <code>exp</code> claim alone (<code>JwtTokenInfoBenchmarks.cs</code>), and the
+          write path (<code>CommandPipelineBenchmarks.cs</code>): a fresh scope and the default decorator pipeline
           (without the opt-in caching decorator) around a no-op handler, and the same pipeline around one
           transactional load, change and save of an aggregate with its outbox row. The write path runs the
           framework&#39;s default registrations over an in-memory SQLite database
-          (<code>CommandPipelineBenchmarks.cs:29,41-61</code>), and its setup throws unless the save wrote both the
-          aggregate and its outbox row (<code>:69-76</code>), so a save that silently did less cannot pass its ceiling.
+          (<code>CommandPipelineBenchmarks.cs</code>), and its setup throws unless the save wrote both the
+          aggregate and its outbox row, so a save that silently did less cannot pass its ceiling.
           The ten specification, query-pipeline and command-pipeline benchmarks are each named by a ceiling, so
           the vacuity check covers them. The two <code>JwtTokenInfoBenchmarks</code> are named by no rule in
           <code>perf-baseline.json</code>: they run under <code>--filter &quot;*&quot;</code> and their numbers are printed, but nothing gates
-          them and their absence would not fail the run (the verifier only checks names the baseline lists,
-          <code>Program.cs:57-62,76-86</code>; its OK line counts every measured benchmark, ungated ones included,
-          <code>Program.cs:112</code>). The benchmark project references Application, Domain, Infrastructure (for the write
+          them and their absence would not fail the run (the verifier only checks names the baseline lists, <code>Program.cs</code>; its OK line counts every measured benchmark, ungated ones included). The benchmark project references Application, Domain, Infrastructure (for the write
           path), Shared and <code>MMCA.Common.UI</code> (for <code>JwtTokenInfo</code>) and sits deliberately outside
-          <code>MMCA.Common.slnx</code> so the unit-test loop stays fast (<code>MMCA.Common.Benchmarks.csproj:3-6,21-25</code>).</p>
+          <code>MMCA.Common.slnx</code> so the unit-test loop stays fast (<code>MMCA.Common.Benchmarks.csproj</code>).</p>
           <p><strong>This gate is MMCA.Common only.</strong> The harness, the baseline and the verifier exist in that repo and
           nowhere else. MMCA.ADC and MMCA.Store have no benchmark suite and no perfgate; their performance
           artifact for backend hot paths is a k6 load test against deployed read endpoints, which runs monthly
-          on a schedule and on demand, not on a pull request (<code>MMCA.ADC/.github/workflows/load-test.yml:19-32</code>,
-          <code>MMCA.Store/.github/workflows/load-test.yml:11-21</code>). Both consumers gate every production deploy on
+          on a schedule and on demand, not on a pull request (<code>MMCA.ADC/.github/workflows/load-test.yml</code>, <code>MMCA.Store/.github/workflows/load-test.yml</code>). Both consumers gate every production deploy on
           that run&#39;s recency: a <code>load-freshness</code> step fails the deploy when the latest successful <code>load-test.yml</code>
-          run is older than 35 days (ADC <code>MMCA.ADC/.github/workflows/deploy.yml:1370-1371</code>, window at
-          <code>:1379</code>; Store <code>MMCA.Store/.github/workflows/deploy.yml:1139-1140</code>, window at <code>:1148</code>). The step is
-          one of four inside a single <code>freshness</code> job (ADC <code>deploy.yml:1334</code>, Store <code>deploy.yml:1102</code>) and runs
-          unless the job is cancelled (ADC <code>deploy.yml:1372</code>, Store <code>deploy.yml:1141</code>), so it reports even
+          run is older than 35 days (ADC <code>MMCA.ADC/.github/workflows/deploy.yml</code>, window; Store <code>MMCA.Store/.github/workflows/deploy.yml</code>, window). The step is
+          one of four inside a single <code>freshness</code> job (ADC <code>deploy.yml</code>, Store <code>deploy.yml</code>) and runs
+          unless the job is cancelled (ADC <code>deploy.yml</code>, Store <code>deploy.yml</code>), so it reports even
           when an earlier freshness step fails. Both steps call the shared composite action
           <code>ivanball/MMCA.Common/.github/actions/freshness-gate</code>, pinned by commit SHA to the <code>v1.343.0</code>
-          release rather than tracking a branch (ADC <code>deploy.yml:1375</code>, Store <code>deploy.yml:1144</code>), in its
+          release rather than tracking a branch (ADC <code>deploy.yml</code>, Store <code>deploy.yml</code>), in its
           default success mode (no <code>required-jobs</code> input), which lists the workflow&#39;s
           runs with no server-side status filter, keeps the completed ones whose conclusion is success on the
           client, and takes the newest
-          (<code>MMCA.Common/.github/actions/freshness-gate/action.yml:170-202,284-293</code>), then fails when its age in
-          whole days exceeds the window (<code>action.yml:158-168</code>). The <code>deploy</code> job lists <code>freshness</code> in <code>needs</code>
-          (ADC <code>deploy.yml:1729</code>, Store <code>deploy.yml:1483</code>). A break-glass skip exists and refuses to fire
-          without a written justification (<code>action.yml:118-123</code>; the deploy workflows pass <code>skip</code> and
-          <code>skip-justification</code> at ADC <code>deploy.yml:1381-1382</code>, Store <code>deploy.yml:1150-1151</code>).
+          (<code>MMCA.Common/.github/actions/freshness-gate/action.yml</code>), then fails when its age in
+          whole days exceeds the window (<code>action.yml</code>). The <code>deploy</code> job lists <code>freshness</code> in <code>needs</code>
+          (ADC <code>deploy.yml</code>, Store <code>deploy.yml</code>). A break-glass skip exists and refuses to fire
+          without a written justification (<code>action.yml</code>; the deploy workflows pass <code>skip</code> and <code>skip-justification</code> at ADC <code>deploy.yml</code>, Store <code>deploy.yml</code>).
           That makes the k6 run a standing precondition of shipping, not a per-PR measurement: it proves
           capacity was checked within the window, not that the change being deployed kept it. MMCA.Helpdesk
           has neither. The client-side
@@ -421,15 +414,15 @@
           one path stayed enormously faster than the other.</li>
           <li><strong>The ratio encodes the invariant that actually matters.</strong>
           <code>Specification&lt;TEntity, TIdentifierType&gt;</code> caches its compiled delegate per instance
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Specifications/Specification.cs:15,27,32</code>),
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Specifications/Specification.cs</code>),
           and the two benchmarks are exactly the production path (one instance reused) and the anti-pattern
           the cache exists to avoid (a fresh instance per evaluation, recompiling every call)
-          (<code>SpecificationBenchmarks.cs:36-42</code>). If someone deletes the cache field, moves the compile into
+          (<code>SpecificationBenchmarks.cs</code>). If someone deletes the cache field, moves the compile into
           the property, or makes the specification transient per call, the ratio collapses toward 1 and no
           amount of runner noise can hide it. The gate asks &quot;does the cache still exist,&quot; which survives a
           noisy measurement, instead of &quot;is the cache exactly this fast,&quot; which does not.</li>
           <li><strong>The floor is set three orders of magnitude below the measurement on purpose.</strong> 1000 against a
-          measured 120,000 (<code>perf-baseline.json:2,19</code>) is not a weak threshold, it is the threshold matched
+          measured 120,000 (<code>perf-baseline.json</code>) is not a weak threshold, it is the threshold matched
           to the claim. Anything that keeps the cache intact stays far above it; anything that breaks the
           cache falls far below it. There is no band of ambiguity for CI noise to land in.</li>
           <li><strong>Allocations are the deterministic half, so they get absolute numbers.</strong> Bytes per operation do
@@ -440,7 +433,7 @@
           <li><strong>Vacuity is the failure mode a benchmark gate actually has.</strong> A renamed method, a dropped
           <code>[MemoryDiagnoser]</code>, or a filter that selects nothing would all leave a gate that passes while
           measuring nothing, which is worse than no gate because it reads as evidence. Failing on absence
-          (<code>Program.cs:59-62,63-66,82-86,29-33</code>) is the difference between a check and a decoration.</li>
+          (<code>Program.cs</code>) is the difference between a check and a decoration.</li>
           <li><strong>A committed baseline makes a cost change reviewable.</strong> The number lives in a file in the diff, so
           deliberately paying more allocation is a line a reviewer sees and questions in the same PR as the
           code that spends it. A gate that compared against the previous run instead would ratchet silently:
@@ -452,133 +445,98 @@
           <h2 id="trade-offs">Trade-offs</h2>
           <ul>
           <li><strong>The Short job cannot see small latency regressions.</strong> Three warmup and three iterations
-          (<code>ci.yml:583-584</code>) give wide confidence intervals: enough for a 1000x floor and for counting bytes,
+          (<code>ci.yml</code>) give wide confidence intervals: enough for a 1000x floor and for counting bytes,
           useless for detecting a 5% slowdown. Detecting that would need a longer job and a dedicated runner,
-          which the 15-minute budget (<code>ci.yml:553</code>) deliberately does not buy.</li>
-          <li><strong>Only one ratio floor exists today</strong> (<code>perf-baseline.json:15-21</code>), so the machine-independent
+          which the 15-minute budget (<code>ci.yml</code>) deliberately does not buy.</li>
+          <li><strong>Only one ratio floor exists today</strong> (<code>perf-baseline.json</code>), so the machine-independent
           latency half of the gate protects exactly one invariant. That floor names two of the twelve
-          benchmarks (<code>perf-baseline.json:16-20</code>), so eight more are gated on allocations alone, which
+          benchmarks (<code>perf-baseline.json</code>), so eight more are gated on allocations alone, which
           catches a new allocation but not a pure CPU regression, and the two <code>JwtTokenInfoBenchmarks</code> are
           not gated at all: a regression in the bearer freshness check shows only in the run log.</li>
-          <li><strong>The ceilings have roughly 25% headroom</strong> (<code>perf-baseline.json:2</code>), so a regression smaller than
+          <li><strong>The ceilings have roughly 25% headroom</strong> (<code>perf-baseline.json</code>), so a regression smaller than
           that passes. The headroom is what keeps the gate stable across BenchmarkDotNet and runtime
           revisions; the cost is that it is a ratchet with slack, not a tripwire.</li>
-          <li><strong>Nothing stops a ceiling being raised to make a red gate green.</strong> <code>CONTRIBUTING.md:70-71</code> names
+          <li><strong>Nothing stops a ceiling being raised to make a red gate green.</strong> <code>CONTRIBUTING.md</code> names
           that as defeating the gate, but it is enforced by review, not by the tool.</li>
           <li><strong>Coverage is the in-process hot paths only.</strong> The write path is measured over in-memory SQLite, the
           filter and sort benchmarks only compose an expression tree over an in-memory queryable and never
-          execute it (<code>QueryPipelineBenchmarks.cs:36-46,54-76</code>), and shaping runs over an in-memory list
-          (<code>:48-50,80-86</code>), so a real database server, EF translation of the list-query pipeline, HTTP, and the
+          execute it (<code>QueryPipelineBenchmarks.cs</code>), and shaping runs over an in-memory list, so a real database server, EF translation of the list-query pipeline, HTTP, and the
           publish side of the outbox (the processor and the broker) are outside the suite. So is the opt-in
           caching decorator: the benchmark host never calls <code>AddQueryCaching()</code>
-          (<code>CommandPipelineBenchmarks.cs:56-60</code>), which leaves it out of the pipeline
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:166-169,178</code>), so its cost
+          (<code>CommandPipelineBenchmarks.cs</code>), which leaves it out of the pipeline
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs</code>), so its cost
           is ungated for a host that opts in, as MMCA.Helpdesk does
-          (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:131</code>). The JWT payload read is in the
+          (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs</code>). The JWT payload read is in the
           suite but ungated. The published <code>ApplyFilters</code> ceilings are tens of KB per call precisely because
-          System.Linq.Dynamic.Core re-parses the predicate on each request (<code>perf-baseline.json:2</code>):
+          System.Linq.Dynamic.Core re-parses the predicate on each request (<code>perf-baseline.json</code>):
           the gate bounds that cost, it does not remove it.</li>
           <li><strong>The gate runs on pull requests only.</strong> CI has no <code>push: main</code> trigger
-          (<code>MMCA.Common/.github/workflows/ci.yml:14-16</code>), and <code>release.yml</code> does not run <code>build/perfgate</code> (it
-          only mentions the project in two NuGet cache-key comments,
-          <code>MMCA.Common/.github/workflows/release.yml:103,384</code>), so a release tag is not re-verified against
+          (<code>MMCA.Common/.github/workflows/ci.yml</code>), and <code>release.yml</code> does not run <code>build/perfgate</code> (it
+          only mentions the project in two NuGet cache-key comments, <code>MMCA.Common/.github/workflows/release.yml</code>), so a release tag is not re-verified against
           the baseline.</li>
           <li><strong>A green context does not always mean the benchmarks ran.</strong> On a documentation-only PR the heavy
           steps are skipped by the <code>changes</code> classifier while all required contexts still post green, which
-          is what keeps branch protection satisfiable (<code>ci.yml:45-48,574,580,588</code>).</li>
+          is what keeps branch protection satisfiable (<code>ci.yml</code>).</li>
           <li><strong>Consumers inherit the numbers, not the gate.</strong> MMCA.ADC, MMCA.Store and MMCA.Helpdesk get the
           framework&#39;s bounded hot paths through the released packages, but none of them gates their own
           application code this way.</li>
           </ul>
           <h2 id="revision-2026-10-01">Revision (2026-10-01)</h2>
-          <p>No decision or rationale changed. The consumer <code>load-freshness</code> jobs no longer carry the recency
-          query and the break-glass check inline: both MMCA.ADC and MMCA.Store now call the shared composite
-          action <code>MMCA.Common/.github/actions/freshness-gate/action.yml</code> (query at <code>:185-187</code>, age check at
-          <code>:134-143</code>, justification check at <code>:93-98</code>) with a 35-day window (ADC
-          <code>MMCA.ADC/.github/workflows/deploy.yml:886,890</code>, Store <code>MMCA.Store/.github/workflows/deploy.yml:859,863</code>),
-          so the Decision paragraph now cites the action. The remaining citations are re-anchored: the rubric
-          (<code>ArchitectureEvaluationCriteria.md:386</code>), ADR-015 (<code>015-architecture-fitness-functions.md:83</code>), the
-          <code>performance-smoke</code> job in <code>ci.yml</code> (<code>:355-356</code>, <code>:359</code>, <code>:383</code>, <code>:385-386</code>, <code>:388</code>, <code>:391</code>, <code>:397</code>),
-          <code>release.yml:52,186</code>, <code>CONTRIBUTING.md:203</code>, and the consumer <code>load-freshness</code> and <code>deploy.needs</code>
-          lines.</p>
+          <p>No decision or rationale changed. The consumer <code>load-freshness</code> jobs no longer carry the recency query and the
+          break-glass check inline: both MMCA.ADC and MMCA.Store now call the shared composite action
+          <code>MMCA.Common/.github/actions/freshness-gate/action.yml</code> (query, age check, justification check) with a 35-day
+          window (ADC <code>MMCA.ADC/.github/workflows/deploy.yml</code>, Store <code>MMCA.Store/.github/workflows/deploy.yml</code>), so the
+          Decision paragraph now cites the action.</p>
           <h2 id="revision-2026-10-06">Revision (2026-10-06)</h2>
           <ul>
           <li>No decision or rationale changed. The Decision paragraph now notes that both consumer
           <code>load-freshness</code> jobs call the shared action in its default success mode (no <code>required-jobs</code>
           input); the action also offers a required-jobs mode that this gate does not use.</li>
           <li>The Status block now lists the 2026-10-01 revision, which it had omitted.</li>
-          <li>Anchors re-verified against current source: ADC <code>deploy.yml:922,933,937,939-940,1242</code>, Store
-          <code>deploy.yml:890,901,905,907-908,1187</code>, and <code>action.yml:214-217</code> (query), <code>:137-146</code> (age check),
-          <code>:96-101</code> (justification check). The 2026-10-01 anchors above are kept as recorded on that date.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ul>
           <h2 id="revision-2026-10-07">Revision (2026-10-07)</h2>
           <p>Re-verified against current source. No decision or rationale changed: the benchmark suite, the
           committed baseline, the verifier and the 35-day consumer window are as recorded. What moved is the
           shape of the consumer gate and the query inside the shared action.</p>
           <ol>
-          <li>The consumer <code>load-freshness</code> gate is now a step, not a job: it is one of four steps inside a
-          single <code>freshness</code> job (ADC <code>MMCA.ADC/.github/workflows/deploy.yml:817,849-851</code>, Store
-          <code>MMCA.Store/.github/workflows/deploy.yml:774,806-808</code>), each step after the first guarded on
-          <code>!cancelled()</code>, and the <code>deploy</code> job lists <code>freshness</code> in <code>needs</code> (ADC <code>deploy.yml:1145</code>, Store
-          <code>deploy.yml:1083</code>). The Decision paragraph is reworded to match. The job wording in the Status
-          block and in the 2026-10-01 revision is kept as recorded; the 2026-10-06 anchors were correct on
-          that date.</li>
+          <li>The consumer <code>load-freshness</code> gate is now a step, not a job: it is one of four steps inside a single
+          <code>freshness</code> job (ADC <code>MMCA.ADC/.github/workflows/deploy.yml</code>, Store
+          <code>MMCA.Store/.github/workflows/deploy.yml</code>), each step after the first guarded on <code>!cancelled()</code>, and the
+          <code>deploy</code> job lists <code>freshness</code> in <code>needs</code> (ADC <code>deploy.yml</code>, Store <code>deploy.yml</code>). The Decision paragraph is
+          reworded to match. The job wording in the Status block and in the 2026-10-01 revision is kept as recorded.</li>
           <li>The shared <code>freshness-gate</code> action no longer asks the Actions API for successful runs: it lists
           the workflow&#39;s runs with no server-side status filter, keeps completed runs whose conclusion is
           success client-side, and pages up to 5 pages
-          (<code>MMCA.Common/.github/actions/freshness-gate/action.yml:158-183</code>); the success-mode branch takes
-          the newest of them (<code>action.yml:222-231</code>). The gate still fails on the latest successful run&#39;s
+          (<code>MMCA.Common/.github/actions/freshness-gate/action.yml</code>); the success-mode branch takes
+          the newest of them (<code>action.yml</code>). The gate still fails on the latest successful run&#39;s
           age.</li>
-          <li>Anchors re-verified against current source: <code>ci.yml:310-311</code> (job and name), <code>:314</code> (15-minute
-          budget), <code>:340-341</code> (<code>--filter &quot;*&quot;</code> and Short-job rationale), <code>:343</code> (run), <code>:352</code> (perfgate),
-          <code>:332,338,346</code> (docs-only guards; the classifier comment at <code>:41-44</code> is unchanged);
-          <code>release.yml:52,188</code>; ADC <code>deploy.yml:854,858,860-861</code>, Store <code>deploy.yml:811,815,817-818</code>;
-          <code>action.yml:99-104</code> (justification refusal), <code>:139-149</code> (age check); and ADR-015&#39;s &quot;not runtime
-          behavior&quot; sentence at <code>015-architecture-fitness-functions.md:93</code>.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-21">Revision (2026-10-21)</h2>
           <p>Re-verified against current source. No decision or rationale changed: the eight required contexts,
           the release workflow&#39;s non-use of <code>build/perfgate</code>, and the consumer <code>freshness</code> job (four steps,
           <code>load-freshness</code> second, success mode with no <code>required-jobs</code> input, 35-day window, break-glass skip
-          with a mandatory justification) are as recorded. Only line anchors moved.</p>
+          with a mandatory justification) are as recorded.</p>
           <ol>
-          <li>Anchors re-verified against current source: <code>CONTRIBUTING.md:207</code> (the Performance gate context
-          in the ruleset payload; the eight-gates list at <code>:60,68-71</code> is unchanged); <code>release.yml:52,190</code>
-          (the two cache-key comments; no step invokes perfgate); ADC
-          <code>MMCA.ADC/.github/workflows/deploy.yml:832</code> (job), <code>:864-865</code> (step name and id), <code>:866</code>
-          (<code>!cancelled()</code>), <code>:869</code> (action), <code>:873</code> (window), <code>:875-876</code> (skip inputs), <code>:1160</code>
-          (<code>deploy.needs</code>); Store <code>MMCA.Store/.github/workflows/deploy.yml:776</code>, <code>:808-809</code>, <code>:810</code>,
-          <code>:813</code>, <code>:817</code>, <code>:819-820</code>, <code>:1098</code>. The anchors in the earlier revisions are kept as recorded.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-26">Revision (2026-10-26)</h2>
           <p>Re-verified against current source. No decision or rationale changed: the <code>performance-smoke</code> job
           name and 15-minute budget, the benchmark command, the perfgate invocation, the docs-only step guards
           and the consumer <code>freshness</code> job (four steps, <code>load-freshness</code> second, success mode with no
           <code>required-jobs</code> input, 35-day window, break-glass skip with a mandatory justification) are as
-          recorded. Only line anchors moved.</p>
+          recorded.</p>
           <ol>
-          <li>Anchors re-verified against current source: <code>MMCA.Common/.github/workflows/ci.yml:363-364</code> (job
-          and name), <code>:367</code> (15-minute budget), <code>:393-395</code> (<code>--filter &quot;*&quot;</code> and Short-job rationale; <code>:394</code>
-          for the Short job alone), <code>:396</code> (run), <code>:405</code> (perfgate), <code>:385,391,399</code> (docs-only guards; the
-          classifier comment at <code>:41-44</code> is unchanged); ADC <code>MMCA.ADC/.github/workflows/deploy.yml:833</code>
-          (job), <code>:865-866</code> (step name and id), <code>:867</code> (<code>!cancelled()</code>), <code>:870</code> (action), <code>:874</code> (window),
-          <code>:876-877</code> (skip inputs), <code>:1161</code> (<code>deploy.needs</code>); Store <code>MMCA.Store/.github/workflows/deploy.yml:777</code>,
-          <code>:809-810</code>, <code>:811</code>, <code>:814</code>, <code>:818</code>, <code>:820-821</code>, <code>:1099</code>; and ADR-015&#39;s &quot;not runtime behavior&quot;
-          sentence at <code>015-architecture-fitness-functions.md:114</code>. The anchors in the earlier revisions are
-          kept as recorded.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-28">Revision (2026-10-28)</h2>
           <p>Re-verified against current source. No decision or rationale changed: the <code>performance-smoke</code> job
           name and 15-minute budget, the benchmark command (<code>--filter &quot;*&quot; --job Short --exporters json</code>), the
           perfgate arguments and the three code-flag guards in the job (the setup-dotnet cache and the two
-          heavy steps) are as recorded. Only line anchors moved.</p>
+          heavy steps) are as recorded.</p>
           <ol>
-          <li>Anchors re-verified against current source: <code>MMCA.Common/.github/workflows/ci.yml:395-396</code> (job
-          and name), <code>:399</code> (15-minute budget), <code>:425-427</code> (<code>--filter &quot;*&quot;</code> and Short-job rationale; <code>:426</code>
-          for the Short job alone), <code>:428</code> (run), <code>:437</code> (perfgate), <code>:417,423,431</code> (code-flag guards; the
-          classifier comment at <code>:41-44</code> is unchanged); and ADR-015&#39;s &quot;not runtime behavior&quot; sentence at
-          <code>015-architecture-fitness-functions.md:121</code>. The anchors in the earlier revisions are kept as
-          recorded.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-11-23">Revision (2026-11-23)</h2>
           <p>Re-verified against current source. No decision or rationale changed: the <code>performance-smoke</code> job
@@ -586,25 +544,15 @@
           perfgate arguments, the eight required contexts, the release workflow&#39;s non-use of
           <code>build/perfgate</code>, and the consumer <code>freshness</code> job (four steps, <code>load-freshness</code> second, success
           mode with no <code>required-jobs</code> input, 35-day window, break-glass skip with a mandatory justification)
-          are as recorded. What moved is how the consumers reference the shared action, plus line anchors.</p>
+          are as recorded. What moved is how the consumers reference the shared action.</p>
           <ol>
           <li>The consumers no longer call the shared <code>freshness-gate</code> action at <code>@main</code>: every freshness step
           in both deploy workflows pins it by commit SHA, annotated <code>v1.313.0</code> (ADC
-          <code>MMCA.ADC/.github/workflows/deploy.yml:1266</code>, Store <code>MMCA.Store/.github/workflows/deploy.yml:1028</code>),
+          <code>MMCA.ADC/.github/workflows/deploy.yml</code>, Store <code>MMCA.Store/.github/workflows/deploy.yml</code>),
           so a merged change to the action reaches a consumer deploy only when that consumer moves the pin.
           The Decision paragraph is reworded to match; the <code>@main</code> wording in the Status block&#39;s
           2026-10-07 sentence is kept as recorded.</li>
-          <li>Anchors re-verified against current source: <code>MMCA.Common/.github/workflows/ci.yml:507-508</code> (job
-          and name), <code>:511</code> (15-minute budget), <code>:541-542</code> (<code>--filter &quot;*&quot;</code> and Short-job rationale; <code>:542</code>
-          for the Short job alone), <code>:544</code> (run), <code>:553</code> (perfgate), <code>:533,539,547</code> (code-flag guards; the
-          classifier comment at <code>:41-44</code> is unchanged); <code>CONTRIBUTING.md:68,207</code> (unchanged);
-          <code>release.yml:61,276</code> (the two cache-key comments; no step invokes perfgate); ADC
-          <code>deploy.yml:1229</code> (job), <code>:1261-1262</code> (step name and id), <code>:1263</code> (<code>!cancelled()</code>), <code>:1266</code>
-          (action), <code>:1270</code> (window), <code>:1272-1273</code> (skip inputs), <code>:1571</code> (<code>deploy.needs</code>); Store
-          <code>deploy.yml:991</code>, <code>:1023-1024</code>, <code>:1025</code>, <code>:1028</code>, <code>:1032</code>, <code>:1034-1035</code>, <code>:1318</code>; <code>action.yml</code>
-          <code>:99-104</code>, <code>:139-149</code>, <code>:158-183</code> and <code>:222-231</code> (unchanged); and ADR-015&#39;s &quot;not runtime
-          behavior&quot; sentence at <code>015-architecture-fitness-functions.md:128</code>. The anchors in the earlier
-          revisions are kept as recorded.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
           <p>Re-verified against current source. No decision or rationale changed: the <code>performance-smoke</code> job
@@ -613,40 +561,28 @@
           1000x ratio floor, the release workflow&#39;s non-use of <code>build/perfgate</code>, and the consumer <code>freshness</code>
           job (four steps, <code>load-freshness</code> second, success mode with no <code>required-jobs</code> input, 35-day window,
           break-glass skip with a mandatory justification) are as recorded. What moved is the size of the
-          suite, the required-context count and the consumers&#39; pin of the shared action, plus line anchors.</p>
+          suite, the required-context count and the consumers&#39; pin of the shared action.</p>
           <ol>
           <li>The suite is ten <code>[MemoryDiagnoser]</code> benchmarks in three classes, not eight in two:
           <code>JwtTokenInfoBenchmarks</code> adds <code>IsFresh_HandlerPerCall</code> and <code>IsFresh_ExpClaimOnly</code>
-          (<code>Tests/Performance/MMCA.Common.Benchmarks/JwtTokenInfoBenchmarks.cs:14,34-43</code>). Neither is named
-          in <code>perf-baseline.json</code> (<code>:4-11,14-18</code>), so both run under <code>--filter &quot;*&quot;</code> ungated and outside the
-          vacuity check, which only covers names the baseline lists (<code>build/perfgate/Program.cs:57-62,76-86</code>);
-          the verifier&#39;s OK line counts every measured benchmark, these two included (<code>Program.cs:112</code>).
+          (<code>Tests/Performance/MMCA.Common.Benchmarks/JwtTokenInfoBenchmarks.cs</code>). Neither is named
+          in <code>perf-baseline.json</code>, so both run under <code>--filter &quot;*&quot;</code> ungated and outside the
+          vacuity check, which only covers names the baseline lists (<code>build/perfgate/Program.cs</code>);
+          the verifier&#39;s OK line counts every measured benchmark, these two included (<code>Program.cs</code>).
           The Decision suite paragraph, the ceilings bullet (&quot;one per specification and query-pipeline
           benchmark&quot;) and the ratio-floor trade-off (two of ten, six on allocations alone, two ungated) are
           reworded to match.</li>
           <li>The benchmark project also references <code>MMCA.Common.UI</code>, for <code>JwtTokenInfo.IsFresh</code>
-          (<code>MMCA.Common.Benchmarks.csproj:21-24</code>); the suite stays DB-free. The Decision suite paragraph and
+          (<code>MMCA.Common.Benchmarks.csproj</code>); the suite stays DB-free. The Decision suite paragraph and
           the coverage trade-off are reworded to match.</li>
           <li>The job is one of nine required merge gates, not eight: <code>Redis integration (Testcontainers)</code> was
-          promoted to required (<code>MMCA.Common/CONTRIBUTING.md:60,72-74</code>), and the <code>changes</code> classifier
-          comment says all 9 required contexts must post green (<code>ci.yml:45-48</code>). The Decision bullet is
+          promoted to required (<code>MMCA.Common/CONTRIBUTING.md</code>), and the <code>changes</code> classifier
+          comment says all 9 required contexts must post green (<code>ci.yml</code>). The Decision bullet is
           reworded; the 2026-07-28 live-protection read it cites is kept as recorded.</li>
           <li>The consumers pin the shared <code>freshness-gate</code> action by commit SHA annotated <code>v1.335.0</code>, no
-          longer <code>v1.313.0</code> (ADC <code>MMCA.ADC/.github/workflows/deploy.yml:1358</code>, Store
-          <code>MMCA.Store/.github/workflows/deploy.yml:1144</code>). The Decision paragraph is reworded to match.</li>
-          <li>Anchors re-verified against current source: <code>MMCA.Common/.github/workflows/ci.yml:537-538</code> (job
-          and name), <code>:541</code> (15-minute budget), <code>:570-571</code> (<code>--filter &quot;*&quot;</code> and Short-job rationale; <code>:571</code>
-          for the Short job alone), <code>:573</code> (run), <code>:582</code> (perfgate), <code>:562,568,576</code> (code-flag guards),
-          <code>:45-48</code> (the classifier comment); <code>CONTRIBUTING.md:68-71,210</code> (the Performance gate entry and
-          its ruleset-payload context; the payload at <code>:202-211</code> still lists eight contexts, omitting
-          <code>Redis integration (Testcontainers)</code>); <code>release.yml:103,382</code> (the two cache-key comments; no step invokes
-          perfgate); ADC <code>deploy.yml:1317</code> (job), <code>:1353-1354</code> (step name and id), <code>:1355</code>
-          (<code>!cancelled()</code>), <code>:1358</code> (action), <code>:1362</code> (window), <code>:1364-1365</code> (skip inputs), <code>:1712</code>
-          (<code>deploy.needs</code>); Store <code>deploy.yml:1102</code>, <code>:1139-1140</code>, <code>:1141</code>, <code>:1144</code>, <code>:1148</code>,
-          <code>:1150-1151</code>, <code>:1483</code>; <code>action.yml:118-123</code> (justification refusal), <code>:158-168</code> (age check),
-          <code>:170-202</code> (client-side listing, up to 5 pages), <code>:284-293</code> (success mode takes the newest run);
-          and ADR-015&#39;s &quot;not runtime behavior&quot; sentence at <code>015-architecture-fitness-functions.md:160</code>. The
-          anchors in the earlier revisions are kept as recorded.</li>
+          longer <code>v1.313.0</code> (ADC <code>MMCA.ADC/.github/workflows/deploy.yml</code>, Store
+          <code>MMCA.Store/.github/workflows/deploy.yml</code>). The Decision paragraph is reworded to match.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
           <p>Re-verified against current source. No decision or rationale changed: the <code>performance-smoke</code> job
@@ -655,33 +591,23 @@
           suite with its eight ceilings and single 1000x floor, and the consumer <code>freshness</code> job (four steps,
           <code>load-freshness</code> second, success mode with no <code>required-jobs</code> input, 35-day window, break-glass skip
           with a mandatory justification) are as recorded. What moved is the required-context count and the
-          consumers&#39; pin of the shared action, plus line anchors.</p>
+          consumers&#39; pin of the shared action.</p>
           <ol>
           <li>The job is one of twelve required merge gates, not nine: <code>RabbitMQ integration (Testcontainers)</code>,
           <code>Package-mode consumer (pack + local feed)</code> and <code>AppHost integration (Aspire.Hosting.Testing)</code>
-          joined the list (<code>MMCA.Common/CONTRIBUTING.md:60-79</code>; the Performance gate entry and its &quot;defeats
-          it&quot; wording are unchanged at <code>:68-71</code>). The reproducible ruleset payload still lists eight
-          contexts (<code>CONTRIBUTING.md:207-216</code>, Performance gate at <code>:215</code>), so it now lags the list by four.
+          joined the list (<code>MMCA.Common/CONTRIBUTING.md</code>; the Performance gate entry and its &quot;defeats
+          it&quot; wording are unchanged). The reproducible ruleset payload still lists eight
+          contexts (<code>CONTRIBUTING.md</code>, Performance gate), so it now lags the list by four.
           The <code>changes</code> classifier comment still says all 9 required contexts must post green
-          (<code>MMCA.Common/.github/workflows/ci.yml:47</code>); that is a stale source comment, not a change to this
+          (<code>MMCA.Common/.github/workflows/ci.yml</code>); that is a stale source comment, not a change to this
           gate. The Decision bullet is reworded; the 2026-07-28 live-protection read it cites is kept as
           recorded.</li>
           <li>The consumers pin the shared <code>freshness-gate</code> action by commit SHA annotated <code>v1.340.0</code>, no
           longer <code>v1.335.0</code>, on all four freshness steps (ADC
-          <code>MMCA.ADC/.github/workflows/deploy.yml:1355,1375,1398,1438</code>, Store
-          <code>MMCA.Store/.github/workflows/deploy.yml:1124,1144,1165,1197</code>). The Decision paragraph is
+          <code>MMCA.ADC/.github/workflows/deploy.yml</code>, Store
+          <code>MMCA.Store/.github/workflows/deploy.yml</code>). The Decision paragraph is
           reworded to match.</li>
-          <li>Anchors re-verified against current source: <code>MMCA.Common/.github/workflows/ci.yml:549-550</code> (job
-          and name), <code>:553</code> (15-minute budget), <code>:582-583</code> (<code>--filter &quot;*&quot;</code> rationale), <code>:583-584</code> (Short-job
-          rationale), <code>:585</code> (run), <code>:594</code> (perfgate), <code>:574,580,588</code> (code-flag guards), <code>:45-48</code> (the
-          classifier comment), <code>:14-16</code> (pull_request only); <code>CONTRIBUTING.md:60,68-71,215</code> and the payload
-          at <code>:202-225</code>; ADC <code>deploy.yml:1334</code> (job), <code>:1370-1371</code> (step name and id), <code>:1372</code>
-          (<code>!cancelled()</code>), <code>:1375</code> (action), <code>:1379</code> (window), <code>:1381-1382</code> (skip inputs), <code>:1729</code>
-          (<code>deploy.needs</code>); Store <code>deploy.yml:1102</code>, <code>:1139-1140</code>, <code>:1141</code>, <code>:1144</code>, <code>:1148</code>,
-          <code>:1150-1151</code>, <code>:1483</code> (unchanged); <code>release.yml:103,382</code> and <code>action.yml:118-123</code>, <code>:158-168</code>,
-          <code>:170-202</code>, <code>:284-293</code> (unchanged); and ADR-015&#39;s &quot;not runtime behavior&quot; sentence at
-          <code>015-architecture-fitness-functions.md:170</code>. The anchors in the earlier revisions are kept as
-          recorded.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
           <p>Re-verified against current source. No decision or rationale changed: the <code>performance-smoke</code> job name
@@ -690,43 +616,37 @@
           release workflow&#39;s non-use of <code>build/perfgate</code>, and the consumer <code>freshness</code> job (four steps,
           <code>load-freshness</code> second, success mode with no <code>required-jobs</code> input, 35-day window, break-glass skip
           with a mandatory justification) are as recorded. What moved is the scope of the suite, the
-          required-context count and the consumers&#39; pin of the shared action, plus line anchors.</p>
+          required-context count and the consumers&#39; pin of the shared action.</p>
           <ol>
           <li>The suite is twelve <code>[MemoryDiagnoser]</code> benchmarks in four classes, not ten in three:
           <code>CommandPipelineBenchmarks</code> adds <code>CommandPipeline_NoOpHandler</code> and
           <code>CommandPipeline_SavesOneAggregate</code>
-          (<code>MMCA.Common/Tests/Performance/MMCA.Common.Benchmarks/CommandPipelineBenchmarks.cs:26,95-100</code>).
-          Both carry a ceiling, <code>5000</code> and <code>172000</code> B/op (<code>perf-baseline.json:12-13</code>) over measured values of
-          4008 and 137684 (<code>:2</code>), so there are ten ceilings (<code>:4-13</code>) and eight benchmarks gated on
+          (<code>MMCA.Common/Tests/Performance/MMCA.Common.Benchmarks/CommandPipelineBenchmarks.cs</code>).
+          Both carry a ceiling, <code>5000</code> and <code>172000</code> B/op (<code>perf-baseline.json</code>) over measured values of
+          4008 and 137684, so there are ten ceilings and eight benchmarks gated on
           allocations alone. The two <code>JwtTokenInfoBenchmarks</code> remain ungated.</li>
           <li>The suite is no longer DB-free. The save benchmark loads an aggregate by id through EF Core and
           writes it with its outbox row in one transaction over in-memory SQLite
-          (<code>CommandPipelineBenchmarks.cs:29,41-61,135-145</code>), which also puts the outbox payload serialization
+          (<code>CommandPipelineBenchmarks.cs</code>), which also puts the outbox payload serialization
           under a ceiling
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs:189</code>). The
-          project references Infrastructure for it (<code>MMCA.Common.Benchmarks.csproj:23</code>). Both command
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs</code>). The
+          project references Infrastructure for it (<code>MMCA.Common.Benchmarks.csproj</code>). Both command
           benchmarks run the default decorator pipeline: the opt-in caching decorator is not registered
-          (<code>CommandPipelineBenchmarks.cs:56-60</code>), so its cost is ungated. The Context sentence, the Decision
+          (<code>CommandPipelineBenchmarks.cs</code>), so its cost is ungated. The Context sentence, the Decision
           suite paragraph and the coverage trade-off are reworded to match, and the trade-off now also says
           that the filter and sort benchmarks compose an expression without executing it
-          (<code>QueryPipelineBenchmarks.cs:54-76</code>).</li>
+          (<code>QueryPipelineBenchmarks.cs</code>).</li>
           <li>The job is one of thirteen required merge gates, not twelve: <code>coverage-risk</code> (ADR-147) joined the
-          list (<code>MMCA.Common/CONTRIBUTING.md:60-82</code>, entry at <code>:72-74</code>). The reproducible ruleset payload now
-          lists all thirteen (<code>:210-224</code>) and is stated to match the live ruleset (<code>:236</code>), so the lag recorded
+          list (<code>MMCA.Common/CONTRIBUTING.md</code>, entry). The reproducible ruleset payload now
+          lists all thirteen and is stated to match the live ruleset, so the lag recorded
           on 2026-12-08 is closed and its description is removed from the Decision bullet. The 2026-07-28
           live-protection read cited there is kept as recorded.</li>
           <li>The consumers pin the shared <code>freshness-gate</code> action by commit SHA annotated <code>v1.343.0</code>, no longer
           <code>v1.340.0</code>, on all four freshness steps (ADC
-          <code>MMCA.ADC/.github/workflows/deploy.yml:1355,1375,1398,1438</code>, Store
-          <code>MMCA.Store/.github/workflows/deploy.yml:1124,1144,1165,1197</code>); the action itself is identical in the
+          <code>MMCA.ADC/.github/workflows/deploy.yml</code>, Store
+          <code>MMCA.Store/.github/workflows/deploy.yml</code>); the action itself is identical in the
           two releases.</li>
-          <li>Anchors re-verified against current source: <code>perf-baseline.json:1-22</code> (file), <code>:15-21</code> (ratio
-          floors), <code>:16-20</code> (the one rule), <code>:19</code> (its minimum); <code>CONTRIBUTING.md:219</code> (this gate in the
-          payload; its list entry at <code>:68-71</code> is unchanged); <code>release.yml:103,384</code> (the two cache-key
-          comments); ADC <code>load-test.yml:19-32</code> (triggers; Store <code>:11-21</code> unchanged); and ADR-015&#39;s &quot;not
-          runtime behavior&quot; sentence at <code>015-architecture-fitness-functions.md:175</code>. The <code>ci.yml</code>,
-          <code>Program.cs</code>, <code>action.yml</code> and consumer <code>deploy.yml</code> anchors are unchanged. The anchors in the
-          earlier revisions are kept as recorded.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="related">Related</h2>
           <p>ADR-015 (structural fitness functions, which explicitly stop at structure and registration; this is

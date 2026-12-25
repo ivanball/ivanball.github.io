@@ -281,118 +281,110 @@
           of <code>Result.Combine</code> are framework members and a convention every repo follows, not a test.</p>
           <ul>
           <li><strong>One hierarchy, three abstract levels.</strong> <code>BaseEntity&lt;TIdentifierType&gt;</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Entities/BaseEntity.cs:34</code>) carries identity;
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Entities/BaseEntity.cs</code>) carries identity;
           <code>AuditableBaseEntity&lt;TIdentifierType&gt;</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Entities/AuditableBaseEntity.cs:13</code>) adds soft delete,
-          the audit fields and the row version, all with private setters (<code>:20-55</code>): <code>IsDeleted</code> is set by
-          the domain methods <code>Delete()</code> (public virtual, <code>:69-82</code>) and <code>Undelete()</code> (protected, <code>:91-106</code>),
-          while the audit fields are stamped at save time by <code>AuditSaveChangesInterceptor</code> (<code>:22-23</code>); and
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Entities/AuditableBaseEntity.cs</code>) adds soft delete,
+          the audit fields and the row version, all with private setters: <code>IsDeleted</code> is set by
+          the domain methods <code>Delete()</code> (public virtual) and <code>Undelete()</code> (protected),
+          while the audit fields are stamped at save time by <code>AuditSaveChangesInterceptor</code>; and
           <code>AuditableAggregateRootEntity&lt;TIdentifierType&gt;</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Entities/AuditableAggregateRootEntity.cs:14</code>) adds the
-          domain event list (<code>:17-51</code>) and the child-access members below. The fitness rules recognize an
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Entities/AuditableAggregateRootEntity.cs</code>) adds the
+          domain event list and the child-access members below. The fitness rules recognize an
           aggregate root by a base type whose name starts with <code>AuditableAggregateRootEntity</code>, and an entity
           by any of the three bases
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/RuleHelpers.cs:110-120</code>).</li>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/RuleHelpers.cs</code>).</li>
           <li><strong>The gate is one shared base with eight facts.</strong> <code>EntityConventionTestsBase</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Domain/EntityConventionTestsBase.cs:10</code>)
-          declares the facts at <code>:14-36</code>; each body lives once in
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Domain/EntityConventionTestsBase.cs</code>)
+          declares the facts; each body lives once in
           <code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Domain/ArchitectureRules.Entities.cs</code>.</li>
           <li><strong>The suite refuses to pass vacuously.</strong> The Domain layer must expose at least one aggregate root
-          (<code>ArchitectureRules.Entities.cs:8-16</code>), so a broken filter fails instead of checking nothing.</li>
+          (<code>ArchitectureRules.Entities.cs</code>), so a broken filter fails instead of checking nothing.</li>
           <li><strong>Construction is factory-only.</strong> Every aggregate root needs a public static <code>Create</code> with at least
-          one overload returning <code>Result&lt;TSelf&gt;</code> (<code>ArchitectureRules.Entities.cs:19-41</code>), and no public
-          instance constructor (<code>:167-178</code>). The <code>Result&lt;T&gt;</code> rule also reaches every concrete type in Domain
-          and Shared that exposes a <code>Create</code> (<code>:53-80</code>); a type with no <code>Create</code> is unaffected, and other
-          construction sugar such as <code>Money.Zero()</code> is out of scope because only the <code>Create</code> name is governed
-          (<code>:49-51</code>).</li>
+          one overload returning <code>Result&lt;TSelf&gt;</code> (<code>ArchitectureRules.Entities.cs</code>), and no public
+          instance constructor. The <code>Result&lt;T&gt;</code> rule also reaches every concrete type in Domain
+          and Shared that exposes a <code>Create</code>; a type with no <code>Create</code> is unaffected, and other
+          construction sugar such as <code>Money.Zero()</code> is out of scope because only the <code>Create</code> name is governed.</li>
           <li><strong>Entities are sealed.</strong> Any concrete module-domain type inheriting one of the three bases must be
-          sealed (<code>ArchitectureRules.Entities.cs:103-112</code>); the rule checks concrete classes only (<code>:105-107</code>), so an abstract module-domain class over an entity base is not caught.</li>
+          sealed (<code>ArchitectureRules.Entities.cs</code>); the rule checks concrete classes only, so an abstract module-domain class over an entity base is not caught.</li>
           <li><strong>Entities live in Domain.</strong> No concrete type inheriting an entity base may sit in an Application or
-          Infrastructure layer assembly (<code>ArchitectureRules.Entities.cs:180-192</code>).</li>
+          Infrastructure layer assembly (<code>ArchitectureRules.Entities.cs</code>).</li>
           <li><strong>No public setters; mutation goes through named domain methods.</strong> Every public instance property
           of a module-domain entity must have no setter, an <code>init</code>-only setter, or a non-public one
-          (<code>ArchitectureRules.Entities.cs:150-165</code>, compliance stated at <code>:130-137</code>). Navigation properties are
-          included rather than exempted, so a collection is replaced through a <code>SetXxx</code> method (<code>:134-137</code>).
+          (<code>ArchitectureRules.Entities.cs</code>, compliance stated). Navigation properties are
+          included rather than exempted, so a collection is replaced through a <code>SetXxx</code> method.
           An <code>init</code> setter is detected by its <code>IsExternalInit</code> modreq and counts as compliant
-          (<code>RuleHelpers.cs:130-146</code>, modreq test at <code>:140-142</code>). Fields are not inspected (<code>ArchitectureRules.Entities.cs:145-146</code>).</li>
+          (<code>RuleHelpers.cs</code>, modreq test). Fields are not inspected (<code>ArchitectureRules.Entities.cs</code>).</li>
           <li><strong>DTOs and requests stay out of the model.</strong> A type ending in <code>DTO</code> or <code>Request</code>, or implementing
           <code>IBaseDTO</code>, fails in Domain; a DTO fails in Infrastructure, while a <code>*Request</code> is allowed there as an
-          outbound HTTP payload (<code>ArchitectureRules.Entities.cs:194-218</code>).</li>
-          <li><strong>Child access goes through the root.</strong> <code>GetChildOrNotFound&lt;TChild, TChildId&gt;</code> is a protected static
-          member of the aggregate base that returns the active child by id or a <code>NotFound</code> failure carrying
-          the caller as source and the child type as target, skipping soft-deleted children
-          (<code>AuditableAggregateRootEntity.cs:106-123</code>). <code>SetItems&lt;TChildEntity&gt;</code> is the protected collection
-          replacement: it copies the incoming items, calls the overridable <code>ValidateSetItems</code> hook (a no-op by
-          default) and only then replaces the backing list (<code>:61-77</code>, hook at <code>:88-93</code>). Three more protected
-          static helpers build on the lookup: <code>RemoveChildOrNotFound</code> (lookup then the child&#39;s <code>Delete()</code>,
-          <code>:159</code>), <code>RestoreChild</code> (reactivates a soft-deleted child, <code>:213</code>) and <code>DeleteChildren</code> (soft-deletes
-          every active child for a cascading <code>Delete()</code>, <code>:274</code>). All five are protected, so only the aggregate
-          calls them directly; an aggregate whose child rows are loaded separately still exposes <code>internal</code>
-          <code>SetXxx</code> wrappers over <code>SetItems</code> (for example
-          <code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Domain/Products/Product.cs:421-422</code>, <code>:428-429</code>),
-          and <code>SetProductImages</code> is the one Application-layer command handlers call, after loading the child rows themselves (the image
-          upload, delete and reorder handlers, for example
-          <code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Products/UseCases/DeleteImage/DeleteProductImageHandler.cs:32</code>,
-          also <code>ReorderImages/ReorderProductImagesHandler.cs:51</code> and <code>UploadImage/UploadProductImageHandler.cs:56</code>);
-          <code>SetProductVariants</code> has no caller. No fitness rule requires the use of any of these helpers. What is gated is that a cascading delete
-          exists: <code>AggregatesCascadeSoftDeleteToChildren</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Domain/ArchitectureRules.CascadeSoftDelete.cs:100-127</code>)
-          reads the IL of every concrete aggregate root that declares a child collection and fails it when it
-          has no <code>Delete()</code> override, or when that override&#39;s own instructions contain neither a call to
-          <code>DeleteChildren</code> nor a virtual call to any zero-argument <code>Delete</code> (<code>:132-170</code>), unless the type is
-          on a reviewed exemption list. It runs as the one fact of <code>CascadeSoftDeleteConventionTestsBase</code>
-          (<code>.../Bases/Domain/CascadeSoftDeleteConventionTestsBase.cs:18-31</code>), which all four repos subclass
-          (for example
-          <code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Domain/CascadeSoftDeleteConventionTests.cs:12</code>).
+          outbound HTTP payload (<code>ArchitectureRules.Entities.cs</code>).</li>
+          <li><strong>Child access goes through the root.</strong> <code>GetChildOrNotFound&lt;TChild, TChildId&gt;</code> is a protected static member
+          of the aggregate base that returns the active child by id or a <code>NotFound</code> failure carrying the caller as
+          source and the child type as target, skipping soft-deleted children (<code>AuditableAggregateRootEntity.cs</code>).
+          <code>SetItems&lt;TChildEntity&gt;</code> is the protected collection replacement: it copies the incoming items, calls the
+          overridable <code>ValidateSetItems</code> hook (a no-op by default) and only then replaces the backing list. Three more
+          protected static helpers build on the lookup: <code>RemoveChildOrNotFound</code> (lookup then the child&#39;s <code>Delete()</code>),
+          <code>RestoreChild</code> (reactivates a soft-deleted child) and <code>DeleteChildren</code> (soft-deletes every active child for
+          a cascading <code>Delete()</code>). All five are protected, so only the aggregate calls them directly; an aggregate
+          whose child rows are loaded separately still exposes <code>internal</code> <code>SetXxx</code> wrappers over <code>SetItems</code> (for
+          example <code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Domain/Products/Product.cs</code>), and
+          <code>SetProductImages</code> is the one Application-layer command handlers call, after loading the child rows
+          themselves (the image upload, delete and reorder handlers, for example
+          <code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Products/UseCases/DeleteImage/DeleteProductImageHandler.cs</code>,
+          also <code>ReorderImages/ReorderProductImagesHandler.cs</code> and <code>UploadImage/UploadProductImageHandler.cs</code>);
+          <code>SetProductVariants</code> has no caller. No fitness rule requires the use of any of these helpers. What is gated
+          is that a cascading delete exists: <code>AggregatesCascadeSoftDeleteToChildren</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Domain/ArchitectureRules.CascadeSoftDelete.cs</code>)
+          reads the IL of every concrete aggregate root that declares a child collection and fails it when it has no
+          <code>Delete()</code> override, or when that override&#39;s own instructions contain neither a call to <code>DeleteChildren</code> nor
+          a virtual call to any zero-argument <code>Delete</code>, unless the type is on a reviewed exemption list. It runs as
+          the one fact of <code>CascadeSoftDeleteConventionTestsBase</code>
+          (<code>.../Bases/Domain/CascadeSoftDeleteConventionTestsBase.cs</code>), which all four repos subclass (for example
+          <code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Domain/CascadeSoftDeleteConventionTests.cs</code>).
           Two of those runs assert less than the sentence suggests. MMCA.Common runs the rule over
-          <code>CommonArchitectureMap</code>, and the framework declares no child-bearing aggregate, so its run is a
-          ratchet rather than an assertion
-          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Domain/CascadeSoftDeleteConventionTests.cs:8-11</code>,
-          <code>:16</code>). The exemption lists are not empty: ADC exempts <code>Speaker</code>, the example aggregate below,
-          because its junction rows deliberately outlive the soft-deleted root
-          (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Domain/CascadeSoftDeleteConventionTests.cs:19-25</code>),
-          and Store exempts <code>Category</code>, whose <code>Delete()</code> refuses while children are assigned
-          (<code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Domain/CascadeSoftDeleteConventionTests.cs:19-24</code>).</li>
-          <li><strong>Invariants are static classes composed with <code>Result.Combine</code>.</strong> <code>Result.Combine(params ReadOnlySpan&lt;Result&gt;)</code> (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/Result.cs:134</code>)
-          throws on an empty argument list (<code>:136-139</code>) and otherwise returns success or one failure holding
-          every error from every failed input (<code>:141-154</code>). Its arguments are evaluated before the call, so
+          <code>CommonArchitectureMap</code>, and the framework declares no child-bearing aggregate, so its run is a ratchet
+          rather than an assertion
+          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Domain/CascadeSoftDeleteConventionTests.cs</code>).
+          The exemption lists are not empty: ADC exempts <code>Speaker</code>, the example aggregate below, because its junction
+          rows deliberately outlive the soft-deleted root
+          (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Domain/CascadeSoftDeleteConventionTests.cs</code>), and
+          Store exempts <code>Category</code>, whose <code>Delete()</code> refuses while children are assigned
+          (<code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Domain/CascadeSoftDeleteConventionTests.cs</code>).</li>
+          <li><strong>Invariants are static classes composed with <code>Result.Combine</code>.</strong> <code>Result.Combine(params ReadOnlySpan&lt;Result&gt;)</code> (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/Result.cs</code>)
+          throws on an empty argument list and otherwise returns success or one failure holding
+          every error from every failed input. Its arguments are evaluated before the call, so
           every invariant runs and every violation is reported; it does not short-circuit. That an <code>*Invariants</code> class is static is fitness-gated
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Governance/ArchitectureRules.Naming.cs:78-88</code>,
-          run as <code>InvariantClasses_ShouldBe_Static</code> at <code>.../Bases/Governance/NamingConventionTestsBase.cs:31</code>, subclassed by
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Governance/ArchitectureRules.Naming.cs</code>, run as <code>InvariantClasses_ShouldBe_Static</code> at <code>.../Bases/Governance/NamingConventionTestsBase.cs</code>, subclassed by
           MMCA.ADC, MMCA.Store and MMCA.Helpdesk); that one exists and that it uses <code>Result.Combine</code> is convention.</li>
           <li><strong>The reference shape is Helpdesk&#39;s <code>Ticket</code>.</strong> It is sealed over the aggregate base
-          (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Domain/Tickets/Ticket.cs:26</code>), has a
-          private constructor (<code>:52</code>) and <code>Create</code> returning <code>Result&lt;Ticket&gt;</code> (<code>:66</code>), composes
-          <code>TicketInvariants</code> through <code>Result.Combine</code> in <code>Create</code> and <code>UpdateDetails</code> (<code>:68</code>, <code>:117</code>), and
-          finds a comment through <code>GetChildOrNotFound</code> (<code>:143</code>). <code>TicketInvariants</code> is the static class
-          (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Domain/Tickets/TicketInvariants.cs:14</code>,
-          <code>Result.Combine</code> at <code>:25</code>, <code>:31</code>, <code>:38</code>). The ADC and Store aggregates use the same members, for
+          (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Domain/Tickets/Ticket.cs</code>), has a
+          private constructor and <code>Create</code> returning <code>Result&lt;Ticket&gt;</code>, composes
+          <code>TicketInvariants</code> through <code>Result.Combine</code> in <code>Create</code> and <code>UpdateDetails</code>, and
+          finds a comment through <code>GetChildOrNotFound</code>. <code>TicketInvariants</code> is the static class
+          (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Domain/Tickets/TicketInvariants.cs</code>, <code>Result.Combine</code>). The ADC and Store aggregates use the same members, for
           example <code>Speaker</code> (<code>RestoreChild</code>, <code>RemoveChildOrNotFound</code> and <code>GetChildOrNotFound</code> at
-          <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Speakers/Speaker.cs:427</code>, <code>:447</code>,
-          <code>:526</code>) and <code>Product</code> (<code>SetItems</code>, <code>RemoveChildOrNotFound</code> and <code>GetChildOrNotFound</code> at
-          <code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Domain/Products/Product.cs:422</code>, <code>:469</code>, <code>:488</code>).</li>
+          <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Speakers/Speaker.cs</code>) and <code>Product</code> (<code>SetItems</code>, <code>RemoveChildOrNotFound</code> and <code>GetChildOrNotFound</code> at
+          <code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Domain/Products/Product.cs</code>).</li>
           <li><strong>Adoption: all four repos subclass the full base.</strong> The three application repos subclass it
           unchanged: MMCA.ADC
-          (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Domain/EntityConventionTests.cs:3-6</code>),
+          (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Domain/EntityConventionTests.cs</code>),
           MMCA.Store
-          (<code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Domain/EntityConventionTests.cs:3-6</code>)
+          (<code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Domain/EntityConventionTests.cs</code>)
           and MMCA.Helpdesk
-          (<code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:89-92</code>)
+          (<code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs</code>)
           each supply only their architecture map.</li>
           <li><strong>MMCA.Common runs the full base over a framework-as-module map.</strong>
           <code>EntityConventionTests</code> subclasses <code>EntityConventionTestsBase</code>
-          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Domain/EntityModel/EntityConventionTests.cs:12</code>)
+          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Domain/EntityModel/EntityConventionTests.cs</code>)
           over <code>FrameworkModuleArchitectureMap</code>, which registers the framework&#39;s Shared, Domain and Application
           assemblies as one module named <code>Framework</code> and keeps Infrastructure a framework layer
-          (<code>.../Domain/EntityModel/FrameworkModuleArchitectureMap.cs:16-29</code>). The sealed, setter and
+          (<code>.../Domain/EntityModel/FrameworkModuleArchitectureMap.cs</code>). The sealed, setter and
           module-scoped constructor rules, which would be vacuous over the default <code>CommonArchitectureMap</code>
-          (<code>FrameworkModuleArchitectureMap.cs:12-13</code>), therefore run over the aggregates the framework ships,
-          the Notifications family (<code>:10-11</code>), alongside the layer-placement and DTO/request rules. Common also
+          (<code>FrameworkModuleArchitectureMap.cs</code>), therefore run over the aggregates the framework ships,
+          the Notifications family, alongside the layer-placement and DTO/request rules. Common also
           keeps the smaller <code>AggregateConventionTestsBase</code> over <code>CommonArchitectureMap</code>
-          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Domain/AggregateConventionTests.cs:9</code>),
+          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Domain/AggregateConventionTests.cs</code>),
           which adds a no-public-constructor rule scoped to the whole Domain layer rather than module domains
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Domain/AggregateConventionTestsBase.cs:22-23</code>,
-          rule at <code>ArchitectureRules.Entities.cs:91-101</code>).</li>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Domain/AggregateConventionTestsBase.cs</code>, rule at <code>ArchitectureRules.Entities.cs</code>).</li>
           </ul>
           <h2 id="rationale">Rationale</h2>
           <ul>
@@ -405,7 +397,7 @@
           <li><strong>A public setter makes every invariant optional.</strong> The factory can only guarantee the state it
           builds; a public setter lets any caller reach a state no invariant saw, and putting mutation behind
           a named method is also what keeps the state change and its domain event together
-          (<code>ArchitectureRules.Entities.cs:120-126</code>).</li>
+          (<code>ArchitectureRules.Entities.cs</code>).</li>
           <li><strong>Sealing keeps the boundary closed.</strong> Inheriting a concrete aggregate would let a subclass bypass
           the factory and the named methods; only the abstract framework bases are meant to be extended.</li>
           <li><strong>Combine reports everything.</strong> Because <code>Result.Combine</code> aggregates every failed input, a caller
@@ -423,136 +415,80 @@
           <li><strong>Eager evaluation has a cost.</strong> Every argument to <code>Result.Combine</code> runs before the call, so an
           invariant that depends on an earlier one passing must guard itself or run in a separate step.</li>
           <li><strong>The setter rule sees accessibility, not intent.</strong> A public setter called only from inside the
-          aggregate still fails (<code>ArchitectureRules.Entities.cs:140-142</code>), and a public mutable field is left
-          to the analyzers rather than this rule (<code>:145-146</code>).</li>
+          aggregate still fails (<code>ArchitectureRules.Entities.cs</code>), and a public mutable field is left
+          to the analyzers rather than this rule.</li>
           <li><strong>Layer placement covers two layers.</strong> The rule scans Application and Infrastructure assemblies only
-          (<code>ArchitectureRules.Entities.cs:183</code>); an entity declared in an API or UI assembly is not caught by
+          (<code>ArchitectureRules.Entities.cs</code>); an entity declared in an API or UI assembly is not caught by
           it.</li>
           <li><strong>The cascade rule proves existence, not coverage.</strong> An aggregate with two child collections that
           cascades only one still passes, so a unit test on the aggregate pins the second
-          (<code>ArchitectureRules.CascadeSoftDelete.cs:87-90</code>); only direct calls in the override are read, so a
-          loop moved into a private helper is reported even though it cascades (<code>:85-87</code>); any virtual call
+          (<code>ArchitectureRules.CascadeSoftDelete.cs</code>); only direct calls in the override are read, so a
+          loop moved into a private helper is reported even though it cascades; any virtual call
           to a zero-argument <code>Delete</code> counts as a child delete, with only the non-virtual <code>base.Delete()</code>
-          excluded (<code>:167-170</code>); only collections declared on the aggregate itself are inspected
-          (<code>:90-91</code>); and grandchildren reached through a child are left to that child&#39;s own cascade
-          (<code>:91-92</code>).</li>
+          excluded; only collections declared on the aggregate itself are inspected; and grandchildren reached through a child are left to that child&#39;s own cascade.</li>
           <li><strong>The <code>Create</code> check is by name.</strong> A type with no <code>Create</code> method is outside the <code>Result&lt;T&gt;</code> rule
-          entirely (<code>ArchitectureRules.Entities.cs:67-70</code>), so a factory under another name is unchecked.</li>
+          entirely (<code>ArchitectureRules.Entities.cs</code>), so a factory under another name is unchecked.</li>
           </ul>
           <h2 id="revision-2026-10-06">Revision (2026-10-06)</h2>
           <ul>
           <li>No content changes: the contract described above still matches the code.</li>
-          <li>Anchors re-verified against current source; the ADC <code>Speaker</code> examples now point at the
-          <code>SetItems</code>, <code>RemoveChildOrNotFound</code> and <code>GetChildOrNotFound</code> call sites (<code>Speaker.cs:394</code>, <code>:454</code>,
-          <code>:474</code>).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ul>
           <h2 id="revision-2026-10-21">Revision (2026-10-21)</h2>
-          <p>Re-verified against current source. The contract is unchanged: ADC <code>Speaker</code> still uses the same
-          child-access members as Helpdesk <code>Ticket</code> and Store <code>Product</code>, and the Store <code>Product</code> anchors still
-          hold (<code>SetItems</code> at <code>Product.cs:407</code>, <code>RemoveChildOrNotFound</code> at <code>:455</code>, <code>GetChildOrNotFound</code> at
-          <code>:474</code>). Only the ADC <code>Speaker</code> anchors moved.</p>
+          <p>Re-verified against current source. The contract is unchanged: ADC <code>Speaker</code> still uses the same child-access
+          members as Helpdesk <code>Ticket</code> and Store <code>Product</code>.</p>
           <ol>
-          <li>Anchors re-verified against current source: the ADC <code>Speaker</code> examples in the Decision now point
-          at the real call sites, <code>SetItems</code> at
-          <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Speakers/Speaker.cs:437</code>,
-          <code>RemoveChildOrNotFound</code> at <code>:497</code> and <code>GetChildOrNotFound</code> at <code>:517</code> (the same members also
-          appear at <code>:511</code> and <code>:423</code>). The earlier <code>:394</code>, <code>:454</code> and <code>:474</code> no longer land on these calls.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-26">Revision (2026-10-26)</h2>
-          <p>Re-verified against current source. The contract is unchanged: the five protected child-access
-          members, the <code>SetItems</code>/<code>ValidateSetItems</code> pair and the <code>Result.Combine</code> usage in Helpdesk <code>Ticket</code>,
-          ADC <code>Speaker</code> and Store <code>Product</code> are as described. Only line anchors moved, in the framework base and
-          in all three example aggregates; the Store <code>Product</code> anchors the 2026-10-21 revision called stable had
-          also moved.</p>
+          <p>Re-verified against current source. The contract is unchanged: the five protected child-access members, the
+          <code>SetItems</code>/<code>ValidateSetItems</code> pair and the <code>Result.Combine</code> usage in Helpdesk <code>Ticket</code>, ADC <code>Speaker</code> and
+          Store <code>Product</code> are as described.</p>
           <ol>
-          <li>Anchors re-verified against current source:
-          <code>MMCA.Common/Source/Core/MMCA.Common.Domain/Entities/AuditableAggregateRootEntity.cs:212</code>
-          (<code>RestoreChild</code>, was <code>:214</code>) and <code>:273</code> (<code>DeleteChildren</code>, was <code>:275</code>); <code>:105</code>, <code>:158</code>, <code>:60</code> and
-          <code>:87</code> still hold. Store
-          <code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Domain/Products/Product.cs:405</code> (<code>SetItems</code>),
-          <code>:451</code> (<code>RemoveChildOrNotFound</code>, also <code>:301</code>), <code>:470</code> (<code>GetChildOrNotFound</code>, also <code>:500</code>, <code>:534</code>,
-          <code>:556</code>) and the <code>internal</code> wrappers at <code>:404-405</code> and <code>:411-412</code>. ADC
-          <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Speakers/Speaker.cs:434</code>
-          (<code>SetItems</code>, also <code>:504</code>), <code>:491</code> (<code>RemoveChildOrNotFound</code>, also <code>:421</code>) and <code>:510</code>
-          (<code>GetChildOrNotFound</code>). Helpdesk
-          <code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Domain/Tickets/Ticket.cs:117</code>
-          (<code>Result.Combine</code> in <code>UpdateDetails</code>) and <code>:143</code> (<code>GetChildOrNotFound</code>); <code>Ticket.cs:26</code>, <code>:52</code>,
-          <code>:66</code>, <code>:68</code> and <code>TicketInvariants.cs:16</code>, <code>:27</code>, <code>:33</code>, <code>:40</code> still hold.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-11-23">Revision (2026-11-23)</h2>
-          <p>Re-verified against current source. The construction, encapsulation, placement and child-access
-          contract is unchanged. Two statements moved: MMCA.Common now runs the full entity suite over its own
-          aggregates, and the existence of a soft-delete cascade to an aggregate&#39;s children is fitness-gated,
-          with the test subclassed in all four repos. The framework base and the three example aggregates also moved their line anchors.</p>
+          <p>Re-verified against current source. The construction, encapsulation, placement and child-access contract is
+          unchanged. Two statements moved: MMCA.Common now runs the full entity suite over its own aggregates, and the
+          existence of a soft-delete cascade to an aggregate&#39;s children is fitness-gated, with the test subclassed in
+          all four repos.</p>
           <ol>
           <li>MMCA.Common subclasses <code>EntityConventionTestsBase</code>
-          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Domain/EntityModel/EntityConventionTests.cs:12</code>)
-          over <code>FrameworkModuleArchitectureMap</code> (<code>FrameworkModuleArchitectureMap.cs:16-29</code>), so the sealed,
+          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Domain/EntityModel/EntityConventionTests.cs</code>)
+          over <code>FrameworkModuleArchitectureMap</code> (<code>FrameworkModuleArchitectureMap.cs</code>), so the sealed,
           setter, module-scoped constructor, layer-placement and DTO/request rules now cover the framework&#39;s
           Notifications aggregates. The Decision bullet that called those rules vacuous in Common and the
           trade-off &quot;The framework&#39;s own model is gated more lightly&quot; are replaced; the smaller
-          <code>AggregateConventionTests</code> (<code>AggregateConventionTests.cs:9</code>) still runs alongside.</li>
+          <code>AggregateConventionTests</code> (<code>AggregateConventionTests.cs</code>) still runs alongside.</li>
           <li>The cascade-delete part of the child-access contract is gated as an existence check:
           <code>AggregatesCascadeSoftDeleteToChildren</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Domain/ArchitectureRules.CascadeSoftDelete.cs:100-143</code>)
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Domain/ArchitectureRules.CascadeSoftDelete.cs</code>)
           fails a child-bearing aggregate root whose <code>Delete()</code> override contains neither a <code>DeleteChildren</code>
-          call nor a virtual zero-argument <code>Delete</code> call, run by <code>CascadeSoftDeleteConventionTestsBase.cs:18-31</code>
-          and subclassed in MMCA.ADC and MMCA.Store (<code>Domain/CascadeSoftDeleteConventionTests.cs:12</code>),
-          MMCA.Helpdesk (<code>:16</code>) and MMCA.Common (<code>:14</code>, a ratchet: no framework aggregate has children).
+          call nor a virtual zero-argument <code>Delete</code> call, run by <code>CascadeSoftDeleteConventionTestsBase.cs</code>
+          and subclassed in MMCA.ADC and MMCA.Store (<code>Domain/CascadeSoftDeleteConventionTests.cs</code>),
+          MMCA.Helpdesk and MMCA.Common (a ratchet: no framework aggregate has children).
           ADC exempts <code>Speaker</code> and Store exempts <code>Category</code>. The helpers themselves stay optional; the
           Decision lead, the child-access bullet, the first trade-off and a new cascade trade-off now say so.</li>
-          <li>Anchors re-verified against current source:
-          <code>MMCA.Common/Source/Core/MMCA.Common.Domain/Entities/AuditableBaseEntity.cs:20-55</code> (private setters,
-          <code>RowVersion</code> at <code>:55</code>), <code>:69-82</code> (<code>Delete()</code>, public virtual) and <code>:91-106</code> (<code>Undelete()</code>,
-          protected), <code>:22-23</code> (stamped by <code>AuditSaveChangesInterceptor</code>); <code>:13</code> still holds.
-          <code>MMCA.Common/Source/Core/MMCA.Common.Domain/Entities/AuditableAggregateRootEntity.cs:14</code> (class),
-          <code>:17-51</code> (event list), <code>:61-77</code> (<code>SetItems</code>), <code>:88-93</code> (<code>ValidateSetItems</code>), <code>:106-123</code>
-          (<code>GetChildOrNotFound</code>), <code>:159</code> (<code>RemoveChildOrNotFound</code>), <code>:213</code> (<code>RestoreChild</code>) and <code>:274</code>
-          (<code>DeleteChildren</code>). Helpdesk
-          <code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Domain/Tickets/TicketInvariants.cs:13</code>
-          (class) with <code>Result.Combine</code> at <code>:24</code>, <code>:30</code>, <code>:37</code>; <code>Ticket.cs:26</code>, <code>:52</code>, <code>:66</code>, <code>:68</code>, <code>:117</code>
-          and <code>:143</code> still hold. ADC
-          <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Speakers/Speaker.cs:441</code>
-          (<code>SetItems</code>, also <code>:511</code>), <code>:498</code> (<code>RemoveChildOrNotFound</code>, also <code>:428</code>), <code>:517</code>
-          (<code>GetChildOrNotFound</code>) and <code>:408</code> (<code>RestoreChild</code>). Store
-          <code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Domain/Products/Product.cs:420-421</code> and
-          <code>:427-428</code> (the <code>internal</code> <code>SetProductImages</code> and <code>SetProductVariants</code> wrappers, <code>SetItems</code> at
-          <code>:421</code>, <code>:428</code>), <code>:468</code> (<code>RemoveChildOrNotFound</code>, also <code>:304</code>), <code>:487</code> (<code>GetChildOrNotFound</code>, also
-          <code>:517</code>, <code>:551</code>, <code>:573</code>) and <code>:142-143</code> (<code>DeleteChildren</code> in <code>Delete()</code>).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
           <p>Re-verified against current source. The construction, encapsulation, placement, child-access and
-          cascade-existence contract is unchanged, as are <code>Result.Combine</code> and the <code>RuleHelpers</code> recognition.
-          Two statements about the example aggregates were wrong and one limit of the cascade rule was missing;
-          every other change is a moved anchor.</p>
+          cascade-existence contract is unchanged, as are <code>Result.Combine</code> and the <code>RuleHelpers</code> recognition. Two
+          statements about the example aggregates were wrong and one limit of the cascade rule was missing.</p>
           <ol>
           <li>The Store <code>internal</code> wrappers are called by command handlers, not by a navigation populator:
           <code>ProductNavigationPopulator</code> does not exist. <code>SetProductImages</code> is called by the image delete,
           reorder and upload handlers after they load the image rows
-          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Products/UseCases/DeleteImage/DeleteProductImageHandler.cs:32</code>,
-          <code>ReorderImages/ReorderProductImagesHandler.cs:51</code>, <code>UploadImage/UploadProductImageHandler.cs:56</code>),
+          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Products/UseCases/DeleteImage/DeleteProductImageHandler.cs</code>, <code>ReorderImages/ReorderProductImagesHandler.cs</code>, <code>UploadImage/UploadProductImageHandler.cs</code>),
           and <code>SetProductVariants</code> has no caller (its only occurrence is its own definition). The child-access bullet now says so.</li>
           <li>ADC <code>Speaker</code> no longer calls <code>SetItems</code>; its example now cites <code>RestoreChild</code>
-          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Speakers/Speaker.cs:427</code>),
-          <code>RemoveChildOrNotFound</code> (<code>:447</code>, also <code>:512</code>) and <code>GetChildOrNotFound</code> (<code>:526</code>).</li>
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Speakers/Speaker.cs</code>),
+          <code>RemoveChildOrNotFound</code> and <code>GetChildOrNotFound</code>.</li>
           <li>The cascade trade-off gains the rule&#39;s fourth documented limit, grandchildren left to the child&#39;s
           own cascade
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Domain/ArchitectureRules.CascadeSoftDelete.cs:91-92</code>),
-          and the &quot;any virtual zero-argument <code>Delete</code> counts&quot; limit now points at <code>IsChildDeleteCall</code>
-          (<code>:167-170</code>), which excludes only the non-virtual <code>base.Delete()</code>.</li>
-          <li>Anchors re-verified against current source:
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/RuleHelpers.cs:110-120</code> (aggregate and
-          entity recognition) and <code>:130-146</code> (<code>HasPublicMutableSetter</code>, <code>IsExternalInit</code> modreq at
-          <code>:140-142</code>); <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/Result.cs:134</code>
-          (<code>Combine</code>), <code>:136-139</code> (empty throw) and <code>:141-154</code> (aggregation);
-          <code>ArchitectureRules.CascadeSoftDelete.cs:100-127</code> (rule), <code>:132-170</code> (IL reading), limits at
-          <code>:85-87</code>, <code>:87-90</code> and <code>:90-91</code>. Store
-          <code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Domain/Products/Product.cs:421-422</code> and
-          <code>:428-429</code> (the wrappers, <code>SetItems</code> at <code>:422</code>, <code>:429</code>), <code>:469</code> (<code>RemoveChildOrNotFound</code>, also
-          <code>:305</code>), <code>:488</code> (<code>GetChildOrNotFound</code>, also <code>:518</code>, <code>:552</code>, <code>:574</code>) and <code>:143-144</code>
-          (<code>DeleteChildren</code> in <code>Delete()</code>). <code>ArchitectureRules.Entities.cs:150-165</code> (setter rule), compliance
-          at <code>:130-137</code> and <code>:134-137</code>, limits at <code>:140-142</code> and <code>:145-146</code>, <code>:167-178</code> (constructor rule),
-          <code>:180-192</code> (layer placement, layer array at <code>:183</code>) and <code>:194-218</code> (DTO and request rule).</li>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Domain/ArchitectureRules.CascadeSoftDelete.cs</code>),
+          and the &quot;any virtual zero-argument <code>Delete</code> counts&quot; limit now points at <code>IsChildDeleteCall</code>, which excludes only the non-virtual <code>base.Delete()</code>.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
           <p>Re-verified against current source. The contract is unchanged, including the smaller
@@ -560,22 +496,14 @@
           no-public-constructor rule was imprecise: the cited range ran from the <code>Map</code> property through the
           start of the last fact rather than landing on the rule.</p>
           <ol>
-          <li>Anchors re-verified against current source: the no-public-constructor fact
-          <code>AggregateRoots_ShouldHave_NoPublicConstructors</code> at
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Domain/AggregateConventionTestsBase.cs:22-23</code>
-          (was <code>:14-24</code>), calling <code>DomainAggregateRootsHaveNoPublicConstructors</code> at
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Domain/ArchitectureRules.Entities.cs:91-101</code>
-          (was <code>:90-100</code>).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
-          <p>Re-verified against current source. The contract is unchanged: Helpdesk <code>TicketInvariants</code> is still a
-          static class whose three checks each return a <code>Result.Combine</code>. Only its line anchors moved, by one
-          line, because the file gained a <code>using</code> for the Shared contract its length constants now come from.</p>
+          <p>Re-verified against current source. The contract is unchanged: Helpdesk <code>TicketInvariants</code> is still a static
+          class whose three checks each return a <code>Result.Combine</code>. The file gained a <code>using</code> for the Shared contract its
+          length constants now come from.</p>
           <ol>
-          <li>Anchors re-verified against current source:
-          <code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Domain/Tickets/TicketInvariants.cs:14</code>
-          (class, was <code>:13</code>) with <code>Result.Combine</code> at <code>:25</code>, <code>:31</code> and <code>:38</code> (was <code>:24</code>, <code>:30</code>, <code>:37</code>);
-          <code>Ticket.cs:26</code>, <code>:52</code>, <code>:66</code>, <code>:68</code>, <code>:117</code> and <code>:143</code> still hold.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="related">Related</h2>
           <p><a href="013-result-pattern.html">ADR-013</a> (the <code>Result&lt;T&gt;</code> factories this contract requires),

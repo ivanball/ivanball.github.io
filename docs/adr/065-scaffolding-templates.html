@@ -317,14 +317,13 @@
           re-taken at MMCA.Helpdesk <code>140cd08</code> (13 projects, 217 files, 18,860 lines, 57 pins) with the web
           host and template anchors re-pointed.</p>
           <h2 id="context">Context</h2>
-          <p><a href="../guides/common-BUILD-BY-HAND.html">Build by hand</a> is accurate and complete, and phases 1 through 6
-          of it are transcription work (<code>common-BUILD-BY-HAND.md:98</code> through <code>:1292</code>). Its own instruction for
-          the load-bearing parts is &quot;copy <code>MMCA.Helpdesk/Directory.Build.props</code>&quot; (<code>:173-174</code>), &quot;copy MMCA.ADC&#39;s
-          <code>.editorconfig</code> verbatim&quot; (<code>:116</code>), &quot;copy the relevant rows from MMCA.ADC/Directory.Packages.props&quot;
-          (<code>:161</code>). That walkthrough was the whole of
-          <a href="../guides/common-GETTING-STARTED.html">Getting Started</a> when this decision was taken; Getting Started
-          is now the six-step <code>dotnet new install MMCA.Templates</code> path
-          (<code>common-GETTING-STARTED.md:10-22</code>) and the by-hand transcription moved to its own guide.</p>
+          <p><a href="../guides/common-BUILD-BY-HAND.html">Build by hand</a> is accurate and complete, and phases 1 through 6 of it are
+          transcription work (<code>common-BUILD-BY-HAND.md</code>). Its own instruction for the load-bearing parts is &quot;copy
+          <code>MMCA.Helpdesk/Directory.Build.props</code>&quot;, &quot;copy MMCA.ADC&#39;s <code>.editorconfig</code> verbatim&quot;, &quot;copy the relevant rows
+          from MMCA.ADC/Directory.Packages.props&quot;. That walkthrough was the whole of <a href="../guides/common-GETTING-STARTED.html">Getting
+          Started</a> when this decision was taken; Getting Started is now the
+          six-step <code>dotnet new install MMCA.Templates</code> path (<code>common-GETTING-STARTED.md</code>) and the by-hand transcription
+          moved to its own guide.</p>
           <p>Measured against MMCA.Helpdesk, the deliberately minimal seed, a brand-new app on the framework
           starts by hand-creating <strong>13 projects, 217 files, and 18,860 lines</strong> before a line of its own
           business logic. The method, re-run on 2026-12-18 at MMCA.Helpdesk <code>140cd08</code> and stated here so the
@@ -334,7 +333,7 @@
           seven are an 804-line <code>.editorconfig</code>, a 100-line <code>Directory.Packages.props</code> carrying 57 pins,
           a 70-line <code>Directory.Build.props</code>, a 7-line <code>Directory.Build.targets</code> that imports the local-source
           swap from MMCA.Common&#39;s <code>build/LocalSource/MMCA.Common.LocalSource.targets</code>
-          (<code>Directory.Build.targets:6</code>), a 9-line <code>global.json</code>, a 26-line <code>nuget.config</code>, and the 34-line
+          (<code>Directory.Build.targets</code>), a 9-line <code>global.json</code>, a 26-line <code>nuget.config</code>, and the 34-line
           solution file. Under <code>Source/</code> and <code>Tests/</code> sit the module
           project set, the vertical slice, the migrations project and its design-time factory, two hosts, the
           Aspire AppHost, three <code>.resx</code> pairs, and the architecture map with its fitness subclasses.</p>
@@ -385,79 +384,77 @@
           <code>Contoso.Support</code> and below it for <code>Zeta.App</code>. <code>SA1210</code> has no notion of blank-line-separated
           groups, so no checked-in order survives both. <code>SA1211</code> (alias order) stays at error: each
           module&#39;s identifier-alias file declares exactly one alias, the primitive one for its root entity,
-          so there is no order for a rename to break (<code>stage.ps1:1230-1233</code>). <code>IDE0021</code> is the
+          so there is no order for a rename to break (<code>stage.ps1</code>). <code>IDE0021</code> is the
           shape flags rather than the renames: the aggregate&#39;s private constructor assigns one property per
           optional axis, so <code>--no-status --no-description --no-owner</code> together leave it with a single
           statement, which the baseline then requires as an expression body. Staging appends a scoped delta
-          dropping those two to <code>suggestion</code> in the <strong>staged</strong> <code>.editorconfig</code> (<code>stage.ps1:1284-1285</code>); the
+          dropping those two to <code>suggestion</code> in the <strong>staged</strong> <code>.editorconfig</code> (<code>stage.ps1</code>); the
           seed&#39;s own copy, which is the shared analyzer baseline that
           <code>Tools/Scripts/compare-analyzer-config.ps1</code> holds identical across the four repos, is untouched,
           and it declares neither among its 193 explicit <code>dotnet_diagnostic.*.severity</code> lines.
-          Every other analyzer stays at error, as the delta&#39;s own header says (<code>stage.ps1:1281</code>). The
+          Every other analyzer stays at error, as the delta&#39;s own header says (<code>stage.ps1</code>). The
           generated README carries
           <code>dotnet format analyzers MMCA.Helpdesk.slnx --diagnostics SA1210 --severity info</code>
-          (<code>build/templates/overlay/mmca-app/README.md:116</code>), which restores the ordering rule.
+          (<code>build/templates/overlay/mmca-app/README.md</code>), which restores the ordering rule.
           <code>IDE0021</code> is not fixable by that command, so the README tells the adopter to fold the constructor
-          by hand and delete the line (<code>README.md:122-125</code>).</li>
+          by hand and delete the line (<code>README.md</code>).</li>
           </ul>
           <p><strong>The wire-contract freeze ships, guarded rather than removed.</strong>
           <code>IntegrationEventContractTestsBase</code> compares each event&#39;s members as a <strong>set</strong> rather than a
           sequence, so the aggregate&#39;s own id moving position is not a difference; each line is keyed by the
-          event&#39;s <code>[EventName]</code> value rather than its CLR type name (<code>IntegrationEventContractTestsBase.cs:29-31</code>),
+          event&#39;s <code>[EventName]</code> value rather than its CLR type name (<code>IntegrationEventContractTestsBase.cs</code>),
           so the seed&#39;s literal is <code>Tickets.TicketOpened.v1 { RequesterUserId:Int32, TicketId:Int32 }</code>
-          (<code>ArchitectureTests.cs:107</code>, from <code>TicketOpenedIntegrationEvent.cs:16</code>), carries no namespace, and its
+          (<code>ArchitectureTests.cs</code>, from <code>TicketOpenedIntegrationEvent.cs</code>), carries no namespace, and its
           module and aggregate names are ordinary symbol substitutions the template already performs everywhere
           else; and the
           one member a shape flag can remove, <code>RequesterUserId</code>, is a comma-separated list element that
           <code>stage.ps1</code>&#39;s <code>$optionalAxisLines</code> rewrites like any other. The generated app therefore arrives with
           its own contract already frozen, under its own names, green on the first test run. Staging asserts
           exactly one <code>IntegrationEventContractTests</code> class in the staged fitness map and throws otherwise
-          (<code>stage.ps1:1344-1355</code>), because a class the staging pass cannot find is a template about to ship an
+          (<code>stage.ps1</code>), because a class the staging pass cannot find is a template about to ship an
           unfrozen wire contract behind a README that says it is frozen. That README section tells the adopter
           what the test guards and how to evolve it: an event added or reshaped on purpose is versioned
           (ADR-010) and <code>ExpectedContract</code> updated in the same commit
-          (<code>build/templates/overlay/mmca-app/README.md:127-146</code>). The failure lists each difference (missing or
+          (<code>build/templates/overlay/mmca-app/README.md</code>). The failure lists each difference (missing or
           new event, missing, extra or retyped member) and names <code>MMCA_CONTRACT_SNAPSHOT_OUT</code>, which, set to a
           file path, writes the live contract as paste-ready literals on the next run
-          (<code>IntegrationEventContractTestsBase.cs:27</code>, <code>:40-52</code>), and the README gives the adopter that same
-          variable with a paste-ready command (<code>README.md:140-146</code>).</p>
+          (<code>IntegrationEventContractTestsBase.cs</code>), and the README gives the adopter that same
+          variable with a paste-ready command (<code>README.md</code>).</p>
           <p><strong>What the seed carries is what a generated app starts with.</strong> Beyond the module, the hosts and
           the fitness map, the seed adopts the opt-in capabilities listed here, so a generated app arrives
           with each already wired. The web host&#39;s opt-in block calls <code>AddAuditTrail</code>, <code>AddScheduledJobs</code> and
-          <code>AddMultiTenancy</code> (<code>Source/Hosts/MMCA.Helpdesk.Web/Program.cs:115-117</code>), beside the following.
+          <code>AddMultiTenancy</code> (<code>Source/Hosts/MMCA.Helpdesk.Web/Program.cs</code>), beside the following.
           One strongly typed identifier, the ticket comment id
-          (<code>Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Shared/Tickets/TicketCommentId.cs:19</code>), registered
-          through <code>AddStronglyTypedIds</code> (<code>Source/Hosts/MMCA.Helpdesk.Web/Program.cs:93-97</code>) and named to the
+          (<code>Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Shared/Tickets/TicketCommentId.cs</code>), registered
+          through <code>AddStronglyTypedIds</code> (<code>Source/Hosts/MMCA.Helpdesk.Web/Program.cs</code>) and named to the
           design-time factory
-          (<code>Source/Hosting/MMCA.Helpdesk.Migrations.SqlServer.Tickets/DesignTimeSQLServerDbContextFactory.cs:52</code>),
+          (<code>Source/Hosting/MMCA.Helpdesk.Migrations.SqlServer.Tickets/DesignTimeSQLServerDbContextFactory.cs</code>),
           while the ticket id stays a primitive alias (ADR-115). One domain enumeration, <code>TicketLifecycle</code>,
           behind the <code>TicketStatus</code> wire enum
-          (<code>Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Domain/Tickets/TicketLifecycle.cs:21</code>, ADR-104).
-          Outbound webhooks through <code>AddWebhooks</code> (<code>Program.cs:99-118</code>,
-          <a href="142-outbound-webhooks-and-delivery-lane.html">ADR-142</a>). And an audit-history endpoint for tickets,
+          (<code>Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Domain/Tickets/TicketLifecycle.cs</code>, ADR-104).
+          Outbound webhooks through <code>AddWebhooks</code> (<code>Program.cs</code>, <a href="142-outbound-webhooks-and-delivery-lane.html">ADR-142</a>). And an audit-history endpoint for tickets,
           <code>GET Admin/AuditHistory/{entity}/{key}</code>
-          (<code>Source/Modules/Tickets/MMCA.Helpdesk.Tickets.API/Controllers/AuditHistoryController.cs:12</code>,
-          <code>:22</code>, <code>:29-30</code>), over the audit trail (<a href="075-audit-trail.html">ADR-075</a>). The two new types follow
+          (<code>Source/Modules/Tickets/MMCA.Helpdesk.Tickets.API/Controllers/AuditHistoryController.cs</code>), over the audit trail (<a href="075-audit-trail.html">ADR-075</a>). The two new types follow
           the shape flags: the wrapper and its tests are listed with the child files <code>--flat</code> drops
-          (<code>MMCA.Helpdesk/.template.config/template.json:376</code>, its tests at <code>:377</code> and <code>:380</code>), the enumeration and its tests with
-          the status files <code>--no-status</code> drops (<code>:390</code>, <code>:391</code>). The wrapper has no alias line for a flag to
+          (<code>MMCA.Helpdesk/.template.config/template.json</code>, its tests), the enumeration and its tests with
+          the status files <code>--no-status</code> drops. The wrapper has no alias line for a flag to
           drop: a strongly typed identifier takes no alias (ADR-115, Decision point 13), so the alias file
-          declares the primitive ticket alias alone (<code>MMCA.Helpdesk.Tickets.GlobalUsings.IdentifierType.cs:8</code>)
+          declares the primitive ticket alias alone (<code>MMCA.Helpdesk.Tickets.GlobalUsings.IdentifierType.cs</code>)
           and a second module&#39;s alias file never names a type of the first. <code>mmca-module</code>
           excludes the audit-history and webhook-subscription controllers
-          (<code>templates/mmca-module/.template.config/template.json:265-266</code>), so a second module does not
+          (<code>templates/mmca-module/.template.config/template.json</code>), so a second module does not
           declare a second copy of either.</p>
           <p>The seed&#39;s AppHost adds two more that a generated app inherits, since no template file rewrites them.
           It signs the origin of every background row the web host drains
-          (<code>Source/Hosting/MMCA.Helpdesk.AppHost/Program.cs:56-66</code>), so a generated app runs with signing on
+          (<code>Source/Hosting/MMCA.Helpdesk.AppHost/Program.cs</code>), so a generated app runs with signing on
           locally, and signing stays off in a deployment until it supplies its own key
           (<a href="150-authenticated-origin-on-background-hops.html">ADR-150</a>). And it hands one generated
-          trusted-caller secret to both hosts (<code>:75-81</code>, <code>:90</code>), so the API meters the UI host&#39;s anonymous
+          trusted-caller secret to both hosts, so the API meters the UI host&#39;s anonymous
           calls per visitor (<a href="019-rate-limiting.html">ADR-019</a>). <code>--no-aspire</code> drops the AppHost, and with it
           both settings and the three test files that assume them
-          (<code>MMCA.Helpdesk/.template.config/template.json:440-443</code>).</p>
+          (<code>MMCA.Helpdesk/.template.config/template.json</code>).</p>
           <p><code>mmca-module</code> additionally prints seven numbered wire-ups <code>dotnet new</code> cannot perform
-          (<code>templates/mmca-module/.template.config/template.json:274</code>, entries at <code>:278</code> and <code>:281</code>): the
+          (<code>templates/mmca-module/.template.config/template.json</code>, entries): the
           solution entries for the eight
           new projects, the host and architecture-test project references, the identifier-alias
           <code>&lt;Compile Include ... Link&gt;</code> block, the five <code>IArchitectureMap</code> lines, three host edits (the module
@@ -472,53 +469,51 @@
           for a hand-built solution.</p>
           <p><code>--database</code> carries <strong>three</strong> choices in both templates, <code>sqlserver</code> (the default), <code>sqlite</code>, and
           <code>postgresql</code> (ADR-113). Two of them have a computed symbol, <code>useSqlite</code> and <code>usePostgreSQL</code>
-          (<code>MMCA.Helpdesk/.template.config/template.json:238-265</code>, the symbols at <code>:258</code> and <code>:262</code>, and
-          their peers at <code>templates/mmca-module/.template.config/template.json:179-186</code>); <code>sqlserver</code> has none
-          and is the shape that applies when neither is set. The engine is a configuration-base
-          choice plus a connection string, so the three shapes are the same application code: a derived
-          <code>engineName</code> symbol supplies the Pascal spelling that renames the migrations project, the Aspire
-          hosting integration package id, and the design-time helper call (<code>template.json:266-273</code>). The
-          PostgreSQL EF provider id, <code>Npgsql.EntityFrameworkCore.PostgreSQL</code>, shares no spelling with its SQL
-          Server peer, so staging swaps it through a <code>sqlserverOrSqlite</code> marker region conditioned on
-          <code>!usePostgreSQL</code> rather than by substring (<code>build/templates/stage.ps1:146</code>, <code>:166</code>, the PostgreSQL
-          line injected at <code>:496-502</code>, the region at <code>Directory.Packages.props:23</code>). The readiness checks
-          need no swap: MMCA.Common.Aspire ships them for every engine, so no host carries a per-engine
-          health-check package (<code>stage.ps1:151-152</code>).</p>
+          (<code>MMCA.Helpdesk/.template.config/template.json</code>, and their peers at
+          <code>templates/mmca-module/.template.config/template.json</code>); <code>sqlserver</code> has none and is the shape that applies
+          when neither is set. The engine is a configuration-base choice plus a connection string, so the three shapes
+          are the same application code: a derived <code>engineName</code> symbol supplies the Pascal spelling that renames the
+          migrations project, the Aspire hosting integration package id, and the design-time helper call
+          (<code>template.json</code>). The PostgreSQL EF provider id, <code>Npgsql.EntityFrameworkCore.PostgreSQL</code>, shares no spelling
+          with its SQL Server peer, so staging swaps it through a <code>sqlserverOrSqlite</code> marker region conditioned on
+          <code>!usePostgreSQL</code> rather than by substring (<code>build/templates/stage.ps1</code>, the PostgreSQL line injected there,
+          the region at <code>Directory.Packages.props</code>). The readiness checks need no swap: MMCA.Common.Aspire ships them
+          for every engine, so no host carries a per-engine health-check package (<code>stage.ps1</code>).</p>
           <p>The printed instructions come in <strong>two</strong> <code>manualInstructions</code> entries, split on the solution&#39;s
           database engine. The <code>sqlite</code> entry is conditioned on <code>useSqlite</code> and sits first, since <code>dotnet new</code>
           takes the first entry whose condition holds, and the unconditioned entry is the fallback that serves
           both server engines, naming the <code>&lt;server&gt;</code> value each takes
-          (<code>templates/mmca-module/.template.config/template.json:274</code>, the condition at <code>:277</code>). The two differ by more than spelling: SQLite declares no container
+          (<code>templates/mmca-module/.template.config/template.json</code>, the condition). The two differ by more than spelling: SQLite declares no container
           resource in the AppHost, the settings keys are the framework&#39;s other engine spelling
           (<code>SqliteConnectionString</code> / <code>SqliteMigrationsAssembly</code>), and the first migration stops being optional,
           because a SQLite source that names a migrations assembly is migrated at startup rather than created
           outright. That split exists because <code>--database</code> reaches <code>mmca-module</code> as well as <code>mmca-app</code>: a
           module&#39;s EF configurations inherit an engine-specific base and its migrations project references an
           engine-specific provider, so a SQL-Server-shaped module dropped into a SQLite app does not compile.</p>
-          <p><strong>The correctness gate is a <code>template-smoke</code> CI job in MMCA.Helpdesk</strong> (<code>.github/workflows/ci.yml:213</code>),
+          <p><strong>The correctness gate is a <code>template-smoke</code> CI job in MMCA.Helpdesk</strong> (<code>.github/workflows/ci.yml</code>),
           not the seed&#39;s own build. The
           seed builds in local-source mode against <code>MMCA.Common@main</code>; a generated app builds in package mode
           against a released version, and a source-mode build can pass where package-mode Release fails on an
           analyzer. The smoke generates three solutions whose names share no substring with the seed
-          (<code>smoke.ps1:115-134</code>): two module shapes (one <code>--flat --no-status --no-owner</code> with a <code>--title</code>
+          (<code>smoke.ps1</code>): two module shapes (one <code>--flat --no-status --no-owner</code> with a <code>--title</code>
           rename, one fully default) plus one solution shape (<code>--database sqlite --no-aspire</code>, which is also
           the only case that drops the AppHost). Each is swept for residual <code>Helpdesk</code> /
           <code>Ticket</code> tokens, built package-mode, and tested. Two of the three then add a <strong>second</strong> module
           through that generated app&#39;s own <code>build/add-module.ps1</code>, launched in a child pwsh so the run proves
-          the exit code an adopter would see (<code>smoke.ps1:603-615</code>). The SQLite case proves the engine reaches
-          the second module and is thin on purpose (<code>smoke.ps1:371-487</code>); the first case proves the wire-ups.
+          the exit code an adopter would see (<code>smoke.ps1</code>). The SQLite case proves the engine reaches
+          the second module and is thin on purpose (<code>smoke.ps1</code>); the first case proves the wire-ups.
           That script performs all seven printed wire-ups plus the frozen-contract append and the first
           migration, and the smoke asserts the result on the files rather than on the script&#39;s output, wire-up
-          by wire-up (<code>smoke.ps1:701-810</code>), including the migration (<code>:812-830</code>) and a rerun that must fail at
-          the preflight before editing anything (<code>:835</code>).</p>
-          <p>A second generation path sits beside it: the <code>postgresql-canary</code> job (<code>ci.yml:251</code>) runs
-          <code>build/templates/canary-postgresql.ps1</code> (<code>ci.yml:314-318</code>) against a <code>postgres:17</code> service container,
+          by wire-up (<code>smoke.ps1</code>), including the migration and a rerun that must fail at
+          the preflight before editing anything.</p>
+          <p>A second generation path sits beside it: the <code>postgresql-canary</code> job (<code>ci.yml</code>) runs
+          <code>build/templates/canary-postgresql.ps1</code> (<code>ci.yml</code>) against a <code>postgres:17</code> service container,
           generating with <code>--database postgresql</code>, building and testing package-mode, then scaffolding and
           applying the first migration on a real server and asserting the schema it left behind. The smoke
           proves the template&#39;s SQL Server and SQLite shapes; the canary is the only path that proves a
           generated PostgreSQL app against the engine rather than against a compiler. Both jobs sit outside the
-          required check, which is <code>build-and-test</code> (<code>MMCA.Helpdesk/AGENTS.md:96</code>); the canary also carries
-          <code>continue-on-error: true</code> (<code>ci.yml:260</code>), so a red canary reports without failing the run.</p>
+          required check, which is <code>build-and-test</code> (<code>MMCA.Helpdesk/AGENTS.md</code>); the canary also carries
+          <code>continue-on-error: true</code> (<code>ci.yml</code>), so a red canary reports without failing the run.</p>
           <h2 id="rationale">Rationale</h2>
           <p><strong>Deriving from the seed rather than maintaining a template tree</strong> is the whole design. A
           hand-maintained copy of a 13-project solution drifts within one release, and drift in a scaffold is
@@ -533,7 +528,7 @@
           version as a <code>--framework-version</code> parameter instead. Keeping it outside that family also leaves the
           package count in
           <a href="https://github.com/ivanball/MMCA.Common/blob/main/FACTS.md" target="_blank" rel="noopener">FACTS.md</a> unchanged, since its generator
-          counts only packable projects under <code>MMCA.Common/Source/</code> (<code>MMCA.Common/FACTS.md:21</code>), so the CI
+          counts only packable projects under <code>MMCA.Common/Source/</code> (<code>MMCA.Common/FACTS.md</code>), so the CI
           drift gate is unaffected.</p>
           <p><strong>The token sweep is in the gate on purpose.</strong> <code>sourceName</code> and the symbol replacements run as
           separate passes, so a token that only ever appears nested inside another (<code>Ticket</code> inside <code>Tickets</code>,
@@ -548,16 +543,15 @@
           where each type comes from.</li>
           <li><strong><code>mmca-module</code> alone cannot finish the job.</strong> Seven edits are beyond it because <code>dotnet new</code>
           cannot patch existing files. For a solution generated by <code>mmca-app</code> that is no longer manual: the
-          overlay ships <code>build/add-module.ps1</code> (<code>build/templates/overlay/mmca-app/build/add-module.ps1</code>,
-          declared <code>copyOnly</code> at <code>MMCA.Helpdesk/.template.config/template.json:352</code> and exempted from the
-          smoke&#39;s rename sweeps at <code>smoke.ps1:144</code>), which runs
+          overlay ships <code>build/add-module.ps1</code> (<code>build/templates/overlay/mmca-app/build/add-module.ps1</code>, declared <code>copyOnly</code> at <code>MMCA.Helpdesk/.template.config/template.json</code> and exempted from the
+          smoke&#39;s rename sweeps at <code>smoke.ps1</code>), which runs
           <code>dotnet new mmca-module</code> and then performs all seven, plus an eighth the printed list does not
           carry (the new module&#39;s integration event joins <code>ExpectedContract</code>, so a second module does not
-          turn the adopter&#39;s next test run red: <code>build/add-module.ps1:42</code>), plus the first migration, on the
+          turn the adopter&#39;s next test run red: <code>build/add-module.ps1</code>), plus the first migration, on the
           same code path CI exercises. Its host step appends the new module&#39;s Shared assembly to the
           <code>AddStronglyTypedIds</code> list in the web host&#39;s <code>Program.cs</code>, anchored on the seed&#39;s existing entry,
           skipped when already present, and harmless for a <code>-Flat</code> module that declares no wrapper
-          (<code>build/templates/overlay/mmca-app/build/add-module.ps1:810-822</code>). The manual path survives only for a solution the template did not
+          (<code>build/templates/overlay/mmca-app/build/add-module.ps1</code>). The manual path survives only for a solution the template did not
           generate, where the printed instructions are the fallback and a new module is not usable until a
           human applies them.</li>
           <li><strong>The template lags a framework release by one step.</strong> <code>--framework-version</code> defaults to whatever
@@ -569,37 +563,35 @@
           <li><strong>The generated app&#39;s test count is not pinned, and shape flags move it.</strong> The scaffold
           hands over the whole fitness map: all 28 sealed subclasses in
           <code>Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs</code> reach a generated app,
-          <code>IntegrationEventContractTests</code> (at <code>:99</code>) included, and it is frozen on its own event rather than
+          <code>IntegrationEventContractTests</code> included, and it is frozen on its own event rather than
           the seed&#39;s, so it passes on arrival. The two standalone layout rules under
           <code>Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Layout/</code> reach it as well, since no
-          <code>template.json</code> or <code>stage.ps1</code> exclusion names them: <code>FolderWidthTests</code> (<code>FolderWidthTests.cs:8</code>)
-          and <code>SourceFileLengthTests</code> (<code>SourceFileLengthTests.cs:8</code>), which fails any hand-written <code>.cs</code> file
-          under <code>Source/</code> over 400 lines with no baseline (<code>:4-6</code>). The seed side is pinned: its CI runs the solution with a
-          solution-wide floor of <code>--minimum-expected-tests 235</code> (<code>.github/workflows/ci.yml:166</code>), about 95
+          <code>template.json</code> or <code>stage.ps1</code> exclusion names them: <code>FolderWidthTests</code> (<code>FolderWidthTests.cs</code>)
+          and <code>SourceFileLengthTests</code> (<code>SourceFileLengthTests.cs</code>), which fails any hand-written <code>.cs</code> file
+          under <code>Source/</code> over 400 lines with no baseline. The seed side is pinned: its CI runs the solution with a
+          solution-wide floor of <code>--minimum-expected-tests 235</code> (<code>.github/workflows/ci.yml</code>), about 95
           percent of the 248 tests its rationale comment documents for a measured <code>main</code> run
-          (<code>ci.yml:158-163</code>). A generated app that turns off shape axes runs fewer than the seed, and no gate
-          pins its figure: <code>smoke.ps1:361</code>, <code>:487</code> and <code>:910</code> and <code>canary-postgresql.ps1:187</code> all pass
+          (<code>ci.yml</code>). A generated app that turns off shape axes runs fewer than the seed, and no gate
+          pins its figure: <code>smoke.ps1</code> and <code>canary-postgresql.ps1</code> all pass
           <code>--minimum-expected-tests 1</code>, as does the generated app&#39;s own CI
-          (<code>build/templates/overlay/mmca-app/.github/workflows/ci.yml:32</code>). The cost
-          of shipping the freeze is that staging has to keep finding the class: <code>stage.ps1:1353-1354</code> throws when
+          (<code>build/templates/overlay/mmca-app/.github/workflows/ci.yml</code>). The cost
+          of shipping the freeze is that staging has to keep finding the class: <code>stage.ps1</code> throws when
           the match count is not exactly one, so renaming or reshaping that subclass fails the pack rather
           than shipping an unfrozen contract behind a README that promises a frozen one.</li>
           </ul>
           <h2 id="revision-2026-10-01">Revision (2026-10-01)</h2>
-          <p>No decision or rationale changed. The frozen wire contract is now keyed by each event&#39;s <code>[EventName]</code>
-          value rather than its CLR type name (<code>IntegrationEventContractTestsBase.cs:29-31</code>), so the seed&#39;s
-          literal reads <code>Tickets.TicketOpened.v1 { ... }</code> (<code>ArchitectureTests.cs:107</code>) and holds no namespace;
-          it still renames through the module and aggregate symbols, and the Decision text now says so. The
-          contract failure lists per-event differences and points at <code>MMCA_CONTRACT_SNAPSHOT_OUT</code> for
-          paste-ready literals (<code>IntegrationEventContractTestsBase.cs:40-52</code>) rather than printing the live
-          value itself; the overlay README (<code>README.md:134</code>) and the staging comment in <code>stage.ps1</code> still carry
-          the older wording. The <code>mmca-module</code> host wire-up names both of its edits, the <code>ModuleLoader.DiscoverAndRegister</code>
-          entry and <code>AddErrorResources&lt;&gt;</code> (<code>template.json:268</code>, <code>:271</code>; <code>build/add-module.ps1:41</code>), and the
-          PostgreSQL pair swapped through the <code>sqlserverOrSqlite</code> region is one EF provider and one health-check
-          package (<code>stage.ps1:143-147</code>). The seed measurements were re-taken at MMCA.Helpdesk <code>b9c97e9</code>
-          (136 files, 11,532 lines; 129 files, 10,394 lines under <code>Source/</code> and <code>Tests/</code>), and the
-          build-by-hand, staging, FACTS and required-check citations were re-anchored (the required check now
-          reads from <code>MMCA.Helpdesk/AGENTS.md:104</code>, since that repo&#39;s <code>CLAUDE.md</code> imports <code>AGENTS.md</code>).</p>
+          <p>No decision or rationale changed. The frozen wire contract is now keyed by each event&#39;s <code>[EventName]</code> value
+          rather than its CLR type name (<code>IntegrationEventContractTestsBase.cs</code>), so the seed&#39;s literal reads
+          <code>Tickets.TicketOpened.v1 { ... }</code> (<code>ArchitectureTests.cs</code>) and holds no namespace; it still renames through
+          the module and aggregate symbols, and the Decision text now says so. The contract failure lists per-event
+          differences and points at <code>MMCA_CONTRACT_SNAPSHOT_OUT</code> for paste-ready literals
+          (<code>IntegrationEventContractTestsBase.cs</code>) rather than printing the live value itself; the overlay README
+          (<code>README.md</code>) and the staging comment in <code>stage.ps1</code> still carry the older wording. The <code>mmca-module</code> host
+          wire-up names both of its edits, the <code>ModuleLoader.DiscoverAndRegister</code> entry and <code>AddErrorResources&lt;&gt;</code>
+          (<code>template.json</code>; <code>build/add-module.ps1</code>), and the PostgreSQL pair swapped through the <code>sqlserverOrSqlite</code>
+          region is one EF provider and one health-check package (<code>stage.ps1</code>). The seed measurements were re-taken at
+          MMCA.Helpdesk <code>b9c97e9</code> (136 files, 11,532 lines; 129 files, 10,394 lines under <code>Source/</code> and <code>Tests/</code>). The
+          required check now reads from <code>MMCA.Helpdesk/AGENTS.md</code>, since that repo&#39;s <code>CLAUDE.md</code> imports <code>AGENTS.md</code>.</p>
           <h2 id="revision-2026-10-06">Revision (2026-10-06)</h2>
           <p>No decision or rationale changed.</p>
           <ul>
@@ -609,71 +601,55 @@
           tree moved (one new test file, <code>TicketsExportScopeTests.cs</code>, and growth elsewhere).</li>
           <li><code>Directory.Build.targets</code> is no longer the 74-line local-source swap: it is 7 lines and imports
           <code>build/LocalSource/MMCA.Common.LocalSource.targets</code> from the sibling MMCA.Common checkout
-          (<code>Directory.Build.targets:6</code>). The 2026-10-01 root-file total (1,138 lines) predated that change.</li>
-          <li>Anchors were re-verified against current source; the build-by-hand copy instruction for
-          <code>Directory.Build.props</code> moved to <code>common-BUILD-BY-HAND.md:171</code>.</li>
+          (<code>Directory.Build.targets</code>). The 2026-10-01 root-file total (1,138 lines) predated that change.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ul>
           <h2 id="revision-2026-10-21">Revision (2026-10-21)</h2>
-          <p>Re-verified against current source. No decision or rationale changed: the staged analyzer delta, the
-          shipped wire-contract freeze and its staging guard, the printed <code>mmca-module</code> wire-ups and the smoke
-          cases behave as described. The seed measurements and several anchors moved with the tree.</p>
+          <p>Re-verified against current source. No decision or rationale changed: the staged analyzer delta, the shipped
+          wire-contract freeze and its staging guard, the printed <code>mmca-module</code> wire-ups and the smoke cases behave as
+          described. The seed measurements moved with the tree.</p>
           <ol>
           <li>The seed measurements were re-taken at MMCA.Helpdesk <code>f10bc45</code> with the same method: 132 files
           and 11,068 lines under <code>Source/</code> and <code>Tests/</code>, plus 1,089 lines across the seven root build files
           (<code>.editorconfig</code> 827, <code>Directory.Packages.props</code> 99 with 57 <code>PackageVersion</code> entries,
           <code>Directory.Build.props</code> 92, <code>Directory.Build.targets</code> 7, <code>global.json</code> 5, <code>nuget.config</code> 26,
           <code>MMCA.Helpdesk.slnx</code> 33), for 139 files and 12,157 lines. The 12 projects under <code>Source/</code> and
-          <code>Tests/</code> and the local-source import (<code>Directory.Build.targets:6</code>) are unchanged.</li>
+          <code>Tests/</code> and the local-source import (<code>Directory.Build.targets</code>) are unchanged.</li>
           <li><code>--database</code> has two computed symbols, not three: <code>useSqlite</code> and <code>usePostgreSQL</code>
-          (<code>.template.config/template.json:270</code>, <code>:274</code>; <code>templates/mmca-module/.template.config/template.json:179</code>,
-          <code>:183</code>). No <code>sqlserver</code> symbol exists; it is the shape that applies when neither is set. The
+          (<code>.template.config/template.json</code>; <code>templates/mmca-module/.template.config/template.json</code>). No <code>sqlserver</code> symbol exists; it is the shape that applies when neither is set. The
           Decision text now says so.</li>
-          <li>Anchors re-verified against current source: the staged delta at <code>stage.ps1:1261-1263</code> with its
-          header at <code>:1258</code>; the contract guard at <code>stage.ps1:1321-1332</code> (the count test at <code>:1330</code>, the throw
-          at <code>:1331</code>); the overlay README fixup command at <code>README.md:115</code>, the <code>IDE0021</code> note at <code>:121-124</code>,
-          the freeze section at <code>:126-143</code> and its still-stale &quot;prints the live value&quot; line at <code>:138</code>; the
-          smoke wire-up step at <code>smoke.ps1:701-810</code>, the migration step at <code>:812-830</code>, the rerun step at
-          <code>:835</code> and the third <code>--minimum-expected-tests 1</code> at <code>:910</code>; the packable-projects statement at
-          <code>MMCA.Common/FACTS.md:20</code>.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-26">Revision (2026-10-26)</h2>
-          <p>Re-verified against current source. No decision or rationale changed: the staged analyzer delta, the
-          shipped wire-contract freeze and its staging guard, the printed <code>mmca-module</code> wire-ups and the smoke
-          cases behave as described. The overlay README&#39;s contract wording, the <code>mmca-command</code> contents, the
-          seed measurements and the guard and README anchors moved with the tree.</p>
+          <p>Re-verified against current source. No decision or rationale changed: the staged analyzer delta, the shipped
+          wire-contract freeze and its staging guard, the printed <code>mmca-module</code> wire-ups and the smoke cases behave as
+          described. The overlay README&#39;s contract wording, the <code>mmca-command</code> contents, and the seed measurements moved
+          with the tree.</p>
           <ol>
           <li>The overlay README no longer says the contract failure prints the live value: its freeze section
           names <code>MMCA_CONTRACT_SNAPSHOT_OUT</code> and gives a paste-ready command for writing the live contract
-          as literals (<code>build/templates/overlay/mmca-app/README.md:137-144</code>). The Decision text now says so.</li>
+          as literals (<code>build/templates/overlay/mmca-app/README.md</code>). The Decision text now says so.</li>
           <li>The seed measurements were re-taken at MMCA.Helpdesk <code>5fd74de</code> with the same method: 136 files
           and 11,497 lines under <code>Source/</code> and <code>Tests/</code>, plus 1,074 lines across the seven root build files
           (<code>.editorconfig</code> 827, <code>Directory.Packages.props</code> 99 with 57 <code>PackageVersion</code> entries,
           <code>Directory.Build.props</code> 77, <code>Directory.Build.targets</code> 7, <code>global.json</code> 5, <code>nuget.config</code> 26,
           <code>MMCA.Helpdesk.slnx</code> 33), for 143 files and 12,571 lines. The method still reproduces the
           2026-10-21 pair at <code>f10bc45</code>; only the tree moved (<code>Directory.Build.props</code> lost 15 lines). The 12
-          projects and the local-source import (<code>Directory.Build.targets:6</code>) are unchanged.</li>
-          <li><code>mmca-command</code> ships more than a command and handler. It stages the command, its validator and
-          the handler (<code>build/templates/stage.ps1:1371</code>, rationale at <code>:1363-1368</code>: the generated app&#39;s
-          validator-coverage rule fails a data-carrying command with no validator), and it also ships the
-          slice&#39;s cache-invalidation test builder, <code>DeleteTicketCommandCacheBuilder.cs</code>, staged under
-          <code>tests/</code> (<code>stage.ps1:1409-1426</code>) and written by the template&#39;s second source seven levels up, at
-          the solution root, into the module&#39;s Application.Tests project
-          (<code>templates/mmca-command/.template.config/template.json:102-103</code>). The module&#39;s cache-invalidation
-          test fails by name on a command with no builder, so the slice is green on arrival. The Decision
-          table now says so.</li>
-          <li>Anchors re-verified against current source: the staged delta at <code>stage.ps1:1261-1263</code> with its
-          header at <code>:1258</code>; the contract guard at <code>stage.ps1:1322-1333</code> (the count at <code>:1329</code>, the test at
-          <code>:1331</code>, the throw at <code>:1332</code>); the overlay README fixup command at <code>README.md:115</code>, the <code>IDE0021</code>
-          note at <code>:121-124</code>, and the freeze section at <code>:126-146</code>; <code>IntegrationEventContractTests</code> at
-          <code>ArchitectureTests.cs:99</code>; the <code>--minimum-expected-tests 1</code> runs at <code>smoke.ps1:361</code>, <code>:487</code>, <code>:910</code>
-          and <code>.github/workflows/ci.yml:104</code>.</li>
+          projects and the local-source import (<code>Directory.Build.targets</code>) are unchanged.</li>
+          <li><code>mmca-command</code> ships more than a command and handler. It stages the command, its validator and the handler
+          (<code>build/templates/stage.ps1</code>, the rationale being that the generated app&#39;s validator-coverage rule fails a
+          data-carrying command with no validator), and it also ships the slice&#39;s cache-invalidation test builder,
+          <code>DeleteTicketCommandCacheBuilder.cs</code>, staged under <code>tests/</code> (<code>stage.ps1</code>) and written by the template&#39;s
+          second source seven levels up, at the solution root, into the module&#39;s Application.Tests project
+          (<code>templates/mmca-command/.template.config/template.json</code>). The module&#39;s cache-invalidation test fails by
+          name on a command with no builder, so the slice is green on arrival. The Decision table now says so.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-28">Revision (2026-10-28)</h2>
-          <p>Re-verified against current source. No decision or rationale changed: the 12 projects and the
-          local-source import (<code>Directory.Build.targets:6</code>) are unchanged, the seven root build files keep
-          the same line counts (only the <code>Directory.Packages.props</code> pin versions moved), and the
-          required check is still <code>build-and-test</code> with <code>template-smoke</code> and the PostgreSQL canary advisory
-          beside it. The seed measurements and the required-check anchor moved with the tree.</p>
+          <p>Re-verified against current source. No decision or rationale changed: the 12 projects and the local-source
+          import (<code>Directory.Build.targets</code>) are unchanged, the seven root build files keep the same line counts (only
+          the <code>Directory.Packages.props</code> pin versions moved), and the required check is still <code>build-and-test</code> with
+          <code>template-smoke</code> and the PostgreSQL canary advisory beside it. The seed measurements moved with the tree.</p>
           <ol>
           <li>The seed measurements were re-taken at MMCA.Helpdesk <code>c41fc93</code> with the same method: 141 files
           under <code>Source/</code> and <code>Tests/</code> (137 text files with 11,523 lines, plus four binary PNG icons under
@@ -684,81 +660,63 @@
           <code>MMCA.Helpdesk.slnx</code> 33), for 148 files and 12,597 lines. The root build files carry the same
           line counts as at <code>5fd74de</code>; <code>Directory.Packages.props</code> changed in place (the MMCA.Common
           version bumps) without changing its line or pin count. The Context text now says so.</li>
-          <li>Anchors re-verified against current source: the required-check sentence naming <code>build-and-test</code>
-          and its two advisory jobs at <code>MMCA.Helpdesk/AGENTS.md:92</code>, and the end of Phase 6 of the
-          by-hand guide at <code>common-BUILD-BY-HAND.md:1299</code> (Phase 7 opens at <code>:1300</code>), which the Context
-          range now ends on.</li>
+          <li>The code references in this ADR were re-checked against the source. The Context range now ends at the end of
+          Phase 6 of the by-hand guide in <code>common-BUILD-BY-HAND.md</code>.</li>
           </ol>
           <h2 id="revision-2026-11-23">Revision (2026-11-23)</h2>
-          <p>Re-verified against current source. No decision or rationale changed: the template pack is still
-          staged from the seed, the wire-contract freeze still ships behind its staging guard, <code>mmca-module</code>
-          still prints seven wire-ups that <code>build/add-module.ps1</code> performs, and the required check is still
-          <code>build-and-test</code> with <code>template-smoke</code> and the PostgreSQL canary advisory. What the staged delta
-          relaxes, what <code>mmca-command</code> ships, what the engine region swaps, the fitness-subclass count, the
-          seed measurements and most anchors moved with the tree.</p>
+          <p>Re-verified against current source. No decision or rationale changed: the template pack is still staged from
+          the seed, the wire-contract freeze still ships behind its staging guard, <code>mmca-module</code> still prints seven
+          wire-ups that <code>build/add-module.ps1</code> performs, and the required check is still <code>build-and-test</code> with
+          <code>template-smoke</code> and the PostgreSQL canary advisory. What the staged delta relaxes, what <code>mmca-command</code> ships,
+          what the engine region swaps, the fitness-subclass count and the seed measurements moved with the tree.</p>
           <ol>
           <li>The staged analyzer delta relaxes two rules, not three: <code>SA1210</code> and <code>IDE0021</code>
-          (<code>build/templates/stage.ps1:1284-1285</code>, header &quot;Only these two rules are relaxed&quot; at <code>:1281</code>).
+          (<code>build/templates/stage.ps1</code>, header &quot;Only these two rules are relaxed&quot;).
           <code>SA1211</code> stays at error because each identifier-alias file declares exactly one alias
-          (<code>stage.ps1:1230-1233</code>; the seed&#39;s alias file holds its single alias at
-          <code>MMCA.Helpdesk.Tickets.GlobalUsings.IdentifierType.cs:8</code>). The overlay README&#39;s fixup command
+          (<code>stage.ps1</code>; the seed&#39;s alias file holds its single alias at
+          <code>MMCA.Helpdesk.Tickets.GlobalUsings.IdentifierType.cs</code>). The overlay README&#39;s fixup command
           is accordingly <code>--diagnostics SA1210 --severity info</code>
-          (<code>build/templates/overlay/mmca-app/README.md:116</code>). The Decision and Trade-offs text now say so.</li>
-          <li><code>mmca-command</code> ships three files, command, validator and handler (<code>stage.ps1:1393</code>), and no
+          (<code>build/templates/overlay/mmca-app/README.md</code>). The Decision and Trade-offs text now say so.</li>
+          <li><code>mmca-command</code> ships three files, command, validator and handler (<code>stage.ps1</code>), and no
           cache-invalidation test file: the command implements <code>ICacheInvalidating&lt;Aggregate&gt;</code> with no
           prefix, which the app&#39;s reflection-based cache-invalidation tests check on arrival
-          (<code>stage.ps1:1431-1434</code>). Its template declares one source (<code>templates/mmca-command/.template.config/template.json:95-101</code>).
+          (<code>stage.ps1</code>). Its template declares one source (<code>templates/mmca-command/.template.config/template.json</code>).
           The Decision table now says so, replacing the 2026-10-26 item 3 description. The generated
           app&#39;s own agent guidance still carries the older wording: it says the command template writes a
           cache-invalidation test builder into the module&#39;s Application test project
-          (<code>build/templates/overlay/mmca-app/AGENTS.md:43-44</code>).</li>
+          (<code>build/templates/overlay/mmca-app/AGENTS.md</code>).</li>
           <li>The <code>sqlserverOrSqlite</code> region swaps only the EF provider id, <code>Npgsql.EntityFrameworkCore.PostgreSQL</code>
-          (<code>stage.ps1:146</code>, condition <code>:166</code>, injected at <code>:496-502</code>, region at
-          <code>Directory.Packages.props:23</code>). The readiness checks need no swap, because MMCA.Common.Aspire
-          ships them for every engine (<code>stage.ps1:151-152</code>). The Decision text now says so.</li>
+          (<code>stage.ps1</code>, condition, injected, region at
+          <code>Directory.Packages.props</code>). The readiness checks need no swap, because MMCA.Common.Aspire
+          ships them for every engine (<code>stage.ps1</code>). The Decision text now says so.</li>
           <li>The seed&#39;s fitness map declares 27 sealed subclasses rather than 25
           (<code>Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs</code>, the latest
-          <code>TenantScopeConventionTests</code> at <code>:221</code> and <code>StronglyTypedIdTests</code> at <code>:231</code>).</li>
+          <code>TenantScopeConventionTests</code> and <code>StronglyTypedIdTests</code>).</li>
           <li>The seed measurements were re-taken at MMCA.Helpdesk <code>9de8dad</code> with the same method: 171 files
           under <code>Source/</code> and <code>Tests/</code> (167 text files with 14,068 lines, plus the four PNG icons), plus
           1,060 lines across the seven root build files (<code>.editorconfig</code> 803 with 193 explicit
           <code>dotnet_diagnostic.*.severity</code> lines, <code>Directory.Packages.props</code> 101 with 58 <code>PackageVersion</code>
           entries, <code>Directory.Build.props</code> 81, <code>Directory.Build.targets</code> 7, <code>global.json</code> 9,
           <code>nuget.config</code> 26, <code>MMCA.Helpdesk.slnx</code> 33), for 178 files and 15,128 lines. The 12 projects
-          and the local-source import (<code>Directory.Build.targets:6</code>) are unchanged.</li>
-          <li>Anchors re-verified against current source: the contract guard at <code>stage.ps1:1344-1355</code> (the
-          count test at <code>:1353</code>, the throw at <code>:1354</code>); the README <code>IDE0021</code> note at <code>README.md:122-125</code>,
-          the freeze section at <code>:127-146</code> and <code>MMCA_CONTRACT_SNAPSHOT_OUT</code> with its command at
-          <code>:140-146</code>; the <code>--database</code> block at <code>.template.config/template.json:238-265</code> with <code>useSqlite</code>
-          at <code>:258</code>, <code>usePostgreSQL</code> at <code>:262</code> and <code>engineName</code> at <code>:266-273</code>; the <code>--flat</code> wrapper and
-          tests at <code>template.json:372</code>, <code>:373</code> and <code>:375</code>, the <code>--no-status</code> enumeration and tests at <code>:385</code>, <code>:386</code>; the
-          <code>add-module.ps1</code> <code>copyOnly</code> at <code>template.json:348</code>; the <code>mmca-module</code> <code>manualInstructions</code> at
-          <code>templates/mmca-module/.template.config/template.json:272</code> with the <code>useSqlite</code> condition at
-          <code>:275</code>; the <code>AddStronglyTypedIds</code> wire-up at
-          <code>build/templates/overlay/mmca-app/build/add-module.ps1:810-822</code>; <code>template-smoke</code> at
-          <code>.github/workflows/ci.yml:138</code>, <code>postgresql-canary</code> at <code>:180</code>, <code>continue-on-error: true</code> at
-          <code>:189</code>, the canary step at <code>:241-245</code> and <code>--minimum-expected-tests 1</code> at <code>:122</code>; the
-          required-check sentence at <code>MMCA.Helpdesk/AGENTS.md:96</code>; the end of Phase 6 of the by-hand
-          guide at <code>common-BUILD-BY-HAND.md:1288</code> (Phase 7 opens at <code>:1289</code>); and the packable-projects
-          statement at <code>MMCA.Common/FACTS.md:21</code>.</li>
+          and the local-source import (<code>Directory.Build.targets</code>) are unchanged.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
-          <p>Re-verified against current source. No decision changed: the template pack is still staged from
-          the seed, the wire-contract freeze still ships behind its staging guard, the seed&#39;s opt-in
-          capabilities, the <code>--database</code> block and the <code>sqlserverOrSqlite</code> region behave as described, and the
-          required check is still <code>build-and-test</code> with <code>template-smoke</code> and the PostgreSQL canary advisory
-          (<code>MMCA.Helpdesk/AGENTS.md:96</code>). The seed&#39;s test floor, the fitness-subclass count, the seed
-          measurements and several anchors moved with the tree.</p>
+          <p>Re-verified against current source. No decision changed: the template pack is still staged from the seed, the
+          wire-contract freeze still ships behind its staging guard, the seed&#39;s opt-in capabilities, the <code>--database</code>
+          block and the <code>sqlserverOrSqlite</code> region behave as described, and the required check is still <code>build-and-test</code>
+          with <code>template-smoke</code> and the PostgreSQL canary advisory (<code>MMCA.Helpdesk/AGENTS.md</code>). The seed&#39;s test floor,
+          the fitness-subclass count, and the seed measurements moved with the tree.</p>
           <ol>
           <li>The seed&#39;s own CI no longer passes <code>--minimum-expected-tests 1</code>: it runs the solution with a
-          solution-wide floor of 235 (<code>.github/workflows/ci.yml:166</code>), and the comment above it documents
-          the run it derives from, 248 tests on a measured <code>main</code> run (<code>ci.yml:158-163</code>). Only the
-          generated-app side stays at 1: <code>smoke.ps1:361</code>, <code>:487</code>, <code>:910</code>, <code>canary-postgresql.ps1:187</code>, and
-          the generated app&#39;s own CI (<code>build/templates/overlay/mmca-app/.github/workflows/ci.yml:32</code>). The
+          solution-wide floor of 235 (<code>.github/workflows/ci.yml</code>), and the comment above it documents
+          the run it derives from, 248 tests on a measured <code>main</code> run (<code>ci.yml</code>). Only the
+          generated-app side stays at 1: <code>smoke.ps1</code>, <code>canary-postgresql.ps1</code>, and
+          the generated app&#39;s own CI (<code>build/templates/overlay/mmca-app/.github/workflows/ci.yml</code>). The
           Trade-offs text now says so.</li>
           <li>The seed&#39;s fitness map declares 28 sealed subclasses rather than 27
           (<code>AuditedSecretConventionTests</code> joined it at
-          <code>Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:129</code>). The Trade-offs
+          <code>Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs</code>). The Trade-offs
           text now says so.</li>
           <li>The seed measurements were re-taken at MMCA.Helpdesk <code>a811928</code> with the same method: 199 files
           under <code>Source/</code> and <code>Tests/</code> (195 text files with 16,731 lines, plus the four PNG icons), plus
@@ -767,33 +725,22 @@
           entries, <code>Directory.Build.props</code> 70, <code>Directory.Build.targets</code> 7, <code>global.json</code> 9,
           <code>nuget.config</code> 26, <code>MMCA.Helpdesk.slnx</code> 34), for 206 files and 17,781 lines. The project count is
           13 rather than 12 (<code>Tests/Hosts/UI/MMCA.Helpdesk.UI.Web.Tests</code> joined), and the local-source
-          import (<code>Directory.Build.targets:6</code>) and the <code>sqlserverOrSqlite</code> region
-          (<code>Directory.Packages.props:23</code>) are unchanged. The Context and Rationale text now say so.</li>
-          <li>Anchors re-verified against current source: the identifier-assembly list at
-          <code>Source/Hosts/MMCA.Helpdesk.Web/Program.cs:90-93</code> with the <code>AddStronglyTypedIds</code> call at <code>:94</code>,
-          the opt-in comment block at <code>:96-111</code>, and <code>AddAuditTrail</code>, <code>AddScheduledJobs</code>,
-          <code>AddMultiTenancy</code> and <code>AddWebhooks</code> at <code>:112-115</code>; the <code>--flat</code> wrapper at
-          <code>.template.config/template.json:376</code> with its tests at <code>:377</code> and <code>:379</code>, the <code>--no-status</code>
-          enumeration and its test at <code>:389</code> and <code>:390</code>, and the <code>add-module.ps1</code> <code>copyOnly</code> at <code>:352</code>
-          (the <code>--database</code> block at <code>:238-265</code>, <code>useSqlite</code> at <code>:258</code>, <code>usePostgreSQL</code> at <code>:262</code> and
-          <code>engineName</code> at <code>:266-273</code> are unchanged); <code>template-smoke</code> at <code>.github/workflows/ci.yml:213</code>,
-          <code>postgresql-canary</code> at <code>:251</code> with its <code>postgres:17</code> service at <code>:263</code>, <code>continue-on-error: true</code>
-          at <code>:260</code> and the canary step at <code>:314-318</code>; <code>IntegrationEventContractTests</code> at
-          <code>ArchitectureTests.cs:99</code> and the <code>Tickets.TicketOpened.v1</code> literal at <code>:107</code>.</li>
+          import (<code>Directory.Build.targets</code>) and the <code>sqlserverOrSqlite</code> region
+          (<code>Directory.Packages.props</code>) are unchanged. The Context and Rationale text now say so.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
-          <p>Re-verified against current source. No decision changed: the template pack is still staged from
-          the seed, the fitness map still declares 28 sealed subclasses with <code>IntegrationEventContractTests</code>
-          at <code>ArchitectureTests.cs:99</code> and its <code>Tickets.TicketOpened.v1</code> literal at <code>:107</code>, the seven root
-          build files keep their 2026-12-06 line counts, and the seed&#39;s CI floor is still 235 against the
-          documented 248-test run (<code>.github/workflows/ci.yml:158-166</code>). A new standalone fitness rule, the
-          seed measurements and the build-by-hand anchors moved with the tree.</p>
+          <p>Re-verified against current source. No decision changed: the template pack is still staged from the seed, the
+          fitness map still declares 28 sealed subclasses with <code>IntegrationEventContractTests</code> at <code>ArchitectureTests.cs</code>
+          and its <code>Tickets.TicketOpened.v1</code> literal, the seven root build files keep their 2026-12-06 line counts, and
+          the seed&#39;s CI floor is still 235 against the documented 248-test run (<code>.github/workflows/ci.yml</code>). A new
+          standalone fitness rule and the seed measurements moved with the tree.</p>
           <ol>
           <li>The seed&#39;s architecture-test project gained a standalone layout rule outside
           <code>ArchitectureTests.cs</code>: <code>SourceFileLengthTests</code>
-          (<code>Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Layout/SourceFileLengthTests.cs:8</code>), which
-          fails any hand-written <code>.cs</code> file under <code>Source/</code> over 400 lines, with no baseline (<code>:4-6</code>). It
-          sits in <code>Layout/</code> beside <code>FolderWidthTests</code> (<code>Layout/FolderWidthTests.cs:8</code>), and no
+          (<code>Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Layout/SourceFileLengthTests.cs</code>), which
+          fails any hand-written <code>.cs</code> file under <code>Source/</code> over 400 lines, with no baseline. It
+          sits in <code>Layout/</code> beside <code>FolderWidthTests</code> (<code>Layout/FolderWidthTests.cs</code>), and no
           <code>template.json</code> or <code>stage.ps1</code> exclusion names either, so both reach a
           generated app. The Trade-offs text now says so.</li>
           <li>The seed measurements were re-taken at MMCA.Helpdesk <code>f1102ca</code> with the same method: 200 files
@@ -803,31 +750,26 @@
           <code>global.json</code> 9, <code>nuget.config</code> 26, <code>MMCA.Helpdesk.slnx</code> 34), for 207 files and 17,794 lines.
           The 13 projects are unchanged; <code>build/templates/MMCA.Templates.csproj</code> sits outside <code>Source/</code> and
           <code>Tests/</code> and so outside the method. The Context text now says so.</li>
-          <li>Anchors re-verified against current source: the by-hand guide&#39;s Phases 1 through 6 at
-          <code>common-BUILD-BY-HAND.md:98</code> through <code>:1292</code> (Phase 7 opens at <code>:1294</code>), the
-          <code>Directory.Build.props</code> copy instruction at <code>:173-174</code> (its heading at <code>:170</code>), the
-          <code>Directory.Packages.props</code> copy instruction at <code>:161</code>, and the <code>.editorconfig</code> instruction at
-          <code>:116</code> (unchanged).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
-          <p>Re-verified against current source. No decision changed: the template pack is still staged from the
-          seed, the staged analyzer delta and the wire-contract guard are unchanged, <code>mmca-module</code> still prints
-          seven wire-ups, the fitness map still declares 28 sealed subclasses, the seven root build files keep
-          their line counts, and the seed&#39;s CI floor is still 235 (<code>.github/workflows/ci.yml:166</code>). What a
-          generated app inherits from the AppHost, the seed measurements and several anchors moved, and this
-          record&#39;s description of one printed host edit, already out of date, is corrected.</p>
+          <p>Re-verified against current source. No decision changed: the template pack is still staged from the seed, the
+          staged analyzer delta and the wire-contract guard are unchanged, <code>mmca-module</code> still prints seven wire-ups,
+          the fitness map still declares 28 sealed subclasses, the seven root build files keep their line counts, and
+          the seed&#39;s CI floor is still 235 (<code>.github/workflows/ci.yml</code>). What a generated app inherits from the AppHost,
+          and the seed measurements moved, and this record&#39;s description of one printed host edit, already out of date,
+          is corrected.</p>
           <ol>
           <li>The seed&#39;s AppHost now wires origin signing
-          (<code>Source/Hosting/MMCA.Helpdesk.AppHost/Program.cs:56-66</code>,
-          <a href="150-authenticated-origin-on-background-hops.html">ADR-150</a>) and a trusted-caller secret shared by
-          the API and UI hosts (<code>:75-81</code>, <code>:90</code>, <a href="019-rate-limiting.html">ADR-019</a>). Nothing under
+          (<code>Source/Hosting/MMCA.Helpdesk.AppHost/Program.cs</code>, <a href="150-authenticated-origin-on-background-hops.html">ADR-150</a>) and a trusted-caller secret shared by
+          the API and UI hosts (<a href="019-rate-limiting.html">ADR-019</a>). Nothing under
           <code>build/templates/</code> names either, so staging passes both through to a generated app, and
           <code>--no-aspire</code> drops them with the AppHost and their three test files
-          (<code>.template.config/template.json:440-443</code>). The Decision text now says so.</li>
+          (<code>.template.config/template.json</code>). The Decision text now says so.</li>
           <li>The printed host edit tells the adopter to add the module assembly to the list handed to
-          <code>builder.AddModuleHost</code> (<code>templates/mmca-module/.template.config/template.json:278</code>, <code>:281</code>), the
-          call the seed makes at <code>Source/Hosts/MMCA.Helpdesk.Web/Program.cs:27</code> and <code>build/add-module.ps1</code>
-          edits (<code>build/templates/overlay/mmca-app/build/add-module.ps1:790</code>). No file in MMCA.Helpdesk
+          <code>builder.AddModuleHost</code> (<code>templates/mmca-module/.template.config/template.json</code>), the
+          call the seed makes at <code>Source/Hosts/MMCA.Helpdesk.Web/Program.cs</code> and <code>build/add-module.ps1</code>
+          edits (<code>build/templates/overlay/mmca-app/build/add-module.ps1</code>). No file in MMCA.Helpdesk
           names <code>ModuleLoader.DiscoverAndRegister</code>. The printed text has read this way since 2026-12-01
           (MMCA.Helpdesk <code>4054bc5</code>); the Decision text had not followed, and now does.</li>
           <li>The seed measurements were re-taken at MMCA.Helpdesk <code>140cd08</code> with the same method: 210 files
@@ -836,13 +778,7 @@
           100 with 57 <code>PackageVersion</code> entries, <code>Directory.Build.props</code> 70, <code>Directory.Build.targets</code> 7,
           <code>global.json</code> 9, <code>nuget.config</code> 26, <code>MMCA.Helpdesk.slnx</code> 34), for 217 files and 18,860 lines.
           The 13 projects are unchanged. The Context text now says so.</li>
-          <li>Anchors re-verified against current source: in <code>Source/Hosts/MMCA.Helpdesk.Web/Program.cs</code>, the
-          identifier-assembly list and <code>AddStronglyTypedIds</code> call at <code>:93-97</code>, the opt-in block at
-          <code>:99-118</code> and its <code>AddAuditTrail</code>, <code>AddScheduledJobs</code> and <code>AddMultiTenancy</code> calls at
-          <code>:115-117</code>; in <code>.template.config/template.json</code>, the <code>--flat</code> mapping test at <code>:380</code> and the
-          <code>--no-status</code> enumeration and its test at <code>:390</code> and <code>:391</code>; in
-          <code>templates/mmca-module/.template.config/template.json</code>, the two excluded controllers at
-          <code>:265-266</code> and <code>manualInstructions</code> at <code>:274</code> with the <code>useSqlite</code> condition at <code>:277</code>.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="related">Related</h2>
           <p><a href="019-rate-limiting.html">ADR-019</a> (the anonymous limit the trusted-caller secret makes per visitor),

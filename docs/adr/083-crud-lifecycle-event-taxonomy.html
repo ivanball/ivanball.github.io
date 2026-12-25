@@ -308,81 +308,66 @@
           carrying a <code>DomainEntityState</code> discriminator; handlers filter on <code>State</code>.</p>
           <ul>
           <li><strong>One base record, two members.</strong> <code>EntityChangedEvent&lt;TIdentifierType&gt;(DomainEntityState State, TIdentifierType EntityId) : BaseDomainEvent</code>, constrained <code>where TIdentifierType : notnull</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/DomainEvents/EntityChangedEvent.cs:24-27</code>). Its own XML
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/DomainEvents/EntityChangedEvent.cs</code>). Its own XML
           doc states the intent: consolidate the <code>{Entity}Created</code> / <code>{Entity}Changed</code> / <code>{Entity}Deleted</code>
-          pattern &quot;into a single event type per entity&quot; (<code>:6-8</code>). Deriving from <code>BaseDomainEvent</code> means every
+          pattern &quot;into a single event type per entity&quot;. Deriving from <code>BaseDomainEvent</code> means every
           lifecycle event inherits the <code>MessageId</code> + <code>DateOccurred</code> envelope with no extra members
-          (<code>.../DomainEvents/BaseDomainEvent.cs:28,35</code>).</li>
+          (<code>.../DomainEvents/BaseDomainEvent.cs</code>).</li>
           <li><strong>The discriminator is a four-member enum, three of which are ever raised.</strong> <code>DomainEntityState</code> is
           <code>Unchanged = 0</code>, <code>Added = 1</code>, <code>Updated = 2</code>, <code>Deleted = 3</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Enums/DomainEntityState.cs:7-13</code>). No production call
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Enums/DomainEntityState.cs</code>). No production call
           site in any repo raises <code>Unchanged</code>: it is the zero default, and it appears only as a negative
           <code>[InlineData]</code> case in a handler test, whose helper has to hand-build the event because no
           transition on the aggregate produces one
-          (<code>MMCA.ADC/Tests/Modules/Engagement/MMCA.ADC.Engagement.Application.Tests/Points/DomainEventHandlers/SessionQuestionSubmittedPointsHandlerTests.cs:69,193-210</code>).</li>
+          (<code>MMCA.ADC/Tests/Modules/Engagement/MMCA.ADC.Engagement.Application.Tests/Points/DomainEventHandlers/SessionQuestionSubmittedPointsHandlerTests.cs</code>).</li>
           <li><strong><code>Added</code> from the factory, <code>Updated</code> from mutators, <code>Deleted</code> from <code>Delete()</code>.</strong> The base&#39;s usage
-          note fixes the mapping (<code>EntityChangedEvent.cs:10-13</code>), and <code>Session</code> is the canonical shape: one
+          note fixes the mapping (<code>EntityChangedEvent.cs</code>), and <code>Session</code> is the canonical shape: one
           event type, four raise sites, in
-          <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Sessions/Session.cs:243</code> (Added, from
-          the static factory), <code>:305</code> (Updated, from <code>Update</code>), <code>:324</code> (Updated, from <code>UnassignRoom</code>) and <code>:345</code>
+          <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Sessions/Session.cs</code> (Added, from
+          the static factory) (Updated, from <code>Update</code>) (Updated, from <code>UnassignRoom</code>)
           (Deleted, inside the <code>Delete</code> override once the base soft delete and the child cascade succeed), all
-          constructing the same <code>SessionChanged</code> (<code>.../Sessions/DomainEvents/SessionChanged.cs:13-18</code>).</li>
+          constructing the same <code>SessionChanged</code> (<code>.../Sessions/DomainEvents/SessionChanged.cs</code>).</li>
           <li><strong>Handlers filter on <code>State</code>, or deliberately do not.</strong> The points award for asking a question
           subscribes to <code>SessionQuestionChanged</code> and returns immediately unless the state is <code>Added</code>
-          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/Points/DomainEventHandlers/SessionQuestionSubmittedPointsHandler.cs:65-69</code>).
+          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/Points/DomainEventHandlers/SessionQuestionSubmittedPointsHandler.cs</code>).
           A handler that genuinely wants every transition writes no filter and logs the discriminator instead:
           <code>TicketChangedAuditHandler</code> passes <code>domainEvent.State</code> straight into its <code>LoggerMessage</code> template
-          (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Application/Tickets/DomainEventHandlers/TicketChangedAuditHandler.cs:23,28-29</code>).</li>
+          (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Application/Tickets/DomainEventHandlers/TicketChangedAuditHandler.cs</code>).</li>
           <li><strong>Business state-machine transitions keep their own event types.</strong> The base&#39;s doc scopes it to
           generic CRUD and directs events such as <code>OrderPaid</code> and <code>ShoppingCartCheckedOut</code> to inherit
-          <code>BaseDomainEvent</code> directly (<code>EntityChangedEvent.cs:16-19</code>), which is what they do: <code>OrderPaid</code> carries
+          <code>BaseDomainEvent</code> directly (<code>EntityChangedEvent.cs</code>), which is what they do: <code>OrderPaid</code> carries
           a customer, a frozen total and savings, and an order-line snapshot
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/DomainEvents/OrderPaid.cs:22-28</code>),
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/DomainEvents/OrderPaid.cs</code>),
           and <code>ShoppingCartCheckedOut</code> names the checkout transition rather than an update
-          (<code>.../Sales.Domain/ShoppingCarts/DomainEvents/ShoppingCartCheckedOut.cs:6-8</code>, raised at
-          <code>.../ShoppingCarts/ShoppingCart.cs:120</code>). The test is payload plus intent: a transition with a name a
+          (<code>.../Sales.Domain/ShoppingCarts/DomainEvents/ShoppingCartCheckedOut.cs</code>, raised at
+          <code>.../ShoppingCarts/ShoppingCart.cs</code>). The test is payload plus intent: a transition with a name a
           business person uses and fields no other transition carries gets its own type.</li>
-          <li><strong>The discriminator rides the wire, and it is frozen there.</strong> Store&#39;s cross-module Catalog contract
-          puts the discriminator first on a <code>BaseIntegrationEvent</code>
-          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Shared/Products/IntegrationEvents/ProductVariantChanged.cs:34-35</code>)
-          and its doc states that one event covers every variant lifecycle change (add; SKU, price or
-          discount update; removal), told apart by <code>State</code> (<code>:9-10</code>). On the wire the discriminator
-          is not the framework enum but Catalog&#39;s own <code>ProductChangeState</code>, declared with the same member names
-          and ordinals because every type on a public contract has to live in a <code>*.Shared</code> assembly a consumer
-          may reference while <code>DomainEntityState</code> ships from a <code>*.Domain</code> one
-          (<code>.../IntegrationEvents/ProductChangeState.cs:7-12</code>). The Sales consumer takes <code>Added</code> and <code>Updated</code>
-          and stops on <code>Deleted</code>
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Inventory/DomainEventHandlers/ProductVariantChangedHandler.cs:56-59</code>).
+          <li><strong>The discriminator rides the wire, and it is frozen there.</strong> Store&#39;s cross-module Catalog contract puts the
+          discriminator first on a <code>BaseIntegrationEvent</code>
+          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Shared/Products/IntegrationEvents/ProductVariantChanged.cs</code>)
+          and its doc states that one event covers every variant lifecycle change (add; SKU, price or discount update;
+          removal), told apart by <code>State</code>. On the wire the discriminator is not the framework enum but Catalog&#39;s own
+          <code>ProductChangeState</code>, declared with the same member names and ordinals because every type on a public
+          contract has to live in a <code>*.Shared</code> assembly a consumer may reference while <code>DomainEntityState</code> ships from
+          a <code>*.Domain</code> one (<code>.../IntegrationEvents/ProductChangeState.cs</code>). The Sales consumer takes <code>Added</code> and
+          <code>Updated</code> and stops on <code>Deleted</code>
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Inventory/DomainEventHandlers/ProductVariantChangedHandler.cs</code>).
           Because integration-event shapes are snapshot-frozen by an architecture test
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Contracts/ArchitectureRules.Events.cs:206-213</code>),
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Contracts/ArchitectureRules.Events.cs</code>),
           <code>State:ProductChangeState</code> is a committed line of the wire contract
-          (<code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Contracts/IntegrationEventContractTests.cs:12</code>, and
-          the sibling <code>ProductInfoChanged</code> entry at <code>:11</code> carries it too),
-          so retyping or removing the discriminator fails the build and, under ADR-010, requires a new event
-          type rather than a silent reshape.</li>
+          (<code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Contracts/IntegrationEventContractTests.cs</code>,
+          and the sibling <code>ProductInfoChanged</code> entry carries it too), so retyping or removing the discriminator fails
+          the build and, under ADR-010, requires a new event type rather than a silent reshape.</li>
           <li><strong>The shared base is the convenience; the discriminator shape is the convention.</strong> Seventeen concrete
-          records derive <code>EntityChangedEvent&lt;TId&gt;</code> across the four repos: seven in Store (<code>OrderChanged.cs:19</code>,
-          <code>ShoppingCartChanged.cs:15</code>, <code>InventoryItemChanged.cs:16</code> under <code>Sales.Domain</code>,
-          <code>Catalog.Domain/Products/DomainEvents/ProductChanged.cs:23</code>,
-          <code>Catalog.Domain/Categories/DomainEvents/CategoryChanged.cs:19</code>,
-          <code>Catalog.Domain/Reviews/DomainEvents/ProductReviewChanged.cs:15-20</code>,
-          <code>Identity.Domain/Customers/DomainEvents/CustomerChanged.cs:24</code>), nine in ADC Conference
-          (<code>SponsorChanged.cs:16</code>, <code>EventChanged.cs:16</code>, <code>QuestionChanged.cs:16</code>, <code>CategoryChanged.cs:16</code>,
-          <code>ActivityChanged.cs:16</code>, <code>SpeakerChanged.cs:16</code>, <code>SessionChanged.cs:18</code>, <code>PartnerChanged.cs:16</code>,
-          <code>SessionAssetChanged.cs:18</code>), and one in Helpdesk
-          (<code>TicketChanged.cs:15</code>).
+          records derive <code>EntityChangedEvent&lt;TId&gt;</code> across the four repos: seven in Store (<code>OrderChanged.cs</code>, <code>ShoppingCartChanged.cs</code>, <code>InventoryItemChanged.cs</code> under <code>Sales.Domain</code>, <code>Catalog.Domain/Products/DomainEvents/ProductChanged.cs</code>, <code>Catalog.Domain/Categories/DomainEvents/CategoryChanged.cs</code>, <code>Catalog.Domain/Reviews/DomainEvents/ProductReviewChanged.cs</code>, <code>Identity.Domain/Customers/DomainEvents/CustomerChanged.cs</code>), nine in ADC Conference
+          (<code>SponsorChanged.cs</code>, <code>EventChanged.cs</code>, <code>QuestionChanged.cs</code>, <code>CategoryChanged.cs</code>, <code>ActivityChanged.cs</code>, <code>SpeakerChanged.cs</code>, <code>SessionChanged.cs</code>, <code>PartnerChanged.cs</code>, <code>SessionAssetChanged.cs</code>), and one in Helpdesk
+          (<code>TicketChanged.cs</code>).
           Fifteen further domain events follow the same one-event-with-<code>State</code> shape while inheriting
           <code>BaseDomainEvent</code> directly (<code>ProductVariantChanged</code> does the same over <code>BaseIntegrationEvent</code> on
           the wire), either because they identify a parent/child
-          pair rather than a single entity (<code>RoomChanged</code> carries <code>EventId</code> + <code>RoomId</code>,
-          <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Events/DomainEvents/RoomChanged.cs:13-18</code>;
-          <code>ShoppingCartItemChanged</code> carries <code>CustomerId</code> + <code>ProductVariantId</code>,
-          <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/ShoppingCarts/DomainEvents/ShoppingCartItemChanged.cs:15-21</code>;
-          <code>ProductImageChanged</code> carries <code>ProductId</code> + <code>ImageId</code>,
-          <code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Domain/Products/DomainEvents/ProductImageChanged.cs:17-22</code>)
+          pair rather than a single entity (<code>RoomChanged</code> carries <code>EventId</code> + <code>RoomId</code>, <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Events/DomainEvents/RoomChanged.cs</code>; <code>ShoppingCartItemChanged</code> carries <code>CustomerId</code> + <code>ProductVariantId</code>, <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/ShoppingCarts/DomainEvents/ShoppingCartItemChanged.cs</code>; <code>ProductImageChanged</code> carries <code>ProductId</code> + <code>ImageId</code>, <code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Domain/Products/DomainEvents/ProductImageChanged.cs</code>)
           or because the module took the shape without the base (all four ADC Engagement events, for example
-          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Domain/UserSessionBookmarks/DomainEvents/UserSessionBookmarkChanged.cs:21-26</code>,
-          whose doc cites the same rule as BR-60 at <code>:8-9</code>). Counting the shape rather than the base type, a
+          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Domain/UserSessionBookmarks/DomainEvents/UserSessionBookmarkChanged.cs</code>, whose doc cites the same rule as BR-60). Counting the shape rather than the base type, a
           sweep of every <code>DomainEvents/*.cs</code> declaring a <code>DomainEntityState State</code> member finds <strong>22 in ADC</strong>
           (18 Conference, 4 Engagement; ADC&#39;s Identity module declares no domain events and raises only
           integration events), <strong>9 in Store</strong> (of
@@ -390,42 +375,38 @@
           Helpdesk</strong>: <strong>32</strong> in total.</li>
           <li><strong>Nothing enforces the taxonomy.</strong> The shared fitness rules require domain events to be sealed and to
           live in a <code>*.DomainEvents</code> namespace
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Governance/ArchitectureRules.Naming.cs:66-75</code>), to
-          be immutable (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Domain/ArchitectureRules.Immutability.cs:34-38</code>),
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Governance/ArchitectureRules.Naming.cs</code>), to
+          be immutable (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Domain/ArchitectureRules.Immutability.cs</code>),
           and require integration events to inherit
           <code>BaseIntegrationEvent</code> and declare an <code>int SchemaVersion</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Contracts/ArchitectureRules.Events.cs:6-25</code>),
-          carry <code>[EventName]</code> (<code>:33-41</code>), hold no entity on the wire shape (<code>:91</code>) and live in a
-          <code>*.IntegrationEvents</code> namespace, inside the Shared layer when the repo has modules
-          (<code>:183-194</code>); the same base also requires every <code>[EventName]</code> to be unique across all event
-          types, domain events included (<code>:53</code>), requires internal-command payloads to hold no entity
-          (<code>.../Rules/Contracts/ArchitectureRules.InternalCommandPayloads.cs:26</code>) and checks the upcasters
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Contracts/EventConventionTestsBase.cs:46-50</code>,
-          rule bodies at <code>.../Rules/Contracts/ArchitectureRules.Upcasters.cs:14,36</code>).
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Contracts/ArchitectureRules.Events.cs</code>),
+          carry <code>[EventName]</code>, hold no entity on the wire shape and live in a
+          <code>*.IntegrationEvents</code> namespace, inside the Shared layer when the repo has modules; the same base also requires every <code>[EventName]</code> to be unique across all event
+          types, domain events included, requires internal-command payloads to hold no entity
+          (<code>.../Rules/Contracts/ArchitectureRules.InternalCommandPayloads.cs</code>) and checks the upcasters
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Contracts/EventConventionTestsBase.cs</code>, rule bodies at <code>.../Rules/Contracts/ArchitectureRules.Upcasters.cs</code>).
           Two purity rules require an integration event to ship from a <code>*.Shared</code> assembly and to expose no
           type from a <code>.Domain</code> assembly on its wire shape
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Contracts/ArchitectureRules.IntegrationEventPurity.cs:18-34,56-78</code>,
-          run by <code>.../Bases/Contracts/IntegrationEventPayloadPurityTestsBase.cs:38,41</code>, which all four repos
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Contracts/ArchitectureRules.IntegrationEventPurity.cs</code>, run by <code>.../Bases/Contracts/IntegrationEventPayloadPurityTestsBase.cs</code>, which all four repos
           subclass). No rule mentions <code>EntityChangedEvent</code> or the discriminator. The one partial exception is
           the domain-free rule: it rejects <code>DomainEntityState</code> (declared in <code>MMCA.Common.Domain</code>) on any
-          integration event (<code>ArchitectureRules.IntegrationEventPurity.cs:105-108,151-152</code>), so it does
+          integration event (<code>ArchitectureRules.IntegrationEventPurity.cs</code>), so it does
           enforce that a wire discriminator is a Shared type such as <code>ProductChangeState</code>, without checking
           that one exists or what it is called. The framework&#39;s own coverage of the base is
           five unit tests over two test doubles, one <code>int</code>-keyed and one <code>Guid</code>-keyed
-          (<code>MMCA.Common/Tests/Core/MMCA.Common.Domain.Tests/DomainEvents/EntityChangedEventTests.cs:10-59</code>,
-          doubles at <code>:63-69</code>).</li>
+          (<code>MMCA.Common/Tests/Core/MMCA.Common.Domain.Tests/DomainEvents/EntityChangedEventTests.cs</code>, doubles).</li>
           </ul>
           <p>The seed ships with the pattern, so an adopter starts on it. Helpdesk&#39;s <code>TicketChanged</code> is the
           reference adopter
-          (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Domain/Tickets/DomainEvents/TicketChanged.cs:12-15</code>),
+          (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Domain/Tickets/DomainEvents/TicketChanged.cs</code>),
           and because the <code>MMCA.Templates</code> pack is staged from that tree rather than from a copy (ADR-065), it is
           also what <code>dotnet new mmca-app</code> hands over. The seed also shows the one hole in &quot;Added from the
           factory&quot;: <code>Ticket</code>&#39;s identifier is database-generated, so it is still <code>0</code> at factory time and the
           aggregate deliberately raises <strong>no</strong> <code>Added</code> event, with creation signalled after commit by a separate
           integration event instead
-          (<code>.../Tickets.Domain/Tickets/Ticket.cs:81-84</code>, published at
-          <code>.../Tickets.Application/Tickets/UseCases/Create/CreateTicketHandler.cs:47-49</code>); the audit handler&#39;s doc
-          records exactly that gap (<code>TicketChangedAuditHandler.cs:13-14</code>).</p>
+          (<code>.../Tickets.Domain/Tickets/Ticket.cs</code>, published at
+          <code>.../Tickets.Application/Tickets/UseCases/Create/CreateTicketHandler.cs</code>); the audit handler&#39;s doc
+          records exactly that gap (<code>TicketChangedAuditHandler.cs</code>).</p>
           <h2 id="rationale">Rationale</h2>
           <ul>
           <li><strong>One type per entity is one subscription surface.</strong> A subscriber declares interest in the entity,
@@ -440,7 +421,7 @@
           <li><strong>The carve-out keeps the model honest.</strong> A CRUD discriminator is the right answer for &quot;a row
           changed&quot; and the wrong answer for &quot;payment cleared&quot;: <code>OrderPaid</code> carries an order-line snapshot
           precisely so downstream handlers do not re-query inside an uncommitted transaction
-          (<code>OrderPaid.cs:19-21</code>). Folding that into a lifecycle base would hang a nullable business payload off
+          (<code>OrderPaid.cs</code>). Folding that into a lifecycle base would hang a nullable business payload off
           every entity&#39;s event.</li>
           <li><strong>Adding a transition is cheap.</strong> A new lifecycle state is an enum member plus handler branches, not
           a new record, a new registration and a new payload shape.</li>
@@ -448,7 +429,7 @@
           <h2 id="trade-offs">Trade-offs</h2>
           <ul>
           <li><strong>Every selective handler pays a filter.</strong> A handler that cares about one transition has to open with
-          a <code>State</code> guard and return (<code>SessionQuestionSubmittedPointsHandler.cs:65-69</code> is the shape to copy); omit it and the
+          a <code>State</code> guard and return (<code>SessionQuestionSubmittedPointsHandler.cs</code> is the shape to copy); omit it and the
           handler fires on all three. The compiler cannot help, because the wrong behavior is an extra silent
           invocation, not a build error.</li>
           <li><strong>The subscription surface is coarser.</strong> Subscribing means subscribing to the whole entity lifecycle:
@@ -467,7 +448,7 @@
           positively for the state they want are unaffected; a handler written as a two-branch test over
           <code>Added</code> versus everything else would silently treat it as the second branch.</li>
           <li><strong>A wire discriminator is a versioning obligation.</strong> Once <code>State</code> is in the frozen contract
-          (<code>IntegrationEventContractTests.cs:12</code>), the enum&#39;s member values are part of the payload: adding a
+          (<code>IntegrationEventContractTests.cs</code>), the enum&#39;s member values are part of the payload: adding a
           member is additive, but renumbering or removing one is a breaking change under ADR-010.</li>
           </ul>
           <h2 id="alternatives-rejected">Alternatives rejected</h2>
@@ -486,13 +467,10 @@
           <h2 id="revision-2026-10-06">Revision (2026-10-06)</h2>
           <ul>
           <li><code>Session</code> has four <code>SessionChanged</code> raise sites, not three: <code>UnassignRoom</code> (O-60) raises a second
-          <code>Updated</code> (<code>Session.cs:324</code>) alongside <code>Update</code> (<code>:305</code>); still one event type, and every <code>Updated</code>
+          <code>Updated</code> (<code>Session.cs</code>) alongside <code>Update</code>; still one event type, and every <code>Updated</code>
           comes from a mutator. The <code>Deleted</code> raise now sits in the <code>Delete</code> override after the base soft
-          delete and the child cascade (<code>:345</code>).</li>
-          <li>Source citations re-verified against current code and re-anchored: <code>Session.cs</code> (<code>:243</code>, <code>:305</code>,
-          <code>:324</code>, <code>:345</code>), the hand-built <code>Unchanged</code> test helper (<code>SessionQuestionSubmittedPointsHandlerTests.cs:79,203-220</code>),
-          the <code>Added</code> guard (<code>SessionQuestionSubmittedPointsHandler.cs:66-70</code>) and the contract snapshot builder
-          (<code>ArchitectureRules.Events.cs:40-57</code>).</li>
+          delete and the child cascade.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ul>
           <h2 id="revision-2026-10-21">Revision (2026-10-21)</h2>
           <p>Re-verified against current source. The taxonomy, the adopter counts and the frozen wire
@@ -500,48 +478,36 @@
           rule was inserted above it.</p>
           <ol>
           <li>The &quot;Nothing enforces the taxonomy&quot; list now also names the rules that integration events carry
-          <code>[EventName]</code> (<code>ArchitectureRules.Events.cs:33-41</code>) and live in a <code>*.IntegrationEvents</code>
-          namespace (<code>:44-54</code>), the two upcaster rules (<code>EventConventionTestsBase.cs:26-30</code>) and the two
-          payload-purity rules (<code>ArchitectureRules.IntegrationEventPurity.cs:18-34,56-78</code>, wired in all
-          four repos through <code>IntegrationEventPayloadPurityTestsBase.cs:38,41</code>). No rule names
+          <code>[EventName]</code> (<code>ArchitectureRules.Events.cs</code>) and live in a <code>*.IntegrationEvents</code>
+          namespace, the two upcaster rules (<code>EventConventionTestsBase.cs</code>) and the two
+          payload-purity rules (<code>ArchitectureRules.IntegrationEventPurity.cs</code>, wired in all
+          four repos through <code>IntegrationEventPayloadPurityTestsBase.cs</code>). No rule names
           <code>EntityChangedEvent</code> or the discriminator, but the domain-free purity rule is a partial
           exception: it rejects <code>DomainEntityState</code> on the wire
-          (<code>ArchitectureRules.IntegrationEventPurity.cs:105-108,151-152</code>), which enforces the Decision&#39;s
+          (<code>ArchitectureRules.IntegrationEventPurity.cs</code>), which enforces the Decision&#39;s
           point that the wire discriminator is a Shared type such as <code>ProductChangeState</code>.</li>
-          <li>Anchors re-verified against current source: the contract snapshot builder
-          (<code>ArchitectureRules.Events.cs:56-73</code>, keyed by <code>[EventName]</code> in <code>ContractKey</code> at <code>:93-105</code>) and the two
-          <code>State:ProductChangeState</code> contract lines (<code>IntegrationEventContractTests.cs:11-12</code>, keyed
-          <code>Catalog.ProductInfoChanged.v1</code> and <code>Catalog.ProductVariantChanged.v1</code>).</li>
+          <li>The contract snapshot builder (<code>ArchitectureRules.Events.cs</code>) is keyed by <code>[EventName]</code> in <code>ContractKey</code>,
+          and the two <code>State:ProductChangeState</code> contract lines (<code>IntegrationEventContractTests.cs</code>) are keyed
+          <code>Catalog.ProductInfoChanged.v1</code> and <code>Catalog.ProductVariantChanged.v1</code>.</li>
           </ol>
           <h2 id="revision-2026-11-23">Revision (2026-11-23)</h2>
-          <p>Re-verified against current source. The taxonomy, the four <code>Session</code> raise sites and their state
-          mapping, the selective-handler guards and the adopter counts (17 records derive the base: 7 Store,
-          9 ADC, 1 Helpdesk) are unchanged; two payload descriptions moved and several anchors shifted.</p>
+          <p>Re-verified against current source. The taxonomy, the four <code>Session</code> raise sites and their state mapping, the
+          selective-handler guards and the adopter counts (17 records derive the base: 7 Store, 9 ADC, 1 Helpdesk) are
+          unchanged; two payload descriptions moved.</p>
           <ol>
           <li><code>ProductVariantChanged</code>&#39;s doc no longer lists the four events it consolidated. It now says one
           event covers every variant lifecycle change (add; SKU, price or discount update; removal), told
           apart by <code>State</code>
-          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Shared/Products/IntegrationEvents/ProductVariantChanged.cs:9-10</code>),
+          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Shared/Products/IntegrationEvents/ProductVariantChanged.cs</code>),
           and no file under <code>MMCA.Store/Source/</code> names <code>ProductVariantAdded</code>, <code>ProductVariantRemoved</code>,
           <code>ProductVariantSkuChanged</code> or <code>ProductVariantPriceChanged</code> (the integration test names
           <code>ProductVariantAddedConsistencyTests</code> and <code>ProductVariantAdded_*</code> keep the old event name for the
           add case of the consolidated event). The Decision bullet now quotes the
-          doc as it reads. The record and its leading <code>State</code> (<code>:34-35</code>) are unchanged.</li>
+          doc as it reads. The record and its leading <code>State</code> are unchanged.</li>
           <li><code>OrderPaid</code> also carries a frozen <code>TotalSavings</code> beside the total
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/DomainEvents/OrderPaid.cs:26</code>,
-          doc <code>:15-18</code>). It still inherits <code>BaseDomainEvent</code> directly (<code>:28</code>), and the rationale for its
-          line snapshot (no re-query inside an uncommitted transaction) is the <code>OrderLines</code> doc at
-          <code>:19-21</code>.</li>
-          <li>Anchors re-verified against current source: <code>Session.cs:242</code> (Added, in <code>Create</code> at <code>:195</code>),
-          <code>:304</code> (Updated, in <code>Update</code> at <code>:265</code>), <code>:323</code> (Updated, in <code>UnassignRoom</code> at <code>:316</code>) and
-          <code>:344</code> (Deleted, in the <code>Delete</code> override at <code>:333</code>, after <code>base.Delete()</code> at <code>:341</code>); the
-          <code>Unchanged</code> test case and its hand-built helper
-          (<code>SessionQuestionSubmittedPointsHandlerTests.cs:69,193-210</code>); the <code>Added</code> guard
-          (<code>SessionQuestionSubmittedPointsHandler.cs:65-69</code>); the <code>Deleted</code> guard
-          (<code>SpeakerDeletedHandler.cs:30-31</code>); the <code>OrderPaid</code> record (<code>OrderPaid.cs:22-28</code>); and the Store
-          base-derived records <code>OrderChanged.cs:18</code>, <code>ShoppingCartChanged.cs:15</code>,
-          <code>InventoryItemChanged.cs:16</code> (under <code>Sales.Domain/Inventory/DomainEvents</code>) and
-          <code>CustomerChanged.cs:24</code>.</li>
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/DomainEvents/OrderPaid.cs</code>). It still inherits <code>BaseDomainEvent</code> directly, and the rationale for its
+          line snapshot (no re-query inside an uncommitted transaction) is the <code>OrderLines</code> doc.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
           <p>Re-verified against current source. The taxonomy, the four <code>Session</code> raise sites and their state
@@ -560,24 +526,15 @@
           only on <code>PointsEntryChanged</code>, is removed.</li>
           <li>The fitness-rule list now also names the three rules <code>EventConventionTestsBase</code> runs beside the
           ones already listed: unique <code>[EventName]</code> across every event type, domain events included
-          (<code>ArchitectureRules.Events.cs:53</code>, fact at
-          <code>EventConventionTestsBase.cs:31</code>), no entity on an integration event&#39;s wire shape
-          (<code>ArchitectureRules.Events.cs:91</code>, fact <code>:34</code>) and no entity on an internal-command payload
-          (<code>ArchitectureRules.InternalCommandPayloads.cs:26</code>, fact <code>:41</code>). None of them names
+          (<code>ArchitectureRules.Events.cs</code>, fact at
+          <code>EventConventionTestsBase.cs</code>), no entity on an integration event&#39;s wire shape
+          (<code>ArchitectureRules.Events.cs</code>, fact) and no entity on an internal-command payload
+          (<code>ArchitectureRules.InternalCommandPayloads.cs</code>, fact). None of them names
           <code>EntityChangedEvent</code> or <code>DomainEntityState</code>.</li>
           <li>No <code>SpeakerDeletedHandler</code> exists in MMCA.ADC, so the <code>Deleted</code> guard cited in the Status
           (2026-08-31) and in Revision (2026-11-23) item 3 is a dead citation; the live sections do not cite
-          it, and <code>SessionQuestionSubmittedPointsHandler.cs:65-69</code> remains the selective-handler example.</li>
-          <li>Anchors re-verified against current source: <code>Session.cs:243</code> (Added, in <code>Create</code> at <code>:195</code>),
-          <code>:305</code> (Updated, in <code>Update</code> at <code>:266</code>), <code>:324</code> (Updated, in <code>UnassignRoom</code> at <code>:317</code>) and <code>:345</code>
-          (Deleted, in the <code>Delete</code> override at <code>:334</code>, after <code>base.Delete()</code> at <code>:342</code>);
-          <code>ShoppingCart.cs:120</code>; the contract snapshot builder (<code>ArchitectureRules.Events.cs:206-213</code>, doc
-          <code>:196-205</code>, keyed by <code>ContractKey</code> at <code>:244</code> through <code>DeclaredEventName</code> at <code>:252</code>); the
-          <code>*.IntegrationEvents</code> namespace rule (<code>ArchitectureRules.Events.cs:183-194</code>); the upcaster facts
-          (<code>EventConventionTestsBase.cs:46-50</code>, rule bodies <code>ArchitectureRules.Upcasters.cs:14,36</code>);
-          <code>OrderChanged.cs:19</code>; <code>SpeakerChanged.cs:16</code>; <code>ShoppingCartItemChanged.cs:15-21</code>;
-          <code>ProductImageChanged.cs:17-22</code>; and the <code>TicketOpenedIntegrationEvent</code> publish
-          (<code>CreateTicketHandler.cs:47-49</code>, in <code>OnCreatedAsync</code> at <code>:43-50</code>).</li>
+          it, and <code>SessionQuestionSubmittedPointsHandler.cs</code> remains the selective-handler example.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="related">Related</h2>
           <p>ADR-003 (how these events are captured and dispatched; this ADR decides only their shape), ADR-010

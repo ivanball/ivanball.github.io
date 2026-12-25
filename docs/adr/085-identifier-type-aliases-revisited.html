@@ -316,50 +316,47 @@
           <p>Three facts frame the decision, all counted in the four repositories&#39; <code>Source</code> trees on 2026-12-18:</p>
           <ul>
           <li><strong>50 aliases live in 10 files across the four repos.</strong> MMCA.Common declares 3 (<code>UserIdentifierType</code>
-          in <code>Source/Core/MMCA.Common.Domain/GlobalUsings.IdentifierType.cs:1</code> plus the two push-notification
-          aliases in <code>Source/Core/MMCA.Common.Shared/GlobalUsings.NotificationIdentifierType.cs:1-2</code>);
-          MMCA.ADC declares 35 across Conference (19, alias file <code>:10-28</code>), Engagement (13, <code>:4-16</code>),
-          Identity (1, <code>:2</code>) and Notification (2, <code>:1-2</code>); MMCA.Store declares 11 across Catalog (6,
-          <code>MMCA.Store.Catalog.GlobalUsings.IdentifierType.cs:3-8</code>), Sales (3, <code>:5-7</code>) and Identity (2, <code>:3-4</code>);
+          in <code>Source/Core/MMCA.Common.Domain/GlobalUsings.IdentifierType.cs</code> plus the two push-notification
+          aliases in <code>Source/Core/MMCA.Common.Shared/GlobalUsings.NotificationIdentifierType.cs</code>);
+          MMCA.ADC declares 35 across Conference (19), Engagement (13),
+          Identity (1) and Notification (2); MMCA.Store declares 11 across Catalog (6, <code>MMCA.Store.Catalog.GlobalUsings.IdentifierType.cs</code>), Sales (3) and Identity (2);
           MMCA.Helpdesk declares 1 in Tickets, <code>TicketIdentifierType = int</code>
-          (<code>MMCA.Helpdesk.Tickets.GlobalUsings.IdentifierType.cs:8</code>), whose comment at <code>:6-7</code> states that a
+          (<code>MMCA.Helpdesk.Tickets.GlobalUsings.IdentifierType.cs</code>), whose comment states that a
           strongly typed identifier gets no alias.</li>
           <li><strong>48 of the 50 resolve to <code>int</code>.</strong> Both exceptions are <code>System.Guid</code> and both sit in ADC&#39;s
           Conference module
           (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs</code>):
-          <code>SpeakerIdentifierType</code> (<code>:26</code>), whose identifiers are client-assigned (BR-61): the Sessionize id
-          for an imported speaker and a new one otherwise (<code>:4-5</code>), and <code>SessionAssetIdentifierType</code>
-          (<code>:20</code>), whose identifier is a path segment of a public blob name and therefore has to be
-          unguessable rather than sequential (<code>:6-7</code>). So for every practical purpose the whole workspace has
+          <code>SpeakerIdentifierType</code>, whose identifiers are client-assigned (BR-61): the Sessionize id
+          for an imported speaker and a new one otherwise, and <code>SessionAssetIdentifierType</code>, whose identifier is a path segment of a public blob name and therefore has to be
+          unguessable rather than sequential. So for every practical purpose the whole workspace has
           <strong>one</strong> identifier CLR type, and the compiler sees 48 synonyms for it.</li>
           <li><strong>The wrapper struct exists as a framework capability and one reference-app identifier uses
           it.</strong> The generator packages are still absent (a sweep of the four repositories for <code>Vogen</code> finds no package reference, no
           project file entry, no using), but the wrapper primitives themselves ship in MMCA.Common:
-          the <code>IStronglyTypedId&lt;TSelf, TValue&gt;</code> contract (<code>Identifiers/IStronglyTypedId.cs:60</code>) and the
-          <code>StronglyTypedId</code> helper class (<code>Identifiers/StronglyTypedId.cs:19</code>) plus a JSON converter factory,
+          the <code>IStronglyTypedId&lt;TSelf, TValue&gt;</code> contract (<code>Identifiers/IStronglyTypedId.cs</code>) and the
+          <code>StronglyTypedId</code> helper class (<code>Identifiers/StronglyTypedId.cs</code>) plus a JSON converter factory,
           a <code>TypeConverter</code>, a registry and the object-mapper wrap/unwrap pair
-          (<code>Identifiers/StronglyTypedIdMappings.cs:36</code>) live in
+          (<code>Identifiers/StronglyTypedIdMappings.cs</code>) live in
           <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Identifiers/</code> (six files); the EF value converter
           lives in Infrastructure
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Conversions/StronglyTypedIdValueConverter.cs:33</code>;
-          the one converter also serves an optional identifier, since EF lifts it over <code>Nullable&lt;T&gt;</code>, per
-          its doc at <code>:22-24</code>) and is applied from <code>ApplicationDbContext.ConfigureConventions</code>
-          (<code>Persistence/DbContexts/ApplicationDbContext.Model.cs:119</code>, opt-in block <code>:143-150</code>). At run time
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Conversions/StronglyTypedIdValueConverter.cs</code>; the one converter also serves an optional identifier, since EF lifts it over <code>Nullable&lt;T&gt;</code>, per
+          its doc) and is applied from <code>ApplicationDbContext.ConfigureConventions</code>
+          (<code>Persistence/DbContexts/ApplicationDbContext.Model.cs</code>, opt-in block). At run time
           all of it is wired by one DI call, <code>AddStronglyTypedIds</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:483</code>); a host with
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs</code>); a host with
           design-time EF tooling also names the identifier assembly to its design-time factory
           (<code>options.AddStronglyTypedIdAssembly</code>, as in
-          <code>MMCA.Helpdesk/Source/Hosting/MMCA.Helpdesk.Migrations.SqlServer.Tickets/DesignTimeSQLServerDbContextFactory.cs:52</code>).
+          <code>MMCA.Helpdesk/Source/Hosting/MMCA.Helpdesk.Migrations.SqlServer.Tickets/DesignTimeSQLServerDbContextFactory.cs</code>).
           The shape is checked by a fitness rule, <code>StronglyTypedIdsAreReadonlyRecordStructs</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Domain/ArchitectureRules.StronglyTypedIds.cs:34</code>).
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Domain/ArchitectureRules.StronglyTypedIds.cs</code>).
           That capability is <a href="115-strongly-typed-identifiers-opt-in.html">ADR-115</a>, and it is opt-in. Exactly
           one identifier in the four <code>Source</code> trees declares a wrapper type: MMCA.Helpdesk&#39;s
           <code>TicketCommentId</code>
-          (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Shared/Tickets/TicketCommentId.cs:19</code>),
-          which keys the child <code>TicketComment</code> (<code>TicketComment.cs:17</code>) while the parent&#39;s
-          <code>TicketIdentifierType</code> stays the <code>int</code> alias (<code>TicketComment.cs:25</code>), so the reference app shows
+          (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Shared/Tickets/TicketCommentId.cs</code>),
+          which keys the child <code>TicketComment</code> (<code>TicketComment.cs</code>) while the parent&#39;s
+          <code>TicketIdentifierType</code> stays the <code>int</code> alias (<code>TicketComment.cs</code>), so the reference app shows
           both styles; its host calls <code>AddStronglyTypedIds</code>
-          (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:97</code>). MMCA.ADC and MMCA.Store declare no
+          (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs</code>). MMCA.ADC and MMCA.Store declare no
           wrapper. The aliases therefore remain the identifier model of every production consumer, and this
           record&#39;s deferral is about the default, not about availability.</li>
           </ul>
@@ -373,12 +370,12 @@
           (<a href="006-database-per-service.html">ADR-006</a>) produces: cross-module references are scalar columns, never
           foreign keys, so the type system is the only check there is and the type system is <code>int</code>.</p>
           <p>The clearest live instance is ADC&#39;s <code>CheckIn</code> aggregate
-          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Domain/CheckIns/CheckIn.cs:57-64</code>), whose
-          constructor takes five identifiers, four of them consecutive: <code>UserIdentifierType userId</code> (<code>:58</code>) is
-          held apart from the run by the <code>CheckInScope scope</code> parameter (<code>:59</code>), and then <code>EventIdentifierType eventId</code>, <code>SessionIdentifierType? sessionId</code>, <code>SponsorIdentifierType? sponsorId</code> and
-          <code>UserIdentifierType checkedInByUserId</code> follow one another (<code>:60-63</code>). The <code>Create</code> factory carries the
-          same five identifiers across a wider signature (<code>:89-96</code>) rather than mirroring the order: <code>sponsorId</code>
-          moves to last and optional (<code>:96</code>) so the scan and manual paths, which can never carry one, stay
+          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Domain/CheckIns/CheckIn.cs</code>), whose
+          constructor takes five identifiers, four of them consecutive: <code>UserIdentifierType userId</code> is
+          held apart from the run by the <code>CheckInScope scope</code> parameter, and then <code>EventIdentifierType eventId</code>, <code>SessionIdentifierType? sessionId</code>, <code>SponsorIdentifierType? sponsorId</code> and
+          <code>UserIdentifierType checkedInByUserId</code> follow one another. The <code>Create</code> factory carries the
+          same five identifiers across a wider signature rather than mirroring the order: <code>sponsorId</code>
+          moves to last and optional so the scan and manual paths, which can never carry one, stay
           unchanged. All five are <code>int</code> or <code>int?</code> at the CLR level, since the four aliases they draw on
           (<code>UserIdentifierType</code>, <code>EventIdentifierType</code>, <code>SessionIdentifierType</code>, <code>SponsorIdentifierType</code>) are
           every one of them <code>int</code>, and two of the five are the <em>same</em> alias holding two different users (the
@@ -396,7 +393,7 @@
           <p>That radius is measurable, and the measurement only means something with its counting rule stated.
           An <strong>alias token</strong> here is any <code>&lt;Name&gt;IdentifierType</code> token (a non-empty prefix, so the bare
           <code>IdentifierType</code> tuple element name in
-          <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Identifiers/StronglyTypedIdRegistry.cs:73</code> does not count)
+          <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Identifiers/StronglyTypedIdRegistry.cs</code> does not count)
           other than the framework&#39;s own generic parameter <code>TIdentifierType</code>, counted in the <code>.cs</code> and <code>.razor</code> files of the four <code>Source</code> trees on
           2026-12-18, with tests, <code>bin</code> and <code>obj</code> excluded, one hit per source line that carries at least one
           such token. On that rule the aliases appear on <strong>4,711 lines across 1,427 files</strong>: 560 in 178 files in
@@ -410,17 +407,17 @@
           (<code>TChildIdentifierType</code>, <code>TParentIdentifierType</code>), all in
           <code>MMCA.Common/Source/Core/MMCA.Common.Application/Services/Navigation/NavigationLoader.cs</code>. The rule
           also counts the 50 alias declarations themselves and 38 comment lines (for example
-          <code>MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.Crud.cs:70</code>). The rest are code
+          <code>MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.Crud.cs</code>). The rest are code
           lines (signatures, properties, generic arguments, DTO fields and the like) that a wrapper migration
           would have to either change or prove it can leave alone. Because
           MMCA.Common is a published package family released in lockstep
           (<a href="016-lockstep-versioning-masstransit-pin.html">ADR-016</a>), the framework share of that count
           is a breaking public-API change that all three consumers must absorb in a single sweep, and the
           identifier type is a generic parameter on <code>BaseEntity&lt;TIdentifierType&gt;</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Entities/BaseEntity.cs:34</code>), <code>IBaseDTO&lt;TIdentifierType&gt;</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/DTOs/IBaseDTO.cs:9</code>) and
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Entities/BaseEntity.cs</code>), <code>IBaseDTO&lt;TIdentifierType&gt;</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/DTOs/IBaseDTO.cs</code>) and
           <code>IEntityDTOMapper&lt;TEntity, TEntityDTO, TIdentifierType&gt;</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Mapping/IEntityDTOMapper.cs:14</code>)
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Mapping/IEntityDTOMapper.cs</code>)
           (<a href="001-manual-dto-mapping.html">ADR-001</a>), the repository handles
           (<a href="055-repository-and-specification-contract.html">ADR-055</a>) and the generic entity query surface
           (<a href="034-generic-entity-query-layer.html">ADR-034</a>), so the change is not confined to leaf code.</p>
@@ -452,10 +449,10 @@
           tell whether a given call site is protected or merely un-migrated. The change is therefore
           all-or-nothing across the production consumers, which is precisely what makes it expensive.
           MMCA.Helpdesk is the one deliberate exception: as the reference app and template source it wraps
-          one child identifier (<code>TicketCommentId.cs:19</code>) beside an aliased parent so an adopter sees both
+          one child identifier (<code>TicketCommentId.cs</code>) beside an aliased parent so an adopter sees both
           styles side by side, which is a demonstration, not a migration of an existing default. Because
           Helpdesk is also the <code>dotnet new</code> template source, a scaffolded app with a child collection starts
-          in that mixed state (<code>ArchitectureTests.cs:243-247</code>). The reader problem above is narrower there,
+          in that mixed state (<code>ArchitectureTests.cs</code>). The reader problem above is narrower there,
           since the split is fixed by role (the child key is wrapped, every aliased identifier is not) rather
           than by migration progress, but it is not absent: an aliased call site in such an app is still
           unprotected, and nothing at the call site says so.</li>
@@ -478,17 +475,17 @@
           and MMCA.Store every transposition ADR-048 could not catch is still uncatchable today, and the
           <code>CheckIn</code> constructor above is still a live example of a two-argument swap that compiles. The one
           exception is MMCA.Helpdesk&#39;s wrapped child key: <code>TicketComment</code> is keyed by <code>TicketCommentId</code>
-          (<code>TicketComment.cs:17</code>) while its <code>TicketId</code> is the <code>int</code> alias (<code>:25</code>), so swapping a comment id
+          (<code>TicketComment.cs</code>) while its <code>TicketId</code> is the <code>int</code> alias, so swapping a comment id
           with an <code>int</code> identifier there is a compiler error; two aliased identifiers still swap silently.</li>
           <li><strong>No detection either.</strong> Nothing gates, lints, or tests for a suspicious identifier assignment.
           There is no analyzer and no naming convention that a reviewer could mechanically check, and the one
           fitness rule (<a href="015-architecture-fitness-functions.html">ADR-015</a>) in this area,
           <code>StronglyTypedIdsAreReadonlyRecordStructs</code>
-          (<code>ArchitectureRules.StronglyTypedIds.cs:34</code>), constrains the shape of a wrapper type rather than any
+          (<code>ArchitectureRules.StronglyTypedIds.cs</code>), constrains the shape of a wrapper type rather than any
           identifier assignment. In MMCA.ADC and MMCA.Store, which declare no wrapper, it matches nothing; in
           MMCA.Helpdesk its one subject is <code>TicketCommentId</code>, through the <code>StronglyTypedIdTestsBase</code> subclass
-          (<code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:248</code>)
-          whose base calls the rule (<code>StronglyTypedIdTestsBase.cs:16</code>). Trigger 1 therefore depends on a
+          (<code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs</code>)
+          whose base calls the rule (<code>StronglyTypedIdTestsBase.cs</code>). Trigger 1 therefore depends on a
           production defect being <em>traced</em> to a transposition, and a wrong-user check-in is exactly the kind
           of defect that gets written off as a scanning mistake instead.</li>
           <li><strong>The migration price rises with the codebase.</strong> The 4,711 lines counted here are a snapshot
@@ -499,9 +496,9 @@
           so &quot;keeps climbing&quot; has no baseline to climb from. It is a qualitative trigger and is recorded as
           such.</li>
           <li><strong>Ordering conventions carry weight the type system should.</strong> With three <code>int</code> parameters in a row
-          in <code>Create</code> (<code>CheckIn.cs:92-94</code>) and four in the constructor (<code>:60-63</code>), the discipline that keeps
+          in <code>Create</code> (<code>CheckIn.cs</code>) and four in the constructor, the discipline that keeps
           <code>CheckIn.Create</code> correct is parameter naming and the seven parameter doc lines at
-          <code>CheckIn.cs:81-87</code>. That is review-strength protection standing in for compile-time protection,
+          <code>CheckIn.cs</code>. That is review-strength protection standing in for compile-time protection,
           which is the same class of dependency ADR-048 already recorded for the alias convention itself.</li>
           </ul>
           <h2 id="related">Related</h2>
@@ -524,8 +521,8 @@
           changed is arithmetic and three citations.</p>
           <p><strong>The alias count is 44 across 10 files, 43 of them <code>int</code>.</strong> ADC&#39;s Conference module gained
           <code>ActivityIdentifierType = int</code> at the head of its alias file
-          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs:5-21</code>),
-          taking Conference to seventeen and ADC to thirty. <code>SpeakerIdentifierType = System.Guid</code> (<code>:19</code> in the
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs</code>),
+          taking Conference to seventeen and ADC to thirty. <code>SpeakerIdentifierType = System.Guid</code> (in the
           same file) is still the only non-<code>int</code> alias in any of the four repositories.
           <a href="048-primitive-identifier-type-aliases.html">ADR-048</a> carries the same pair.</p>
           <p><strong>The migration-surface census is restated with its counting rule and re-measured.</strong> The previous
@@ -539,14 +536,14 @@
           re-satisfying a type parameter with a wrapper struct is a breaking public-API change even where no
           call site is edited.</p>
           <p><strong>Three citations corrected.</strong> ADC&#39;s <code>CheckIn</code> constructor takes five identifiers but not five in a
-          row: <code>CheckInScope scope</code> (<code>CheckIn.cs:59</code>) sits between <code>userId</code> (<code>:58</code>) and the consecutive run of
-          four (<code>:60-63</code>). The <code>Create</code> factory is not a mirror of the constructor: its signature spans
-          <code>:89-96</code> and moves <code>sponsorId</code> to last and optional (<code>:96</code>). And all five of those identifier
+          row: <code>CheckInScope scope</code> (<code>CheckIn.cs</code>) sits between <code>userId</code> and the consecutive run of
+          four. The <code>Create</code> factory is not a mirror of the constructor: its signature moves <code>sponsorId</code> to last and
+          optional. And all five of those identifier
           parameters are <code>int</code> or <code>int?</code> at the CLR level, not four of the five, which sharpens rather than
           softens this record&#39;s point: nothing in the CLR distinguishes any one of them from the others.
           Finally, the two framework generic surfaces are spelled <code>IBaseDTO&lt;TIdentifierType&gt;</code>
-          (<code>IBaseDTO.cs:9</code>) and <code>IEntityDTOMapper&lt;TEntity, TEntityDTO, TIdentifierType&gt;</code>
-          (<code>IEntityDTOMapper.cs:14</code>); this record previously named parameters (<code>TId</code>, <code>TDTO</code>) that do not
+          (<code>IBaseDTO.cs</code>) and <code>IEntityDTOMapper&lt;TEntity, TEntityDTO, TIdentifierType&gt;</code>
+          (<code>IEntityDTOMapper.cs</code>); this record previously named parameters (<code>TId</code>, <code>TDTO</code>) that do not
           exist.</p>
           <p>The Rationale&#39;s &quot;no production incident traced to a swapped identifier&quot; stands as written and stays
           unverified by design: the four repositories keep no incident register, postmortem folder or issue
@@ -556,9 +553,8 @@
           <p>The decision, the priced alternative, the three triggers and the trade-offs are unchanged. What
           changed is arithmetic and one Context fact.</p>
           <p><strong>The alias count is 46 across the same 10 files, 45 of them <code>int</code>.</strong> MMCA.Store now declares 11
-          rather than 9: Catalog carries six (<code>Category</code>, <code>Product</code>, <code>ProductImage</code>, <code>ProductReview</code>,
-          <code>ProductVariant</code>, <code>VerifiedPurchase</code> at
-          <code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Shared/MMCA.Store.Catalog.GlobalUsings.IdentifierType.cs:3-8</code>)
+          rather than 9: Catalog carries six (<code>Category</code>, <code>Product</code>, <code>ProductImage</code>, <code>ProductReview</code>, <code>ProductVariant</code>, <code>VerifiedPurchase</code> at
+          <code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Shared/MMCA.Store.Catalog.GlobalUsings.IdentifierType.cs</code>)
           alongside Sales (3) and Identity (2). Common (3), ADC (30) and Helpdesk (2) are unmoved, and
           <code>SpeakerIdentifierType = System.Guid</code> is still the only non-<code>int</code> alias in any of the four
           repositories.</p>
@@ -575,8 +571,8 @@
           <a href="115-strongly-typed-identifiers-opt-in.html">ADR-115</a> (2026-09-09) shipped the wrapper primitives as an
           opt-in framework capability in
           <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Identifiers/</code> (six files), with <code>AddStronglyTypedIds</code>
-          (<code>DependencyInjection.cs:775</code>) and the <code>StronglyTypedIdsAreReadonlyRecordStructs</code> fitness rule
-          (<code>ArchitectureRules.StronglyTypedIds.cs:34</code>). What is deferred here is therefore the <strong>default</strong>, not
+          (<code>DependencyInjection.cs</code>) and the <code>StronglyTypedIdsAreReadonlyRecordStructs</code> fitness rule
+          (<code>ArchitectureRules.StronglyTypedIds.cs</code>). What is deferred here is therefore the <strong>default</strong>, not
           the capability: no identifier in the four <code>Source</code> trees declares a wrapper type, no generator package
           (<code>Vogen</code> included) is referenced anywhere, and none of the three triggers has fired. The fitness rule
           constrains the shape of a wrapper if one is written and gates no identifier assignment, so the
@@ -587,9 +583,9 @@
           <p><strong>The alias count is 48 across the same 10 files, 46 of them <code>int</code>.</strong> ADC&#39;s Conference module gained
           two aliases since 2026-09-11, taking Conference to nineteen and ADC to thirty-two; Common (3),
           Store (11) and Helpdesk (2) are unmoved. One of the two, <code>SessionAssetIdentifierType = System.Guid</code>
-          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs:17</code>),
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs</code>),
           is the first non-<code>int</code> alias added since this record was written, so
-          <code>SpeakerIdentifierType = System.Guid</code> (<code>:23</code> in the same file) is no longer the only one. Both are
+          <code>SpeakerIdentifierType = System.Guid</code> (in the same file) is no longer the only one. Both are
           <code>Guid</code> for the same class of reason (an identifier minted outside the database), and neither weakens
           the point the count is making: 46 of the 48 are still the same CLR type, so the type system still
           distinguishes almost nothing.</p>
@@ -603,15 +599,14 @@
           rising with the codebase keeps documenting itself: the surface grew by roughly 5 percent in eight
           days without anyone deciding to grow it.</p>
           <h2 id="revision-2026-10-01">Revision (2026-10-01)</h2>
-          <p>No decision, trigger, rationale or trade-off changed. The migration-surface census is re-measured on
-          the same rule: <strong>3,869 lines across 1,209 files</strong> (Common 296/117, ADC 2,282/694, Store 1,227/367,
-          Helpdesk 64/31), 4,099 tokens, and <code>MMCA.Common/Source</code> now carries 1,031 <code>IdentifierType</code> lines, 735
-          of them the generic parameter alone. The Context bullet on the wrapper capability is corrected in one
-          detail: the sixth file in <code>MMCA.Common.Shared/Identifiers/</code> is the object-mapper wrap/unwrap pair
-          (<code>StronglyTypedIdMappings.cs:5-7</code>), not an EF mapping; the EF value converter lives in Infrastructure
-          (<code>Persistence/Conversions/StronglyTypedIdValueConverter.cs:28</code>, nullable twin <code>:56</code>) and is applied
-          from <code>ApplicationDbContext.ConfigureConventions</code> (<code>ApplicationDbContext.cs:402-409</code>). The
-          <code>AddStronglyTypedIds</code> citation is re-anchored to <code>DependencyInjection.cs:366</code>.</p>
+          <p>No decision, trigger, rationale or trade-off changed. The migration-surface census is re-measured on the same
+          rule: <strong>3,869 lines across 1,209 files</strong> (Common 296/117, ADC 2,282/694, Store 1,227/367, Helpdesk 64/31),
+          4,099 tokens, and <code>MMCA.Common/Source</code> now carries 1,031 <code>IdentifierType</code> lines, 735 of them the generic
+          parameter alone. The Context bullet on the wrapper capability is corrected in one detail: the sixth file in
+          <code>MMCA.Common.Shared/Identifiers/</code> is the object-mapper wrap/unwrap pair (<code>StronglyTypedIdMappings.cs</code>), not an
+          EF mapping; the EF value converter lives in Infrastructure
+          (<code>Persistence/Conversions/StronglyTypedIdValueConverter.cs</code>, nullable twin) and is applied from
+          <code>ApplicationDbContext.ConfigureConventions</code> (<code>ApplicationDbContext.cs</code>).</p>
           <h2 id="revision-2026-10-06">Revision (2026-10-06)</h2>
           <p>No decision, trigger, rationale or trade-off changed.</p>
           <ul>
@@ -622,25 +617,23 @@
           <code>Source</code> tree, so MMCA.Common&#39;s shipped <code>MMCA.Common.Testing*</code> packages are included as framework
           source, as in the earlier passes.</li>
           <li><strong>The alias count is unchanged</strong>: 48 across the same 10 files, 46 of them <code>int</code>, the two <code>Guid</code>
-          aliases still at <code>MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs:17</code> and <code>:23</code>.</li>
-          <li><strong><code>AddStronglyTypedIds</code> now declares at <code>DependencyInjection.cs:376</code></strong>; the <code>:366</code> recorded on
-          2026-10-01 falls inside its XML doc block. The Context bullet carries the current anchor.</li>
+          aliases still at <code>MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs</code>.</li>
           <li>Line anchors in the live sections were re-verified against current source.</li>
           </ul>
           <h2 id="revision-2026-10-21">Revision (2026-10-21)</h2>
-          <p>Re-verified against current source. No decision, trigger, rationale or trade-off changed; the alias
-          count and the migration-surface census moved, and two Context anchors were re-pointed.</p>
+          <p>Re-verified against current source. No decision, trigger, rationale or trade-off changed; the alias count and
+          the migration-surface census moved.</p>
           <ol>
           <li><strong>The alias count is 49 across the same 10 files, 47 of them <code>int</code>.</strong> ADC&#39;s Engagement module
           gained <code>ErasedUserIdentifierType = int</code>
-          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Shared/MMCA.ADC.Engagement.GlobalUsings.IdentifierType.cs:6</code>),
-          taking Engagement to eleven (<code>:4-14</code>) and ADC to thirty-three. Common (3), Store (11) and
+          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Shared/MMCA.ADC.Engagement.GlobalUsings.IdentifierType.cs</code>),
+          taking Engagement to eleven and ADC to thirty-three. Common (3), Store (11) and
           Helpdesk (2) are unmoved, and the two <code>Guid</code> aliases still sit at
-          <code>MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs:17</code> and <code>:23</code>. The new alias is the
+          <code>MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs</code>. The new alias is the
           database-generated key of Engagement&#39;s own <code>ErasedUser</code> aggregate
-          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Domain/ErasedUsers/ErasedUser.cs:18-19</code>),
+          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Domain/ErasedUsers/ErasedUser.cs</code>),
           not a cross-module reference. The cross-module scalar it adds is <code>ErasedUser.UserId</code>, typed with
-          the existing <code>UserIdentifierType</code> (<code>ErasedUser.cs:22</code>): one more reference of the kind trigger 3
+          the existing <code>UserIdentifierType</code> (<code>ErasedUser.cs</code>): one more reference of the kind trigger 3
           watches, but trigger 3 stays unmeasured and none of the three triggers is recorded as fired.</li>
           <li><strong>The migration-surface census is re-measured on the same rule</strong>: <strong>4,069 lines across 1,250
           files</strong> (Common 343/124, ADC 2,430/727, Store 1,232/368, Helpdesk 64/31), and <code>MMCA.Common/Source</code>
@@ -648,13 +641,11 @@
           non-alias lines are the <code>IdentifierTypes</code> registry members, not identifier signatures). Store&#39;s
           share shrank slightly while ADC&#39;s grew. The token total was not re-measured in this pass, so the
           Decision states the line count only. The Decision, Rationale and Trade-offs figures follow it.</li>
-          <li>Anchors re-verified against current source: <code>AddStronglyTypedIds</code> now declares at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:382</code> (the Context bullet
-          carries it); the Engagement alias range is <code>:4-14</code>.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-26">Revision (2026-10-26)</h2>
           <p>Re-verified against current source. No decision, trigger, rationale or trade-off changed; the
-          migration-surface census moved and one Context anchor was re-pointed.</p>
+          migration-surface census moved.</p>
           <ol>
           <li><strong>The migration-surface census is re-measured on the same rule</strong>: <strong>4,085 lines across 1,256
           files</strong> (Common 352/130, ADC 2,437/727, Store 1,232/368, Helpdesk 64/31), against 4,069 across
@@ -662,7 +653,7 @@
           carries 1,124 <code>IdentifierType</code> lines: 352 alias-token lines, 762 carrying the generic parameter
           <code>TIdentifierType</code> alone, 9 carrying the <code>IdentifierTypes</code> registry members and 1 holding the bare
           <code>IdentifierType</code> tuple element name
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Identifiers/StronglyTypedIdRegistry.cs:73</code>), which sums
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Identifiers/StronglyTypedIdRegistry.cs</code>), which sums
           exactly.
           The token total was not re-measured. The Decision, Rationale and Trade-offs figures follow it.</li>
           <li><strong>Adoption is re-checked; the triggers are not re-measured.</strong> No <code>IStronglyTypedId&lt;</code>
@@ -671,22 +662,20 @@
           check, not a trigger check: trigger 1 stays unverified by design (see the Revision (2026-08-23)),
           trigger 2 (a greenfield fifth consumer) was not checked in this pass, and trigger 3 stays
           unmeasured. None of the three is recorded as fired.</li>
-          <li>Anchors re-verified against current source: <code>AddStronglyTypedIds</code> now declares at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:401</code> (the Context bullet
-          carries it).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-11-23">Revision (2026-11-23)</h2>
-          <p>Re-verified against current source. The decision, the priced alternative, the three triggers and
-          the trade-offs are unchanged in substance; adoption moved (MMCA.Helpdesk wraps one identifier), the
-          alias count and the migration-surface census moved, and several Context anchors were re-pointed.</p>
+          <p>Re-verified against current source. The decision, the priced alternative, the three triggers and the
+          trade-offs are unchanged in substance; adoption moved (MMCA.Helpdesk wraps one identifier), the alias count
+          and the migration-surface census moved.</p>
           <ol>
           <li><strong>The capability is adopted in the reference app.</strong> MMCA.Helpdesk declares
           <code>public readonly record struct TicketCommentId(int Value) : IStronglyTypedId&lt;TicketCommentId, int&gt;</code>
-          (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Shared/Tickets/TicketCommentId.cs:19</code>),
-          which keys <code>TicketComment</code> (<code>TicketComment.cs:17</code>) while <code>TicketIdentifierType</code> stays the <code>int</code>
-          alias (<code>TicketComment.cs:25</code>). The host calls <code>AddStronglyTypedIds</code>
-          (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:86</code>) and the design-time factory names
-          the identifier assembly (<code>DesignTimeSQLServerDbContextFactory.cs:52</code>), so acting on the capability
+          (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Shared/Tickets/TicketCommentId.cs</code>),
+          which keys <code>TicketComment</code> (<code>TicketComment.cs</code>) while <code>TicketIdentifierType</code> stays the <code>int</code>
+          alias (<code>TicketComment.cs</code>). The host calls <code>AddStronglyTypedIds</code>
+          (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs</code>) and the design-time factory names
+          the identifier assembly (<code>DesignTimeSQLServerDbContextFactory.cs</code>), so acting on the capability
           takes the DI call plus that design-time registration. MMCA.ADC and MMCA.Store still have no
           <code>IStronglyTypedId&lt;</code> implementation and no <code>Vogen</code> reference. The adoption check recorded on
           2026-10-26 was true when written. The Context bullet and the partial-migration Rationale bullet
@@ -694,14 +683,14 @@
           scaffold with a child collection inherits that mixed state; the &quot;unmitigated&quot; trade-off is scoped
           to ADC and Store, since a comment-id swap in Helpdesk is a compiler error; and the Related entry
           for ADR-115 names the design-time registration beside the DI call.</li>
-          <li><strong>The alias count is 50 across the same 10 files, 48 of them <code>int</code>.</strong> ADC&#39;s Engagement module
-          gained <code>TicketIdentifierType</code> and <code>TicketImportRunIdentifierType</code>
-          (<code>MMCA.ADC.Engagement.GlobalUsings.IdentifierType.cs:14-15</code>), taking Engagement to thirteen
-          (<code>:4-16</code>) and ADC to thirty-five; MMCA.Helpdesk dropped to one alias
-          (<code>MMCA.Helpdesk.Tickets.GlobalUsings.IdentifierType.cs:8</code>, with the no-alias rule for a wrapped
-          identifier stated at <code>:6-7</code>). Common (3) and Store (11) are unmoved. The two <code>Guid</code> aliases are
-          still both in ADC Conference, now at <code>MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs:18</code>
-          (<code>SessionAssetIdentifierType</code>) and <code>:24</code> (<code>SpeakerIdentifierType</code>).</li>
+          <li><strong>The alias count is 50 across the same 10 files, 48 of them <code>int</code>.</strong> ADC&#39;s Engagement module gained
+          <code>TicketIdentifierType</code> and <code>TicketImportRunIdentifierType</code>
+          (<code>MMCA.ADC.Engagement.GlobalUsings.IdentifierType.cs</code>), taking Engagement to thirteen and ADC to
+          thirty-five; MMCA.Helpdesk dropped to one alias (<code>MMCA.Helpdesk.Tickets.GlobalUsings.IdentifierType.cs</code>,
+          with the no-alias rule for a wrapped identifier stated there). Common (3) and Store (11) are unmoved. The
+          two <code>Guid</code> aliases are still both in ADC Conference, now in
+          <code>MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs</code> (<code>SessionAssetIdentifierType</code> and
+          <code>SpeakerIdentifierType</code>).</li>
           <li><strong>The migration-surface census is re-measured on the stated rule</strong>: <strong>4,693 lines across 1,433
           files</strong> (Common 510/167, ADC 2,726/815, Store 1,407/423, Helpdesk 50/28), against 4,085 across
           1,256 on 2026-10-26, counted with the ripgrep-based Grep tool over <code>*.cs</code> and <code>*.razor</code> in each
@@ -715,25 +704,19 @@
           lost alias. The token total was not re-measured. The Decision, Rationale and Trade-offs figures
           follow it.</li>
           <li><strong>The fitness rule now has a subject.</strong> <code>StronglyTypedIdsAreReadonlyRecordStructs</code>
-          (<code>ArchitectureRules.StronglyTypedIds.cs:34</code>) still matches nothing in ADC and Store, but Helpdesk&#39;s
-          <code>StronglyTypedIdTestsBase</code> subclass (<code>ArchitectureTests.cs:231</code>, base call at
-          <code>StronglyTypedIdTestsBase.cs:16</code>) applies it to <code>TicketCommentId</code>. It still gates no identifier
+          (<code>ArchitectureRules.StronglyTypedIds.cs</code>) still matches nothing in ADC and Store, but Helpdesk&#39;s
+          <code>StronglyTypedIdTestsBase</code> subclass (<code>ArchitectureTests.cs</code>, base call at
+          <code>StronglyTypedIdTestsBase.cs</code>) applies it to <code>TicketCommentId</code>. It still gates no identifier
           assignment, so the &quot;no detection&quot; trade-off stands.</li>
           <li><strong>Triggers.</strong> Trigger 2 has not fired by its wording: Helpdesk is one of the four existing
           repositories, not a greenfield fifth consumer. Trigger 1 stays unverified by design (see the
           Revision (2026-08-23)) and trigger 3 stays unmeasured. None of the three is recorded as fired.</li>
-          <li>Anchors re-verified against current source: <code>StronglyTypedIdMappings&lt;TSelf, TValue&gt;</code> at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Identifiers/StronglyTypedIdMappings.cs:36</code> (the old
-          <code>:5-7</code> was its doc block); <code>ApplicationDbContext.ConfigureConventions</code> at
-          <code>Persistence/DbContexts/ApplicationDbContext.cs:491</code> with the opt-in block at <code>:515-522</code>;
-          <code>AddStronglyTypedIds</code> at <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:425</code>;
-          the ADC Conference alias range <code>:8-26</code> with the rationale comments at <code>:4</code> and <code>:5-6</code>.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
-          <p>Re-verified against current source. The decision, the priced alternative, the three triggers and
-          the trade-offs are unchanged; the alias count still holds at 50 across 10 files (48 <code>int</code>), the
-          migration-surface census moved, two Context statements were corrected and several anchors were
-          re-pointed.</p>
+          <p>Re-verified against current source. The decision, the priced alternative, the three triggers and the
+          trade-offs are unchanged; the alias count still holds at 50 across 10 files (48 <code>int</code>), the migration-surface
+          census moved and two Context statements were corrected.</p>
           <ol>
           <li><strong>The migration-surface census is re-measured on the stated rule and pattern</strong>: <strong>4,690 lines
           across 1,411 files</strong> (Common 558/172, ADC 2,679/793, Store 1,403/418, Helpdesk 50/28), against
@@ -746,31 +729,23 @@
           Trade-offs figures follow it.</li>
           <li><strong>The <code>SpeakerIdentifierType</code> rationale is corrected.</strong> Speaker identifiers are client-assigned
           (BR-61): the Sessionize id for an imported speaker and a new <code>Guid</code> otherwise
-          (<code>MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs:4-5</code>), so &quot;Sessionize forces&quot; overstated
-          the case. Both <code>Guid</code> aliases are still in ADC Conference, at <code>:20</code>
-          (<code>SessionAssetIdentifierType</code>) and <code>:26</code> (<code>SpeakerIdentifierType</code>).</li>
+          (<code>MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs</code>), so &quot;Sessionize forces&quot; overstated
+          the case. Both <code>Guid</code> aliases are still in ADC Conference
+          (<code>SessionAssetIdentifierType</code>) (<code>SpeakerIdentifierType</code>).</li>
           <li><strong>The EF value converter has no nullable twin.</strong> <code>StronglyTypedIdValueConverter&lt;TSelf, TValue&gt;</code>
-          (<code>StronglyTypedIdValueConverter.cs:33</code>) serves an optional identifier too, since EF lifts it over
-          <code>Nullable&lt;T&gt;</code> (<code>:22-24</code>); the class at <code>:57</code> is <code>StronglyTypedIdValueComparer&lt;TSelf&gt;</code>. The Context
+          (<code>StronglyTypedIdValueConverter.cs</code>) serves an optional identifier too, since EF lifts it over
+          <code>Nullable&lt;T&gt;</code>; the class is <code>StronglyTypedIdValueComparer&lt;TSelf&gt;</code>. The Context
           bullet now says so.</li>
-          <li>Anchors re-verified against current source: the ADC Conference alias range <code>:10-28</code> with the
-          rationale comments at <code>:4-5</code> and <code>:6-7</code>; <code>ApplicationDbContext.ConfigureConventions</code> at
-          <code>Persistence/DbContexts/ApplicationDbContext.cs:608</code> with the opt-in block at <code>:632-639</code>;
-          <code>AddStronglyTypedIds</code> at <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:477</code>;
-          the Helpdesk host call at <code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:94</code>; the
-          Helpdesk <code>StronglyTypedIdTests : StronglyTypedIdTestsBase</code> at <code>ArchitectureTests.cs:248</code>, with the
-          mixed-state note at <code>:243-247</code>.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           <li><strong>Triggers.</strong> None is recorded as fired. Trigger 2 by its wording: no framework consumer beyond
           the four existing repositories is in the workspace, though one outside it cannot be ruled out from
           source. Trigger 1 stays unverified by design (see the Revision (2026-08-23)) and trigger 3 stays
           unmeasured.</li>
           </ol>
           <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
-          <p>Re-verified against current source. The decision, the priced alternative, the three triggers and
-          the trade-offs are unchanged; the alias count still holds at 50 across 10 files (Common 3, ADC 35,
-          Store 11, Helpdesk 1), the census line count is unchanged while its file count moved, and two
-          Context anchors were re-pointed after the framework&#39;s <code>ApplicationDbContext</code> was split into partial
-          files.</p>
+          <p>Re-verified against current source. The decision, the priced alternative, the three triggers and the
+          trade-offs are unchanged; the alias count still holds at 50 across 10 files (Common 3, ADC 35, Store 11,
+          Helpdesk 1), the census line count is unchanged while its file count moved.</p>
           <ol>
           <li><strong>The migration-surface census is re-measured on the stated rule and pattern</strong>: <strong>4,690 lines
           across 1,419 files</strong> (Common 558/177, ADC 2,679/793, Store 1,403/421, Helpdesk 50/28), against
@@ -784,19 +759,13 @@
           <li><strong>Triggers.</strong> None is recorded as fired. Trigger 1 stays unverified by design (see the Revision
           (2026-08-23)), trigger 2 cannot be settled from source beyond the four existing repositories, and
           trigger 3 stays unmeasured.</li>
-          <li>Anchors re-verified against current source: <code>ApplicationDbContext.ConfigureConventions</code> now lives
-          in the partial file
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.Model.cs:112</code>,
-          with the strongly typed identifier opt-in block at <code>:136-143</code> (the <code>StronglyTypedIdRegistry</code>
-          lookup at <code>:141</code>, <code>StronglyTypedIdModelConfiguration.Apply</code> at <code>:143</code>); <code>AddStronglyTypedIds</code> at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:483</code>.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
-          <p>Re-verified against current source. The decision, the priced alternative, the three triggers and
-          the trade-offs are unchanged; the alias count still holds at 50 across 10 files (Common 3, ADC 35,
-          Store 11, Helpdesk 1), 48 of them <code>int</code>, and <code>TicketCommentId</code> is still the only wrapper identifier
-          declared in the four <code>Source</code> trees. The migration-surface census moved, and two Context anchors were
-          re-pointed.</p>
+          <p>Re-verified against current source. The decision, the priced alternative, the three triggers and the
+          trade-offs are unchanged; the alias count still holds at 50 across 10 files (Common 3, ADC 35, Store 11,
+          Helpdesk 1), 48 of them <code>int</code>, and <code>TicketCommentId</code> is still the only wrapper identifier declared in the four
+          <code>Source</code> trees. The migration-surface census moved.</p>
           <ol>
           <li><strong>The migration-surface census is re-measured on the stated rule and pattern</strong>: <strong>4,711 lines
           across 1,427 files</strong> (Common 560/178, ADC 2,681/793, Store 1,420/428, Helpdesk 50/28), against
@@ -814,11 +783,7 @@
           <li><strong>Triggers.</strong> None is recorded as fired. Trigger 1 stays unverified by design (see the Revision
           (2026-08-23)), trigger 2 cannot be settled from source beyond the four existing repositories, and
           trigger 3 stays unmeasured.</li>
-          <li>Anchors re-verified against current source: <code>ApplicationDbContext.ConfigureConventions</code> at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.Model.cs:119</code>,
-          with the strongly typed identifier opt-in block at <code>:143-150</code> (the <code>StronglyTypedIdRegistry</code>
-          lookup at <code>:148</code>, <code>StronglyTypedIdModelConfiguration.Apply</code> at <code>:150</code>); the Helpdesk host call to
-          <code>AddStronglyTypedIds</code> at <code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:97</code>.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           
         <div class="doc-foot btn-row">

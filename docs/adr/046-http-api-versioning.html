@@ -302,78 +302,69 @@
           proves two live versions coexist.</p>
           <ul>
           <li><strong>One registration wires the whole policy.</strong> <code>AddCommonApiVersioning</code>
-          (<code>Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.cs:39</code>) deliberately
+          (<code>Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.cs</code>) deliberately
           does <strong>not</strong> set <code>DefaultApiVersion</code>: <code>1.0</code> is already the <code>Asp.Versioning</code> library default, and the
           API explorer inherits both it and <code>AssumeDefaultVersionWhenUnspecified</code> from the versioning options,
           so restating either one trips AV0011/AV0024. The code comment recording that omission is at
-          <code>WebApplicationBuilderExtensions.cs:41</code>-<code>WebApplicationBuilderExtensions.cs:43</code>. What the registration does set: it assumes the default
+          <code>WebApplicationBuilderExtensions.cs</code>-<code>WebApplicationBuilderExtensions.cs</code>. What the registration does set: it assumes the default
           version when a caller sends no header
-          (<code>AssumeDefaultVersionWhenUnspecified = true</code>, <code>WebApplicationBuilderExtensions.cs:46</code>), reports
-          the supported/deprecated versions on every response (<code>ReportApiVersions = true</code>,
-          <code>WebApplicationBuilderExtensions.cs:47</code>), and selects the version from an <code>api-version</code> request
-          header (<code>new HeaderApiVersionReader(&quot;api-version&quot;)</code>, <code>WebApplicationBuilderExtensions.cs:48</code>). The
+          (<code>AssumeDefaultVersionWhenUnspecified = true</code>, <code>WebApplicationBuilderExtensions.cs</code>), reports
+          the supported/deprecated versions on every response (<code>ReportApiVersions = true</code>, <code>WebApplicationBuilderExtensions.cs</code>), and selects the version from an <code>api-version</code> request
+          header (<code>new HeaderApiVersionReader(&quot;api-version&quot;)</code>, <code>WebApplicationBuilderExtensions.cs</code>). The
           reader is header-based deliberately: routes and query strings stay version-free, so a caller opts
           into a newer shape by adding one header rather than changing the URL. The same call also adds
-          <code>ApiVersionReportingResultFilter</code> as a global MVC filter (<code>WebApplicationBuilderExtensions.cs:60</code>,
-          class at <code>Source/Presentation/MMCA.Common.API/Caching/ApiVersionReportingResultFilter.cs:21</code>), which
+          <code>ApiVersionReportingResultFilter</code> as a global MVC filter (<code>WebApplicationBuilderExtensions.cs</code>, class at <code>Source/Presentation/MMCA.Common.API/Caching/ApiVersionReportingResultFilter.cs</code>), which
           reports the version headers ahead of the response body so an output-cache entry stores them and a
-          cache hit still carries <code>api-supported-versions</code> (comment at <code>WebApplicationBuilderExtensions.cs:58</code>-<code>:59</code>).</li>
-          <li><strong>The API explorer is wired for versioned OpenAPI.</strong> The same call chains <code>.AddMvc()</code> then
-          <code>.AddApiExplorer</code> (<code>WebApplicationBuilderExtensions.cs:49</code>,
-          <code>WebApplicationBuilderExtensions.cs:50</code>), formatting version groups as <code>&#39;v&#39;VVV</code>
-          (<code>WebApplicationBuilderExtensions.cs:52</code>) and substituting the version into the URL where a host
-          routes one (<code>SubstituteApiVersionInUrl = true</code>, <code>WebApplicationBuilderExtensions.cs:53</code>). The
-          explorer&#39;s default-version behavior is inherited rather than configured, exactly as the comment
-          above it records (<code>WebApplicationBuilderExtensions.cs:41</code>-<code>WebApplicationBuilderExtensions.cs:43</code>). The
-          explorer feeds the controllers&#39; API descriptions to the OpenAPI generator; it does not name the
-          documents. Since v1.217.0 each extracted service host registers the single <code>v1</code> document itself with ASP.NET Core&#39;s
-          <code>services.AddOpenApi()</code>, and <code>AddCommonOpenApi</code>
-          (<code>WebApplicationBuilderExtensions.cs:109</code>, contract in the doc comment at <code>:94</code>-<code>:108</code>) registers no
-          document: it configures every document the host registered (<code>ConfigureAll</code>, <code>:116</code>-<code>:120</code>). <code>MapCommonOpenApi</code> serves it at
-          <code>/openapi/v1.json</code> in Development only, unless the <code>OpenApi:ExposeOutsideDevelopment</code> switch
-          (default false, key at <code>OpenApiEndpointExtensions.cs:36</code>) opts another environment in
-          (<code>Source/Presentation/MMCA.Common.API/Startup/Endpoints/OpenApiEndpointExtensions.cs:69</code>, guarded at
-          <code>OpenApiEndpointExtensions.cs:71</code>-<code>:72</code>, mapped <code>.AllowAnonymous()</code> at <code>OpenApiEndpointExtensions.cs:84</code>),
-          and, wherever it maps the document, fails at startup when the host registered no <code>v1</code> document
-          (<code>OpenApiEndpointExtensions.cs:74</code>-<code>:81</code>).
-          Why the host must keep the call: see the Revision (2026-10-01, v1.217.0). For the extracted service
-          hosts the framework pair is made by <code>MMCA.Common.ServiceHost</code>: <code>AddMmcaServiceHost</code> calls
-          <code>AddCommonOpenApi</code> (<code>Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:130</code>) and
-          pins the <code>v1</code> document to OpenAPI 3.1 through named options (<code>ServiceHostBuilderExtensions.cs:127</code>-<code>:129</code>,
-          reasoning in the comment at <code>:120</code>-<code>:126</code>), and <code>UseMmcaServiceHostAsync</code> refuses to start when the
-          host skipped its own <code>AddOpenApi()</code> (<code>ServiceHostApplicationExtensions.cs:51</code>) before mapping
-          <code>MapCommonOpenApi</code> (<code>ServiceHostApplicationExtensions.cs:66</code>). The host keeps only its
-          <code>builder.Services.AddOpenApi()</code> line.</li>
+          cache hit still carries <code>api-supported-versions</code> (comment at <code>WebApplicationBuilderExtensions.cs</code>).</li>
+          <li><strong>The API explorer is wired for versioned OpenAPI.</strong> The same call chains <code>.AddMvc()</code> then <code>.AddApiExplorer</code>
+          (<code>WebApplicationBuilderExtensions.cs</code>), formatting version groups as <code>&#39;v&#39;VVV</code>
+          (<code>WebApplicationBuilderExtensions.cs</code>) and substituting the version into the URL where a host routes one
+          (<code>SubstituteApiVersionInUrl = true</code>, <code>WebApplicationBuilderExtensions.cs</code>). The explorer&#39;s default-version
+          behavior is inherited rather than configured, exactly as the comment above it records
+          (<code>WebApplicationBuilderExtensions.cs</code>). The explorer feeds the controllers&#39; API descriptions to the OpenAPI
+          generator; it does not name the documents. Since v1.217.0 each extracted service host registers the single
+          <code>v1</code> document itself with ASP.NET Core&#39;s <code>services.AddOpenApi()</code>, and <code>AddCommonOpenApi</code>
+          (<code>WebApplicationBuilderExtensions.cs</code>, contract in the doc comment) registers no document: it configures
+          every document the host registered (<code>ConfigureAll</code>). <code>MapCommonOpenApi</code> serves it at <code>/openapi/v1.json</code> in
+          Development only, unless the <code>OpenApi:ExposeOutsideDevelopment</code> switch (default false, key at
+          <code>OpenApiEndpointExtensions.cs</code>) opts another environment in
+          (<code>Source/Presentation/MMCA.Common.API/Startup/Endpoints/OpenApiEndpointExtensions.cs</code>, guarded at
+          <code>OpenApiEndpointExtensions.cs</code>, mapped <code>.AllowAnonymous()</code> at <code>OpenApiEndpointExtensions.cs</code>), and, wherever
+          it maps the document, fails at startup when the host registered no <code>v1</code> document
+          (<code>OpenApiEndpointExtensions.cs</code>). Why the host must keep the call: see the Revision (2026-10-01, v1.217.0).
+          For the extracted service hosts the framework pair is made by <code>MMCA.Common.ServiceHost</code>:
+          <code>AddMmcaServiceHost</code> calls <code>AddCommonOpenApi</code>
+          (<code>Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs</code>) and pins the <code>v1</code> document to
+          OpenAPI 3.1 through named options (<code>ServiceHostBuilderExtensions.cs</code>, reasoning in the comment), and
+          <code>UseMmcaServiceHostAsync</code> refuses to start when the host skipped its own <code>AddOpenApi()</code>
+          (<code>ServiceHostApplicationExtensions.cs</code>) before mapping <code>MapCommonOpenApi</code>
+          (<code>ServiceHostApplicationExtensions.cs</code>). The host keeps only its <code>builder.Services.AddOpenApi()</code> line.</li>
           <li><strong>A shipped exemplar proves two versions coexist.</strong> <code>ServiceInfoControllerBase</code>
-          (<code>Source/Presentation/MMCA.Common.API/Controllers/ServiceInfoControllerBase.cs:30</code>) serves the same
+          (<code>Source/Presentation/MMCA.Common.API/Controllers/ServiceInfoControllerBase.cs</code>) serves the same
           <code>/ServiceInfo</code> route under two versions selected by the header: <code>GetV1</code> is mapped to <code>1.0</code>
-          (<code>[MapToApiVersion(&quot;1.0&quot;)]</code>, <code>ServiceInfoControllerBase.cs:40</code>) and returns the minimal
-          <code>ServiceInfoResponse</code> shape (<code>ServiceInfoControllerBase.cs:51</code>); <code>GetV2</code> is mapped to <code>2.0</code>
-          (<code>[MapToApiVersion(&quot;2.0&quot;)]</code>, <code>ServiceInfoControllerBase.cs:46</code>) and returns the evolved
+          (<code>[MapToApiVersion(&quot;1.0&quot;)]</code>, <code>ServiceInfoControllerBase.cs</code>) and returns the minimal
+          <code>ServiceInfoResponse</code> shape (<code>ServiceInfoControllerBase.cs</code>); <code>GetV2</code> is mapped to <code>2.0</code>
+          (<code>[MapToApiVersion(&quot;2.0&quot;)]</code>, <code>ServiceInfoControllerBase.cs</code>) and returns the evolved
           <code>ServiceInfoV2Response</code>, a superset that also advertises the supported and deprecated version lists
-          (<code>ServiceInfoControllerBase.cs:54</code>). The base is read-only: both actions are <code>[HttpGet]</code>
-          (<code>ServiceInfoControllerBase.cs:39</code>, <code>ServiceInfoControllerBase.cs:45</code>) and it declares no write verb.
+          (<code>ServiceInfoControllerBase.cs</code>). The base is read-only: both actions are <code>[HttpGet]</code>
+          (<code>ServiceInfoControllerBase.cs</code>) and it declares no write verb.
           Anonymity is not carried by the base; each sealed subclass grants it with <code>[AllowAnonymous]</code>
-          (ADC&#39;s <code>ServiceInfoController.cs:17</code>, Store&#39;s <code>ServiceInfoController.cs:17</code>).</li>
+          (ADC&#39;s <code>ServiceInfoController.cs</code>, Store&#39;s <code>ServiceInfoController.cs</code>).</li>
           <li><strong>The class-level version attributes live on the per-service subclass.</strong> Class-level
           routing/versioning attributes are not reliably inherited, so each host supplies a sealed subclass
           carrying them. ADC&#39;s <code>ServiceInfoController</code> declares <code>[ApiVersion(&quot;1.0&quot;, Deprecated = true)]</code> and
           <code>[ApiVersion(&quot;2.0&quot;)]</code> and sets the service name to <code>&quot;Conference&quot;</code>
-          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/ServiceInfoController.cs:18</code>,
-          <code>ServiceInfoController.cs:19</code>, <code>ServiceInfoController.cs:23</code>); Store&#39;s mirror sets <code>&quot;Catalog&quot;</code>
-          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.API/Controllers/ServiceInfoController.cs:18</code>,
-          <code>ServiceInfoController.cs:23</code>). <code>1.0</code> is declared deprecated so the deprecation-reporting path is
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/ServiceInfoController.cs</code>, <code>ServiceInfoController.cs</code>); Store&#39;s mirror sets <code>&quot;Catalog&quot;</code>
+          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.API/Controllers/ServiceInfoController.cs</code>, <code>ServiceInfoController.cs</code>). <code>1.0</code> is declared deprecated so the deprecation-reporting path is
           live rather than theoretical.</li>
           <li><strong>A shared fitness contract keeps the machinery exercised.</strong>
           <code>ServiceInfoVersioningContractTestsBase&lt;TFixture&gt;</code>
-          (<code>Source/Hosting/MMCA.Common.Testing/Conformance/ServiceInfoVersioningContractTestsBase.cs:20</code>) sends
+          (<code>Source/Hosting/MMCA.Common.Testing/Conformance/ServiceInfoVersioningContractTestsBase.cs</code>) sends
           <code>api-version: 1.0</code> and <code>2.0</code> over the real host and asserts the v1.0 minimal shape carries an
-          <code>api-deprecated-versions</code> header (<code>ServiceInfoVersioningContractTestsBase.cs:39</code>) while the v2.0
-          evolved shape carries <code>api-supported-versions</code> (<code>ServiceInfoVersioningContractTestsBase.cs:55</code>).
+          <code>api-deprecated-versions</code> header (<code>ServiceInfoVersioningContractTestsBase.cs</code>) while the v2.0
+          evolved shape carries <code>api-supported-versions</code> (<code>ServiceInfoVersioningContractTestsBase.cs</code>).
           Because the controller ships in <code>MMCA.Common.API</code>, the whole test body is identical across repos:
-          each consumer&#39;s subclass supplies only its fixture (for example ADC&#39;s <code>ApiVersioningTests</code>,
-          <code>MMCA.ADC/Tests/Integration/MMCA.ADC.Conference.IntegrationTests/Contract/ApiVersioningTests.cs:14</code>,
-          and Store&#39;s equivalent at
+          each consumer&#39;s subclass supplies only its fixture (for example ADC&#39;s <code>ApiVersioningTests</code>, <code>MMCA.ADC/Tests/Integration/MMCA.ADC.Conference.IntegrationTests/Contract/ApiVersioningTests.cs</code>, and Store&#39;s equivalent at
           <code>MMCA.Store/Tests/Integration/MMCA.Store.Catalog.IntegrationTests/Contract/ApiVersioningTests.cs</code>).
           This is the rubric SS9 fitness check: without a second working version, everything above would be
           asserted rather than proven.</li>
@@ -393,13 +384,13 @@
           <li><strong>REST hosts adopt it through <code>MMCA.Common.ServiceHost</code> or by one direct call.</strong> The extracted services do not call
           <code>AddCommonApiVersioning</code> themselves: each composes its start-up with <code>builder.AddMmcaServiceHost(...)</code>,
           and <code>MMCA.Common.ServiceHost</code> makes the call
-          (<code>Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:109</code>). The seven call sites
-          are ADC&#39;s Conference (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:88</code>),
-          Engagement (<code>Program.cs:59</code>), Identity (<code>Program.cs:76</code>) and Notification (<code>Program.cs:58</code>) hosts and
-          Store&#39;s Catalog (<code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:33</code>), Identity
-          (<code>Program.cs:38</code>) and Sales (<code>Program.cs:52</code>) hosts. The monolith reference host, which does not use
+          (<code>Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs</code>). The seven call sites
+          are ADC&#39;s Conference (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs</code>),
+          Engagement (<code>Program.cs</code>), Identity (<code>Program.cs</code>) and Notification (<code>Program.cs</code>) hosts and
+          Store&#39;s Catalog (<code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs</code>), Identity
+          (<code>Program.cs</code>) and Sales (<code>Program.cs</code>) hosts. The monolith reference host, which does not use
           <code>MMCA.Common.ServiceHost</code>, calls the registration directly
-          (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:41</code>) and registers no OpenAPI document.</li>
+          (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs</code>) and registers no OpenAPI document.</li>
           </ul>
           <p>Application controllers beyond <code>ServiceInfo</code> declare <code>[ApiVersion(&quot;1.0&quot;)]</code> today: the second version
           exists on the discovery endpoint to keep the versioning path honest, not because any business
@@ -438,13 +429,12 @@
           caller that reads request/response headers.</li>
           <li><strong>The OpenAPI document is dev/CI only, and there is one: <code>v1</code>.</strong> <code>MapCommonOpenApi</code> is a no-op
           outside Development unless <code>OpenApi:ExposeOutsideDevelopment</code> is set, which it is not by default
-          (<code>OpenApiEndpointExtensions.cs:71</code>-<code>:72</code>), so the machine-readable contract is an internal
+          (<code>OpenApiEndpointExtensions.cs</code>), so the machine-readable contract is an internal
           dev/CI artifact rather than a public production surface. Since v1.217.0 each extracted service host registers
           only the <code>v1</code> document (Helpdesk registers none), so a version a controller adds beyond <code>1.0</code> (today only the <code>2.0</code> <code>ServiceInfo</code>
           action) is served and exercised by the fitness contract above but appears in no generated document.
           The framework baseline and each consumer&#39;s contract test fetch <code>/openapi/v1.json</code>
-          (<code>MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/OpenApi/OpenApiBaselineTests.cs</code>,
-          <code>Source/Hosting/MMCA.Common.Testing/Conformance/OpenApiContractTestsBase.cs:51</code>). A host that later
+          (<code>MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/OpenApi/OpenApiBaselineTests.cs</code>, <code>Source/Hosting/MMCA.Common.Testing/Conformance/OpenApiContractTestsBase.cs</code>). A host that later
           needs a second documented version registers a second document itself; the framework no longer
           generates one per version.</li>
           </ul>
@@ -468,38 +458,31 @@
           <h2 id="revision-2026-09-25-both-consumers-commit-and-gate-their-openapi-documents">Revision (2026-09-25): both consumers commit and gate their OpenAPI documents</h2>
           <p>MMCA.Store now carries the same gate, so the committed contract is a property of both consumers
           rather than of MMCA.ADC alone. Each repo&#39;s <code>Directory.Build.props</code> references
-          <code>Microsoft.Extensions.ApiDescription.Server</code> (<code>MMCA.ADC/Directory.Build.props:172</code>,
-          <code>MMCA.Store/Directory.Build.props:176</code>), switches the package&#39;s own build hook off
-          (<code>MMCA.Store/Directory.Build.props:186</code>), and defines the <code>MmcaGenerateOpenApiDocument</code> target
-          (<code>MMCA.ADC/Directory.Build.props:200</code>, <code>MMCA.Store/Directory.Build.props:207</code>), which writes
+          <code>Microsoft.Extensions.ApiDescription.Server</code> (<code>MMCA.ADC/Directory.Build.props</code>, <code>MMCA.Store/Directory.Build.props</code>), switches the package&#39;s own build hook off
+          (<code>MMCA.Store/Directory.Build.props</code>), and defines the <code>MmcaGenerateOpenApiDocument</code> target
+          (<code>MMCA.ADC/Directory.Build.props</code>, <code>MMCA.Store/Directory.Build.props</code>), which writes
           <code>Source/Services/&lt;host&gt;/openapi/&lt;host&gt;.json</code> after each <code>*.Service</code> build under the design-time
           environment. Store&#39;s design-time environment also switches off the background work its hosts start
-          (payment reconciliation and the two backfills, <code>MMCA.Store/Directory.Build.props:221</code>), because
+          (payment reconciliation and the two backfills, <code>MMCA.Store/Directory.Build.props</code>), because
           document generation starts the host. Every service <code>Program.cs</code> skips the schema initializer when
-          <code>MmcaOpenApiDesignTime</code> is set in Development: ADC Conference <code>:438</code>, Engagement <code>:315</code>, Identity
-          <code>:343</code>, Notification <code>:262</code>; Store Catalog <code>:313</code>, Sales <code>:297</code>, Identity <code>:297</code>.</p>
+          <code>MmcaOpenApiDesignTime</code> is set in Development: ADC Conference, Engagement, Identity, Notification; Store Catalog, Sales, Identity.</p>
           <p>ADC commits four documents and Store commits three
           (<code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/openapi/MMCA.Store.Catalog.Service.json</code>,
           <code>MMCA.Store.Sales.Service/openapi/MMCA.Store.Sales.Service.json</code>,
           <code>MMCA.Store.Identity.Service/openapi/MMCA.Store.Identity.Service.json</code>). Each repo&#39;s <code>deploy.yml</code>
           runs an <code>OpenAPI documents are current</code> step in <code>build-and-test</code> after the Release build
-          (<code>MMCA.ADC/.github/workflows/deploy.yml:297</code>, <code>MMCA.Store/.github/workflows/deploy.yml:232</code>): it fails
-          when the committed count differs from the host count (Store <code>:241-243</code>) or when
-          <code>git diff --exit-code</code> finds a regenerated document (ADC <code>:309</code>, Store <code>:245</code>), and uploads the
-          regenerated set on a mismatch (ADC <code>:314</code>, Store <code>:250</code>).</p>
+          (<code>MMCA.ADC/.github/workflows/deploy.yml</code>, <code>MMCA.Store/.github/workflows/deploy.yml</code>): it fails
+          when the committed count differs from the host count (Store) or when
+          <code>git diff --exit-code</code> finds a regenerated document (ADC, Store), and uploads the
+          regenerated set on a mismatch (ADC, Store).</p>
           <h2 id="revision-2026-10-01">Revision (2026-10-01)</h2>
-          <p>No decision or rationale changed. Re-anchored the citations in Decision, Trade-offs and Related, which
-          had moved: <code>AddCommonApiVersioning</code> and its options (<code>WebApplicationBuilderExtensions.cs:37</code>-<code>:51</code>),
-          <code>AddCommonOpenApi</code> (<code>WebApplicationBuilderExtensions.cs:91</code>, <code>:93</code>, doc comment <code>:82</code>-<code>:84</code>),
-          <code>MapCommonOpenApi</code> (<code>OpenApiEndpointExtensions.cs:42</code>, <code>:44</code>, <code>:46</code>), the host call sites (ADC
-          Conference <code>:218</code>, Identity <code>:149</code>, Engagement <code>:146</code>, Notification <code>:138</code>; Store Catalog <code>:139</code>, Sales
-          <code>:146</code>, Identity <code>:133</code>) and <code>EntityControllerBase.cs:31-33</code>. The Decision now records that the
-          document endpoint is mapped <code>.AllowAnonymous()</code> (<code>OpenApiEndpointExtensions.cs:46</code>). Two details in the
-          2026-09-25 revision are left as recorded: the design-time schema-initializer skip now runs through the
-          framework helper <code>InitializeDatabaseUnlessDesignTimeAsync</code>
-          (<code>Source/Presentation/MMCA.Common.API/Startup/DatabaseInitializationExtensions.cs:144</code>, check at
-          <code>:151</code>), which each service <code>Program.cs</code> calls, and ADC&#39;s <code>OpenAPI documents are current</code> step
-          (<code>MMCA.ADC/.github/workflows/deploy.yml:305</code>) also checks the committed count (<code>:314</code>).</p>
+          <p>No decision or rationale changed. The Decision now records that the document endpoint is mapped
+          <code>.AllowAnonymous()</code> (<code>OpenApiEndpointExtensions.cs</code>). Two details have changed since the 2026-09-25 revision:
+          the design-time schema-initializer skip now runs through the framework helper
+          <code>InitializeDatabaseUnlessDesignTimeAsync</code>
+          (<code>Source/Presentation/MMCA.Common.API/Startup/DatabaseInitializationExtensions.cs</code>, check), which each service
+          <code>Program.cs</code> calls, and ADC&#39;s <code>OpenAPI documents are current</code> step (<code>MMCA.ADC/.github/workflows/deploy.yml</code>)
+          also checks the committed count.</p>
           <h2 id="revision-2026-10-01-v12170-the-host-registers-the-openapi-document">Revision (2026-10-01, v1.217.0): the host registers the OpenAPI document</h2>
           <p><strong>What changed.</strong> <code>AddCommonOpenApi</code> used to register the documents itself through the versioning
           builder (<code>AddApiVersioning().AddOpenApi()</code>, one document per discovered API version), and
@@ -513,197 +496,108 @@
           intercepting the <code>AddOpenApi</code> call sites of the project being compiled. A registration made inside the
           framework assembly is never intercepted, so the host&#39;s summaries were lost. The versioning
           registration&#39;s own transformers produced the title, version, enum and extra-document differences.</p>
-          <p><strong>Decision now (MMCA.Common #465).</strong> The host keeps the <code>services.AddOpenApi()</code> call in its own
-          project; <code>AddCommonOpenApi</code> (<code>WebApplicationBuilderExtensions.cs:95</code>) only configures the registered
-          documents (the ADR-115 strongly-typed-identifier transformers, <code>:102</code>-<code>:106</code>, and the parameter
-          backfill guard); <code>MapCommonOpenApi</code> maps the plain <code>v1</code> document and throws when none was registered.
-          <code>Asp.Versioning.OpenApi</code> is no longer a dependency. Its analyzer rule AV0030 still fires on the plain
-          mapping (the rule ships with the versioning packages Common keeps) and is suppressed at that one
-          declaration as a false positive (<code>OpenApiEndpointExtensions.cs:56</code>-<code>:59</code>). Every ADC and Store service
-          host now registers as <code>services.AddOpenApi(); services.AddCommonOpenApi();</code> and maps with
-          <code>app.MapCommonOpenApi()</code> (ADC Conference <code>Program.cs:317</code>, <code>:318</code>, <code>:451</code>; Engagement <code>:165</code>, <code>:166</code>,
-          <code>:327</code>; Identity <code>:177</code>, <code>:178</code>, <code>:352</code>; Notification <code>:148</code>, <code>:149</code>, <code>:269</code>; Store Catalog <code>:193</code>,
-          <code>:194</code>, <code>:322</code>; Sales <code>:167</code>, <code>:168</code>, <code>:306</code>; Identity <code>:154</code>, <code>:155</code>, <code>:306</code>; adopted in ADC #234 and
-          Store #179). The swap left all seven committed documents byte-identical in content, which is the
-          acceptance test the change was held to. <code>AddCommonOpenApiHostRegistrationTests</code> pins the contract in
-          the framework.</p>
+          <p><strong>Decision now (MMCA.Common #465).</strong> The host keeps the <code>services.AddOpenApi()</code> call in its own project;
+          <code>AddCommonOpenApi</code> (<code>WebApplicationBuilderExtensions.cs</code>) only configures the registered documents (the
+          ADR-115 strongly-typed-identifier transformers, and the parameter backfill guard); <code>MapCommonOpenApi</code> maps the
+          plain <code>v1</code> document and throws when none was registered. <code>Asp.Versioning.OpenApi</code> is no longer a dependency.
+          Its analyzer rule AV0030 still fires on the plain mapping (the rule ships with the versioning packages Common
+          keeps) and is suppressed at that one declaration as a false positive (<code>OpenApiEndpointExtensions.cs</code>). Every
+          ADC and Store service host now registers as <code>services.AddOpenApi(); services.AddCommonOpenApi();</code> and maps
+          with <code>app.MapCommonOpenApi()</code> (adopted in ADC #234 and Store #179). The swap left all seven committed
+          documents byte-identical in content, which is the acceptance test the change was held to.
+          <code>AddCommonOpenApiHostRegistrationTests</code> pins the contract in the framework.</p>
           <h2 id="revision-2026-10-06">Revision (2026-10-06)</h2>
           <ul>
           <li>The Decision now records that <code>AddCommonApiVersioning</code> also registers <code>ApiVersionReportingResultFilter</code>
-          as a global MVC filter (<code>WebApplicationBuilderExtensions.cs:60</code>; class at
-          <code>Caching/ApiVersionReportingResultFilter.cs:21</code>), so version headers are written before the body and
+          as a global MVC filter (<code>WebApplicationBuilderExtensions.cs</code>; class at
+          <code>Caching/ApiVersionReportingResultFilter.cs</code>), so version headers are written before the body and
           an output-cache hit still carries them. No decision or rationale changed.</li>
           <li>Current locations of facts recorded in earlier revisions: <code>AddCommonOpenApi</code> is at
-          <code>WebApplicationBuilderExtensions.cs:101</code> with its transformers at <code>:105</code>-<code>:112</code>; the host
-          registrations (<code>AddOpenApi</code>, <code>AddCommonOpenApi</code>, <code>MapCommonOpenApi</code>) are ADC Conference <code>:319</code>,
-          <code>:320</code>, <code>:453</code>; Engagement <code>:168</code>, <code>:169</code>, <code>:331</code>; Identity <code>:182</code>, <code>:183</code>, <code>:363</code>; Notification
-          <code>:155</code>, <code>:156</code>, <code>:276</code>; Store Catalog <code>:193</code>, <code>:194</code>, <code>:327</code>; Sales <code>:167</code>, <code>:168</code>, <code>:306</code>; Identity
-          <code>:154</code>, <code>:155</code>, <code>:306</code>. The design-time skip helper <code>InitializeDatabaseUnlessDesignTimeAsync</code> is
-          declared at <code>DatabaseInitializationExtensions.cs:146</code> with its check at <code>:153</code>, called from ADC
-          Conference <code>Program.cs:443</code>, Engagement <code>:321</code>, Identity <code>:353</code>, Notification <code>:266</code>; Store Catalog
-          <code>:317</code>, Sales <code>:296</code>, Identity <code>:296</code>. The <code>OpenAPI documents are current</code> step is at
-          <code>MMCA.ADC/.github/workflows/deploy.yml:305</code> (count check <code>:313</code>-<code>:315</code>, diff <code>:317</code>, upload <code>:322</code>)
-          and <code>MMCA.Store/.github/workflows/deploy.yml:290</code> (count check <code>:299</code>-<code>:301</code>, diff <code>:303</code>, upload
-          <code>:308</code>).</li>
+          <code>WebApplicationBuilderExtensions.cs</code> with its transformers; the host
+          registrations (<code>AddOpenApi</code>, <code>AddCommonOpenApi</code>, <code>MapCommonOpenApi</code>) are ADC Conference; Engagement; Identity; Notification; Store Catalog; Sales; Identity. The design-time skip helper <code>InitializeDatabaseUnlessDesignTimeAsync</code> is
+          declared at <code>DatabaseInitializationExtensions.cs</code> with its check, called from ADC
+          Conference <code>Program.cs</code>, Engagement, Identity, Notification; Store Catalog, Sales, Identity. The <code>OpenAPI documents are current</code> step is at
+          <code>MMCA.ADC/.github/workflows/deploy.yml</code> (count check, diff, upload)
+          and <code>MMCA.Store/.github/workflows/deploy.yml</code> (count check, diff, upload).</li>
           <li>Anchors in Decision, Trade-offs and Related were re-verified against current source.</li>
           </ul>
           <h2 id="revision-2026-10-07">Revision (2026-10-07)</h2>
-          <p>Re-verified against current source. No decision, rationale or trade-off changed, and every anchor in
-          Decision, Trade-offs and Related still resolves. Line numbers cited inside the earlier dated
-          revisions (host registrations, the design-time skip helper, both <code>deploy.yml</code> gates and both
-          <code>Directory.Build.props</code> blocks) have since moved and are left as recorded.</p>
+          <p>Re-verified against current source. No decision, rationale or trade-off changed.</p>
           <ol>
-          <li>Anchors re-verified against current source: <code>AddCommonApiVersioning</code>
-          (<code>WebApplicationBuilderExtensions.cs:39</code>, comment <code>:41</code>-<code>:43</code>, options <code>:46</code>-<code>:48</code>, explorer
-          <code>:49</code>-<code>:53</code>, result filter <code>:58</code>-<code>:60</code>), <code>AddCommonOpenApi</code> (<code>WebApplicationBuilderExtensions.cs:101</code>,
-          doc comment <code>:87</code>-<code>:100</code>), <code>MapCommonOpenApi</code> (<code>OpenApiEndpointExtensions.cs:60</code>, guard <code>:62</code>, throw
-          <code>:64</code>-<code>:72</code>, <code>.AllowAnonymous()</code> <code>:74</code>), <code>ApiVersionReportingResultFilter.cs:21</code>,
-          <code>ServiceInfoControllerBase.cs:30</code>, <code>:39</code>, <code>:40</code>, <code>:45</code>, <code>:46</code>, <code>:51</code>, <code>:54</code>, both subclasses
-          (<code>ServiceInfoController.cs:17</code>, <code>:18</code>, <code>:19</code>, <code>:23</code> in ADC Conference and Store Catalog),
-          <code>ServiceInfoVersioningContractTestsBase.cs:20</code>, <code>:39</code>, <code>:55</code>, <code>ApiVersioningTests.cs:14</code>,
-          <code>OpenApiContractTestsBase.cs:31</code>, <code>EntityControllerBase.cs:31-33</code>, and the <code>AddCommonApiVersioning</code>
-          host call sites (ADC Conference <code>Program.cs:219</code>, Identity <code>:154</code>, Engagement <code>:150</code>, Notification
-          <code>:139</code>; Store Catalog <code>:140</code>, Sales <code>:147</code>, Identity <code>:134</code>; Helpdesk Web <code>Program.cs:35</code>).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-21">Revision (2026-10-21)</h2>
-          <p>Re-verified against current source. No decision, rationale or trade-off changed. Four
-          <code>AddCommonApiVersioning</code> host call sites and the OpenAPI contract-test anchor in Trade-offs had moved,
-          so the 2026-10-07 statement that every Decision and Trade-offs anchor resolves no longer held; those
-          anchors are re-pointed in place below. Line numbers cited inside the earlier dated revisions (host
-          OpenAPI registrations, the design-time skip helper, both <code>deploy.yml</code> gates and both
-          <code>Directory.Build.props</code> blocks) are left as recorded.</p>
+          <p>Re-verified against current source. No decision, rationale or trade-off changed.</p>
           <ol>
           <li>The Trade-offs citation for the contract test&#39;s <code>/openapi/v1.json</code> fetch now points at the
-          <code>OpenApiDocumentPath</code> default (<code>OpenApiContractTestsBase.cs:51</code>) rather than the class declaration
-          line; the class itself is declared at <code>OpenApiContractTestsBase.cs:32</code>.</li>
-          <li>Anchors re-verified against current source: the <code>AddCommonApiVersioning</code> host call sites (ADC
-          Conference <code>Program.cs:220</code>, Identity <code>:155</code>, Engagement <code>:150</code>, Notification <code>:139</code>; Store Catalog
-          <code>:140</code>, Sales <code>:148</code>, Identity <code>:135</code>; Helpdesk Web <code>Program.cs:35</code>), <code>AddCommonApiVersioning</code>
-          (<code>WebApplicationBuilderExtensions.cs:39</code>, options <code>:46</code>-<code>:48</code>, explorer <code>:49</code>-<code>:53</code>, result filter
-          <code>:60</code>), <code>AddCommonOpenApi</code> (<code>WebApplicationBuilderExtensions.cs:101</code>), <code>MapCommonOpenApi</code>
-          (<code>OpenApiEndpointExtensions.cs:60</code>, guard <code>:62</code>, throw <code>:67</code>, <code>.AllowAnonymous()</code> <code>:74</code>),
-          <code>ApiVersionReportingResultFilter.cs:21</code>, <code>ServiceInfoControllerBase.cs:30</code>, <code>:39</code>, <code>:40</code>, <code>:45</code>,
-          <code>:46</code>, <code>:51</code>, <code>:54</code>, both subclasses (<code>ServiceInfoController.cs:17</code>, <code>:18</code>, <code>:19</code>, <code>:23</code> in ADC
-          Conference and Store Catalog), <code>ServiceInfoVersioningContractTestsBase.cs:20</code>, <code>:39</code>, <code>:55</code>,
-          <code>ApiVersioningTests.cs:14</code>, <code>OpenApiBaselineTests.cs</code> (present), <code>OpenApiContractTestsBase.cs:51</code>
-          and <code>EntityControllerBase.cs:31-33</code>.</li>
+          <code>OpenApiDocumentPath</code> default (<code>OpenApiContractTestsBase.cs</code>) rather than the class declaration
+          line; the class itself is declared at <code>OpenApiContractTestsBase.cs</code>.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-26">Revision (2026-10-26)</h2>
-          <p>Re-verified against current source. No decision, rationale or trade-off changed: all seven extracted
-          service hosts still call <code>AddCommonApiVersioning</code>, and each still registers <code>services.AddOpenApi()</code>
-          plus <code>services.AddCommonOpenApi()</code> and maps <code>app.MapCommonOpenApi()</code>. Host <code>Program.cs</code> edits moved
-          every extracted-host <code>AddCommonApiVersioning</code> call site by six lines, so those Decision anchors are
-          re-pointed in place below. Line numbers cited inside the earlier dated revisions (the 2026-10-21 call
-          sites, host OpenAPI registrations, the design-time skip helper, both <code>deploy.yml</code> gates and both
-          <code>Directory.Build.props</code> blocks) are left as recorded.</p>
+          <p>Re-verified against current source. No decision, rationale or trade-off changed: all seven extracted service
+          hosts still call <code>AddCommonApiVersioning</code>, and each still registers <code>services.AddOpenApi()</code> plus
+          <code>services.AddCommonOpenApi()</code> and maps <code>app.MapCommonOpenApi()</code>.</p>
           <ol>
-          <li>Anchors re-verified against current source: the <code>AddCommonApiVersioning</code> host call sites (ADC
-          Conference <code>Program.cs:226</code>, Identity <code>:161</code>, Engagement <code>:156</code>, Notification <code>:145</code>; Store Catalog
-          <code>:146</code>, Sales <code>:154</code>, Identity <code>:141</code>; Helpdesk Web <code>Program.cs:35</code>, unchanged).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-28">Revision (2026-10-28)</h2>
           <p>Re-verified against current source. No decision, rationale or trade-off changed: all seven extracted
-          service hosts and the Helpdesk monolith host still call <code>AddCommonApiVersioning</code>. One host edit (ADC
-          #298) moved the ADC Identity call site by one line, so the 2026-10-26 statement that every
-          extracted-host call site moved by six lines no longer holds for Identity; that Decision anchor is
-          re-pointed in place below. Line numbers cited inside the earlier dated revisions (the earlier call
-          sites, host OpenAPI registrations, the design-time skip helper, both <code>deploy.yml</code> gates and both
-          <code>Directory.Build.props</code> blocks) are left as recorded.</p>
+          service hosts and the Helpdesk monolith host still call <code>AddCommonApiVersioning</code>.</p>
           <ol>
-          <li>Anchors re-verified against current source: the <code>AddCommonApiVersioning</code> host call sites (ADC
-          Conference <code>Program.cs:226</code>, Identity <code>:162</code>, Engagement <code>:156</code>, Notification <code>:145</code>; Store Catalog
-          <code>:146</code>, Sales <code>:154</code>, Identity <code>:141</code>; Helpdesk Web <code>Program.cs:35</code>), the registration options
-          (<code>WebApplicationBuilderExtensions.cs:46</code>-<code>:48</code>), explorer (<code>:50</code>-<code>:53</code>), result filter (<code>:60</code>),
-          <code>AddCommonOpenApi</code> (<code>WebApplicationBuilderExtensions.cs:101</code>) and <code>MapCommonOpenApi</code>
-          (<code>OpenApiEndpointExtensions.cs:60</code>, guard <code>:62</code>, throw <code>:67</code>, <code>.AllowAnonymous()</code> <code>:74</code>).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-11-23">Revision (2026-11-23)</h2>
-          <p>Re-verified against current source. The versioning policy, the <code>ServiceInfo</code> exemplar, the fitness
-          contract and the committed-document gate are unchanged. What moved is where the registrations are
-          made: the seven extracted service hosts now compose their start-up through <code>MMCA.Common.ServiceHost</code>,
-          which makes the <code>AddCommonApiVersioning</code>, <code>AddCommonOpenApi</code> and <code>MapCommonOpenApi</code> calls the
-          earlier revisions credit to each host&#39;s <code>Program.cs</code>. Line numbers cited inside the earlier dated
-          revisions (host call sites, host OpenAPI registrations, the design-time skip helper, both
-          <code>deploy.yml</code> gates and both <code>Directory.Build.props</code> blocks) are left as recorded.</p>
+          <p>Re-verified against current source. The versioning policy, the <code>ServiceInfo</code> exemplar, the fitness contract
+          and the committed-document gate are unchanged. What moved is where the registrations are made: the seven
+          extracted service hosts now compose their start-up through <code>MMCA.Common.ServiceHost</code>, which makes the
+          <code>AddCommonApiVersioning</code>, <code>AddCommonOpenApi</code> and <code>MapCommonOpenApi</code> calls the earlier revisions credit to each
+          host&#39;s <code>Program.cs</code>.</p>
           <ol>
           <li>No ADC or Store host calls <code>AddCommonApiVersioning</code>. Each calls <code>builder.AddMmcaServiceHost(...)</code>
-          (ADC Conference <code>Program.cs:82</code>, Engagement <code>:58</code>, Identity <code>:82</code>, Notification <code>:58</code>; Store
-          Catalog <code>:32</code>, Identity <code>:37</code>, Sales <code>:51</code>), which calls <code>services.AddCommonApiVersioning()</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:107</code>). Helpdesk
-          Web is the one host that still calls it directly (<code>Program.cs:36</code>), and it registers no OpenAPI
+          (ADC Conference <code>Program.cs</code>, Engagement, Identity, Notification; Store
+          Catalog, Identity, Sales), which calls <code>services.AddCommonApiVersioning()</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs</code>). Helpdesk
+          Web is the one host that still calls it directly (<code>Program.cs</code>), and it registers no OpenAPI
           document. The Decision bullet and the per-host adoption trade-off are reworded to match.</li>
-          <li>The hosts keep only <code>builder.Services.AddOpenApi()</code> (ADC Conference <code>Program.cs:80</code>, Engagement
-          <code>:56</code>, Identity <code>:80</code>, Notification <code>:56</code>; Store Catalog <code>:30</code>, Identity <code>:35</code>, Sales <code>:49</code>), so the
+          <li>The hosts keep only <code>builder.Services.AddOpenApi()</code> (ADC Conference <code>Program.cs</code>, Engagement, Identity, Notification; Store Catalog, Identity, Sales), so the
           XML-comment generator still sees the call in the host project. <code>AddCommonOpenApi</code> is called by
-          <code>ServiceHostBuilderExtensions.cs:128</code> and <code>MapCommonOpenApi</code> by <code>UseMmcaServiceHostAsync</code>
-          (<code>ServiceHostApplicationExtensions.cs:57</code>), which first throws when the host skipped
-          <code>AddOpenApi()</code> (<code>ServiceHostApplicationExtensions.cs:50</code>, check in
-          <code>ServiceHostOpenApi.cs:24</code>). ServiceHost also pins the <code>v1</code> document to OpenAPI 3.1 through named
-          options (<code>ServiceHostBuilderExtensions.cs:125</code>-<code>:127</code>, comment <code>:118</code>-<code>:124</code>) so a committed
+          <code>ServiceHostBuilderExtensions.cs</code> and <code>MapCommonOpenApi</code> by <code>UseMmcaServiceHostAsync</code>
+          (<code>ServiceHostApplicationExtensions.cs</code>), which first throws when the host skipped
+          <code>AddOpenApi()</code> (<code>ServiceHostApplicationExtensions.cs</code>, check in
+          <code>ServiceHostOpenApi.cs</code>). ServiceHost also pins the <code>v1</code> document to OpenAPI 3.1 through named
+          options (<code>ServiceHostBuilderExtensions.cs</code>) so a committed
           document is one contract whichever framework line built the host. The Decision now records this.</li>
           <li>The design-time schema-initializer skip is no longer called from any host <code>Program.cs</code>: its one
-          call site is <code>UseMmcaServiceHostAsync</code> (<code>ServiceHostApplicationExtensions.cs:53</code>). The helper is
-          declared at <code>Source/Presentation/MMCA.Common.API/Startup/DatabaseInitializationExtensions.cs:167</code>,
-          with the Development plus <code>MmcaOpenApiDesignTime</code> check at <code>:174</code> and the key constant at <code>:31</code>.</li>
+          call site is <code>UseMmcaServiceHostAsync</code> (<code>ServiceHostApplicationExtensions.cs</code>). The helper is
+          declared at <code>Source/Presentation/MMCA.Common.API/Startup/DatabaseInitializationExtensions.cs</code>,
+          with the Development plus <code>MmcaOpenApiDesignTime</code> check and the key constant.</li>
           <li>Both consumers now switch the package&#39;s own build hook off (<code>OpenApiGenerateDocumentsOnBuild</code>
-          false: <code>MMCA.ADC/Directory.Build.props:213</code>, <code>MMCA.Store/Directory.Build.props:210</code>), not Store
+          false: <code>MMCA.ADC/Directory.Build.props</code>, <code>MMCA.Store/Directory.Build.props</code>), not Store
           alone. The shared design-time environment in both repos also sets <code>InternalCommands__Enabled=false</code>
-          and <code>Scheduler__Enabled=false</code> (<code>MMCA.ADC/Directory.Build.props:251</code>,
-          <code>MMCA.Store/Directory.Build.props:248</code>). Store&#39;s extra environment adds only
+          and <code>Scheduler__Enabled=false</code> (<code>MMCA.ADC/Directory.Build.props</code>, <code>MMCA.Store/Directory.Build.props</code>). Store&#39;s extra environment adds only
           <code>PaymentReconciliation__Enabled=false</code> beside a placeholder service-token key
-          (<code>MMCA.Store/Directory.Build.props:295</code>); no backfill switch exists there, so the 2026-09-25
+          (<code>MMCA.Store/Directory.Build.props</code>); no backfill switch exists there, so the 2026-09-25
           mention of &quot;the two backfills&quot; no longer describes the file.</li>
-          <li>Anchors re-verified against current source: <code>AddCommonApiVersioning</code>
-          (<code>WebApplicationBuilderExtensions.cs:39</code>, comment <code>:41</code>-<code>:43</code>, options <code>:46</code>-<code>:48</code>, explorer
-          <code>:50</code>-<code>:54</code>, backfill <code>:56</code>, result filter <code>:60</code>), <code>AddCommonOpenApi</code>
-          (<code>WebApplicationBuilderExtensions.cs:108</code>, doc comment <code>:94</code>-<code>:107</code>, backfill <code>:110</code>, transformers
-          <code>:115</code>-<code>:119</code>), <code>MapCommonOpenApi</code> (<code>OpenApiEndpointExtensions.cs:59</code>, guard <code>:61</code>, keyed <code>v1</code>
-          check <code>:63</code>-<code>:64</code>, throw <code>:66</code>-<code>:70</code>, <code>.AllowAnonymous()</code> <code>:73</code>, AV0030 suppression <code>:55</code>-<code>:58</code>),
-          the <code>Directory.Build.props</code> blocks (ADC <code>PackageReference</code> <code>:203</code>, target <code>:237</code>; Store
-          <code>PackageReference</code> <code>:200</code>, target <code>:234</code>), the <code>OpenAPI documents are current</code> steps
-          (<code>MMCA.ADC/.github/workflows/deploy.yml:387</code>, count check <code>:396</code>-<code>:397</code>, diff <code>:399</code>, upload
-          <code>:409</code>; <code>MMCA.Store/.github/workflows/deploy.yml:316</code>, count check <code>:326</code>-<code>:327</code>, diff <code>:329</code>,
-          upload <code>:339</code>; four and three documents) and <code>EntityControllerBase.cs:30-32</code>.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
-          <p>Re-verified against current source. The versioning policy, the <code>ServiceInfo</code> exemplar, the fitness
-          contract, the <code>MMCA.Common.ServiceHost</code> composition and the committed-document gate are unchanged.
-          One statement about where the document is served was wrong and is corrected in the Decision and
-          Trade-offs; every other change is an anchor that moved. Line numbers cited inside the earlier dated
-          revisions are left as recorded.</p>
+          <p>Re-verified against current source. The versioning policy, the <code>ServiceInfo</code> exemplar, the fitness contract,
+          the <code>MMCA.Common.ServiceHost</code> composition and the committed-document gate are unchanged. One statement about
+          where the document is served was wrong and is corrected in the Decision and Trade-offs.</p>
           <ol>
           <li><code>MapCommonOpenApi</code> maps <code>/openapi/v1.json</code> only when the environment is Development or the
           <code>OpenApi:ExposeOutsideDevelopment</code> configuration switch is true
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Endpoints/OpenApiEndpointExtensions.cs:71</code>-<code>:72</code>,
-          key constant at <code>:36</code>, default false). The Decision said &quot;outside Production only&quot;, which would
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Endpoints/OpenApiEndpointExtensions.cs</code>, key constant, default false). The Decision said &quot;outside Production only&quot;, which would
           include Staging and Testing; by default the document is mapped in Development alone and is a
           no-op in every other environment, Production included. A test or tooling host that reads the live
           document under another environment name sets the switch. <code>MapCommonOpenApi</code>&#39;s own missing-<code>v1</code>
-          check applies only where it maps (<code>:74</code>-<code>:81</code>); an <code>MMCA.Common.ServiceHost</code> host still fails
+          check applies only where it maps; an <code>MMCA.Common.ServiceHost</code> host still fails
           startup on a missing <code>v1</code> in every environment, Production included, because
           <code>UseMmcaServiceHostAsync</code> calls <code>EnsureHostRegisteredDocument</code> unconditionally
-          (<code>ServiceHostApplicationExtensions.cs:51</code>, throw at <code>ServiceHostOpenApi.cs:32</code>). The Decision
+          (<code>ServiceHostApplicationExtensions.cs</code>, throw at <code>ServiceHostOpenApi.cs</code>). The Decision
           bullet and the dev/CI-only trade-off are reworded to match.</li>
-          <li>Anchors re-verified against current source: <code>AddCommonOpenApi</code>
-          (<code>WebApplicationBuilderExtensions.cs:109</code>, doc comment <code>:94</code>-<code>:108</code>, backfill <code>:111</code>,
-          <code>ConfigureAll</code> <code>:116</code>-<code>:120</code>, transformers <code>:118</code>-<code>:119</code>), <code>MapCommonOpenApi</code>
-          (<code>OpenApiEndpointExtensions.cs:69</code>, AV0030 suppression <code>:65</code>-<code>:68</code>, guard <code>:71</code>-<code>:72</code>, keyed <code>v1</code>
-          check <code>:74</code>-<code>:75</code>, throw <code>:77</code>-<code>:81</code>, <code>MapOpenApi().AllowAnonymous()</code> <code>:84</code>), ServiceHost
-          (<code>ServiceHostBuilderExtensions.cs:109</code> for <code>AddCommonApiVersioning</code>, comment <code>:120</code>-<code>:126</code>, 3.1 pin
-          <code>:127</code>-<code>:129</code>, <code>AddCommonOpenApi</code> <code>:130</code>; <code>ServiceHostApplicationExtensions.cs:51</code> for
-          <code>EnsureHostRegisteredDocument</code>, <code>:54</code> for <code>InitializeDatabaseUnlessDesignTimeAsync</code>, <code>:66</code> for
-          <code>MapCommonOpenApi</code>; check body <code>ServiceHostOpenApi.cs:24</code>, throw <code>:32</code>), the design-time skip
-          helper (<code>DatabaseInitializationExtensions.cs:168</code>, check <code>:175</code>, key constant <code>:31</code>), the
-          <code>AddMmcaServiceHost</code> call sites (ADC Conference <code>Program.cs:88</code>, Engagement <code>:59</code>, Identity <code>:76</code>,
-          Notification <code>:58</code>; Store Catalog <code>:33</code>, Identity <code>:38</code>, Sales <code>:52</code>) and the hosts&#39; own
-          <code>AddOpenApi()</code> lines (ADC <code>:86</code>, <code>:57</code>, <code>:74</code>, <code>:56</code>; Store <code>:31</code>, <code>:36</code>, <code>:50</code>), Helpdesk Web
-          <code>Program.cs:41</code> (still no OpenAPI registration), <code>EntityControllerBase.cs:31-33</code>, the
-          <code>Directory.Build.props</code> blocks (ADC <code>PackageReference</code> <code>:204</code>, <code>OpenApiGenerateDocumentsOnBuild</code>
-          false <code>:214</code>, target <code>:238</code>, design-time environment <code>:252</code>; Store <code>:201</code>, <code>:211</code>, <code>:235</code>, <code>:249</code>,
-          extra environment with <code>PaymentReconciliation__Enabled=false</code> <code>:296</code>) and the <code>OpenAPI documents are current</code> steps inside <code>build-and-test</code> (<code>MMCA.ADC/.github/workflows/deploy.yml:437</code>, count
-          check <code>:446</code>, diff <code>:449</code>, upload <code>:459</code>, four documents;
-          <code>MMCA.Store/.github/workflows/deploy.yml:360</code>, count check <code>:370</code>, diff <code>:373</code>, upload <code>:383</code>,
-          three documents).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="related">Related</h2>
           <p>ADR-010 (integration-event schema versioning: the asynchronous, <code>SchemaVersion</code>-carried,
@@ -713,8 +607,7 @@
           than asserted), ADR-036 (the other controller-convention decision that records the same class-level
           <code>[ApiVersion]</code> non-inheritance, handled there by ADC&#39;s sealed <code>OAuthController</code> subclass), ADR-034
           (the generic entity controller bases, which take the opposite shape: <code>[ApiController]</code> /
-          <code>[Route(&quot;[controller]&quot;)]</code> / <code>[ApiVersion(&quot;1.0&quot;)]</code> sit on the generic base itself,
-          <code>EntityControllerBase.cs:31-33</code>).</p>
+          <code>[Route(&quot;[controller]&quot;)]</code> / <code>[ApiVersion(&quot;1.0&quot;)]</code> sit on the generic base itself, <code>EntityControllerBase.cs</code>).</p>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>

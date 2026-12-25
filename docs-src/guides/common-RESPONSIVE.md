@@ -14,7 +14,7 @@ MudBlazor `960px` grid-vs-card switch and the CSS `1024px` desktop floor. (One r
 
 | Layer | Constant / query | Threshold | Purpose |
 |-------|------------------|-----------|---------|
-| C# (MudBlazor) | `BreakpointConstants.IsMobileBreakpoint` (`Source/Presentation/MMCA.Common.UI/Common/BreakpointConstants.cs:16`) | `Xs`/`Sm`, i.e. `< 960px` | Switches list pages between desktop data grids and mobile card layouts (`DataGridListPageBase` sets `IsMobile` from the viewport breakpoint; `ListPageShell` renders neither layout until the first measurement arrives) |
+| C# (MudBlazor) | `BreakpointConstants.IsMobileBreakpoint` (`Source/Presentation/MMCA.Common.UI/Common/BreakpointConstants.cs`) | `Xs`/`Sm`, i.e. `< 960px` | Switches list pages between desktop data grids and mobile card layouts (`DataGridListPageBase` sets `IsMobile` from the viewport breakpoint; `ListPageShell` renders neither layout until the first measurement arrives) |
 | CSS | `@media (max-width: 1023.98px)` (`wwwroot/app.css`) | `<= 1023.98px` | Mobile data-grid behaviors (column hiding, pager wrap, horizontal scroll), 48px touch targets, snackbar minimum width, and its position below the mobile header with a raised z-index |
 | CSS | `@media (max-width: 1023.98px)` (`Layout/MainLayout.razor.css`) | `<= 1023.98px` | Hamburger navigation: the app bar is hidden (its actions move to the NavMenu top row) and content padding tightens |
 | CSS | `@media (min-width: 1024px)` (`Layout/MainLayout.razor.css`, `Layout/NavMenu.razor.css`, `wwwroot/app.css`) | `>= 1024px` | Persistent sidebar (nav toggler and backdrop hidden), desktop auth-page top margin, desktop full-bleed margins |

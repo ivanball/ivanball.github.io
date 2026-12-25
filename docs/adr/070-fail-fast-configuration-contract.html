@@ -352,444 +352,390 @@
           <ul>
           <li><strong>One binding shape, used everywhere.</strong>
           <code>AddOptions&lt;T&gt;().Bind(configuration.GetSection(T.SectionName)).ValidateDataAnnotations().ValidateOnStart()</code>
-          is the required form (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:80-83</code>).
+          is the required form (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs</code>).
           <code>.BindConfiguration(T.SectionName)</code> is the accepted shorthand for the <code>Bind(GetSection(...))</code> step and
           is what Store&#39;s Sales module uses for all seven of the sections it binds
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/SalesModule.cs:43-46</code>, <code>:52-55</code>, <code>:57-60</code>,
-          <code>:62-65</code>, <code>:67-70</code>, <code>:72-75</code>, <code>:77-80</code>).
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/SalesModule.cs</code>).
           <code>ValidateOnStart()</code> is the load-bearing link: without it the annotations are evaluated lazily on first
           resolution, which is exactly the first-use failure the contract exists to prevent.</li>
-          <li><strong>The framework owns the base set.</strong> Twenty-eight sections are bound on this chain in the
-          Infrastructure package (three, <code>MachineClientSettings</code>, <code>CacheKeyPrefixOptions</code> and
-          <code>OriginSigningSettings</code>, drop <code>ValidateDataAnnotations()</code> and rely on a validator; see Rationale).
-          Twenty-six sit in its <code>DependencyInjection</code> partial class, which spans nine files:
-          <code>DependencyInjection.cs</code> and its <code>.Caching</code>, <code>.Auth</code>, <code>.Jobs</code>, <code>.Notifications</code>, <code>.FeatureFlags</code>,
-          <code>.MachineClients</code>, <code>.Persistence</code> and <code>.Messaging</code> parts (the last holds <code>AddBrokerMessaging</code>,
-          <code>DependencyInjection.Messaging.cs:66</code>, which reads the <code>MessageBus</code> section back with a plain
-          <code>Get&lt;MessageBusSettings&gt;()</code> at <code>:72-73</code> to pick the transport; the validated chain for that section is
-          the one in <code>AddInfrastructure</code>). The other two sit in the package&#39;s webhook registration and its origin
-          signing registration (both below). Eleven sit directly inside <code>AddInfrastructure</code>
-          (the method starting at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:60</code>; <code>ConnectionStringSettings</code>
-          <code>:80-83</code>, <code>SmtpSettings</code> <code>:106-109</code>, <code>PersistenceSettings</code> <code>:157-160</code>, <code>OutboxSettings</code> <code>:162-165</code>,
-          <code>InboxSettings</code> <code>:168-171</code>, <code>LoginProtectionSettings</code> <code>:179-182</code>, <code>PasswordResetSettings</code> <code>:185-188</code>,
-          <code>RefreshSessionSettings</code> <code>:193-196</code>, <code>ViewAsSettings</code> <code>:223-226</code>, <code>MessageBusSettings</code> <code>:253-256</code>,
-          <code>JwksSettings</code> <code>:258-261</code>), a twelfth arrives through the
-          private <code>AddInternalCommands</code> helper that <code>AddInfrastructure</code> calls (<code>:320</code>): <code>InternalCommandsSettings</code>
-          (<code>DependencyInjection.Jobs.cs:159-163</code>, the helper starting at <code>:153</code>), a thirteenth, <code>OriginSigningSettings</code>
-          (<code>Messaging/OriginSigning/OriginSigningRegistration.cs:27-29</code>), arrives through the <code>AddOriginSigning</code> call
-          that the same helper makes first (<code>DependencyInjection.Jobs.cs:157</code>), and three more arrive through the
-          <code>services.AddCaching(configuration)</code> call that <code>AddInfrastructure</code> itself makes (<code>:153</code>):
-          <code>CacheKeyPrefixOptions</code> (<code>DependencyInjection.Caching.cs:48-50</code>, its validator registered at <code>:51-52</code>),
-          <code>CacheSettings</code> (<code>:54-57</code>) and <code>QueryCachePipelineSettings</code> (<code>:59-62</code>).
-          <code>AddBrokerMessaging</code> makes the same <code>AddOriginSigning</code> call on a broker provider
-          (<code>DependencyInjection.Messaging.cs:106</code>), and the helper returns early when the signer is already
-          registered (<code>OriginSigningRegistration.cs:22-25</code>), so the chain is registered once.
-          <a href="150-authenticated-origin-on-background-hops.html">ADR-150</a> owns origin signing; the consequence here is
-          that an unusable signing configuration stops the host at startup instead of surfacing on the first
-          background hop.
-          Those sixteen reach every host that registers the package, and so does a twenty-ninth Infrastructure
-          registration that binds no section: <code>AddInfrastructure</code> puts a <code>CloudAdapterTripwireOptions</code> marker on
-          the chain (<code>DependencyInjection.cs:289</code>, its validator registered at <code>:290-291</code>, the reason at
-          <code>:284-288</code>, the passkey, machine-client and audit-trail reasons at
-          <code>Configuration/CloudAdapterTripwire.cs:39-44</code>, <code>:46-51</code> and <code>:53-59</code>) so that a host fails at startup when its configuration switches on a capability whose
-          registration call is missing: <code>NativePush:Enabled</code> while the push sender is still the inert core
-          default (no adapter call was made, or the call was made but its push section is incomplete, so it
-          returned early), <code>Passkeys:Enabled</code> with no passkey ceremony registered, <code>MachineClients:Enabled</code>
-          with machine clients not registered, or <code>AuditTrail:Enabled</code> with no <code>AddAuditTrail</code> call, so the
-          <code>AuditTrailSaveChangesInterceptor</code> is not registered (<code>CloudAdapterTripwire.cs:107-114</code>). The remaining twelve sit in opt-in registration
-          methods a host calls only when it wants the feature: <code>SchedulerSettings</code> in <code>AddScheduledJobs</code>
-          (<code>DependencyInjection.Jobs.cs:39-42</code>), <code>TwoFactorSettings</code> in <code>AddTwoFactorAuthentication</code>
-          (<code>DependencyInjection.Auth.cs:51-54</code>), <code>EmailConfirmationSettings</code> in <code>AddEmailConfirmation</code>
-          (<code>DependencyInjection.Auth.cs:87-90</code>), <code>SignInLinkSettings</code> in <code>AddSignInLinks</code>
-          (<code>DependencyInjection.Auth.cs:119-122</code>, the method starting at <code>:117</code>), <code>PermissionGrantSettings</code> in
-          <code>AddStoredPermissionGrants</code> (<code>DependencyInjection.Auth.cs:187-190</code>), <code>AuditTrailSettings</code> in <code>AddAuditTrail</code>
-          (<code>DependencyInjection.Jobs.cs:116-119</code>), <code>TenancySettings</code> in <code>AddMultiTenancy</code>
-          (<code>DependencyInjection.cs:373-379</code>, the method starting at <code>:366</code>), <code>NotificationSettings</code> in
-          <code>AddNotificationInfrastructure</code> (<code>DependencyInjection.Notifications.cs:38-41</code>, the method starting at
-          <code>:30</code>), <code>PushNotificationSettings</code> in
-          <code>AddPushNotifications</code> (<code>DependencyInjection.Notifications.cs:65-68</code>, the method starting at <code>:63</code>),
-          <code>FeatureFlagOverrideSettings</code> in <code>AddReloadableFeatureFlags</code>
-          (<code>DependencyInjection.FeatureFlags.cs:67-70</code>, the method starting at <code>:49</code>), <code>MachineClientSettings</code>
-          in <code>AddMachineClients</code> (<code>DependencyInjection.MachineClients.cs:42-44</code>, the method starting at <code>:38</code>),
-          and <code>WebhookSettings</code> in <code>AddWebhooks</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Webhooks/WebhookServiceCollectionExtensions.cs:73-76</code>,
-          the method starting at <code>:69</code>). The three cache sections take the chain only when the
-          caller passes configuration: <code>AddCaching</code> takes an optional <code>IConfiguration</code>
-          (<code>DependencyInjection.Caching.cs:30</code>) and, called without one, registers <code>CacheSettings</code> and
-          <code>QueryCachePipelineSettings</code> unbound (<code>:66-67</code>) and no <code>CacheKeyPrefixOptions</code> at all, so
+          <li><strong>The framework owns the base set.</strong> Twenty-eight sections are bound on this chain in the Infrastructure
+          package (three, <code>MachineClientSettings</code>, <code>CacheKeyPrefixOptions</code> and <code>OriginSigningSettings</code>, drop
+          <code>ValidateDataAnnotations()</code> and rely on a validator; see Rationale). Twenty-six sit in its
+          <code>DependencyInjection</code> partial class, which spans nine files: <code>DependencyInjection.cs</code> and its <code>.Caching</code>,
+          <code>.Auth</code>, <code>.Jobs</code>, <code>.Notifications</code>, <code>.FeatureFlags</code>, <code>.MachineClients</code>, <code>.Persistence</code> and <code>.Messaging</code>
+          parts (the last holds <code>AddBrokerMessaging</code>, <code>DependencyInjection.Messaging.cs</code>, which reads the <code>MessageBus</code>
+          section back with a plain <code>Get&lt;MessageBusSettings&gt;()</code> to pick the transport; the validated chain for that
+          section is the one in <code>AddInfrastructure</code>). The other two sit in the package&#39;s webhook registration and its
+          origin signing registration (both below). Eleven sit directly inside <code>AddInfrastructure</code> (the method
+          starting at <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs</code>;
+          <code>ConnectionStringSettings</code>, <code>SmtpSettings</code>, <code>PersistenceSettings</code>, <code>OutboxSettings</code>, <code>InboxSettings</code>,
+          <code>LoginProtectionSettings</code>, <code>PasswordResetSettings</code>, <code>RefreshSessionSettings</code>, <code>ViewAsSettings</code>,
+          <code>MessageBusSettings</code>, <code>JwksSettings</code>), a twelfth arrives through the private <code>AddInternalCommands</code> helper
+          that <code>AddInfrastructure</code> calls: <code>InternalCommandsSettings</code> (<code>DependencyInjection.Jobs.cs</code>), a thirteenth,
+          <code>OriginSigningSettings</code> (<code>Messaging/OriginSigning/OriginSigningRegistration.cs</code>), arrives through the
+          <code>AddOriginSigning</code> call that the same helper makes first (<code>DependencyInjection.Jobs.cs</code>), and three more
+          arrive through the <code>services.AddCaching(configuration)</code> call that <code>AddInfrastructure</code> itself makes:
+          <code>CacheKeyPrefixOptions</code> (<code>DependencyInjection.Caching.cs</code>, with its validator), <code>CacheSettings</code> and
+          <code>QueryCachePipelineSettings</code>. <code>AddBrokerMessaging</code> makes the same <code>AddOriginSigning</code> call on a broker
+          provider (<code>DependencyInjection.Messaging.cs</code>), and the helper returns early when the signer is already
+          registered (<code>OriginSigningRegistration.cs</code>), so the chain is registered once.
+          <a href="150-authenticated-origin-on-background-hops.html">ADR-150</a> owns origin signing; the consequence here is that
+          an unusable signing configuration stops the host at startup instead of surfacing on the first background
+          hop. Those sixteen reach every host that registers the package, and so does a twenty-ninth Infrastructure
+          registration that binds no section: <code>AddInfrastructure</code> puts a <code>CloudAdapterTripwireOptions</code> marker on the
+          chain (<code>DependencyInjection.cs</code>, with its validator and the reason there, and the passkey, machine-client
+          and audit-trail reasons at <code>Configuration/CloudAdapterTripwire.cs</code>) so that a host fails at startup when its
+          configuration switches on a capability whose registration call is missing: <code>NativePush:Enabled</code> while the
+          push sender is still the inert core default (no adapter call was made, or the call was made but its push
+          section is incomplete, so it returned early), <code>Passkeys:Enabled</code> with no passkey ceremony registered,
+          <code>MachineClients:Enabled</code> with machine clients not registered, or <code>AuditTrail:Enabled</code> with no
+          <code>AddAuditTrail</code> call, so the <code>AuditTrailSaveChangesInterceptor</code> is not registered
+          (<code>CloudAdapterTripwire.cs</code>). The remaining twelve sit in opt-in registration methods a host calls only when
+          it wants the feature: <code>SchedulerSettings</code> in <code>AddScheduledJobs</code> (<code>DependencyInjection.Jobs.cs</code>),
+          <code>TwoFactorSettings</code> in <code>AddTwoFactorAuthentication</code> (<code>DependencyInjection.Auth.cs</code>),
+          <code>EmailConfirmationSettings</code> in <code>AddEmailConfirmation</code> (<code>DependencyInjection.Auth.cs</code>), <code>SignInLinkSettings</code>
+          in <code>AddSignInLinks</code> (<code>DependencyInjection.Auth.cs</code>), <code>PermissionGrantSettings</code> in
+          <code>AddStoredPermissionGrants</code> (<code>DependencyInjection.Auth.cs</code>), <code>AuditTrailSettings</code> in <code>AddAuditTrail</code>
+          (<code>DependencyInjection.Jobs.cs</code>), <code>TenancySettings</code> in <code>AddMultiTenancy</code> (<code>DependencyInjection.cs</code>),
+          <code>NotificationSettings</code> in <code>AddNotificationInfrastructure</code> (<code>DependencyInjection.Notifications.cs</code>),
+          <code>PushNotificationSettings</code> in <code>AddPushNotifications</code> (<code>DependencyInjection.Notifications.cs</code>),
+          <code>FeatureFlagOverrideSettings</code> in <code>AddReloadableFeatureFlags</code> (<code>DependencyInjection.FeatureFlags.cs</code>),
+          <code>MachineClientSettings</code> in <code>AddMachineClients</code> (<code>DependencyInjection.MachineClients.cs</code>), and
+          <code>WebhookSettings</code> in <code>AddWebhooks</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Webhooks/WebhookServiceCollectionExtensions.cs</code>). The
+          three cache sections take the chain only when the caller passes configuration: <code>AddCaching</code> takes an
+          optional <code>IConfiguration</code> (<code>DependencyInjection.Caching.cs</code>) and, called without one, registers
+          <code>CacheSettings</code> and <code>QueryCachePipelineSettings</code> unbound and no <code>CacheKeyPrefixOptions</code> at all, so
           <code>IOptions&lt;T&gt;</code> resolves to the compiled-in defaults instead of failing a caller that configures no cache
-          section at all. Twenty-two more registrations sit outside the Infrastructure package, eighteen of them
-          on a bound section: <code>IdempotencySettings</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:81-84</code>), <code>JwtSettings</code>, bound
-          inside <code>AddCommonAuthentication</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.Authentication.cs:144-147</code>,
-          the method starting at <code>:142</code>), <code>RateLimitingSettings</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:420</code>),
-          <code>ApiSettings</code> (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:55-57</code>, the method
-          starting at <code>:45</code>),
+          section at all. Twenty-two more registrations sit outside the Infrastructure package, eighteen of them on a
+          bound section: <code>IdempotencySettings</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs</code>), <code>JwtSettings</code>, bound inside
+          <code>AddCommonAuthentication</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.Authentication.cs</code>),
+          <code>RateLimitingSettings</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs</code>),
+          <code>ApiSettings</code> (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs</code>),
           <code>SecurityHeadersSettings</code>, bound by the Aspire hosting package&#39;s <code>AddCommonSecurityHeaders</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Security/SecurityHeaders.cs:276-277</code>, the method starting
-          at <code>:268</code>),
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Security/SecurityHeaders.cs</code>),
           <code>GatewayRateLimitingSettings</code>, bound by the Aspire hosting package&#39;s <code>AddGatewayRateLimiting</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayRateLimitingExtensions.cs:358-361</code>,
-          the method starting at <code>:352</code>),
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayRateLimitingExtensions.cs</code>),
           <code>GatewaySettings</code>, bound by the Gateway package&#39;s <code>AddMmcaGateway</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gateway/GatewayReverseProxyExtensions.cs:63-66</code>, the method
-          starting at <code>:56</code>), <code>AiSettings</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.AI/DependencyInjection.cs:124-129</code>), <code>PasskeySettings</code>, bound by
-          the opt-in Passkeys package&#39;s <code>AddPasskeys</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Passkeys/PasskeysServiceCollectionExtensions.cs:41-43</code>),
-          <code>McpSettings</code>, bound by the Mcp package
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpHostingExtensions.cs:58-63</code>), <code>ContentPolicySettings</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.AI/Guardrails/GuardrailServiceCollectionExtensions.cs:69-72</code>),
-          <code>BlazorCspSettings</code> (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:77-79</code>),
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gateway/GatewayReverseProxyExtensions.cs</code>), <code>AiSettings</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.AI/DependencyInjection.cs</code>), <code>PasskeySettings</code>, bound by the opt-in
+          Passkeys package&#39;s <code>AddPasskeys</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Passkeys/PasskeysServiceCollectionExtensions.cs</code>), <code>McpSettings</code>,
+          bound by the Mcp package (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpHostingExtensions.cs</code>),
+          <code>ContentPolicySettings</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.AI/Guardrails/GuardrailServiceCollectionExtensions.cs</code>),
+          <code>BlazorCspSettings</code> (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs</code>),
           <code>SameOriginApiProxySettings</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SameOriginApiProxyServiceExtensions.cs:55-65</code>),
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SameOriginApiProxyServiceExtensions.cs</code>),
           <code>BlazorCircuitLimitSettings</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hardening/BlazorCircuitLimitExtensions.cs:55-58</code>),
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hardening/BlazorCircuitLimitExtensions.cs</code>),
           <code>UiRateLimitingSettings</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs:201-204</code>, the
-          method starting at <code>:196</code>),
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs</code>),
           <code>HealthReportCacheOptions</code>, bound by the Aspire hosting package
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Health.cs:33-36</code>),
-          <code>ServiceTokenSettings</code>, bound once by a private helper that both of the gRPC package&#39;s
-          <code>AddServiceTokenClient</code> and <code>AddServiceTokenAuthentication</code> call
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Authentication/ServiceTokenServiceCollectionExtensions.cs:113-116</code>,
-          the helper starting at <code>:106</code>, called at <code>:42</code> and <code>:73</code>), and <code>GcsFileStorageSettings</code>, which the
-          Gcp package&#39;s <code>AddGoogleCloudStorage</code> binds without validation (below) and then, once the section
-          names a bucket, puts on the chain with a <code>.Validate&lt;StorageClient&gt;(...)</code> delegate, so a Cloud Storage
-          client that cannot be built fails the boot rather than every upload
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/GcpServiceCollectionExtensions.cs:68-70</code>, the reason at
-          <code>:65-67</code>, the method starting at <code>:50</code>). Four more bind no section. The
-          Application package&#39;s <code>AddWebhookDelivery()</code> puts <code>WebhookSettings</code> on the chain a second time as a
-          bare <code>AddOptions&lt;WebhookSettings&gt;().ValidateOnStart()</code> beside its <code>WebhookRegistrationValidator</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.Webhooks.cs:98-99</code>, the method
-          starting at <code>:94</code>). It is the same options type and section that the Infrastructure <code>AddWebhooks</code>
-          binds with the full chain, and the validator fails the host unless a subscription store is registered,
-          which in practice means <code>AddWebhooks</code> ran
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Webhooks/WebhookRegistrationValidator.cs:18-22</code>), so in
-          a working host the annotations check that section too. The Application package&#39;s notification
-          registration does the same for <code>NotificationSettings</code>: a bare
-          <code>AddOptions&lt;NotificationSettings&gt;().ValidateOnStart()</code> beside its <code>NotificationRecipientProviderValidator</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/DependencyInjection.cs:98-99</code>), which
-          fails the host, naming the registration, when no recipient provider is registered (the reason at
-          <code>:96-97</code>), while the annotations come from the Infrastructure <code>AddNotificationInfrastructure</code> chain on
-          the same type. The gRPC
-          file&#39;s <code>AddServiceTokenAuthentication</code> puts a <code>DefaultSchemeGuard</code> marker type on the chain so that a
-          service-token scheme which became the default authentication scheme fails the host at startup
-          (<code>:84-88</code>, the reason at <code>:80-83</code>), and the Aspire hosting package&#39;s <code>AddServiceDefaults</code> puts a
-          <code>HostIntegrationTripwireOptions</code> marker on it
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:65</code>, its validator registered at
-          <code>:66-67</code>, the reason at <code>:61-64</code>) so that configuration asking for a vendor integration whose adapter
-          call was never made (for example an Application Insights connection string with no exporter,
-          a vault URI with no configuration source, a key-ring blob with no DataProtection sink) fails the host
-          at startup
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Integrations/HostIntegrationTripwire.cs:17</code>, its thirteen
-          integration checks at <code>:91-156</code>).
-          Fifty-one framework registrations in all (the two <code>WebhookSettings</code> registrations name one options
-          type and one section, and so do the two <code>NotificationSettings</code> registrations).</li>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Health.cs</code>), <code>ServiceTokenSettings</code>, bound once
+          by a private helper that both of the gRPC package&#39;s <code>AddServiceTokenClient</code> and
+          <code>AddServiceTokenAuthentication</code> call
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Authentication/ServiceTokenServiceCollectionExtensions.cs</code>),
+          and <code>GcsFileStorageSettings</code>, which the Gcp package&#39;s <code>AddGoogleCloudStorage</code> binds without validation
+          (below) and then, once the section names a bucket, puts on the chain with a <code>.Validate&lt;StorageClient&gt;(...)</code>
+          delegate, so a Cloud Storage client that cannot be built fails the boot rather than every upload
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/GcpServiceCollectionExtensions.cs</code>, which also gives the
+          reason). Four more bind no section. The Application package&#39;s <code>AddWebhookDelivery()</code> puts <code>WebhookSettings</code>
+          on the chain a second time as a bare <code>AddOptions&lt;WebhookSettings&gt;().ValidateOnStart()</code> beside its
+          <code>WebhookRegistrationValidator</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.Webhooks.cs</code>). It is the same options
+          type and section that the Infrastructure <code>AddWebhooks</code> binds with the full chain, and the validator fails
+          the host unless a subscription store is registered, which in practice means <code>AddWebhooks</code> ran
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Webhooks/WebhookRegistrationValidator.cs</code>), so in a
+          working host the annotations check that section too. The Application package&#39;s notification registration
+          does the same for <code>NotificationSettings</code>: a bare <code>AddOptions&lt;NotificationSettings&gt;().ValidateOnStart()</code>
+          beside its <code>NotificationRecipientProviderValidator</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/DependencyInjection.cs</code>), which fails the
+          host, naming the registration, when no recipient provider is registered, while the annotations come from the
+          Infrastructure <code>AddNotificationInfrastructure</code> chain on the same type. The gRPC file&#39;s
+          <code>AddServiceTokenAuthentication</code> puts a <code>DefaultSchemeGuard</code> marker type on the chain so that a service-token
+          scheme which became the default authentication scheme fails the host at startup, and the Aspire hosting
+          package&#39;s <code>AddServiceDefaults</code> puts a <code>HostIntegrationTripwireOptions</code> marker on it
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs</code>, with its validator and the reason there) so
+          that configuration asking for a vendor integration whose adapter call was never made (for example an
+          Application Insights connection string with no exporter, a vault URI with no configuration source, a
+          key-ring blob with no DataProtection sink) fails the host at startup
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Integrations/HostIntegrationTripwire.cs</code>, with its thirteen
+          integration checks). Fifty-one framework registrations in all (the two <code>WebhookSettings</code> registrations name
+          one options type and one section, and so do the two <code>NotificationSettings</code> registrations).</li>
           <li><strong>Each service host adds one of its own</strong>, <code>ApplicationSettings</code>, and all eight hosts across the three
           application repos reach it through one shared framework call rather than an inline copy:
           <code>AddModuleHost</code> binds and validates the section before it builds the host&#39;s <code>ModuleLoader</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/ModuleHostExtensions.cs:61-64</code>, the method
-          starting at <code>:51</code>). <code>ModulesSettings</code> is not on the chain: <code>AddModuleHost</code> reads it eagerly with
-          <code>Get&lt;ModulesSettings&gt;()</code> (<code>:71-73</code>) and returns it in the <code>ModuleHostContext</code> (<code>:81-86</code>), from which the
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/ModuleHostExtensions.cs</code>, the method
+          starting). <code>ModulesSettings</code> is not on the chain: <code>AddModuleHost</code> reads it eagerly with
+          <code>Get&lt;ModulesSettings&gt;()</code> and returns it in the <code>ModuleHostContext</code>, from which the
           caller hands it to <code>AddAPI</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:147</code>,
-          <code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:120</code>); the <code>ModuleLoader</code> it builds at
-          <code>:75-77</code> takes no settings. It never registers
-          <code>IOptions&lt;ModulesSettings&gt;</code>, since nothing resolves it and the type carries no annotations (the reason
-          at <code>:69-70</code>), so like the other registration-time reads below it sits outside the exception inventory.
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs</code>, <code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs</code>); the <code>ModuleLoader</code> it builds takes no settings. It never registers
+          <code>IOptions&lt;ModulesSettings&gt;</code>, since nothing resolves it and the type carries no annotations, so like the
+          other registration-time reads below it sits outside the exception inventory.
           ADC&#39;s four services and Store&#39;s three reach <code>AddModuleHost</code> through the
           composed service-host start-up of the <code>MMCA.Common.ServiceHost</code> package: each calls
-          <code>builder.AddMmcaServiceHost</code> (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:88</code>,
-          <code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:33</code>), which calls <code>AddModuleHost</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:102</code>, the method
-          starting at <code>:65</code>). The Helpdesk monolith seed calls <code>builder.AddModuleHost</code> itself
-          (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:27</code>), so no host writes the chain out.
+          <code>builder.AddMmcaServiceHost</code> (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs</code>, <code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs</code>), which calls <code>AddModuleHost</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs</code>, the method
+          starting). The Helpdesk monolith seed calls <code>builder.AddModuleHost</code> itself
+          (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs</code>), so no host writes the chain out.
           Modules may add their own sections on the same chain, as Store&#39;s Sales module does for
           Stripe.</li>
           <li><strong>Validation is data annotations, extended by <code>IValidatableObject</code> where a rule spans fields.</strong>
           <code>JwtSettings</code> marks <code>Issuer</code> and <code>Audience</code> <code>[Required]</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/JwtSettings.cs:84-89</code>) and implements
-          <code>IValidatableObject</code> (<code>:20</code>) so key material is checked conditionally on the selected algorithm:
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/JwtSettings.cs</code>) and implements
+          <code>IValidatableObject</code> so key material is checked conditionally on the selected algorithm:
           RS256 (the default) and PS256 demand <code>RsaPrivateKeyPem</code>, ES384 demands <code>EcPrivateKeyPem</code>, and HS256
-          demands a <code>SecretForKey</code> that is Base64 decoding to at least 32 bytes (<code>:112-134</code>).
+          demands a <code>SecretForKey</code> that is Base64 decoding to at least 32 bytes.
           <code>ValidateDataAnnotations()</code> invokes that method, so a host configured for
           RS256 with no private key fails to boot rather than failing to sign its first token.</li>
           <li><strong><code>IOptions&lt;T&gt;</code> of the concrete settings class is the resolution surface, with one exception.</strong> Code
           that needs a bound section takes it at the point of use: <code>TokenService</code> takes <code>IOptions&lt;JwtSettings&gt;</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TokenService.cs:75</code>) beside an optional
-          <code>IOptions&lt;JwksSettings&gt;</code> that names the signing key in the token&#39;s <code>kid</code> header (<code>:79</code>),
-          <code>SmtpEmailSender</code>&#39;s single constructor (<code>.../Mail/SmtpEmailSender.cs:28</code>) takes <code>IOptions&lt;SmtpSettings&gt;</code>
-          (<code>:29</code>), <code>RepositoryFactory</code> takes
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TokenService.cs</code>) beside an optional
+          <code>IOptions&lt;JwksSettings&gt;</code> that names the signing key in the token&#39;s <code>kid</code> header,
+          <code>SmtpEmailSender</code>&#39;s single constructor (<code>.../Mail/SmtpEmailSender.cs</code>) takes <code>IOptions&lt;SmtpSettings&gt;</code>, <code>RepositoryFactory</code> takes
           <code>IOptions&lt;ApplicationSettings&gt;</code>
-          (<code>.../Persistence/Repositories/Factory/RepositoryFactory.cs:15</code>), and <code>EntityControllerBase</code> resolves
+          (<code>.../Persistence/Repositories/Factory/RepositoryFactory.cs</code>), and <code>EntityControllerBase</code> resolves
           the same options per request in its <code>MaxPageSize</code> and <code>MaxExportRows</code> accessors
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:63</code> and <code>:83</code>).
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs</code>).
           The exception is <code>McpSettings</code>: the MCP tool filters read
           <code>IOptionsMonitor&lt;McpSettings&gt;.CurrentValue</code> on every <code>tools/list</code> and <code>tools/call</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpToolGovernance.cs:34</code> and <code>:63</code>), so a configuration
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpToolGovernance.cs</code>), so a configuration
           reload that disables a tool or changes its permit count takes effect without a restart. Only the <code>Tools</code>
-          entries reload: <code>Mcp:Enabled</code> is read once, at registration (<code>McpHostingExtensions.cs:65-68</code>), and
-          decides whether the endpoint is mapped (<code>:119-128</code>), so a reload cannot turn the endpoint on or off.
+          entries reload: <code>Mcp:Enabled</code> is read once, at registration (<code>McpHostingExtensions.cs</code>), and
+          decides whether the endpoint is mapped, so a reload cannot turn the endpoint on or off.
           Most settings classes declare <code>get</code>/<code>init</code> members
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Mail/SmtpSettings.cs:18-59</code>), so the value a
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Mail/SmtpSettings.cs</code>), so the value a
           consumer reads is one it cannot rebind, and there is no second type per section to keep in step with
           the class the chain binds and validates. Seven bound framework types keep a public setter:
           <code>ModuleSettings.RemoteDependencies</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Settings/ModuleSettings.cs:37</code>, with no analyzer
-          suppression in the file because CA2227 is off repo-wide, <code>MMCA.Common/.editorconfig:352-353</code>), every scalar member of
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Settings/ModuleSettings.cs</code>, with no analyzer
+          suppression in the file because CA2227 is off repo-wide, <code>MMCA.Common/.editorconfig</code>), every scalar member of
           <code>SameOriginApiProxySettings</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SameOriginApiProxySettings.cs:40</code>,
-          <code>:48</code>, <code>:84</code>, <code>:91</code>, <code>:99</code>, <code>:108</code>, <code>:116</code>; its two collections, <code>AdditionalTokenIssuingPaths</code> at <code>:54</code> and
-          <code>MaxRequestBodySizeByPath</code> at <code>:77</code>, are get-only; <code>GatewayAddress</code> is filled in by a <code>PostConfigure</code> at
-          <code>SameOriginApiProxyServiceExtensions.cs:60-63</code>), <code>RegistrationSettings.CollectAddress</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/Settings/RegistrationSettings.cs:18</code>),
-          <code>SignInSettings</code> (<code>.../Common/Settings/SignInSettings.cs:23</code>, <code>:31</code>, <code>:37</code>), <code>SecurityHeadersSettings</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Security/SecurityHeaders.cs:25</code>, <code>:28</code>, <code>:31</code>, <code>:34</code>,
-          <code>:51</code>, <code>:67</code>, <code>:72</code>), <code>McpSettings.Enabled</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpSettings.cs:25</code>, with both members of its nested
-          <code>McpToolSettings</code>, <code>McpToolSettings.cs:10</code> and <code>:19</code>), and the three scalar members of
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SameOriginApiProxySettings.cs</code>; its two collections, <code>AdditionalTokenIssuingPaths</code> and <code>MaxRequestBodySizeByPath</code>, are get-only; <code>GatewayAddress</code> is filled in by a <code>PostConfigure</code> at
+          <code>SameOriginApiProxyServiceExtensions.cs</code>), <code>RegistrationSettings.CollectAddress</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/Settings/RegistrationSettings.cs</code>),
+          <code>SignInSettings</code> (<code>.../Common/Settings/SignInSettings.cs</code>), <code>SecurityHeadersSettings</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Security/SecurityHeaders.cs</code>), <code>McpSettings.Enabled</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpSettings.cs</code>, with both members of its nested
+          <code>McpToolSettings</code>, <code>McpToolSettings.cs</code>), and the three scalar members of
           <code>OriginSigningSettings</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/OriginSigning/OriginSigningSettings.cs:34</code>,
-          <code>:41</code>, <code>:44</code>). Six
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/OriginSigning/OriginSigningSettings.cs</code>). Six
           options types that are registered with <code>AddOptions</code> but bind no section, because a host sets them in
           code, also carry setters: <code>SessionCookieSettings</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieSettings.cs:19</code>, <code>:28</code>,
-          <code>:38</code>), the three members of <code>OwnerOrAdminFilterOptions</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/OwnerOrAdminFilterOptions.cs:16</code>,
-          <code>:24</code>, <code>:31</code>), which a host sets with <code>services.Configure</code> in code, <code>FallbackAuthorizationOptions.Enabled</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/Fallback/FallbackAuthorizationOptions.cs:52</code>),
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieSettings.cs</code>), the three members of <code>OwnerOrAdminFilterOptions</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/OwnerOrAdminFilterOptions.cs</code>), which a host sets with <code>services.Configure</code> in code, <code>FallbackAuthorizationOptions.Enabled</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/Fallback/FallbackAuthorizationOptions.cs</code>),
           <code>InAppDiagnosticsOptions</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Diagnostics/InAppDiagnosticsOptions.cs:20</code>,
-          <code>:26</code>), <code>OfflineWriteQueueOptions</code> (<code>.../Services/Offline/OfflineWriteQueueOptions.cs:7</code>, <code>:14</code>, <code>:17</code>)
-          and <code>FeatureFlagAdminUIOptions.Sources</code> (<code>.../Services/Administration/FeatureFlagAdminUIOptions.cs:12</code>).
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Diagnostics/InAppDiagnosticsOptions.cs</code>), <code>OfflineWriteQueueOptions</code> (<code>.../Services/Offline/OfflineWriteQueueOptions.cs</code>)
+          and <code>FeatureFlagAdminUIOptions.Sources</code> (<code>.../Services/Administration/FeatureFlagAdminUIOptions.cs</code>).
           Consumer settings follow the same split: ADC&#39;s <code>SpeakerPhotoSettings</code> binds <code>SpeakerPhotoAllowedHosts</code>
           as <code>init</code>
-          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Speakers/SpeakerPhotoSettings.cs:26</code>)
-          but keeps a public setter on <code>StorageServiceUri</code> (<code>:33</code>), which the Conference service host fills in
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Speakers/SpeakerPhotoSettings.cs</code>)
+          but keeps a public setter on <code>StorageServiceUri</code>, which the Conference service host fills in
           with a <code>Configure</code> from <code>FileStorage:ServiceUri</code>
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:306-310</code>).</li>
-          <li><strong>Fifteen exceptions in the framework, eleven of them on one shared reason: an absent section is a
-          working default, not a misconfiguration.</strong>
-          <code>LayoutSettings</code> binds with <code>AddOptions().Bind()</code> and nothing after it for that reason: it is
-          optional footer copy (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:61-62</code>,
-          the reason at <code>:60</code>), and four sections registered beside it bind exactly the same way, each with its
-          reason in a comment beside the binding: <code>LegalSettings</code> (<code>:66-67</code>, an absent section leaves every
-          legal link empty, the reason at <code>:64-65</code>), <code>RegistrationSettings</code> (<code>:71-72</code>, an absent section keeps
-          every register-page block, the reason at <code>:69-70</code>), <code>SignInSettings</code> (<code>:76-77</code>, an absent section
-          offers no new sign-in action, the reason at <code>:74-75</code>), and <code>NotificationBellOptions</code> (<code>:80-81</code>, an
-          absent section leaves the compiled-in defaults, the reason at <code>:79</code>). <code>LegalAcceptanceOptions</code> binds
-          the same way inside the opt-in <code>AddLegalAcceptance</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:155-156</code>), because
-          its one setting has no invalid value (any version string turns the feature on, null or whitespace
-          turns it off); the reason sits in a comment at the call (<code>:152-154</code>), and the method&#39;s XML remarks
-          (<code>:146-147</code>) add that registration asks for acceptance only while <code>Legal:CurrentTermsVersion</code> is set.
-          The cloud adapter packages bind their six vendor sections with a bare <code>AddOptions&lt;T&gt;().Bind(...)</code> and
-          no validation, in one of two orders. The four file-storage and hub methods bind first and then read
-          the section back: <code>AzureBlobFileStorageSettings</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/AzureServiceCollectionExtensions.cs:48-49</code>, read back at
-          <code>:51</code>), <code>AzureNotificationHubSettings</code> (<code>:101-102</code>, read back at <code>:104</code>), <code>S3FileStorageSettings</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/AwsServiceCollectionExtensions.cs:55-56</code>, read back at
-          <code>:58</code>) and <code>GcsFileStorageSettings</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/GcpServiceCollectionExtensions.cs:54-55</code>, read back at
-          <code>:57</code>). The SNS and FCM push methods reverse the order: they read the section first, return early
-          unless <code>NativePush:Enabled</code> is true and the section is complete, and only then bind
-          <code>SnsNativePushSettings</code> (<code>AwsServiceCollectionExtensions.cs</code>, read at <code>:179</code>, bound at <code>:190</code>) and
-          <code>FcmNativePushSettings</code> (<code>GcpServiceCollectionExtensions.cs</code>, read at <code>:162</code>, bound at <code>:170</code>), so with push
-          off those two register no options at all. Either way each method turns itself into a no-op when its
-          section is absent or incomplete, so a host registers it unconditionally and switches the feature on
-          by configuration alone. Five of the six stay off the chain entirely and count here;
-          <code>GcsFileStorageSettings</code> takes the client check listed above once its section names a bucket, so it
-          counts among the registrations instead. For the five, the one guard is the
-          <code>CloudAdapterTripwireOptions</code> marker above: a host that
-          sets <code>NativePush:Enabled</code> while <code>INativePushSender</code> is still <code>NullNativePushSender</code> fails at startup,
-          whether it made no adapter call or made one whose push section is incomplete (the check at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/CloudAdapterTripwire.cs:89-90</code>, the
-          message naming both causes at <code>:92-93</code>, the validator at <code>:34</code>; the same validator collects the
-          passkey, machine-client and audit-trail failures at <code>:74-78</code>, <code>:81-84</code> and <code>:87</code> and reports every
-          failure together at <code>:97</code>), so an
-          incomplete push section with push switched on fails the host rather than becoming a silent no-op, while
-          file storage is deliberately unchecked because a <code>FileStorage</code> section is routinely shared
-          configuration and the core default fails every upload loudly instead (<code>:26-30</code>).
-          <code>DataSourcesSettings</code> is the one exception with a mechanical rather than a policy reason: it is
-          constructed directly from the section rather than through <code>AddOptions</code>, because a root-level dictionary
-          section does not bind through the options pipeline
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:95-97</code>, the reason at
-          <code>:93-94</code>), and it still counts because the result is registered for runtime resolution (<code>:98</code>). A
-          plain <code>Get&lt;T&gt;()</code> that a registration method uses only to decide what to register, and never puts in
-          the container, is not an exception. Like the <code>Get&lt;MessageBusSettings&gt;()</code> above, such reads run while the
-          host registers its services, among them those of <code>RdsIamAuthenticationSettings</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/AwsServiceCollectionExtensions.cs:112</code>),
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs</code>).</li>
+          <li><strong>Fifteen exceptions in the framework, eleven of them on one shared reason: an absent section is a working
+          default, not a misconfiguration.</strong> <code>LayoutSettings</code> binds with <code>AddOptions().Bind()</code> and nothing after it
+          for that reason: it is optional footer copy
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs</code>, where the reason is given), and
+          four sections registered beside it bind exactly the same way, each with its reason in a comment beside the
+          binding: <code>LegalSettings</code> (an absent section leaves every legal link empty), <code>RegistrationSettings</code> (an
+          absent section keeps every register-page block), <code>SignInSettings</code> (an absent section offers no new sign-in
+          action), and <code>NotificationBellOptions</code> (an absent section leaves the compiled-in defaults).
+          <code>LegalAcceptanceOptions</code> binds the same way inside the opt-in <code>AddLegalAcceptance</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs</code>), because its one setting
+          has no invalid value (any version string turns the feature on, null or whitespace turns it off); the reason
+          sits in a comment at the call, and the method&#39;s XML remarks add that registration asks for acceptance only
+          while <code>Legal:CurrentTermsVersion</code> is set. The cloud adapter packages bind their six vendor sections with a
+          bare <code>AddOptions&lt;T&gt;().Bind(...)</code> and no validation, in one of two orders. The four file-storage and hub
+          methods bind first and then read the section back: <code>AzureBlobFileStorageSettings</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/AzureServiceCollectionExtensions.cs</code>, read back),
+          <code>AzureNotificationHubSettings</code> (the same file, read back), <code>S3FileStorageSettings</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/AwsServiceCollectionExtensions.cs</code>, read back) and
+          <code>GcsFileStorageSettings</code> (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/GcpServiceCollectionExtensions.cs</code>,
+          read back). The SNS and FCM push methods reverse the order: they read the section first, return early unless
+          <code>NativePush:Enabled</code> is true and the section is complete, and only then bind <code>SnsNativePushSettings</code>
+          (<code>AwsServiceCollectionExtensions.cs</code>) and <code>FcmNativePushSettings</code> (<code>GcpServiceCollectionExtensions.cs</code>), so
+          with push off those two register no options at all. Either way each method turns itself into a no-op when
+          its section is absent or incomplete, so a host registers it unconditionally and switches the feature on by
+          configuration alone. Five of the six stay off the chain entirely and count here; <code>GcsFileStorageSettings</code>
+          takes the client check listed above once its section names a bucket, so it counts among the registrations
+          instead. For the five, the one guard is the <code>CloudAdapterTripwireOptions</code> marker above: a host that sets
+          <code>NativePush:Enabled</code> while <code>INativePushSender</code> is still <code>NullNativePushSender</code> fails at startup, whether it
+          made no adapter call or made one whose push section is incomplete (the check at
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/CloudAdapterTripwire.cs</code>, whose message
+          names both causes; the same validator collects the passkey, machine-client and audit-trail failures and
+          reports every failure together), so an incomplete push section with push switched on fails the host rather
+          than becoming a silent no-op, while file storage is deliberately unchecked because a <code>FileStorage</code> section
+          is routinely shared configuration and the core default fails every upload loudly instead.
+          <code>DataSourcesSettings</code> is the one exception with a mechanical rather than a policy reason: it is constructed
+          directly from the section rather than through <code>AddOptions</code>, because a root-level dictionary section does not
+          bind through the options pipeline
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs</code>), and it still counts because
+          the result is registered for runtime resolution. A plain <code>Get&lt;T&gt;()</code> that a registration method uses only to
+          decide what to register, and never puts in the container, is not an exception. Like the
+          <code>Get&lt;MessageBusSettings&gt;()</code> above, such reads run while the host registers its services, among them those of
+          <code>RdsIamAuthenticationSettings</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/AwsServiceCollectionExtensions.cs</code>),
           <code>CloudSqlIamAuthenticationSettings</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/GcpServiceCollectionExtensions.cs:103</code>),
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/GcpServiceCollectionExtensions.cs</code>),
           <code>AzurePostgreSqlEntraAuthenticationSettings</code> and <code>AzureRedisEntraAuthenticationSettings</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/AzureServiceCollectionExtensions.cs:187-189</code> and
-          <code>:236-238</code>), and the broker transport settings <code>AmazonSqsTransportSettings</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Messaging/AmazonSqsTransport.cs:119</code>),
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/AzureServiceCollectionExtensions.cs</code>), and the broker
+          transport settings <code>AmazonSqsTransportSettings</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Messaging/AmazonSqsTransport.cs</code>),
           <code>AzureServiceBusTransportSettings</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/Messaging/AzureServiceBusTransport.cs:175</code>) and
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/Messaging/AzureServiceBusTransport.cs</code>) and
           <code>PostgreSqlTransportSettings</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlBrokerTransport.cs:115</code>).
-          What the registration method itself checks (a half-set key pair, a Service Bus transport with no
-          namespace, a PostgreSQL connection string that would send a token in clear,
-          <code>AzureServiceCollectionExtensions.cs:195-197</code>) therefore fails registration rather than first use. The
-          Redis method checks no connection string: one that carries a password or sets <code>ssl=false</code> fails later,
-          when its connection is configured
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/Redis/AzureRedisEntraAuthenticationConfigurator.cs:45-61</code>).
-          <code>OwnerOrAdminFilterOptions</code> is the thirteenth and keeps more of the chain than the rest: it binds no
-          section (hosts set it in code), is registered with <code>ValidateDataAnnotations()</code> and drops only
-          <code>ValidateOnStart</code>, because its required <code>BypassRole</code> has no
-          framework default (the framework knows no role names), so validating at startup would fail every host
-          that never applies the filter, while validating on first resolve puts the annotation message in front of
-          the host that actually uses it
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:97-98</code>, the reason at <code>:93-96</code>).
-          <code>InAppDiagnosticsOptions</code> is the fourteenth and takes a similar posture: it binds no section
-          (<code>AddInAppDiagnostics</code> takes an optional configure callback), and its source-generated
-          <code>InAppDiagnosticsOptionsValidator</code> checks the <code>[Range]</code> on <code>Capacity</code> when the options are first read,
-          with no <code>ValidateOnStart</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Diagnostics/DependencyInjection.cs:29-38</code>);
-          its comment (<code>:35-36</code>) says when the check runs but not why it skips startup.
-          <code>MultiFactorAuthorizationSettings</code> is the fifteenth: it is bound inside a <code>Configure&lt;IServiceProvider&gt;</code>
-          delegate with no <code>ValidateDataAnnotations()</code> and no <code>ValidateOnStart()</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/AuthorizationExtensions.cs:145-147</code>, in
-          the private <code>AddMultiFactorRoleRequirement</code> starting at <code>:130</code>), and its comment (<code>:141-144</code>) states the
-          reason: the settings carry one role list and no annotations, and every value, the empty default
-          included, is valid (empty means the rule is off).</li>
-          <li><strong>Consumer hosts take the same escape seven times, and write the reason at the call site.</strong> ADC&#39;s
-          Engagement service binds <code>PointsSettings</code>
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:95-96</code>, the reason at <code>:92-94</code>),
-          <code>CheckInSettings</code> (<code>:101-102</code>, the reason at <code>:98-100</code>), <code>TicketSettings</code> (<code>:107-108</code>, the reason at
-          <code>:104-106</code>) and <code>VerifiedParticipantSettings</code> (<code>:113-114</code>, the reason at <code>:110-112</code>: a missing section
-          keeps the verified-participant rule on, the safe value) without <code>ValidateOnStart</code>: the defaults are
-          working values and, for points, an explicit zero is the documented per-rule kill switch, so no value
-          an organizer could set should stop that host from booting mid-conference. ADC&#39;s Conference service binds
-          <code>RoomCheckInSettings</code> the same way
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:297-298</code>, the reason at <code>:294-296</code>)
-          and <code>SpeakerPhotoSettings</code> with a <code>Bind</code> and a <code>Configure</code> that adds the service&#39;s own blob host
-          (<code>:304-310</code>, the reason at <code>:300-303</code>: a missing section is the safe default), and its Identity service
-          binds <code>InviteEmailSettings</code>
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:187-188</code>, the reason at <code>:185-186</code>: an
-          unset app-store link is left out of the invitation email). No consumer module takes the escape: ADC&#39;s
-          Conference module puts <code>SessionizeSettings</code> on the chain with an inline <code>.Validate(...)</code> that fails a
-          non-positive response ceiling at startup
-          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Infrastructure/DependencyInjection.cs:39-44</code>,
-          the reason at <code>:36-38</code>). All seven follow the rule the framework&#39;s own exceptions follow: an exception is legitimate when the
-          section has no invalid value, and the reason belongs in a comment beside the binding rather than left
-          to be inferred from its absence.</li>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlBrokerTransport.cs</code>).
+          What the registration method itself checks (a half-set key pair, a Service Bus transport with no namespace,
+          a PostgreSQL connection string that would send a token in clear, <code>AzureServiceCollectionExtensions.cs</code>)
+          therefore fails registration rather than first use. The Redis method checks no connection string: one that
+          carries a password or sets <code>ssl=false</code> fails later, when its connection is configured
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/Redis/AzureRedisEntraAuthenticationConfigurator.cs</code>).
+          <code>OwnerOrAdminFilterOptions</code> is the thirteenth and keeps more of the chain than the rest: it binds no section
+          (hosts set it in code), is registered with <code>ValidateDataAnnotations()</code> and drops only <code>ValidateOnStart</code>,
+          because its required <code>BypassRole</code> has no framework default (the framework knows no role names), so
+          validating at startup would fail every host that never applies the filter, while validating on first resolve
+          puts the annotation message in front of the host that actually uses it
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs</code>). <code>InAppDiagnosticsOptions</code> is the
+          fourteenth and takes a similar posture: it binds no section (<code>AddInAppDiagnostics</code> takes an optional
+          configure callback), and its source-generated <code>InAppDiagnosticsOptionsValidator</code> checks the <code>[Range]</code> on
+          <code>Capacity</code> when the options are first read, with no <code>ValidateOnStart</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Diagnostics/DependencyInjection.cs</code>); its comment
+          says when the check runs but not why it skips startup. <code>MultiFactorAuthorizationSettings</code> is the fifteenth:
+          it is bound inside a <code>Configure&lt;IServiceProvider&gt;</code> delegate with no <code>ValidateDataAnnotations()</code> and no
+          <code>ValidateOnStart()</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/AuthorizationExtensions.cs</code>, in the private
+          <code>AddMultiFactorRoleRequirement</code>), and its comment states the reason: the settings carry one role list and no
+          annotations, and every value, the empty default included, is valid (empty means the rule is off).</li>
+          <li><strong>Consumer hosts take the same escape seven times, and write the reason at the call site.</strong> ADC&#39;s Engagement
+          service binds <code>PointsSettings</code> (<code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs</code>),
+          <code>CheckInSettings</code>, <code>TicketSettings</code> and <code>VerifiedParticipantSettings</code> (a missing section keeps the
+          verified-participant rule on, the safe value) without <code>ValidateOnStart</code>: the defaults are working values
+          and, for points, an explicit zero is the documented per-rule kill switch, so no value an organizer could set
+          should stop that host from booting mid-conference. ADC&#39;s Conference service binds <code>RoomCheckInSettings</code> the
+          same way (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs</code>) and <code>SpeakerPhotoSettings</code> with
+          a <code>Bind</code> and a <code>Configure</code> that adds the service&#39;s own blob host (a missing section is the safe default),
+          and its Identity service binds <code>InviteEmailSettings</code>
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs</code>; an unset app-store link is left out of the
+          invitation email). No consumer module takes the escape: ADC&#39;s Conference module puts <code>SessionizeSettings</code> on
+          the chain with an inline <code>.Validate(...)</code> that fails a non-positive response ceiling at startup
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Infrastructure/DependencyInjection.cs</code>). All seven
+          follow the rule the framework&#39;s own exceptions follow: an exception is legitimate when the section has no
+          invalid value, and the reason belongs in a comment beside the binding rather than left to be inferred from
+          its absence.</li>
           </ul>
           <p><strong>Every layer reads a bound section the same way</strong>, the MCP tool filters above aside.
           Inside Infrastructure and API that is a constructor or per-request <code>IOptions&lt;T&gt;</code>: <code>OutboxProcessor</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:57</code>),
-          <code>BrokerEventBus</code> (<code>.../Messaging/BrokerEventBus.cs:35</code>), <code>LoginProtectionService</code>
-          (<code>.../Auth/LoginProtectionService.cs:47</code>), <code>RsaJwksProvider</code> (<code>.../Auth/RsaJwksProvider.cs:24</code>),
-          <code>SQLServerDbContext</code> (<code>.../Persistence/DbContexts/SQLServerDbContext.cs:36</code>), and <code>IdempotencyFilter</code>,
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs</code>),
+          <code>BrokerEventBus</code> (<code>.../Messaging/BrokerEventBus.cs</code>), <code>LoginProtectionService</code>
+          (<code>.../Auth/LoginProtectionService.cs</code>), <code>RsaJwksProvider</code> (<code>.../Auth/RsaJwksProvider.cs</code>),
+          <code>SQLServerDbContext</code> (<code>.../Persistence/DbContexts/SQLServerDbContext.cs</code>), and <code>IdempotencyFilter</code>,
           which resolves <code>IOptions&lt;IdempotencySettings&gt;</code> per request
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyFilter.cs:440</code>), and so does the
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyFilter.cs</code>), and so does the
           framework&#39;s <code>/client-config</code> minimal-API handler, which reads <code>IOptions&lt;ApiSettings&gt;</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/ClientConfig/ClientConfigEndpointExtensions.cs:85</code>)
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/ClientConfig/ClientConfigEndpointExtensions.cs</code>)
           and which the shared Blazor web pipeline maps
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:226</code>) when ADC&#39;s
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs</code>) when ADC&#39;s
           web host calls <code>app.UseMmcaBlazorWebPipeline</code>
-          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:121</code>). Consumer code reads its own sections the
-          same way: Store&#39;s Sales Infrastructure in <code>StripeClientFactory.cs:38</code>, <code>StripePaymentService.cs:61</code> (and
-          <code>:65</code>), <code>StripeResiliencePipeline.cs:36</code>, <code>StripeWebhookRegistrationService.cs:49</code>,
-          <code>StripeTaxCalculator.cs:29</code>, <code>PaymentReconciliationService.cs:93-94</code> and
-          <code>PaymentReconciliationSettingsValidator.cs:22</code>.</p>
+          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs</code>). Consumer code reads its own sections the
+          same way: Store&#39;s Sales Infrastructure in <code>StripeClientFactory.cs</code>, <code>StripePaymentService.cs</code>, <code>StripeResiliencePipeline.cs</code>, <code>StripeWebhookRegistrationService.cs</code>,
+          <code>StripeTaxCalculator.cs</code>, <code>PaymentReconciliationService.cs</code> and
+          <code>PaymentReconciliationSettingsValidator.cs</code>.</p>
           <p>The Application layer names the options pipeline too, and the framework names it in sixteen of its
           own classes, fifteen by constructor injection and one by resolving it from a scope: <code>AuthenticationServiceBase&lt;TUser&gt;</code> takes an optional
           <code>IOptions&lt;EmailConfirmationSettings&gt;</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:78</code>),
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs</code>),
           <code>UserAdministrationRules</code> takes an optional <code>IOptions&lt;MultiFactorAuthorizationSettings&gt;</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/UserAdministrationRules.cs:23</code>),
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/UserAdministrationRules.cs</code>),
           <code>AuthSessionIssuer</code> takes <code>IOptions&lt;RefreshSessionSettings&gt;</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/AuthSessionIssuer.cs:55</code>),
-          <code>ViewAsService</code> takes <code>IOptions&lt;ViewAsSettings&gt;</code> (<code>.../Auth/ViewAs/ViewAsService.cs:46</code>),
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/AuthSessionIssuer.cs</code>),
+          <code>ViewAsService</code> takes <code>IOptions&lt;ViewAsSettings&gt;</code> (<code>.../Auth/ViewAs/ViewAsService.cs</code>),
           <code>MachineClientService</code> takes <code>IOptions&lt;MachineClientSettings&gt;</code>
-          (<code>.../Auth/MachineClients/MachineClientService.cs:47</code>), <code>PasskeyService</code> takes
-          <code>IOptions&lt;PasskeySettings&gt;</code> (<code>.../Auth/Passkeys/PasskeyService.cs:34</code>),
+          (<code>.../Auth/MachineClients/MachineClientService.cs</code>), <code>PasskeyService</code> takes
+          <code>IOptions&lt;PasskeySettings&gt;</code> (<code>.../Auth/Passkeys/PasskeyService.cs</code>),
           <code>AuthenticationValidators</code> takes an optional <code>IOptions&lt;LegalAcceptanceOptions&gt;</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationValidators.cs:38</code>), the two
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationValidators.cs</code>), the two
           sign-in-link bases take <code>IOptions&lt;SignInLinkSettings&gt;</code>, <code>SendSignInLinkHandlerBase</code>
-          (<code>.../Users/UseCases/SignInLinks/SendSignInLinkHandlerBase.cs:68</code>) and <code>RedeemSignInLinkHandlerBase</code>
-          (<code>.../Users/UseCases/SignInLinks/RedeemSignInLinkHandlerBase.cs:66</code>), three webhook classes read
+          (<code>.../Users/UseCases/SignInLinks/SendSignInLinkHandlerBase.cs</code>) and <code>RedeemSignInLinkHandlerBase</code>
+          (<code>.../Users/UseCases/SignInLinks/RedeemSignInLinkHandlerBase.cs</code>), three webhook classes read
           <code>IOptions&lt;WebhookSettings&gt;</code>, <code>DeliverWebhookInternalCommandHandler</code>
-          (<code>.../Webhooks/Delivery/DeliverWebhookInternalCommandHandler.cs:29</code>) and <code>WebhookSubscriptionService</code>
-          (<code>.../Webhooks/Subscriptions/WebhookSubscriptionService.cs:30</code>) in the constructor and
-          <code>WebhookFanOutHandler</code> by resolving it from a scope (<code>.../Webhooks/Delivery/WebhookFanOutHandler.cs:62</code>), the shared
+          (<code>.../Webhooks/Delivery/DeliverWebhookInternalCommandHandler.cs</code>) and <code>WebhookSubscriptionService</code>
+          (<code>.../Webhooks/Subscriptions/WebhookSubscriptionService.cs</code>) in the constructor and
+          <code>WebhookFanOutHandler</code> by resolving it from a scope (<code>.../Webhooks/Delivery/WebhookFanOutHandler.cs</code>), the shared
           <code>ForgotPasswordHandlerBase</code> takes <code>IOptions&lt;PasswordResetSettings&gt;</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ForgotPassword/ForgotPasswordHandlerBase.cs:70</code>),
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ForgotPassword/ForgotPasswordHandlerBase.cs</code>),
           <code>SendEmailConfirmationHandlerBase</code> takes <code>IOptions&lt;EmailConfirmationSettings&gt;</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/EmailConfirmation/SendEmailConfirmationHandlerBase.cs:69</code>),
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/EmailConfirmation/SendEmailConfirmationHandlerBase.cs</code>),
           <code>DeliverPushNotificationPageInternalCommandHandler</code> takes <code>IOptions&lt;NotificationSettings&gt;</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/PushNotifications/UseCases/Send/DeliverPushNotificationPageInternalCommandHandler.cs:53</code>),
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/PushNotifications/UseCases/Send/DeliverPushNotificationPageInternalCommandHandler.cs</code>),
           and <code>CachingQueryDecorator</code> takes an optional <code>IOptions&lt;QueryCachePipelineSettings&gt;</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/CachingQueryDecorator.cs:48</code>).
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/CachingQueryDecorator.cs</code>).
           ADC adds eighteen injections across sixteen classes, one each in all but two: its Identity
           <code>AuthenticationService</code> takes the <code>IOptions&lt;EmailConfirmationSettings&gt;</code> it forwards to the base
           constructor
-          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.cs:60</code>),
+          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.cs</code>),
           and the rest of Identity adds <code>ForgotPasswordHandler</code>
-          (<code>.../Users/UseCases/ForgotPassword/ForgotPasswordHandler.cs:26</code>), <code>SendEmailConfirmationHandler</code>
-          (<code>.../Users/UseCases/SendEmailConfirmation/SendEmailConfirmationHandler.cs:33</code>), <code>SendSignInLinkHandler</code>
-          (<code>.../Users/UseCases/SendSignInLink/SendSignInLinkHandler.cs:50</code>), and two classes that take two each,
-          <code>RedeemSignInLinkHandler</code> (<code>IOptions&lt;SignInLinkSettings&gt;</code> and <code>IOptions&lt;LegalAcceptanceOptions&gt;</code>,
-          <code>.../Users/UseCases/RedeemSignInLink/RedeemSignInLinkHandler.cs:50-51</code>) and
-          <code>SendSignInLinkInternalCommandHandler</code> (<code>IOptions&lt;SignInLinkSettings&gt;</code> and
-          <code>IOptions&lt;InviteEmailSettings&gt;</code>, <code>.../Users/UseCases/SendSignInLink/SendSignInLinkInternalCommandHandler.cs:45-46</code>).
+          (<code>.../Users/UseCases/ForgotPassword/ForgotPasswordHandler.cs</code>), <code>SendEmailConfirmationHandler</code>
+          (<code>.../Users/UseCases/SendEmailConfirmation/SendEmailConfirmationHandler.cs</code>), <code>SendSignInLinkHandler</code>
+          (<code>.../Users/UseCases/SendSignInLink/SendSignInLinkHandler.cs</code>), and two classes that take two each,
+          <code>RedeemSignInLinkHandler</code> (<code>IOptions&lt;SignInLinkSettings&gt;</code> and <code>IOptions&lt;LegalAcceptanceOptions&gt;</code>, <code>.../Users/UseCases/RedeemSignInLink/RedeemSignInLinkHandler.cs</code>) and
+          <code>SendSignInLinkInternalCommandHandler</code> (<code>IOptions&lt;SignInLinkSettings&gt;</code> and <code>IOptions&lt;InviteEmailSettings&gt;</code>, <code>.../Users/UseCases/SendSignInLink/SendSignInLinkInternalCommandHandler.cs</code>).
           Engagement adds <code>PointsSwitch</code>, which reads <code>IOptions&lt;PointsSettings&gt;</code> on behalf of the point awards
-          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/Points/Services/PointsSwitch.cs:17</code>),
-          <code>GetLeaderboardHandler</code> (<code>.../Points/UseCases/GetLeaderboard/GetLeaderboardHandler.cs:30</code>),
+          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/Points/Services/PointsSwitch.cs</code>),
+          <code>GetLeaderboardHandler</code> (<code>.../Points/UseCases/GetLeaderboard/GetLeaderboardHandler.cs</code>),
           <code>RecordRoomCheckInHandler</code>, which takes <code>IOptions&lt;CheckInSettings&gt;</code>
-          (<code>.../CheckIns/UseCases/RecordRoomCheckIn/RecordRoomCheckInHandler.cs:52</code>), <code>VerifiedParticipantGate</code>
-          (<code>.../Participants/VerifiedParticipantGate.cs:27</code>), and the two ticket handlers that take
-          <code>IOptions&lt;TicketSettings&gt;</code>, <code>ClaimTicketHandler</code> (<code>.../Tickets/UseCases/ClaimTicket/ClaimTicketHandler.cs:38</code>)
-          and <code>SendTicketInvitesHandler</code> (<code>.../Tickets/UseCases/SendTicketInvites/SendTicketInvitesHandler.cs:36</code>).
+          (<code>.../CheckIns/UseCases/RecordRoomCheckIn/RecordRoomCheckInHandler.cs</code>), <code>VerifiedParticipantGate</code>
+          (<code>.../Participants/VerifiedParticipantGate.cs</code>), and the two ticket handlers that take
+          <code>IOptions&lt;TicketSettings&gt;</code>, <code>ClaimTicketHandler</code> (<code>.../Tickets/UseCases/ClaimTicket/ClaimTicketHandler.cs</code>)
+          and <code>SendTicketInvitesHandler</code> (<code>.../Tickets/UseCases/SendTicketInvites/SendTicketInvitesHandler.cs</code>).
           Conference adds four: three classes that take <code>IOptions&lt;RoomCheckInSettings&gt;</code>,
           <code>EventLiveValidationService</code>
-          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/EventLiveValidationService.cs:32</code>),
-          <code>GetRoomCheckInCodeHandler</code> (<code>.../Events/UseCases/GetRoomCheckInCode/GetRoomCheckInCodeHandler.cs:15</code>)
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/EventLiveValidationService.cs</code>),
+          <code>GetRoomCheckInCodeHandler</code> (<code>.../Events/UseCases/GetRoomCheckInCode/GetRoomCheckInCodeHandler.cs</code>)
           and <code>RotateRoomCheckInCodeHandler</code>
-          (<code>.../Events/UseCases/RotateRoomCheckInCode/RotateRoomCheckInCodeHandler.cs:18</code>), and
+          (<code>.../Events/UseCases/RotateRoomCheckInCode/RotateRoomCheckInCodeHandler.cs</code>), and
           <code>SpeakerPhotoHostPolicy</code>, which takes <code>IOptions&lt;SpeakerPhotoSettings&gt;</code>
-          (<code>.../Speakers/Validation/SpeakerPhotoHostPolicy.cs:26</code>).
+          (<code>.../Speakers/Validation/SpeakerPhotoHostPolicy.cs</code>).
           Store adds twenty, with the same shape: its Identity <code>AuthenticationService</code> takes the same single
           injection
-          (<code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/AuthenticationService.cs:33</code>),
+          (<code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/AuthenticationService.cs</code>),
           plus
-          <code>ForgotPasswordHandler</code> (<code>.../Users/UseCases/ForgotPassword/ForgotPasswordHandler.cs:29</code>),
+          <code>ForgotPasswordHandler</code> (<code>.../Users/UseCases/ForgotPassword/ForgotPasswordHandler.cs</code>),
           <code>SendEmailConfirmationHandler</code>
-          (<code>.../Users/UseCases/EmailConfirmation/SendEmailConfirmationHandler.cs:36</code>),
+          (<code>.../Users/UseCases/EmailConfirmation/SendEmailConfirmationHandler.cs</code>),
           four Sales classes that take <code>IOptions&lt;CheckoutRedirectSettings&gt;</code>,
           <code>CreateCheckoutSessionCommandValidator</code>
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UseCases/CreateCheckoutSession/CreateCheckoutSessionCommandValidator.cs:37</code>),
-          <code>GuestCheckOutCommandValidator</code> (<code>.../Orders/UseCases/GuestCheckout/GuestCheckOutCommandValidator.cs:40</code>),
-          <code>GuestCheckoutThrottle</code> (<code>.../Orders/GuestCheckoutThrottle.cs:37</code>) and <code>PlacedOrderFinalizer</code>
-          (<code>.../ShoppingCarts/UseCases/CheckOut/PlacedOrderFinalizer.cs:41</code>),
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UseCases/CreateCheckoutSession/CreateCheckoutSessionCommandValidator.cs</code>),
+          <code>GuestCheckOutCommandValidator</code> (<code>.../Orders/UseCases/GuestCheckout/GuestCheckOutCommandValidator.cs</code>),
+          <code>GuestCheckoutThrottle</code> (<code>.../Orders/GuestCheckoutThrottle.cs</code>) and <code>PlacedOrderFinalizer</code>
+          (<code>.../ShoppingCarts/UseCases/CheckOut/PlacedOrderFinalizer.cs</code>),
           <code>CreateCheckoutSessionHandler</code>, which takes <code>IOptions&lt;UnpaidOrderExpirySettings&gt;</code>
-          (<code>.../Orders/UseCases/CreateCheckoutSession/CreateCheckoutSessionHandler.cs:59</code>),
+          (<code>.../Orders/UseCases/CreateCheckoutSession/CreateCheckoutSessionHandler.cs</code>),
           the three cart validators that take <code>IOptions&lt;CustomerOrderLimitsSettings&gt;</code>, <code>AddItemCommandValidator</code>
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/ShoppingCarts/UseCases/AddItem/AddItemCommandValidator.cs:31</code>),
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/ShoppingCarts/UseCases/AddItem/AddItemCommandValidator.cs</code>),
           <code>ChangeItemQuantityCommandValidator</code>
-          (<code>.../ShoppingCarts/UseCases/ChangeItemQuantity/ChangeItemQuantityCommandValidator.cs:22</code>) and
-          <code>CheckOutCommandValidator</code> (<code>.../ShoppingCarts/UseCases/CheckOut/CheckOutCommandValidator.cs:35</code>),
-          <code>CheckOutDeadlineScheduler</code> (<code>.../ShoppingCarts/UseCases/CheckOut/CheckOutDeadlineScheduler.cs:33</code>),
+          (<code>.../ShoppingCarts/UseCases/ChangeItemQuantity/ChangeItemQuantityCommandValidator.cs</code>) and
+          <code>CheckOutCommandValidator</code> (<code>.../ShoppingCarts/UseCases/CheckOut/CheckOutCommandValidator.cs</code>),
+          <code>CheckOutDeadlineScheduler</code> (<code>.../ShoppingCarts/UseCases/CheckOut/CheckOutDeadlineScheduler.cs</code>),
           <code>ExpireUnpaidOrderInternalCommandHandler</code>
-          (<code>.../Orders/InternalCommands/ExpireUnpaidOrderInternalCommandHandler.cs:43</code>),
+          (<code>.../Orders/InternalCommands/ExpireUnpaidOrderInternalCommandHandler.cs</code>),
           <code>OrderChargesCalculator</code>, which takes <code>IOptions&lt;ShippingSettings&gt;</code>
-          (<code>.../Orders/Charges/OrderChargesCalculator.cs:25</code>), the two guest-order senders that take
+          (<code>.../Orders/Charges/OrderChargesCalculator.cs</code>), the two guest-order senders that take
           <code>IOptions&lt;CheckoutRedirectSettings&gt;</code>, <code>SendGuestOrderLinkInternalCommandHandler</code>
-          (<code>.../Orders/InternalCommands/SendGuestOrderLinkInternalCommandHandler.cs:39</code>) and
-          <code>GuestOrderPlacedNotifier</code> (<code>.../Orders/UseCases/GuestCheckout/GuestOrderPlacedNotifier.cs:32</code>),
+          (<code>.../Orders/InternalCommands/SendGuestOrderLinkInternalCommandHandler.cs</code>) and
+          <code>GuestOrderPlacedNotifier</code> (<code>.../Orders/UseCases/GuestCheckout/GuestOrderPlacedNotifier.cs</code>),
           <code>OrderPaymentFailedSagaHandler</code>, which is the one site that resolves its
           <code>IOptions&lt;UnpaidOrderExpirySettings&gt;</code> from a scope rather than taking it in the constructor
-          (<code>.../Orders/Saga/OrderPaymentFailedSagaHandler.cs:74</code>), and in Catalog three classes that take
+          (<code>.../Orders/Saga/OrderPaymentFailedSagaHandler.cs</code>), and in Catalog three classes that take
           <code>IOptions&lt;StoreTimeZoneSettings&gt;</code>: <code>ProductVariantDTOMapper</code>, optionally
-          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Products/DTOs/ProductVariantDTOMapper.cs:29</code>),
-          <code>SetProductDiscountHandler</code> (<code>.../Products/UseCases/SetProductDiscount/SetProductDiscountHandler.cs:22</code>)
-          and <code>SetVariantDiscountHandler</code> (<code>.../Products/UseCases/SetVariantDiscount/SetVariantDiscountHandler.cs:23</code>).
+          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Products/DTOs/ProductVariantDTOMapper.cs</code>),
+          <code>SetProductDiscountHandler</code> (<code>.../Products/UseCases/SetProductDiscount/SetProductDiscountHandler.cs</code>)
+          and <code>SetVariantDiscountHandler</code> (<code>.../Products/UseCases/SetVariantDiscount/SetVariantDiscountHandler.cs</code>).
           Only Helpdesk&#39;s Application layer names no <code>IOptions</code> at all.</p>
           <p>The contract is therefore one rule rather than two: the <strong>fail-fast chain is mandatory for every
           section</strong> other than the exceptions recorded above, and <strong><code>IOptions&lt;T&gt;</code> at the point of consumption is
@@ -798,8 +744,8 @@
           the bound class directly buys: the framework&#39;s own base class
           takes it and both consumer handlers forward their <code>IOptions&lt;PasswordResetSettings&gt;</code> straight into that
           base constructor (ADC at
-          <code>.../MMCA.ADC.Identity.Application/Users/UseCases/ForgotPassword/ForgotPasswordHandler.cs:28</code>, Store at
-          <code>.../MMCA.Store.Identity.Application/Users/UseCases/ForgotPassword/ForgotPasswordHandler.cs:31</code>), so
+          <code>.../MMCA.ADC.Identity.Application/Users/UseCases/ForgotPassword/ForgotPasswordHandler.cs</code>, Store at
+          <code>.../MMCA.Store.Identity.Application/Users/UseCases/ForgotPassword/ForgotPasswordHandler.cs</code>), so
           what the handler reads is the one instance the host bound and validated at boot, with nothing in
           between to fall out of step with it.</p>
           <h2 id="rationale">Rationale</h2>
@@ -824,55 +770,32 @@
           exception there too: after a reload the monitor builds a new instance and validates it then, so the boot
           validation covers only the first one. The overloads that take settings built in code stay off the chain.
           <code>AddMmcaGateway(GatewaySettings)</code> registers the instance with <code>Options.Create</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gateway/GatewayReverseProxyExtensions.cs:82-93</code>) and checks its
-          nested objects while services are registered (<code>:105</code>), and <code>AddGatewayRoutePolicies(GatewaySettings)</code>,
-          which it calls (<code>:106</code>), checks each named policy there as well
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gateway/RateLimiting/GatewayRoutePolicyExtensions.cs:61</code>, <code>:73</code>).
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gateway/GatewayReverseProxyExtensions.cs</code>) and checks its
+          nested objects while services are registered, and <code>AddGatewayRoutePolicies(GatewaySettings)</code>,
+          which it calls, checks each named policy there as well
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gateway/RateLimiting/GatewayRoutePolicyExtensions.cs</code>).
           <code>AddGatewayRateLimiting(GatewayRateLimitingSettings)</code> validates the annotations at registration
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayRateLimitingExtensions.cs:374</code>, <code>:382</code>).
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayRateLimitingExtensions.cs</code>).
           <code>AddCommonRateLimiting(RateLimitingSettings)</code> checks only for null
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:436-438</code>),
-          and the permit-count overload forwards to it (<code>:398-403</code>), so an out-of-range value passed in code is not
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs</code>),
+          and the permit-count overload forwards to it, so an out-of-range value passed in code is not
           caught at startup. The consumer hosts call the configuration overloads, which are on the chain.</li>
           <li><strong>One shape makes the contract auditable.</strong> Because every chain ends in <code>ValidateOnStart()</code>,
-          even where it varies (<code>BlazorCspSettings</code> drops <code>ValidateDataAnnotations()</code>,
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:77-79</code>, and so does
-          <code>SameOriginApiProxySettings</code>, which inserts a <code>PostConfigure</code>,
-          <code>SameOriginApiProxyServiceExtensions.cs:55-65</code>; <code>ApiSettings</code> drops it for the source-generated
-          <code>ApiSettingsValidator</code>, which needs no reflection on a WebAssembly client,
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:52-58</code>;
-          <code>CacheKeyPrefixOptions</code> drops it and relies on its validator,
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Caching.cs:48-52</code>, and so does
-          <code>OriginSigningSettings</code>, <code>OriginSigningRegistration.cs:27-31</code>;
-          <code>SecurityHeadersSettings</code> calls <code>.Bind</code> only when
-          configuration was supplied, <code>SecurityHeaders.cs:276-281</code>; <code>RateLimitingSettings</code>
-          writes the chain on one line,
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:420</code>;
-          <code>AiSettings</code> inserts a <code>PostConfigure</code>, <code>MMCA.Common/Source/Core/MMCA.Common.AI/DependencyInjection.cs:124-129</code>;
-          <code>McpSettings</code> carries an inline <code>.Validate(...)</code> delegate in place of <code>ValidateDataAnnotations()</code>,
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpHostingExtensions.cs:58-63</code>;
-          <code>TenancySettings</code> adds an inline <code>.Validate(...)</code> delegate after the annotations that fails an unknown
-          <code>ResolutionOrder</code> strategy the binder would otherwise drop silently,
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:370-379</code>;
-          <code>MachineClientSettings</code> and <code>PasskeySettings</code> drop <code>ValidateDataAnnotations()</code> and rely on a validator,
-          <code>DependencyInjection.MachineClients.cs:42-46</code> and
-          <code>MMCA.Common/Source/Core/MMCA.Common.Passkeys/PasskeysServiceCollectionExtensions.cs:41-44</code>;
-          Store&#39;s <code>StoreTimeZoneSettings</code> inserts a delegate <code>.Validate(...)</code>,
-          <code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.API/CatalogModule.cs:23-27</code>, and ADC&#39;s
-          <code>SessionizeSettings</code> carries an inline <code>.Validate(...)</code> delegate in place of <code>ValidateDataAnnotations()</code>,
-          <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Infrastructure/DependencyInjection.cs:39-44</code>; the gRPC
+          even where it varies (<code>BlazorCspSettings</code> drops <code>ValidateDataAnnotations()</code>, <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs</code>, and so does
+          <code>SameOriginApiProxySettings</code>, which inserts a <code>PostConfigure</code>, <code>SameOriginApiProxyServiceExtensions.cs</code>; <code>ApiSettings</code> drops it for the source-generated
+          <code>ApiSettingsValidator</code>, which needs no reflection on a WebAssembly client, <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs</code>; <code>CacheKeyPrefixOptions</code> drops it and relies on its validator, <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Caching.cs</code>, and so does
+          <code>OriginSigningSettings</code>, <code>OriginSigningRegistration.cs</code>; <code>SecurityHeadersSettings</code> calls <code>.Bind</code> only when
+          configuration was supplied, <code>SecurityHeaders.cs</code>; <code>RateLimitingSettings</code>
+          writes the chain on one line, <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs</code>; <code>AiSettings</code> inserts a <code>PostConfigure</code>, <code>MMCA.Common/Source/Core/MMCA.Common.AI/DependencyInjection.cs</code>; <code>McpSettings</code> carries an inline <code>.Validate(...)</code> delegate in place of <code>ValidateDataAnnotations()</code>, <code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpHostingExtensions.cs</code>; <code>TenancySettings</code> adds an inline <code>.Validate(...)</code> delegate after the annotations that fails an unknown
+          <code>ResolutionOrder</code> strategy the binder would otherwise drop silently, <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs</code>; <code>MachineClientSettings</code> and <code>PasskeySettings</code> drop <code>ValidateDataAnnotations()</code> and rely on a validator, <code>DependencyInjection.MachineClients.cs</code> and <code>MMCA.Common/Source/Core/MMCA.Common.Passkeys/PasskeysServiceCollectionExtensions.cs</code>; Store&#39;s <code>StoreTimeZoneSettings</code> inserts a delegate <code>.Validate(...)</code>, <code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.API/CatalogModule.cs</code>, and ADC&#39;s
+          <code>SessionizeSettings</code> carries an inline <code>.Validate(...)</code> delegate in place of <code>ValidateDataAnnotations()</code>, <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Infrastructure/DependencyInjection.cs</code>; the gRPC
           package&#39;s <code>DefaultSchemeGuard</code> binds no section at all and validates through a
-          <code>.Validate&lt;IOptions&lt;AuthenticationOptions&gt;&gt;(...)</code> delegate,
-          <code>ServiceTokenServiceCollectionExtensions.cs:84-88</code>, and the Gcp package&#39;s <code>GcsFileStorageSettings</code>
-          check validates through a <code>.Validate&lt;StorageClient&gt;(...)</code> delegate,
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/GcpServiceCollectionExtensions.cs:68-70</code>; the two startup
+          <code>.Validate&lt;IOptions&lt;AuthenticationOptions&gt;&gt;(...)</code> delegate, <code>ServiceTokenServiceCollectionExtensions.cs</code>, and the Gcp package&#39;s <code>GcsFileStorageSettings</code>
+          check validates through a <code>.Validate&lt;StorageClient&gt;(...)</code> delegate, <code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/GcpServiceCollectionExtensions.cs</code>; the two startup
           tripwires, <code>CloudAdapterTripwireOptions</code> and <code>HostIntegrationTripwireOptions</code>, and the Application
           package&#39;s <code>WebhookSettings</code> and <code>NotificationSettings</code> are a bare
           <code>AddOptions&lt;T&gt;().ValidateOnStart()</code> with no <code>Bind</code> and no annotations, checked only by an
-          <code>IValidateOptions&lt;T&gt;</code>, <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:289</code>,
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:65</code>,
-          <code>MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.Webhooks.cs:98</code> and
-          <code>MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/DependencyInjection.cs:98</code>), a grep for
+          <code>IValidateOptions&lt;T&gt;</code>, <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs</code>, <code>MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.Webhooks.cs</code> and <code>MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/DependencyInjection.cs</code>), a grep for
           <code>ValidateOnStart</code> is a complete inventory of what a host validates at boot: the
           fifty-one framework registrations, plus whatever the host and its modules add. Moving the host-owned
           <code>ApplicationSettings</code> chain into <code>AddModuleHost</code> shortens that inventory rather than hiding it, since
@@ -890,9 +813,7 @@
           the five
           cloud adapter sections the reason sits only in
           the XML summary of each registration method, for example
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/AzureServiceCollectionExtensions.cs:37</code> and <code>:77-79</code>,
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/AwsServiceCollectionExtensions.cs:43</code> and <code>:146</code>, and
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/GcpServiceCollectionExtensions.cs:38</code> and <code>:122</code>).</li>
+          <code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/AzureServiceCollectionExtensions.cs</code> and <code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/AwsServiceCollectionExtensions.cs</code> and <code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/GcpServiceCollectionExtensions.cs</code>).</li>
           <li><strong>Bad configuration becomes a crash loop, not a degraded start.</strong> A deployed replica with a missing
           required value never reaches the warm-up and readiness machinery of ADR-025: it terminates at host build.
           That is the intended trade (no half-configured replica serves traffic), but it means a configuration
@@ -905,143 +826,127 @@
           <li><strong>Data annotations are the vocabulary.</strong> Anything richer needs <code>IValidatableObject</code> or a custom
           <code>IValidateOptions&lt;T&gt;</code>, and both escape hatches are in use in the framework: the former five times, the
           latter eighteen times. <code>JwtSettings</code> implements <code>IValidatableObject</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/JwtSettings.cs:20</code>), and so do <code>AiSettings</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.AI/AiSettings.cs:23</code>), whose section is bound with the full chain
-          (<code>MMCA.Common/Source/Core/MMCA.Common.AI/DependencyInjection.cs:124-129</code>), <code>ContentPolicySettings</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.AI/Guardrails/ContentPolicySettings.cs:33</code>) and
-          <code>ServiceTokenSettings</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Authentication/ServiceTokenSettings.cs:18</code>), and
-          <code>JwksSettings</code> (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/JwksSettings.cs:30</code>), whose
-          section is bound with the full chain (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:258-261</code>)
-          and which fails startup on an additional key with a missing, over-long or repeated <code>kid</code> (the
-          current <code>KeyId</code> included) or with key material that is absent or does not load (<code>Validate</code> at <code>:91</code>).
-          Eighteen validator
-          classes are registered with <code>TryAddEnumerable</code>, so two modules calling the same registration method
-          cannot run the validation twice; seventeen of them sit beside a chain instead, and the eighteenth,
-          <code>InAppDiagnosticsOptionsValidator</code>, guards options that have no chain and are validated only on first
-          read (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Diagnostics/DependencyInjection.cs:29-38</code>,
-          one of the exceptions above).
-          <code>AiProviderValidator</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.AI/Providers/AiProviderValidator.cs:16</code>, registered at
-          <code>MMCA.Common/Source/Core/MMCA.Common.AI/DependencyInjection.cs:95</code>) exists because whether the
-          configured provider names a registered <code>IAiProviderFactory</code> depends on what the host registered, which
-          no annotation on <code>AiSettings</code> can see.
-          <code>TenancySettingsValidator</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/TenancySettingsValidator.cs:26</code>,
-          registered at <code>DependencyInjection.cs:382-383</code>) exists because confirming that a tenant&#39;s data-source
-          override names a real physical source needs <code>IDataSourceResolver</code>, which no annotation can reach.
-          <code>ConnectionStringSettingsValidator</code>
-          (<code>.../Persistence/DataSources/ConnectionStringSettingsValidator.cs:31</code>,
-          registered at <code>DependencyInjection.cs:90-91</code>) exists because the &quot;a host must reach some database&quot; rule
-          spans two sections at once, <code>ConnectionStrings</code> and <code>DataSources</code>, so a SQLite-only host that declares
-          its databases as named sources is legitimate while a host declaring none anywhere is not.
-          <code>BlazorCspSettingsValidator</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Security/BlazorCspSettingsValidator.cs:13</code>,
-          registered at <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:82-83</code> beside
-          the <code>BlazorCspSettings</code> chain at <code>:77-79</code>) exists because a configured CSP source has to be screened for
-          the characters that would break out of a source expression or widen a directive, which is a rule about
-          the shape of each entry in a collection rather than about a single property.
-          <code>SameOriginApiProxySettingsValidator</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SameOriginApiProxySettingsValidator.cs:16</code>,
-          registered at <code>SameOriginApiProxyServiceExtensions.cs:66-67</code>) validates the proxy section, whose chain
-          carries no <code>ValidateDataAnnotations()</code>.
-          <code>GatewaySettingsValidator</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gateway/GatewaySettingsValidator.cs:19</code>, registered at
-          <code>GatewayReverseProxyExtensions.cs:70-71</code>) exists because
-          <code>ValidateDataAnnotations()</code> does not recurse into the nested trace-header and health-check objects,
-          so their <code>[Required]</code> values would otherwise never be checked at startup.
-          <code>CloudAdapterTripwire</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/CloudAdapterTripwire.cs:34</code>,
-          registered at <code>DependencyInjection.cs:290-291</code>) and <code>HostIntegrationTripwire</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Integrations/HostIntegrationTripwire.cs:17</code>,
-          registered at <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:66-67</code>) validate marker
-          types that carry no data at all, because what they check is whether a vendor adapter or opt-in
-          registration call was made, which only the registered services can show.
-          <code>MachineClientSettingsValidator</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/MachineClients/MachineClientSettingsValidator.cs:15</code>,
-          registered at <code>DependencyInjection.MachineClients.cs:45-46</code>) and <code>PasskeySettingsValidator</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Passkeys/PasskeySettingsValidator.cs:20</code>, registered at
-          <code>PasskeysServiceCollectionExtensions.cs:44</code>) validate sections whose chains carry no
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/JwtSettings.cs</code>), and so do <code>AiSettings</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.AI/AiSettings.cs</code>), whose section is bound with the full chain
+          (<code>MMCA.Common/Source/Core/MMCA.Common.AI/DependencyInjection.cs</code>), <code>ContentPolicySettings</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.AI/Guardrails/ContentPolicySettings.cs</code>) and <code>ServiceTokenSettings</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Authentication/ServiceTokenSettings.cs</code>), and
+          <code>JwksSettings</code> (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/JwksSettings.cs</code>), whose section is
+          bound with the full chain (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs</code>) and
+          which fails startup on an additional key with a missing, over-long or repeated <code>kid</code> (the current <code>KeyId</code>
+          included) or with key material that is absent or does not load (in its <code>Validate</code>). Eighteen validator
+          classes are registered with <code>TryAddEnumerable</code>, so two modules calling the same registration method cannot
+          run the validation twice; seventeen of them sit beside a chain instead, and the eighteenth,
+          <code>InAppDiagnosticsOptionsValidator</code>, guards options that have no chain and are validated only on first read
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Diagnostics/DependencyInjection.cs</code>, one of the
+          exceptions above). <code>AiProviderValidator</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.AI/Providers/AiProviderValidator.cs</code>, registered at
+          <code>MMCA.Common/Source/Core/MMCA.Common.AI/DependencyInjection.cs</code>) exists because whether the configured
+          provider names a registered <code>IAiProviderFactory</code> depends on what the host registered, which no annotation on
+          <code>AiSettings</code> can see. <code>TenancySettingsValidator</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/TenancySettingsValidator.cs</code>,
+          registered at <code>DependencyInjection.cs</code>) exists because confirming that a tenant&#39;s data-source override names
+          a real physical source needs <code>IDataSourceResolver</code>, which no annotation can reach.
+          <code>ConnectionStringSettingsValidator</code> (<code>.../Persistence/DataSources/ConnectionStringSettingsValidator.cs</code>,
+          registered at <code>DependencyInjection.cs</code>) exists because the &quot;a host must reach some database&quot; rule spans two
+          sections at once, <code>ConnectionStrings</code> and <code>DataSources</code>, so a SQLite-only host that declares its databases
+          as named sources is legitimate while a host declaring none anywhere is not. <code>BlazorCspSettingsValidator</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Security/BlazorCspSettingsValidator.cs</code>, registered at
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs</code> beside the <code>BlazorCspSettings</code>
+          chain) exists because a configured CSP source has to be screened for the characters that would break out of
+          a source expression or widen a directive, which is a rule about the shape of each entry in a collection
+          rather than about a single property. <code>SameOriginApiProxySettingsValidator</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SameOriginApiProxySettingsValidator.cs</code>,
+          registered at <code>SameOriginApiProxyServiceExtensions.cs</code>) validates the proxy section, whose chain carries no
+          <code>ValidateDataAnnotations()</code>. <code>GatewaySettingsValidator</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gateway/GatewaySettingsValidator.cs</code>, registered at
+          <code>GatewayReverseProxyExtensions.cs</code>) exists because <code>ValidateDataAnnotations()</code> does not recurse into the
+          nested trace-header and health-check objects, so their <code>[Required]</code> values would otherwise never be checked
+          at startup. <code>CloudAdapterTripwire</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/CloudAdapterTripwire.cs</code>, registered at
+          <code>DependencyInjection.cs</code>) and <code>HostIntegrationTripwire</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Integrations/HostIntegrationTripwire.cs</code>, registered at
+          <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs</code>) validate marker types that carry no data at
+          all, because what they check is whether a vendor adapter or opt-in registration call was made, which only
+          the registered services can show. <code>MachineClientSettingsValidator</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/MachineClients/MachineClientSettingsValidator.cs</code>,
+          registered at <code>DependencyInjection.MachineClients.cs</code>) and <code>PasskeySettingsValidator</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Passkeys/PasskeySettingsValidator.cs</code>, registered at
+          <code>PasskeysServiceCollectionExtensions.cs</code>) validate sections whose chains carry no
           <code>ValidateDataAnnotations()</code>, and <code>WebhookRegistrationValidator</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Webhooks/WebhookRegistrationValidator.cs:13</code>,
-          registered at <code>MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.Webhooks.cs:99</code>)
-          is the only check that bare <code>WebhookSettings</code> registration adds (the annotations come from the
-          Infrastructure <code>AddWebhooks</code> chain on the same type), and <code>NotificationRecipientProviderValidator</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/NotificationRecipientProviderValidator.cs:15</code>,
-          registered at <code>MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/DependencyInjection.cs:99</code>)
-          plays the same part for the bare <code>NotificationSettings</code> registration, failing the host when no
-          recipient provider is registered. <code>CacheKeyPrefixOptionsValidator</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/CacheKeyPrefix.cs:63</code>, registered at
-          <code>DependencyInjection.Caching.cs:51-52</code>) checks that a non-empty prefix ends in <code>:</code>, since the prefix is
-          concatenated verbatim (<code>:46-47</code>). <code>OriginSigningSettingsValidator</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/OriginSigning/OriginSigningSettingsValidator.cs:9</code>,
-          registered at <code>OriginSigningRegistration.cs:30-31</code>) checks rules that span the section&#39;s entries, which
-          ADR-150 describes. <code>JwtKeyStrengthValidator</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Auth/JwtKeyStrengthValidator.cs:24</code>) and
-          <code>JwksKeyStrengthValidator</code> (<code>.../Startup/Auth/JwksKeyStrengthValidator.cs:23</code>) are registered beside the
-          <code>JwtSettings</code> chain
-          (<code>WebApplicationBuilderExtensions.Authentication.cs:148-149</code> and <code>:150-151</code>) for settings types that
-          already implement <code>IValidatableObject</code>. <code>ApiSettingsValidator</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/Settings/ApiSettingsValidator.cs:11</code>, registered
-          at <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:58</code>) and
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Webhooks/WebhookRegistrationValidator.cs</code>, registered at
+          <code>MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.Webhooks.cs</code>) is the only check that
+          bare <code>WebhookSettings</code> registration adds (the annotations come from the Infrastructure <code>AddWebhooks</code> chain
+          on the same type), and <code>NotificationRecipientProviderValidator</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/NotificationRecipientProviderValidator.cs</code>,
+          registered at <code>MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/DependencyInjection.cs</code>) plays
+          the same part for the bare <code>NotificationSettings</code> registration, failing the host when no recipient provider
+          is registered. <code>CacheKeyPrefixOptionsValidator</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/CacheKeyPrefix.cs</code>, registered at
+          <code>DependencyInjection.Caching.cs</code>) checks that a non-empty prefix ends in <code>:</code>, since the prefix is
+          concatenated verbatim. <code>OriginSigningSettingsValidator</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/OriginSigning/OriginSigningSettingsValidator.cs</code>,
+          registered at <code>OriginSigningRegistration.cs</code>) checks rules that span the section&#39;s entries, which ADR-150
+          describes. <code>JwtKeyStrengthValidator</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Auth/JwtKeyStrengthValidator.cs</code>) and
+          <code>JwksKeyStrengthValidator</code> (<code>.../Startup/Auth/JwksKeyStrengthValidator.cs</code>) are registered beside the
+          <code>JwtSettings</code> chain (<code>WebApplicationBuilderExtensions.Authentication.cs</code>) for settings types that already
+          implement <code>IValidatableObject</code>. <code>ApiSettingsValidator</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/Settings/ApiSettingsValidator.cs</code>, registered at
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs</code>) and
           <code>InAppDiagnosticsOptionsValidator</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Diagnostics/InAppDiagnosticsOptionsValidator.cs:10</code>,
-          registered at <code>.../Services/Diagnostics/DependencyInjection.cs:37-38</code>) are source-generated, so they
-          check data annotations without reflection on a WebAssembly client. The cost of
-          the second form is that the rule
-          leaves the settings type and has to be registered separately, so a host that binds the section without
-          also registering the validator validates less than it appears to. Store uses both forms on its own
-          sections: two separate validators registered with <code>TryAddEnumerable</code> beside their chains,
-          <code>StripeSettingsValidator</code> (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/SalesModule.cs:49-50</code>,
-          the reason at <code>:48</code>)
-          and <code>PaymentReconciliationSettingsValidator</code> (<code>:84-85</code>, the reason at <code>:82-83</code>), and an
-          inline <code>.Validate(...)</code> delegate on the <code>StoreTimeZoneSettings</code> chain
-          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.API/CatalogModule.cs:26</code>).</li>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Diagnostics/InAppDiagnosticsOptionsValidator.cs</code>,
+          registered at <code>.../Services/Diagnostics/DependencyInjection.cs</code>) are source-generated, so they check data
+          annotations without reflection on a WebAssembly client. The cost of the second form is that the rule leaves
+          the settings type and has to be registered separately, so a host that binds the section without also
+          registering the validator validates less than it appears to. Store uses both forms on its own sections: two
+          separate validators registered with <code>TryAddEnumerable</code> beside their chains, <code>StripeSettingsValidator</code>
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/SalesModule.cs</code>) and
+          <code>PaymentReconciliationSettingsValidator</code>, each with its reason in a comment, and an inline <code>.Validate(...)</code>
+          delegate on the <code>StoreTimeZoneSettings</code> chain
+          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.API/CatalogModule.cs</code>).</li>
           <li><strong>A bound value is a snapshot.</strong> <code>IOptions&lt;T&gt;</code> captures the instance built at binding time and never
           observes a configuration reload. A section that genuinely needs reload moves to <code>IOptionsMonitor&lt;T&gt;</code>, and
           <code>McpSettings</code> is the only one that does today
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpToolGovernance.cs:34</code> and <code>:63</code>).</li>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpToolGovernance.cs</code>).</li>
           </ul>
           <h2 id="revision-2026-10-01">Revision (2026-10-01)</h2>
           <p>No decision or rationale changed; the inventory and several descriptions were brought back in line with
-          source. The framework now has thirty-one registrations on the chain rather than twenty-seven: a grep finds
-          33 <code>ValidateOnStart()</code> calls under <code>MMCA.Common/Source</code>, two of them the host-owned pair in
-          <code>ModuleHostExtensions.cs:61-64</code> and <code>:69-72</code>, and the four new ones are <code>RateLimitingSettings</code>
-          (<code>WebApplicationBuilderExtensions.RateLimiting.cs:353</code>), <code>ContentPolicySettings</code>
-          (<code>GuardrailServiceCollectionExtensions.cs:67-70</code>), <code>BlazorCircuitLimitSettings</code>
-          (<code>BlazorCircuitLimitExtensions.cs:55-58</code>) and <code>UiRateLimitingSettings</code>
-          (<code>UiRateLimitingExtensions.cs:164-167</code>), so twelve sections now bind outside the Infrastructure package.
-          The Infrastructure <code>DependencyInjection</code> class is a partial split across five files, and <code>AddCaching</code> is
-          one method with an optional <code>IConfiguration</code> (<code>DependencyInjection.Caching.cs:26</code>) rather than two
-          overloads. The &quot;<code>get</code>/<code>init</code> members only&quot; statement now names its two exceptions
-          (<code>ModuleSettings.cs:38</code>, <code>OwnerOrAdminFilterOptions.cs:16</code>). The Rationale no longer calls the chain
-          textually identical, since three variants exist. The escape-hatch counts are now three
-          <code>IValidatableObject</code> types and four framework validators (<code>AiProviderValidator.cs:16</code> is new), plus
-          Store&#39;s validator and inline delegate. The <code>/client-config</code> read moved from ADC&#39;s host into the framework
-          (<code>ClientConfigEndpointExtensions.cs:51</code>), Store&#39;s <code>CheckOutHandler</code> no longer takes <code>IOptions</code> (its
-          injection is in <code>CheckOutDeadlineScheduler.cs:27</code>), and Store&#39;s Application layer now names ten classes.
-          Every other citation was re-anchored in place.</p>
+          source. The framework now has thirty-one registrations on the chain rather than twenty-seven: a grep finds 33
+          <code>ValidateOnStart()</code> calls under <code>MMCA.Common/Source</code>, two of them the host-owned pair in
+          <code>ModuleHostExtensions.cs</code>, and the four new ones are <code>RateLimitingSettings</code>
+          (<code>WebApplicationBuilderExtensions.RateLimiting.cs</code>), <code>ContentPolicySettings</code>
+          (<code>GuardrailServiceCollectionExtensions.cs</code>), <code>BlazorCircuitLimitSettings</code> (<code>BlazorCircuitLimitExtensions.cs</code>)
+          and <code>UiRateLimitingSettings</code> (<code>UiRateLimitingExtensions.cs</code>), so twelve sections now bind outside the
+          Infrastructure package. The Infrastructure <code>DependencyInjection</code> class is a partial split across five files,
+          and <code>AddCaching</code> is one method with an optional <code>IConfiguration</code> (<code>DependencyInjection.Caching.cs</code>) rather
+          than two overloads. The &quot;<code>get</code>/<code>init</code> members only&quot; statement now names its two exceptions
+          (<code>ModuleSettings.cs</code>, <code>OwnerOrAdminFilterOptions.cs</code>). The Rationale no longer calls the chain textually
+          identical, since three variants exist. The escape-hatch counts are now three <code>IValidatableObject</code> types and
+          four framework validators (<code>AiProviderValidator.cs</code> is new), plus Store&#39;s validator and inline delegate. The
+          <code>/client-config</code> read moved from ADC&#39;s host into the framework (<code>ClientConfigEndpointExtensions.cs</code>), Store&#39;s
+          <code>CheckOutHandler</code> no longer takes <code>IOptions</code> (its injection is in <code>CheckOutDeadlineScheduler.cs</code>), and Store&#39;s
+          Application layer now names ten classes.</p>
           <h2 id="revision-2026-10-06">Revision (2026-10-06)</h2>
           <p>No decision or rationale changed; the inventory was re-counted against source.</p>
           <ul>
           <li>A grep now finds 35 <code>ValidateOnStart()</code> calls under <code>MMCA.Common/Source</code>; less the host-owned pair that
           is thirty-three framework registrations (nineteen in Infrastructure, fourteen outside). The two new ones
-          outside are <code>SecurityHeadersSettings</code> (<code>SecurityHeaders.cs:276-277</code>), which is no longer an exception,
-          and <code>SameOriginApiProxySettings</code> (<code>SameOriginApiProxyServiceExtensions.cs:55-65</code>).</li>
+          outside are <code>SecurityHeadersSettings</code> (<code>SecurityHeaders.cs</code>), which is no longer an exception,
+          and <code>SameOriginApiProxySettings</code> (<code>SameOriginApiProxyServiceExtensions.cs</code>).</li>
           <li>The off-chain exceptions are now eleven: the eight still recorded plus <code>LegalSettings</code>,
-          <code>RegistrationSettings</code> (UI <code>DependencyInjection.cs:53-54</code>, <code>:58-59</code>) and <code>LegalAcceptanceOptions</code>
-          (<code>DependencyInjection.Auth.cs:106-107</code>), whose reason sits only in XML remarks.</li>
-          <li>Custom <code>IValidateOptions&lt;T&gt;</code> validators are now five (<code>SameOriginApiProxySettingsValidator.cs:14</code>).</li>
+          <code>RegistrationSettings</code> (UI <code>DependencyInjection.cs</code>) and <code>LegalAcceptanceOptions</code>
+          (<code>DependencyInjection.Auth.cs</code>), whose reason sits only in XML remarks.</li>
+          <li>Custom <code>IValidateOptions&lt;T&gt;</code> validators are now five (<code>SameOriginApiProxySettingsValidator.cs</code>).</li>
           <li>The setter list now names <code>SameOriginApiProxySettings</code> and <code>RegistrationSettings.CollectAddress</code>, and
           moves <code>OwnerOrAdminFilterOptions</code> to the code-configured group, since it binds no section
-          (API <code>DependencyInjection.cs:91-92</code>): three bound types and three code-configured types.</li>
-          <li><code>IOptions&lt;RefreshSessionSettings&gt;</code> moved from <code>AuthenticationServiceBase</code> to <code>AuthSessionIssuer.cs:42</code>,
-          <code>AuthenticationValidators.cs:28</code> takes an optional <code>IOptions&lt;LegalAcceptanceOptions&gt;</code>, and each app&#39;s
-          Identity <code>AuthenticationService</code> now takes one injection (ADC <code>:57</code>, Store <code>:32</code>).</li>
+          (API <code>DependencyInjection.cs</code>): three bound types and three code-configured types.</li>
+          <li><code>IOptions&lt;RefreshSessionSettings&gt;</code> moved from <code>AuthenticationServiceBase</code> to <code>AuthSessionIssuer.cs</code>,
+          <code>AuthenticationValidators.cs</code> takes an optional <code>IOptions&lt;LegalAcceptanceOptions&gt;</code>, and each app&#39;s Identity
+          <code>AuthenticationService</code> now takes one injection (in both ADC and Store).</li>
           <li>The Infrastructure <code>DependencyInjection</code> partial now spans six files (<code>.Messaging</code> registers no options
-          chain; it only reads the <code>MessageBus</code> section back at <code>DependencyInjection.Messaging.cs:49</code>).</li>
-          <li><code>UiRateLimitingSettings</code> re-anchored to <code>UiRateLimitingExtensions.cs:180-183</code>; every other citation was
-          re-verified against current source and re-anchored in place.</li>
+          chain; it only reads the <code>MessageBus</code> section back at <code>DependencyInjection.Messaging.cs</code>).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ul>
           <h2 id="revision-2026-10-07">Revision (2026-10-07)</h2>
           <p>Re-verified against current source. The decision, the rationale and every count are unchanged
@@ -1049,18 +954,12 @@
           exception&#39;s description moved.</p>
           <ol>
           <li><code>LegalAcceptanceOptions</code> now carries its reason in a comment at the call
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:106-108</code>, the
-          binding at <code>:109-110</code>): the one setting has no invalid value. The XML remarks (<code>:100-101</code>) remain,
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs</code>, the
+          binding): the one setting has no invalid value. The XML remarks remain,
           so the Decision no longer says the reason sits only there. The Trade-offs caveat now names
           <code>NativePushSettings</code> and <code>FileStorageSettings</code> instead: they bind with no comment at the call
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Notifications.cs:84-85</code>,
-          <code>:116-117</code>), their reason only in the XML summary of each registration method (<code>:76-78</code>,
-          <code>:109-110</code>).</li>
-          <li>Anchors re-verified against current source: <code>PermissionGrantSettings</code>
-          (<code>DependencyInjection.Auth.cs:141-144</code>), ADC Conference.Service <code>AddModuleHost</code>
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:371-373</code>, the comment at <code>:362</code>),
-          <code>OutboxProcessor</code> (<code>.../Persistence/Outbox/Processing/OutboxProcessor.cs:59</code>) and
-          <code>AuthSessionIssuer</code> (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/AuthSessionIssuer.cs:44</code>).</li>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Notifications.cs</code>), their reason only in the XML summary of each registration method.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-21">Revision (2026-10-21)</h2>
           <p>Re-verified against current source. The decision, the rationale, the nineteen Infrastructure chains, the
@@ -1068,37 +967,24 @@
           Infrastructure grew, two escape-hatch counts moved, and two descriptions were corrected.</p>
           <ol>
           <li>A grep now finds 37 <code>ValidateOnStart()</code> calls in 21 files under <code>MMCA.Common/Source</code>; less the
-          host-owned pair in <code>ModuleHostExtensions.cs:61-64</code> and <code>:69-72</code> that is thirty-five framework
+          host-owned pair in <code>ModuleHostExtensions.cs</code> that is thirty-five framework
           registrations (nineteen in Infrastructure, sixteen outside). The two new ones are <code>ServiceTokenSettings</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Authentication/ServiceTokenServiceCollectionExtensions.cs:103-106</code>)
-          and the <code>DefaultSchemeGuard</code> marker chain in the same file (<code>:78-82</code>), which binds no section and
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Authentication/ServiceTokenServiceCollectionExtensions.cs</code>)
+          and the <code>DefaultSchemeGuard</code> marker chain in the same file, which binds no section and
           validates through a <code>.Validate&lt;IOptions&lt;AuthenticationOptions&gt;&gt;(...)</code> delegate; the Rationale&#39;s list of
           chain variants now names it.</li>
-          <li><code>IValidatableObject</code> is implemented four times (<code>ServiceTokenSettings.cs:18</code> is new) and custom
+          <li><code>IValidatableObject</code> is implemented four times (<code>ServiceTokenSettings.cs</code> is new) and custom
           <code>IValidateOptions&lt;T&gt;</code> validators are six: <code>GatewaySettingsValidator</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gateway/GatewaySettingsValidator.cs:19</code>) is registered with
-          <code>TryAddEnumerable</code> at <code>GatewayReverseProxyExtensions.cs:62-63</code> because <code>ValidateDataAnnotations()</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gateway/GatewaySettingsValidator.cs</code>) is registered with
+          <code>TryAddEnumerable</code> at <code>GatewayReverseProxyExtensions.cs</code> because <code>ValidateDataAnnotations()</code>
           does not recurse into nested objects.</li>
           <li>ADC&#39;s Application layer names seven injections across the same six classes: <code>RecordRoomCheckInHandler</code>
           takes both <code>IOptions&lt;CheckInSettings&gt;</code> and <code>IOptions&lt;PointsSettings&gt;</code>
-          (<code>.../CheckIns/UseCases/RecordRoomCheckIn/RecordRoomCheckInHandler.cs:46</code> and <code>:47</code>).</li>
-          <li>Only the scalar members of <code>SameOriginApiProxySettings</code> keep a setter (<code>SameOriginApiProxySettings.cs:39</code>,
-          <code>:47</code>, <code>:83</code>, <code>:90</code>, <code>:98</code>); its collections <code>AdditionalTokenIssuingPaths</code> (<code>:53</code>) and
-          <code>MaxRequestBodySizeByPath</code> (<code>:76</code>) are get-only.</li>
-          <li><code>JwtSettings.Validate</code> now spans <code>JwtSettings.cs:79-94</code> (HS256 check <code>:81-86</code>, RS256 check <code>:88-93</code>).</li>
-          <li>Anchors re-verified against current source: Infrastructure <code>DependencyInjection.cs</code>
-          (<code>MessageBusSettings</code> <code>:192-195</code>, <code>JwksSettings</code> <code>:197-200</code>, <code>AddInternalCommands</code> call <code>:237</code>,
-          <code>AddMultiTenancy</code> <code>:282</code> with its chain at <code>:284-287</code> and the <code>TenancySettingsValidator</code> registration at
-          <code>:290-291</code>); <code>DependencyInjection.Notifications.cs</code> (<code>NativePushSettings</code> <code>:87-88</code>, <code>FileStorageSettings</code>
-          <code>:119-120</code>, XML-summary reasons <code>:79-81</code> and <code>:112-113</code>); UI <code>DependencyInjection.cs</code> (method <code>:40</code>,
-          <code>ApiSettings</code> <code>:43-46</code>, <code>LayoutSettings</code> <code>:49-50</code>, <code>LegalSettings</code> <code>:54-55</code> and reason <code>:52-53</code>,
-          <code>RegistrationSettings</code> <code>:59-60</code> and reason <code>:57-58</code>, <code>UiReadCacheOptions</code> <code>:64-65</code>,
-          <code>NotificationBellOptions</code> <code>:67-68</code>, shared reason <code>:62-63</code>); <code>GatewayReverseProxyExtensions.cs:55-58</code>;
-          <code>SameOriginApiProxySettingsValidator.cs:16</code>; ADC Conference.Service <code>AddModuleHost</code>
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:373-375</code>, the comment at <code>:364</code>);
-          <code>OutboxProcessor.cs:61</code>; ADC UI Web <code>MapClientConfigEndpoint</code> (<code>Program.cs:265</code>);
-          <code>StripeWebhookRegistrationService.cs:49</code>; <code>ForgotPasswordHandlerBase.cs:41</code>;
-          <code>SendEmailConfirmationHandlerBase.cs:45</code>.</li>
+          (<code>.../CheckIns/UseCases/RecordRoomCheckIn/RecordRoomCheckInHandler.cs</code>).</li>
+          <li>Only the scalar members of <code>SameOriginApiProxySettings</code> keep a setter (<code>SameOriginApiProxySettings.cs</code>); its collections <code>AdditionalTokenIssuingPaths</code> and
+          <code>MaxRequestBodySizeByPath</code> are get-only.</li>
+          <li><code>JwtSettings.Validate</code> now spans <code>JwtSettings.cs</code> (HS256 check, RS256 check).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-26">Revision (2026-10-26)</h2>
           <p>Re-verified against current source. The decision, the rationale, the nineteen Infrastructure sections
@@ -1107,58 +993,39 @@
           packages and added two startup tripwires.</p>
           <ol>
           <li>A grep now finds 39 <code>ValidateOnStart()</code> calls in 22 files under <code>MMCA.Common/Source</code>; less the
-          host-owned pair in <code>ModuleHostExtensions.cs:64</code> and <code>:72</code> that is thirty-seven framework
+          host-owned pair in <code>ModuleHostExtensions.cs</code> that is thirty-seven framework
           registrations (twenty in Infrastructure, seventeen outside). The two new ones bind no section:
           <code>CloudAdapterTripwireOptions</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:221</code>), inside
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs</code>), inside
           <code>AddInfrastructure</code> and so reaching every host, and <code>HostIntegrationTripwireOptions</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:44</code>), inside <code>AddServiceDefaults</code>. Both
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs</code>), inside <code>AddServiceDefaults</code>. Both
           are a bare <code>AddOptions&lt;T&gt;().ValidateOnStart()</code>, and the Rationale&#39;s list of chain variants now names
           that shape.</li>
           <li>Custom <code>IValidateOptions&lt;T&gt;</code> validators are eight: <code>CloudAdapterTripwire</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/CloudAdapterTripwire.cs:30</code>,
-          registered with <code>TryAddEnumerable</code> at <code>DependencyInjection.cs:222-223</code>) and <code>HostIntegrationTripwire</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Integrations/HostIntegrationTripwire.cs:15</code>,
-          registered at <code>Extensions.cs:45-46</code>) are new.</li>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/CloudAdapterTripwire.cs</code>, registered with <code>TryAddEnumerable</code> at <code>DependencyInjection.cs</code>) and <code>HostIntegrationTripwire</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Integrations/HostIntegrationTripwire.cs</code>, registered at <code>Extensions.cs</code>) are new.</li>
           <li><code>NativePushSettings</code> and <code>FileStorageSettings</code> no longer exist, and
-          <code>DependencyInjection.Notifications.cs</code> holds only the <code>PushNotificationSettings</code> chain (<code>:40-43</code>). The
+          <code>DependencyInjection.Notifications.cs</code> holds only the <code>PushNotificationSettings</code> chain. The
           cloud adapter packages bind six vendor sections off the chain instead: <code>AzureBlobFileStorageSettings</code>
-          and <code>AzureNotificationHubSettings</code> (<code>AzureServiceCollectionExtensions.cs:45-46</code>, <code>:87-88</code>),
-          <code>S3FileStorageSettings</code> and <code>SnsNativePushSettings</code> (<code>AwsServiceCollectionExtensions.cs:54-55</code>,
-          <code>:180</code>), and <code>GcsFileStorageSettings</code> and <code>FcmNativePushSettings</code>
-          (<code>GcpServiceCollectionExtensions.cs:52-53</code>, <code>:158</code>). The framework exceptions are therefore fifteen,
+          and <code>AzureNotificationHubSettings</code> (<code>AzureServiceCollectionExtensions.cs</code>),
+          <code>S3FileStorageSettings</code> and <code>SnsNativePushSettings</code> (<code>AwsServiceCollectionExtensions.cs</code>), and <code>GcsFileStorageSettings</code> and <code>FcmNativePushSettings</code>
+          (<code>GcpServiceCollectionExtensions.cs</code>). The framework exceptions are therefore fifteen,
           thirteen on the shared &quot;absent section is a working default&quot; reason; the Trade-offs now cite the
           adapter XML summaries for that reason, and the Decision notes that <code>NativePush:Enabled</code> with the push
           sender still <code>NullNativePushSender</code> fails startup through <code>CloudAdapterTripwire</code>.</li>
           <li>The tripwire covers more than a missing adapter call: it fails whenever <code>INativePushSender</code> is still
-          <code>NullNativePushSender</code> (<code>CloudAdapterTripwire.cs:48-50</code>, message at <code>:53</code>), which includes an adapter
+          <code>NullNativePushSender</code> (<code>CloudAdapterTripwire.cs</code>, message), which includes an adapter
           call whose push section is incomplete, because each push method returns early then
-          (<code>AzureServiceCollectionExtensions.cs:91-96</code>, <code>AwsServiceCollectionExtensions.cs:170-175</code>,
-          <code>GcpServiceCollectionExtensions.cs:148-153</code>). The two non-Azure push methods also bind in the other
+          (<code>AzureServiceCollectionExtensions.cs</code>, <code>AwsServiceCollectionExtensions.cs</code>, <code>GcpServiceCollectionExtensions.cs</code>). The two non-Azure push methods also bind in the other
           order from the four storage and hub methods: the section is read first and
-          <code>AddOptions&lt;T&gt;().Bind(...)</code> runs only past the enabled-and-complete gate (Aws <code>:168-180</code>, Gcp
-          <code>:146-158</code>), so with push off they register no options. The Decision now says both.</li>
+          <code>AddOptions&lt;T&gt;().Bind(...)</code> runs only past the enabled-and-complete gate (Aws, Gcp), so with push off they register no options. The Decision now says both.</li>
           <li>The fifteen exceptions are unchanged in count. The Decision now states that a registration-time
           <code>Get&lt;T&gt;()</code> never placed in the container is outside the inventory, naming the three adapter reads that
-          fall there: <code>RdsIamAuthenticationSettings</code> (<code>AwsServiceCollectionExtensions.cs:111</code>),
-          <code>CloudSqlIamAuthenticationSettings</code> (<code>GcpServiceCollectionExtensions.cs:94</code>) and
-          <code>AmazonSqsTransportSettings</code> (<code>AmazonSqsTransport.cs:78</code>); <code>DataSourcesSettings</code> counts because it is
-          registered (<code>DependencyInjection.cs:90</code>).</li>
-          <li>Anchors re-verified against current source: Infrastructure <code>DependencyInjection.cs</code> (<code>AddCaching</code> call
-          <code>:140</code>, <code>AddInternalCommands</code> call <code>:252</code>, <code>AddMultiTenancy</code> <code>:297</code> with its chain at <code>:299-302</code> and the
-          <code>TenancySettingsValidator</code> registration at <code>:305-306</code>); <code>AddPushNotifications</code>
-          (<code>DependencyInjection.Notifications.cs:38</code>, chain <code>:40-43</code>); <code>AddBrokerMessaging</code>
-          (<code>DependencyInjection.Messaging.cs:48</code>, <code>Get&lt;MessageBusSettings&gt;()</code> at <code>:54</code>); <code>RateLimitingSettings</code>
-          (<code>WebApplicationBuilderExtensions.RateLimiting.cs:399</code>); <code>GatewayRateLimitingSettings</code>
-          (<code>GatewayRateLimitingExtensions.cs:296-299</code>, method <code>:290</code>); <code>UiRateLimitingSettings</code>
-          (<code>UiRateLimitingExtensions.cs:202-205</code>, method <code>:197</code>); ADC Conference.Service <code>AddModuleHost</code>
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:379-381</code>, the comment at <code>:370</code>);
-          Store Catalog.Service <code>AddModuleHost</code>
-          (<code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:131-133</code>, the comment at <code>:119</code>);
-          ADC Engagement <code>PointsSettings</code> (<code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:134-135</code>,
-          reason <code>:131-133</code>) and <code>CheckInSettings</code> (<code>:141-142</code>, reason <code>:138-140</code>);
-          <code>AuthenticationServiceBase.cs:74</code>; <code>RecordRoomCheckInHandler.cs:47</code> and <code>:48</code>;
-          <code>LoginProtectionService.cs:32</code>; ADC UI Web <code>MapClientConfigEndpoint</code> (<code>Program.cs:271</code>).</li>
+          fall there: <code>RdsIamAuthenticationSettings</code> (<code>AwsServiceCollectionExtensions.cs</code>),
+          <code>CloudSqlIamAuthenticationSettings</code> (<code>GcpServiceCollectionExtensions.cs</code>) and
+          <code>AmazonSqsTransportSettings</code> (<code>AmazonSqsTransport.cs</code>); <code>DataSourcesSettings</code> counts because it is
+          registered (<code>DependencyInjection.cs</code>).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-28">Revision (2026-10-28)</h2>
           <p>Re-verified against current source. The decision, the rationale, the thirty-seven framework
@@ -1171,24 +1038,16 @@
           <code>ValidateDataAnnotations().ValidateOnStart()</code>: <code>StripeSettings</code>, <code>CheckoutRedirectSettings</code>,
           <code>UnpaidOrderExpirySettings</code>, <code>ShippingSettings</code>, <code>TaxSettings</code>, <code>PaymentReconciliationSettings</code>,
           <code>DenormalizationBackfillSettings</code> and <code>OrderFulfilledBackfillSettings</code>
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/SalesModule.cs:52-55</code>, <code>:57-60</code>, <code>:62-65</code>,
-          <code>:67-70</code>, <code>:72-75</code>, <code>:77-80</code>, <code>:87-90</code>, <code>:92-95</code>).</li>
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/SalesModule.cs</code>).</li>
           <li>Store&#39;s Application layer names thirteen <code>IOptions</code> injections rather than ten. The three added are
-          <code>OrderChargesCalculator</code> (<code>IOptions&lt;ShippingSettings&gt;</code>,
-          <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Charges/OrderChargesCalculator.cs:25</code>),
-          <code>SendGuestOrderLinkInternalCommandHandler</code> (<code>IOptions&lt;CheckoutRedirectSettings&gt;</code>,
-          <code>.../Orders/InternalCommands/SendGuestOrderLinkInternalCommandHandler.cs:38</code>) and
-          <code>GuestOrderPlacedNotifier</code> (<code>IOptions&lt;CheckoutRedirectSettings&gt;</code>,
-          <code>.../Orders/UseCases/GuestCheckout/GuestOrderPlacedNotifier.cs:30</code>).</li>
+          <code>OrderChargesCalculator</code> (<code>IOptions&lt;ShippingSettings&gt;</code>, <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Charges/OrderChargesCalculator.cs</code>),
+          <code>SendGuestOrderLinkInternalCommandHandler</code> (<code>IOptions&lt;CheckoutRedirectSettings&gt;</code>, <code>.../Orders/InternalCommands/SendGuestOrderLinkInternalCommandHandler.cs</code>) and
+          <code>GuestOrderPlacedNotifier</code> (<code>IOptions&lt;CheckoutRedirectSettings&gt;</code>, <code>.../Orders/UseCases/GuestCheckout/GuestOrderPlacedNotifier.cs</code>).</li>
           <li>Store&#39;s Sales Infrastructure list of <code>IOptions</code> readers now also names <code>StripeTaxCalculator</code>
-          (<code>IOptions&lt;TaxSettings&gt;</code>,
-          <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Payments/Stripe/StripeTaxCalculator.cs:24</code>)
+          (<code>IOptions&lt;TaxSettings&gt;</code>, <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Payments/Stripe/StripeTaxCalculator.cs</code>)
           and <code>PaymentReconciliationSettingsValidator</code>, which reads <code>IOptions&lt;UnpaidOrderExpirySettings&gt;</code>
-          (<code>.../Payments/Reconciliation/PaymentReconciliationSettingsValidator.cs:22</code>).</li>
-          <li>Anchors re-verified against current source: the <code>PaymentReconciliationSettingsValidator</code>
-          registration (<code>SalesModule.cs:84-85</code>, the reason at <code>:82-83</code>); ADC UI Web <code>MapClientConfigEndpoint</code>
-          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:272</code>); ADC Engagement <code>PointsAwarder</code>
-          (<code>.../Points/Services/PointsAwarder.cs:32</code>).</li>
+          (<code>.../Payments/Reconciliation/PaymentReconciliationSettingsValidator.cs</code>).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-11-04">Revision (2026-11-04)</h2>
           <p>MMCA.Common 1.277.0 adds <code>JwksSettings.AdditionalKeys</code> (see
@@ -1196,20 +1055,15 @@
           registration count are unchanged: <code>JwksSettings</code> keeps its existing chain.</p>
           <ol>
           <li><code>JwksSettings</code> now implements <code>IValidatableObject</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/JwksSettings.cs:25</code>, <code>Validate</code> at <code>:79</code>),
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/JwksSettings.cs</code>, <code>Validate</code>),
           because the annotations on <code>JwksAdditionalKey</code> are not reached by <code>ValidateDataAnnotations()</code> on the
           parent list. Every additional key needs a <code>kid</code> of at most 64 characters, distinct from every other
-          entry and from the current <code>KeyId</code> (<code>:81</code>, <code>:88-99</code>), and key material that loads (<code>:101-114</code>), so
+          entry and from the current <code>KeyId</code>, and key material that loads, so
           a duplicate <code>kid</code> or a malformed PEM fails the host at startup. The Trade-offs count of
           <code>IValidatableObject</code> types is now five.</li>
-          <li><code>TokenService</code> gained a field above its constructor, so the <code>IOptions&lt;JwtSettings&gt;</code> and
-          <code>IOptions&lt;JwksSettings&gt;</code> parameters moved to
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TokenService.cs:73</code> and <code>:77</code>.</li>
-          <li>Anchors re-verified against current source: the <code>JwksSettings</code> chain
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:197-200</code>), the
-          <code>JwtSettings</code> chain in <code>AddCommonAuthentication</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.Authentication.cs:135-138</code>)
-          and <code>RsaJwksProvider</code> (<code>.../Auth/RsaJwksProvider.cs:14</code>).</li>
+          <li><code>TokenService</code> gained a field, and the <code>IOptions&lt;JwtSettings&gt;</code> and <code>IOptions&lt;JwksSettings&gt;</code> parameters are
+          in <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TokenService.cs</code>.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-11-23">Revision (2026-11-23)</h2>
           <p>Re-verified against current source. The decision, the rationale, the five <code>IValidatableObject</code> types and the <code>AddModuleHost</code> pair are unchanged; the inventory
@@ -1218,79 +1072,55 @@
           <ol>
           <li>The Infrastructure package holds twenty-five registrations rather than twenty. <code>ViewAsSettings</code>
           joins the chains inside <code>AddInfrastructure</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:193-196</code>), so thirteen
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs</code>), so thirteen
           reach every host, and four opt-in chains join the seven: <code>SignInLinkSettings</code>
-          (<code>DependencyInjection.Auth.cs:108-111</code>), <code>FeatureFlagOverrideSettings</code>
-          (<code>DependencyInjection.FeatureFlags.cs:64-67</code>), <code>MachineClientSettings</code>
-          (<code>DependencyInjection.MachineClients.cs:41-43</code>) and <code>WebhookSettings</code>
-          (<code>Webhooks/WebhookServiceCollectionExtensions.cs:71-74</code>). The partial class now spans nine files.</li>
+          (<code>DependencyInjection.Auth.cs</code>), <code>FeatureFlagOverrideSettings</code>
+          (<code>DependencyInjection.FeatureFlags.cs</code>), <code>MachineClientSettings</code>
+          (<code>DependencyInjection.MachineClients.cs</code>) and <code>WebhookSettings</code>
+          (<code>Webhooks/WebhookServiceCollectionExtensions.cs</code>). The partial class now spans nine files.</li>
           <li>Outside the Infrastructure package there are twenty registrations rather than seventeen:
           <code>PasskeySettings</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Passkeys/PasskeysServiceCollectionExtensions.cs:41-43</code>),
-          <code>McpSettings</code> (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpHostingExtensions.cs:58-63</code>) and
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Passkeys/PasskeysServiceCollectionExtensions.cs</code>),
+          <code>McpSettings</code> (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpHostingExtensions.cs</code>) and
           the bare Application <code>WebhookSettings</code> registration
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.Webhooks.cs:98</code>). The Rationale
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.Webhooks.cs</code>). The Rationale
           lists their chain variants, and <code>AiSettings</code> now inserts a <code>PostConfigure</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.AI/DependencyInjection.cs:123-128</code>).</li>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.AI/DependencyInjection.cs</code>).</li>
           <li><code>CloudAdapterTripwire</code> also fails <code>Passkeys:Enabled</code> with no passkey ceremony registered and
           <code>MachineClients:Enabled</code> with machine clients not registered, and it reports every failure together
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/CloudAdapterTripwire.cs:64-69</code>,
-          <code>:71-75</code>, <code>:85</code>, the reasons at <code>:37-49</code>). The <code>HostIntegrationTripwireOptions</code> reason now also names a key-ring blob with no
-          DataProtection sink (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:46-49</code>).</li>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/CloudAdapterTripwire.cs</code>, the reasons). The <code>HostIntegrationTripwireOptions</code> reason now also names a key-ring blob with no
+          DataProtection sink (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs</code>).</li>
           <li>Eleven custom validators rather than eight: <code>MachineClientSettingsValidator</code>
-          (<code>.../Auth/MachineClients/MachineClientSettingsValidator.cs:15</code>), <code>PasskeySettingsValidator</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Passkeys/PasskeySettingsValidator.cs:12</code>) and
+          (<code>.../Auth/MachineClients/MachineClientSettingsValidator.cs</code>), <code>PasskeySettingsValidator</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Passkeys/PasskeySettingsValidator.cs</code>) and
           <code>WebhookRegistrationValidator</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Webhooks/WebhookRegistrationValidator.cs:13</code>).</li>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Webhooks/WebhookRegistrationValidator.cs</code>).</li>
           <li><code>UiReadCacheOptions</code> no longer exists in <code>MMCA.Common/Source</code>. <code>SignInSettings</code> binds off the chain in
-          its place (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:67-68</code>, the reason
-          at <code>:65-66</code>), <code>MultiFactorAuthorizationSettings</code> binds off the chain with no stated reason
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/AuthorizationExtensions.cs:142-144</code>), so
+          its place (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs</code>, which gives the reason), <code>MultiFactorAuthorizationSettings</code> binds off the chain with no stated reason
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/AuthorizationExtensions.cs</code>), so
           the framework exceptions number sixteen, and <code>NotificationBellOptions</code> now
-          carries its own reason comment (<code>:70</code>).</li>
+          carries its own reason comment.</li>
           <li>Consumer hosts take the escape five times rather than twice: ADC Engagement adds <code>TicketSettings</code>
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:106-107</code>), ADC Conference binds
-          <code>RoomCheckInSettings</code> (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:313-314</code>) and
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs</code>), ADC Conference binds
+          <code>RoomCheckInSettings</code> (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs</code>) and
           ADC Identity binds <code>InviteEmailSettings</code>
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:207-208</code>), each with its reason
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs</code>), each with its reason
           beside the binding. ADC&#39;s Conference module also binds <code>SessionizeSettings</code> off the chain
-          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Infrastructure/DependencyInjection.cs:38-39</code>,
-          the reason at <code>:36-37</code>).</li>
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Infrastructure/DependencyInjection.cs</code>, which gives
+          the reason).</li>
           <li>ADC&#39;s four and Store&#39;s three service hosts call <code>builder.AddMmcaServiceHost</code>
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:82</code>,
-          <code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:32</code>), and the
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs</code>, <code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs</code>), and the
           <code>MMCA.Common.ServiceHost</code> package calls <code>AddModuleHost</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:100</code>).</li>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs</code>).</li>
           <li>Store&#39;s Sales module binds six sections rather than eight: the two backfill settings and their
           services no longer exist in <code>MMCA.Store/Source</code>, so their reader citations are removed. A
           <code>StripeSettingsValidator</code> now sits beside the <code>StripeSettings</code> chain
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/SalesModule.cs:59-60</code>).</li>
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/SalesModule.cs</code>).</li>
           <li>The framework&#39;s Application layer names <code>IOptions</code> in fourteen classes rather than six; the eight
           added are <code>ViewAsService</code>, <code>MachineClientService</code>, <code>PasskeyService</code>, <code>SendSignInLinkHandlerBase</code>,
           <code>RedeemSignInLinkHandlerBase</code>, <code>DeliverWebhookInternalCommandHandler</code>, <code>WebhookSubscriptionService</code>
           and <code>WebhookFanOutHandler</code> (the last resolving it from a scope).</li>
-          <li>Anchors re-verified against current source: <code>AddInfrastructure</code> (<code>DependencyInjection.cs:58</code>) and
-          its chains (<code>:73-76</code>, <code>:99-102</code>, <code>:145-148</code>, <code>:150-153</code>, <code>:155-158</code>, <code>:161-164</code>, <code>:169-172</code>,
-          <code>:215-218</code>, <code>:220-223</code>), the <code>AddCaching</code> call (<code>:141</code>) and <code>AddInternalCommands</code> call (<code>:275</code>),
-          the tripwire marker (<code>:244</code>, <code>:245-246</code>, the push reason <code>:240-243</code>), <code>AddMultiTenancy</code> (<code>:320</code>, <code>:322-325</code>,
-          <code>:328-329</code>), <code>ConnectionStringSettingsValidator</code> registration (<code>:83-84</code>), <code>DataSourcesSettings</code>
-          (<code>:88-90</code>, <code>:86-87</code>, <code>:91</code>); <code>DependencyInjection.Auth.cs</code> (<code>:48-51</code>, <code>:81-84</code>, <code>:176-179</code>,
-          <code>LegalAcceptanceOptions</code> <code>:144-145</code>, <code>:141-143</code>, <code>:135-136</code>); <code>DependencyInjection.Notifications.cs</code>
-          (<code>:43-46</code>, <code>:41</code>); <code>DependencyInjection.Caching.cs</code> (<code>:30</code>, <code>:46</code>, <code>:48-51</code>, <code>:53-56</code>, <code>:60-61</code>);
-          <code>CloudAdapterTripwire.cs</code> (<code>:32</code>, <code>:77-78</code>, <code>:81</code>, <code>:24-28</code>); the UI shared bindings
-          (<code>DependencyInjection.cs:43</code>, <code>:46-49</code>, <code>:52-53</code>, <code>:57-58</code>, <code>:62-63</code>, <code>:71-72</code>); the API
-          <code>IdempotencySettings</code> (<code>:78-81</code>) and <code>OwnerOrAdminFilterOptions</code> (<code>:94-95</code>, <code>:90-93</code>); <code>JwtSettings</code>
-          (<code>WebApplicationBuilderExtensions.Authentication.cs:136-139</code>, <code>:134</code>); <code>RateLimitingSettings</code>
-          (<code>:410</code>); <code>GatewayRateLimitingSettings</code> (<code>:375-378</code>, <code>:369</code>); <code>GatewaySettings</code>
-          (<code>GatewayReverseProxyExtensions.cs:63-66</code>, <code>:56</code>, validator <code>:70-71</code>); <code>ServiceTokenSettings</code>
-          (<code>:110-113</code>, <code>:103</code>) and <code>DefaultSchemeGuard</code> (<code>:81-85</code>, <code>:77-80</code>); <code>UiRateLimitingSettings</code>
-          (<code>:222-225</code>, <code>:217</code>); the cloud adapter bindings (Azure <code>:48-49</code>, <code>:51</code>, <code>:90-91</code>, <code>:93</code>; AWS
-          <code>:55-56</code>, <code>:58</code>, <code>:112</code>, <code>:179</code>, <code>:190</code>; GCP <code>:53-54</code>, <code>:56</code>, <code>:95</code>, <code>:154</code>, <code>:162</code>); the Engagement
-          bindings (<code>:94-95</code>, <code>:91-93</code>, <code>:100-101</code>, <code>:97-99</code>); Helpdesk <code>Program.cs</code> (<code>:20-23</code>, <code>:109-112</code>);
-          <code>OutboxProcessor.cs:64</code>, <code>LoginProtectionService.cs:40</code>, <code>ClientConfigEndpointExtensions.cs:78</code>,
-          <code>EntityControllerBase.cs:62</code> and <code>:82</code>; <code>AuthenticationServiceBase.cs:81</code>, <code>AuthSessionIssuer.cs:57</code>,
-          <code>AuthenticationValidators.cs:30</code>, <code>SendEmailConfirmationHandlerBase.cs:55</code>; <code>AiSettings.cs:23</code>;
-          Store <code>PaymentReconciliationSettingsValidator</code> registration (<code>SalesModule.cs:89-90</code>, <code>:87-88</code>).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
           <p>Re-verified against current source. The decision, the rationale and the five <code>IValidatableObject</code> types
@@ -1299,197 +1129,138 @@
           <code>ModuleHostExtensions.cs</code> holds one of them, so the framework registrations are fifty.</p>
           <ol>
           <li><code>AddModuleHost</code> puts only <code>ApplicationSettings</code> on the chain
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/ModuleHostExtensions.cs:61-64</code>).
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/ModuleHostExtensions.cs</code>).
           <code>ModulesSettings</code> is read eagerly with <code>Get&lt;ModulesSettings&gt;()</code> and never registered as
-          <code>IOptions&lt;ModulesSettings&gt;</code> (<code>:71-73</code>, the reason at <code>:69-70</code>), so it is a registration-time read
+          <code>IOptions&lt;ModulesSettings&gt;</code>, so it is a registration-time read
           outside the inventory. The Helpdesk monolith seed no longer writes chains inline: it calls
-          <code>builder.AddModuleHost</code> (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:27</code>), so all eight
+          <code>builder.AddModuleHost</code> (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs</code>), so all eight
           hosts reach the shared call.</li>
           <li>The Infrastructure package holds twenty-eight registrations rather than twenty-five: <code>InboxSettings</code>
           joins the chains inside <code>AddInfrastructure</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:162-165</code>),
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs</code>),
           <code>CacheKeyPrefixOptions</code> is now bound and validated at startup by <code>AddCaching</code>
-          (<code>DependencyInjection.Caching.cs:47-51</code>), so fifteen sections reach every host, and
+          (<code>DependencyInjection.Caching.cs</code>), so fifteen sections reach every host, and
           <code>NotificationSettings</code> joins the opt-in chains in <code>AddNotificationInfrastructure</code>
-          (<code>DependencyInjection.Notifications.cs:37-40</code>), making twelve.</li>
+          (<code>DependencyInjection.Notifications.cs</code>), making twelve.</li>
           <li>Outside the Infrastructure package there are twenty-two registrations rather than twenty: the
           Application package&#39;s bare <code>NotificationSettings</code> registration beside
           <code>NotificationRecipientProviderValidator</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/DependencyInjection.cs:98-99</code>), and the
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/DependencyInjection.cs</code>), and the
           <code>GcsFileStorageSettings</code> client check
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/GcpServiceCollectionExtensions.cs:68-70</code>). The Rationale&#39;s
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/GcpServiceCollectionExtensions.cs</code>). The Rationale&#39;s
           list of chain variants now also names <code>ApiSettings</code> (source-generated validator in place of
-          <code>ValidateDataAnnotations()</code>, UI <code>DependencyInjection.cs:50-53</code>), <code>CacheKeyPrefixOptions</code>, the inline
-          <code>.Validate(...)</code> on <code>TenancySettings</code> (<code>DependencyInjection.cs:370-372</code>) and the Gcs delegate.</li>
+          <code>ValidateDataAnnotations()</code>, UI <code>DependencyInjection.cs</code>), <code>CacheKeyPrefixOptions</code>, the inline
+          <code>.Validate(...)</code> on <code>TenancySettings</code> (<code>DependencyInjection.cs</code>) and the Gcs delegate.</li>
           <li>Seventeen custom validators rather than eleven: <code>NotificationRecipientProviderValidator</code>
-          (<code>NotificationRecipientProviderValidator.cs:15</code>), <code>CacheKeyPrefixOptionsValidator</code>
-          (<code>Caching/CacheKeyPrefix.cs:63</code>), <code>JwtKeyStrengthValidator</code> (<code>JwtKeyStrengthValidator.cs:24</code>),
-          <code>JwksKeyStrengthValidator</code> (<code>JwksKeyStrengthValidator.cs:23</code>), <code>ApiSettingsValidator</code>
-          (<code>ApiSettingsValidator.cs:11</code>) and <code>InAppDiagnosticsOptionsValidator</code>
-          (<code>InAppDiagnosticsOptionsValidator.cs:10</code>).</li>
+          (<code>NotificationRecipientProviderValidator.cs</code>), <code>CacheKeyPrefixOptionsValidator</code>
+          (<code>Caching/CacheKeyPrefix.cs</code>), <code>JwtKeyStrengthValidator</code> (<code>JwtKeyStrengthValidator.cs</code>),
+          <code>JwksKeyStrengthValidator</code> (<code>JwksKeyStrengthValidator.cs</code>), <code>ApiSettingsValidator</code>
+          (<code>ApiSettingsValidator.cs</code>) and <code>InAppDiagnosticsOptionsValidator</code>
+          (<code>InAppDiagnosticsOptionsValidator.cs</code>).</li>
           <li>The framework exceptions number fifteen rather than sixteen. <code>CacheKeyPrefixOptions</code> and
           <code>GcsFileStorageSettings</code> left the list (item 2 and item 3); <code>InAppDiagnosticsOptions</code> joined it,
           code-configured and validated only on first read
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Diagnostics/DependencyInjection.cs:29-38</code>).
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Diagnostics/DependencyInjection.cs</code>).
           <code>MultiFactorAuthorizationSettings</code> now states its reason at the call
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/AuthorizationExtensions.cs:140-143</code>), so
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/AuthorizationExtensions.cs</code>), so
           the Decision and the Trade-offs no longer call it the one exception without one.</li>
           <li><code>JwtSettings</code> now covers four algorithms: RS256 and PS256 demand <code>RsaPrivateKeyPem</code>, ES384 demands
           <code>EcPrivateKeyPem</code>, and HS256 demands a <code>SecretForKey</code> that is Base64 decoding to at least 32 bytes
-          rather than 32 characters (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/JwtSettings.cs:112-134</code>).</li>
+          rather than 32 characters (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/JwtSettings.cs</code>).</li>
           <li>Store&#39;s Sales module binds seven sections rather than six, with <code>CustomerOrderLimitsSettings</code> added
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/SalesModule.cs:57-60</code>), and Store&#39;s Application
-          layer names twenty <code>IOptions</code> injections rather than thirteen: <code>AddItemCommandValidator.cs:31</code>,
-          <code>ChangeItemQuantityCommandValidator.cs:22</code> and <code>CheckOutCommandValidator.cs:35</code> take
-          <code>IOptions&lt;CustomerOrderLimitsSettings&gt;</code>, <code>GuestCheckOutCommandValidator.cs:40</code>,
-          <code>GuestCheckoutThrottle.cs:37</code> and <code>PlacedOrderFinalizer.cs:40</code> take <code>IOptions&lt;CheckoutRedirectSettings&gt;</code>,
-          and <code>CreateCheckoutSessionHandler.cs:57</code> takes <code>IOptions&lt;UnpaidOrderExpirySettings&gt;</code>. The framework&#39;s
-          own Application count is fifteen classes, with <code>DeliverPushNotificationPageInternalCommandHandler.cs:53</code>
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/SalesModule.cs</code>), and Store&#39;s Application
+          layer names twenty <code>IOptions</code> injections rather than thirteen: <code>AddItemCommandValidator.cs</code>,
+          <code>ChangeItemQuantityCommandValidator.cs</code> and <code>CheckOutCommandValidator.cs</code> take
+          <code>IOptions&lt;CustomerOrderLimitsSettings&gt;</code>, <code>GuestCheckOutCommandValidator.cs</code>,
+          <code>GuestCheckoutThrottle.cs</code> and <code>PlacedOrderFinalizer.cs</code> take <code>IOptions&lt;CheckoutRedirectSettings&gt;</code>,
+          and <code>CreateCheckoutSessionHandler.cs</code> takes <code>IOptions&lt;UnpaidOrderExpirySettings&gt;</code>. The framework&#39;s
+          own Application count is fifteen classes, with <code>DeliverPushNotificationPageInternalCommandHandler.cs</code>
           taking <code>IOptions&lt;NotificationSettings&gt;</code>.</li>
-          <li>Anchors re-verified against current source: <code>AddInfrastructure</code> (<code>DependencyInjection.cs:59</code>) and its
-          chains (<code>:74-77</code>, <code>:100-103</code>, <code>:151-154</code>, <code>:156-159</code>, <code>:173-176</code>, <code>:179-182</code>, <code>:187-190</code>, <code>:217-220</code>,
-          <code>:247-250</code>, <code>:252-255</code>), the <code>AddCaching</code> call (<code>:147</code>) and <code>AddInternalCommands</code> call (<code>:314</code>), the
-          tripwire marker (<code>:283</code>, <code>:284-285</code>, the reason <code>:278-282</code>), <code>AddMultiTenancy</code> (<code>:360</code>, <code>:367-373</code>,
-          <code>:376-377</code>), <code>ConnectionStringSettingsValidator</code> registration (<code>:84-85</code>), <code>DataSourcesSettings</code>
-          (<code>:89-91</code>, <code>:87-88</code>, <code>:92</code>); <code>DependencyInjection.Messaging.cs</code> (<code>:63</code>, <code>:69</code>);
-          <code>DependencyInjection.Jobs.cs</code> (<code>:114-117</code>, <code>:152-156</code>, <code>:150</code>); <code>DependencyInjection.Auth.cs</code>
-          (<code>:50-53</code>, <code>:85-88</code>, <code>:117-120</code>, <code>:115</code>, <code>:185-188</code>, <code>LegalAcceptanceOptions</code> <code>:153-154</code>, <code>:150-152</code>,
-          <code>:144-145</code>); <code>DependencyInjection.Notifications.cs</code> (<code>:64-67</code>, <code>:62</code>); <code>DependencyInjection.Caching.cs</code>
-          (<code>:29</code>, <code>:53-56</code>, <code>:58-61</code>, <code>:65-66</code>); <code>DependencyInjection.FeatureFlags.cs</code> (<code>:67-70</code>, <code>:49</code>);
-          <code>DependencyInjection.MachineClients.cs</code> (<code>:42-44</code>, <code>:38</code>, <code>:45-46</code>); <code>WebhookServiceCollectionExtensions.cs</code>
-          (<code>:72-75</code>, <code>:68</code>); <code>CloudAdapterTripwire.cs</code> (<code>:33</code>, <code>:38-50</code>, <code>:65-70</code>, <code>:72-76</code>, <code>:78-79</code>, <code>:82</code>,
-          <code>:86</code>, <code>:25-29</code>); <code>HostIntegrationTripwire.cs:17</code> and Aspire <code>Extensions.cs</code> (<code>:51</code>, <code>:52-53</code>,
-          <code>:47-50</code>); the UI shared bindings (<code>DependencyInjection.cs:45</code>, <code>:56-57</code>, <code>:61-62</code>, <code>:66-67</code>, <code>:71-72</code>,
-          <code>:75-76</code>, the reasons <code>:55</code>, <code>:59-60</code>, <code>:64-65</code>, <code>:69-70</code>, <code>:74</code>); the API <code>IdempotencySettings</code>
-          (<code>:80-83</code>) and <code>OwnerOrAdminFilterOptions</code> (<code>:96-97</code>, <code>:92-95</code>); <code>JwtSettings</code> chain
-          (<code>WebApplicationBuilderExtensions.Authentication.cs:144-147</code>, <code>:142</code>) and <code>[Required]</code> members
-          (<code>JwtSettings.cs:84-89</code>, <code>:20</code>); <code>RateLimitingSettings</code> (<code>:462</code>); <code>GatewayRateLimitingSettings</code>
-          (<code>:358-361</code>, <code>:352</code>); <code>ServiceTokenSettings</code> (<code>:113-116</code>, <code>:106</code>, <code>:42</code>, <code>:73</code>) and
-          <code>DefaultSchemeGuard</code> (<code>:84-88</code>, <code>:80-83</code>); <code>BlazorCspSettings</code> (<code>:77-79</code>, validator <code>:82-83</code>);
-          <code>AiSettings</code> (<code>:124-129</code>) and <code>AiProviderValidator</code> registration (<code>:95</code>); <code>ContentPolicySettings</code>
-          (<code>GuardrailServiceCollectionExtensions.cs:69-72</code>, <code>ContentPolicySettings.cs:33</code>);
-          <code>UiRateLimitingSettings</code> (<code>:201-204</code>, <code>:196</code>); <code>JwksSettings.cs</code> (<code>:30</code>, <code>Validate</code> at <code>:91</code>);
-          <code>TenancySettingsValidator.cs:26</code>; the cloud adapter bindings (Azure hub <code>:101-102</code>, <code>:104</code>; Gcp
-          <code>:54-55</code>, <code>:57</code>, <code>:103</code>, <code>:162</code>, <code>:170</code>; <code>AmazonSqsTransport.cs:119</code>); <code>AddMmcaServiceHost</code> call sites
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:88</code>,
-          <code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:33</code>) and
-          <code>ServiceHostBuilderExtensions.cs</code> (<code>:102</code>, <code>:65</code>); Store <code>SalesModule.cs</code> (<code>:43-46</code>, <code>:52-55</code>,
-          <code>:62-65</code>, <code>:67-70</code>, <code>:72-75</code>, <code>:77-80</code>, <code>StripeSettingsValidator</code> <code>:49-50</code> and <code>:48</code>,
-          <code>PaymentReconciliationSettingsValidator</code> <code>:84-85</code> and <code>:82-83</code>).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
-          <p>Re-verified against current source. The fifty framework registrations, the fifteen framework exceptions
-          and the seventeen custom validators are unchanged. The tripwire gained a check (now listed in the
-          Decision), the consumer escapes moved (the Rationale gained a chain variant), ADC&#39;s Application
-          inventory grew, and most Infrastructure anchors shifted.</p>
+          <p>Re-verified against current source. The fifty framework registrations, the fifteen framework exceptions and
+          the seventeen custom validators are unchanged. The tripwire gained a check (now listed in the Decision), the
+          consumer escapes moved (the Rationale gained a chain variant), and ADC&#39;s Application inventory grew.</p>
           <ol>
           <li><code>CloudAdapterTripwire</code> checks four capabilities, not three: <code>AuditTrail:Enabled</code> while
           <code>AuditTrailSaveChangesInterceptor</code> is not registered (no <code>AddAuditTrail</code> call) fails startup
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/CloudAdapterTripwire.cs:107-114</code>,
-          called at <code>:87</code>, the key at <code>:59</code>). The class summary (<code>:14-16</code>) and the registration comment
-          (<code>DependencyInjection.cs:284-288</code>) both name it. The Decision lists it with the other three.</li>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/CloudAdapterTripwire.cs</code>, called, the key). The class summary and the registration comment
+          (<code>DependencyInjection.cs</code>) both name it. The Decision lists it with the other three.</li>
           <li>Consumer hosts take the escape seven times rather than five: ADC&#39;s Engagement service adds
           <code>VerifiedParticipantSettings</code>
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:113-114</code>, the reason at <code>:110-112</code>)
-          and its Conference service adds <code>SpeakerPhotoSettings</code>, bound with a <code>Configure</code> and no
-          <code>ValidateOnStart</code> (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:300-306</code>, the
-          reason at <code>:296-299</code>). No consumer module takes it any longer: ADC&#39;s <code>SessionizeSettings</code> is on the
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs</code>, which gives
+          the reason) and its Conference service adds <code>SpeakerPhotoSettings</code>, bound with a <code>Configure</code> and no
+          <code>ValidateOnStart</code> (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs</code>, which
+          gives the reason). No consumer module takes it any longer: ADC&#39;s <code>SessionizeSettings</code> is on the
           chain with an inline <code>.Validate(...)</code> on <code>MaxResponseBytes</code>
-          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Infrastructure/DependencyInjection.cs:39-44</code>),
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Infrastructure/DependencyInjection.cs</code>),
           which the Rationale now lists among the chain variants. The Trade-offs count reads seven
           consumer-host bindings.</li>
           <li>ADC&#39;s Application layer names eighteen <code>IOptions</code> injections across sixteen classes rather than seven
           across six. <code>PointsAwarder</code> takes no <code>IOptions</code> any more: it takes <code>PointsSwitch</code>
-          (<code>.../Points/Services/PointsAwarder.cs:38</code>), which reads <code>IOptions&lt;PointsSettings&gt;</code>
-          (<code>.../Points/Services/PointsSwitch.cs:17</code>). <code>RecordRoomCheckInHandler</code> takes only
-          <code>IOptions&lt;CheckInSettings&gt;</code> (<code>:52</code>). The added classes are <code>SendSignInLinkHandler</code>,
+          (<code>.../Points/Services/PointsAwarder.cs</code>), which reads <code>IOptions&lt;PointsSettings&gt;</code>
+          (<code>.../Points/Services/PointsSwitch.cs</code>). <code>RecordRoomCheckInHandler</code> takes only
+          <code>IOptions&lt;CheckInSettings&gt;</code>. The added classes are <code>SendSignInLinkHandler</code>,
           <code>RedeemSignInLinkHandler</code> (two), <code>SendSignInLinkInternalCommandHandler</code> (two), <code>VerifiedParticipantGate</code>,
           <code>ClaimTicketHandler</code>, <code>SendTicketInvitesHandler</code>, <code>EventLiveValidationService</code>,
           <code>GetRoomCheckInCodeHandler</code>, <code>RotateRoomCheckInCodeHandler</code> and <code>SpeakerPhotoHostPolicy</code>.</li>
           <li><code>SmtpEmailSender</code> has a single constructor
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Mail/SmtpEmailSender.cs:28</code>), taking
-          <code>IOptions&lt;SmtpSettings&gt;</code> at <code>:29</code>.</li>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Mail/SmtpEmailSender.cs</code>), taking
+          <code>IOptions&lt;SmtpSettings&gt;</code>.</li>
           <li>ADC&#39;s web host no longer calls <code>MapClientConfigEndpoint</code> itself: it calls
-          <code>app.UseMmcaBlazorWebPipeline</code> (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:120</code>), and the
+          <code>app.UseMmcaBlazorWebPipeline</code> (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs</code>), and the
           framework maps the endpoint
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:211</code>).</li>
-          <li><code>ModuleSettings.RemoteDependencies</code> keeps its setter (<code>ModuleSettings.cs:37</code>), but the file carries
-          no CA2227 suppression any longer: the rule is off repo-wide (<code>MMCA.Common/.editorconfig:352-353</code>), so
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs</code>).</li>
+          <li><code>ModuleSettings.RemoteDependencies</code> keeps its setter (<code>ModuleSettings.cs</code>), but the file carries
+          no CA2227 suppression any longer: the rule is off repo-wide (<code>MMCA.Common/.editorconfig</code>), so
           the Decision cites that instead. The Decision also names ADC&#39;s <code>SpeakerPhotoSettings.StorageServiceUri</code>
-          setter (<code>SpeakerPhotoSettings.cs:33</code>) as the consumer counterpart to the framework setters. Store&#39;s Sales Infrastructure
-          readers now also name <code>StripeResiliencePipeline.cs:36</code>, which reads <code>IOptions&lt;StripeSettings&gt;</code>.</li>
-          <li>Anchors re-verified against current source: <code>AddInfrastructure</code> (<code>DependencyInjection.cs:60</code>) and its
-          chains (<code>:80-83</code>, <code>:106-109</code>, <code>:157-160</code>, <code>:162-165</code>, <code>:168-171</code>, <code>:179-182</code>, <code>:185-188</code>, <code>:193-196</code>,
-          <code>:223-226</code>, <code>:253-256</code>, <code>:258-261</code>), the <code>AddCaching</code> call (<code>:153</code>) and <code>AddInternalCommands</code> call
-          (<code>:320</code>), the tripwire marker (<code>:289</code>, <code>:290-291</code>, the reason <code>:284-288</code>), <code>AddMultiTenancy</code> (<code>:366</code>,
-          <code>:373-379</code>, <code>:370-379</code>, <code>:382-383</code>), <code>ConnectionStringSettingsValidator</code> registration (<code>:90-91</code>),
-          <code>DataSourcesSettings</code> (<code>:95-97</code>, <code>:93-94</code>, <code>:98</code>); <code>DependencyInjection.Jobs.cs</code> (<code>:115-118</code>,
-          <code>:153-157</code>, <code>:151</code>); <code>CloudAdapterTripwire.cs</code> (<code>:34</code>, <code>:39-44</code>, <code>:46-51</code>, <code>:53-59</code>, <code>:74-78</code>,
-          <code>:81-84</code>, <code>:87</code>, <code>:89-90</code>, <code>:92-93</code>, <code>:97</code>, <code>:26-30</code>); Aspire <code>Extensions.cs</code> (<code>:65</code>, <code>:66-67</code>,
-          <code>:61-64</code>); the UI shared bindings (<code>DependencyInjection.cs:46</code>, <code>:56-58</code>, <code>:53-59</code>, <code>:59</code>, <code>:62-63</code>,
-          <code>:67-68</code>, <code>:72-73</code>, <code>:77-78</code>, <code>:81-82</code>, the reasons <code>:61</code>, <code>:65-66</code>, <code>:70-71</code>, <code>:75-76</code>, <code>:80</code>);
-          <code>AuthenticationServiceBase.cs:77</code>; <code>OutboxProcessor.cs:57</code>; <code>TokenService.cs</code> (<code>:75</code>, <code>:79</code>);
-          <code>LoginProtectionService.cs:45</code>; <code>RsaJwksProvider.cs:24</code>; <code>EntityControllerBase.cs</code> (<code>:63</code>, <code>:83</code>);
-          <code>IdempotencyFilter.cs:494</code>; <code>ClientConfigEndpointExtensions.cs:85</code>; Store <code>StripeClientFactory.cs:38</code>,
-          <code>StripePaymentService.cs</code> (<code>:61</code>, <code>:65</code>), <code>StripeTaxCalculator.cs:29</code>,
-          <code>PaymentReconciliationService.cs:92-93</code>, <code>CatalogModule.cs</code> (<code>:23-27</code>, <code>:26</code>); ADC Engagement
-          <code>Program.cs</code> (<code>:95-96</code>, <code>:92-94</code>, <code>:101-102</code>, <code>:98-100</code>, <code>:107-108</code>, <code>:104-106</code>), Conference
-          <code>Program.cs</code> (<code>:293-294</code>, <code>:290-292</code>), Identity <code>Program.cs</code> (<code>:187-188</code>, <code>:185-186</code>), Identity
-          <code>AuthenticationService.cs:60</code>, <code>ForgotPasswordHandler.cs</code> (<code>:26</code>, base forward <code>:28</code>) and
-          <code>SendEmailConfirmationHandler.cs:33</code>.</li>
+          setter (<code>SpeakerPhotoSettings.cs</code>) as the consumer counterpart to the framework setters. Store&#39;s Sales Infrastructure
+          readers now also name <code>StripeResiliencePipeline.cs</code>, which reads <code>IOptions&lt;StripeSettings&gt;</code>.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
           <p>Re-verified against current source. The decision, the fifteen framework exceptions, the seven
           consumer-host escapes, the five <code>IValidatableObject</code> types and ADC&#39;s eighteen Application injections are
           unchanged. The inventory gained one section, one section is recorded as read through the monitor, and the
           lists of setter-bearing types were incomplete. A grep now finds 52 <code>ValidateOnStart()</code> calls in 31 files
-          under <code>MMCA.Common/Source</code>; less the one in <code>ModuleHostExtensions.cs:64</code> that is fifty-one framework
+          under <code>MMCA.Common/Source</code>; less the one in <code>ModuleHostExtensions.cs</code> that is fifty-one framework
           registrations (twenty-nine in Infrastructure, twenty-two outside).</p>
           <ol>
           <li><code>OriginSigningSettings</code> joins the chain
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/OriginSigning/OriginSigningRegistration.cs:27-29</code>),
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/OriginSigning/OriginSigningRegistration.cs</code>),
           without <code>ValidateDataAnnotations()</code>. <code>AddInternalCommands</code> registers it
-          (<code>DependencyInjection.Jobs.cs:155</code>), so sixteen sections reach every host and twelve stay opt-in.
-          <code>AddBrokerMessaging</code> makes the same idempotent call (<code>DependencyInjection.Messaging.cs:106</code>), so the
+          (<code>DependencyInjection.Jobs.cs</code>), so sixteen sections reach every host and twelve stay opt-in.
+          <code>AddBrokerMessaging</code> makes the same idempotent call (<code>DependencyInjection.Messaging.cs</code>), so the
           Decision no longer says that method registers no options chain.
           <a href="150-authenticated-origin-on-background-hops.html">ADR-150</a> owns origin signing.</li>
           <li>Custom validators are eighteen: <code>OriginSigningSettingsValidator</code>
-          (<code>.../Messaging/OriginSigning/OriginSigningSettingsValidator.cs:9</code>, registered at
-          <code>OriginSigningRegistration.cs:30-31</code>) is new.</li>
+          (<code>.../Messaging/OriginSigning/OriginSigningSettingsValidator.cs</code>, registered at
+          <code>OriginSigningRegistration.cs</code>) is new.</li>
           <li><code>McpSettings</code> is read through <code>IOptionsMonitor&lt;McpSettings&gt;.CurrentValue</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpToolGovernance.cs:34</code>, <code>:63</code>), so the Decision, the
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpToolGovernance.cs</code>), so the Decision, the
           Rationale and the Trade-offs no longer say that <code>IOptions&lt;T&gt;</code> is the only surface, that the boot
           validation covers every reader, or that no section uses the monitor. Only the <code>Tools</code> entries reload:
-          <code>Mcp:Enabled</code> is read once at registration (<code>McpHostingExtensions.cs:65-68</code>).</li>
+          <code>Mcp:Enabled</code> is read once at registration (<code>McpHostingExtensions.cs</code>).</li>
           <li>Seven bound framework types keep a public setter rather than three: <code>SignInSettings</code>,
           <code>SecurityHeadersSettings</code>, <code>McpSettings</code> and <code>OriginSigningSettings</code> are added. Six types registered
           with <code>AddOptions</code> and set in code do rather than three: <code>InAppDiagnosticsOptions</code>, <code>OfflineWriteQueueOptions</code> and
           <code>FeatureFlagAdminUIOptions</code> are added. <code>SameOriginApiProxySettings</code> has seven scalar setters.</li>
           <li>Three descriptions were extended. The registration-time reads also name the two Azure Entra settings
-          (<code>AzureServiceCollectionExtensions.cs:187-189</code>, <code>:236-238</code>) and the Azure Service Bus and PostgreSQL
-          transport settings (<code>AzureServiceBusTransport.cs:175</code>, <code>PostgreSqlBrokerTransport.cs:115</code>), and say that
+          (<code>AzureServiceCollectionExtensions.cs</code>) and the Azure Service Bus and PostgreSQL
+          transport settings (<code>AzureServiceBusTransport.cs</code>, <code>PostgreSqlBrokerTransport.cs</code>), and say that
           the Redis connection-string checks run when the connection is configured, not at registration. The
           <code>HostIntegrationTripwire</code> cases are marked as examples of its thirteen checks
-          (<code>HostIntegrationTripwire.cs:91-156</code>). The Rationale names the overloads that take settings built in code
+          (<code>HostIntegrationTripwire.cs</code>). The Rationale names the overloads that take settings built in code
           and stay off the chain: the gateway ones validate at registration
-          (<code>GatewayReverseProxyExtensions.cs:82-93</code>, <code>:105</code>; <code>GatewayRoutePolicyExtensions.cs:73</code>;
-          <code>GatewayRateLimitingExtensions.cs:382</code>), while <code>AddCommonRateLimiting(RateLimitingSettings)</code> checks only
-          for null (<code>WebApplicationBuilderExtensions.RateLimiting.cs:436-438</code>).</li>
-          <li>Anchors re-verified against current source: <code>DependencyInjection.Auth.cs</code> (<code>:51-54</code>, <code>:87-90</code>,
-          <code>:119-122</code>, <code>:117</code>, <code>:187-190</code>, <code>LegalAcceptanceOptions</code> <code>:155-156</code>, <code>:152-154</code>, <code>:146-147</code>);
-          <code>DependencyInjection.Jobs.cs:157-161</code>; <code>DependencyInjection.Messaging.cs</code> (<code>:66</code>, <code>:72-73</code>);
-          <code>WebhookServiceCollectionExtensions.cs</code> (<code>:73-76</code>, <code>:69</code>);
-          <code>WebApplicationBuilderExtensions.RateLimiting.cs:420</code>; the API <code>DependencyInjection.cs</code> (<code>:81-84</code>,
-          <code>:97-98</code>, <code>:93-96</code>); <code>SameOriginApiProxySettings.cs</code> (<code>:40</code>, <code>:48</code>, <code>:84</code>, <code>:91</code>, <code>:99</code>, <code>:108</code>,
-          <code>:116</code>, <code>:54</code>, <code>:77</code>); <code>SessionCookieSettings.cs:28</code>; <code>PasskeySettingsValidator.cs:20</code>;
-          <code>LoginProtectionService.cs:47</code>; <code>BlazorWebHostExtensions.cs:226</code>; ADC Conference <code>Program.cs</code>
-          (<code>:297-298</code>, <code>:294-296</code>, <code>:304-310</code>, <code>:300-303</code>, <code>:306-310</code>) and <code>SendSignInLinkHandler.cs:50</code>;
-          Helpdesk <code>Program.cs:120</code>.</li>
+          (<code>GatewayReverseProxyExtensions.cs</code>; <code>GatewayRoutePolicyExtensions.cs</code>; <code>GatewayRateLimitingExtensions.cs</code>), while <code>AddCommonRateLimiting(RateLimitingSettings)</code> checks only
+          for null (<code>WebApplicationBuilderExtensions.RateLimiting.cs</code>).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-24">Revision (2026-12-24)</h2>
           <p>The registrations, their count and the fifteen exceptions are unchanged. <code>MultiFactorAuthorizationSettings</code>
           moved from the API package to
-          <code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/TwoFactor/MultiFactorAuthorizationSettings.cs:28</code>,
+          <code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/TwoFactor/MultiFactorAuthorizationSettings.cs</code>,
           because the rule that reads it moved to <code>UserAdministrationRules</code>
           (<a href="116-identity-completions-opt-in.html">ADR-116</a>, Revision 2026-12-24). The binding stays in the API
           package, in <code>AddAuthorizationPolicies</code>, so a host without that call reads the compiled-in default: an

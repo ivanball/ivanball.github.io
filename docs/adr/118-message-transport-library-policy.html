@@ -286,125 +286,106 @@
           Revised 2026-12-08: anchors refreshed after later MMCA.Common releases (the props, CHANGELOG and ADC workflow lines moved and the <code>OutboxProcessor</code> delivery code moved into <code>OutboxProcessor.Dispatch.cs</code>).
           Revised 2026-12-18: Decision 6 states the Service Bus emulator deploy gate as a recency gate, with a pull-request run of both broker jobs ahead of it; <code>RabbitMQ.Client</code> is at 7.3.1, Context names the publisher-only hosts and points at <a href="150-authenticated-origin-on-background-hops.html">ADR-150</a> for origin authentication on the transport-neutral path, Related records ADR-016&#39;s exit-options section as closed, and anchors are refreshed.</p>
           <h2 id="context">Context</h2>
-          <p>The publish and consume leg is framework code: MMCA.Common references no message-broker library,
-          and its broker transports are written over the vendor SDKs. The props file says so and names the
-          gate (<code>MMCA.Common/Directory.Packages.props:172-175</code>). The SDKs it pins are <code>RabbitMQ.Client</code> 7.3.1
-          for the built-in RabbitMQ transport (<code>:437</code>), <code>Npgsql</code> for the built-in PostgreSQL transport
-          (<code>:435</code>; the two share the comment at <code>:428-434</code>), <code>Azure.Messaging.ServiceBus</code> 7.21.0 for the
-          <code>MMCA.Common.Azure</code> Service Bus transport and its emulator test tier (<code>:181</code>, the comment at
-          <code>:176-180</code>), and <code>AWSSDK.SQS</code> (the receive half, <code>:215</code>, the comment at <code>:212-214</code>) with
-          <code>AWSSDK.SimpleNotificationService</code> (the publish half, <code>:211</code>, the comment at <code>:208-210</code>) for the
-          <code>MMCA.Common.Aws</code> SQS/SNS transport. Neither consumer pins a MassTransit package, and each
-          props file says so (<code>MMCA.ADC/Directory.Packages.props:111-114</code>,
-          <code>MMCA.Store/Directory.Packages.props:113-115</code>).</p>
+          <p>The publish and consume leg is framework code: MMCA.Common references no message-broker library, and its
+          broker transports are written over the vendor SDKs. The props file says so and names the gate
+          (<code>MMCA.Common/Directory.Packages.props</code>). The SDKs it pins are <code>RabbitMQ.Client</code> 7.3.1 for the built-in
+          RabbitMQ transport, <code>Npgsql</code> for the built-in PostgreSQL transport (the two share the comment),
+          <code>Azure.Messaging.ServiceBus</code> 7.21.0 for the <code>MMCA.Common.Azure</code> Service Bus transport and its emulator test
+          tier, and <code>AWSSDK.SQS</code> (the receive half) with <code>AWSSDK.SimpleNotificationService</code> (the publish half) for the
+          <code>MMCA.Common.Aws</code> SQS/SNS transport. Neither consumer pins a MassTransit package, and each props file says so
+          (<code>MMCA.ADC/Directory.Packages.props</code>, <code>MMCA.Store/Directory.Packages.props</code>).</p>
           <p>The record began as a pin on MassTransit v8. v9 was announced in April 2025 and shipped in January
           2026 as a commercial, source-available product with a runtime licence key (those two dates are the
           vendor&#39;s own public record, not something this repository can assert). A v9 bus fails its startup
           licence check and every broker-enabled service host crashes, which a compile does not show because
           only a started bus runs the check, and a blanket package update once bumped the version to 9.1.2 and
           reintroduced the crash. The <strong>Amendment (2026-11-23): native transports</strong> below ended the pin by
-          removing the library, in MMCA.Common 1.316.0 (<code>MMCA.Common/CHANGELOG.md:754</code>; the dependency entry
-          at <code>:774</code>). The build gate is now a ban rather than a ceiling: <code>MassTransit_MustNotBeReferenced</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/DependencyVersionTestsBase.cs:13</code>)
-          calls <code>ArchitectureRules.NoPackageVersionWithPrefix(&quot;MassTransit&quot;)</code> (<code>:14-18</code>) over the repo&#39;s
-          <code>Directory.Packages.props</code>, and the base&#39;s doc comment invites consumers to subclass it as-is
-          (<code>:8</code>). All four repos do: MMCA.Common
-          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/DependencyVersionTests.cs:10</code>,
-          which adds tests of its own), MMCA.ADC
-          (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Layering/DependencyVersionTests.cs:10</code>),
+          removing the library, in MMCA.Common 1.316.0 (<code>MMCA.Common/CHANGELOG.md</code>; the dependency entry). The build gate is now a ban rather than a ceiling: <code>MassTransit_MustNotBeReferenced</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/DependencyVersionTestsBase.cs</code>)
+          calls <code>ArchitectureRules.NoPackageVersionWithPrefix(&quot;MassTransit&quot;)</code> over the repo&#39;s
+          <code>Directory.Packages.props</code>, and the base&#39;s doc comment invites consumers to subclass it as-is. All four repos do: MMCA.Common
+          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/DependencyVersionTests.cs</code>, which adds tests of its own), MMCA.ADC
+          (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Layering/DependencyVersionTests.cs</code>),
           MMCA.Store
-          (<code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Layering/DependencyVersionTests.cs:10</code>)
+          (<code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Layering/DependencyVersionTests.cs</code>)
           and MMCA.Helpdesk
-          (<code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Governance/DependencyVersionTests.cs:9</code>).
+          (<code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Governance/DependencyVersionTests.cs</code>).
           Dependabot does not move NuGet pins in either consumer: each <code>dependabot.yml</code> comment says NuGet is
-          deliberately not managed there (<code>MMCA.ADC/.github/dependabot.yml:1-4</code>,
-          <code>MMCA.Store/.github/dependabot.yml:6-8</code>).</p>
+          deliberately not managed there (<code>MMCA.ADC/.github/dependabot.yml</code>, <code>MMCA.Store/.github/dependabot.yml</code>).</p>
           <p>What made leaving cheap is that the durable parts of the messaging design were never the library&#39;s,
           so the question this record answers is narrower than the usual framework-lock-in story:</p>
           <ul>
           <li><strong>The outbox is ours.</strong> <code>OutboxMessage</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs</code>) is a
-          plain EF entity holding the serialized <code>Payload</code> (<code>:51</code>) keyed by <code>EventType</code> (<code>:48</code>), with the
-          claim lease (<code>LockedUntil</code> <code>:68</code>, <code>LockToken</code> <code>:75</code>), the retry counter (<code>:60</code>), the propagated
-          <code>TraceId</code> / <code>SpanId</code> (<code>:104</code>, <code>:107</code>) and the optional <code>OrderingKey</code> (<code>:128</code>). None of those
+          plain EF entity holding the serialized <code>Payload</code> keyed by <code>EventType</code>, with the
+          claim lease (<code>LockedUntil</code>, <code>LockToken</code>), the retry counter, the propagated
+          <code>TraceId</code> / <code>SpanId</code> and the optional <code>OrderingKey</code>. None of those
           columns is a broker concept (<a href="003-outbox-dual-dispatch.html">ADR-003</a>).</li>
-          <li><strong>The inbox is ours.</strong> <code>IInboxStore</code> (<code>.../Persistence/Inbox/IInboxStore.cs:18</code>, keyed per handler
-          as its doc comment says at <code>:4-6</code>), <code>InboxMessage</code> (one row per <code>MessageId</code> and <code>Consumer</code>,
-          <code>.../Persistence/Inbox/InboxMessage.cs:20</code>, <code>:35</code>) and <code>EfInboxStore</code>
-          (<code>.../Persistence/Inbox/EfInboxStore.cs:33</code>, reading the <code>(MessageId, Consumer)</code> index, <code>:48</code>)
-          dedup redeliveries in the consumer&#39;s own database:
-          one <code>GetProcessedConsumersAsync</code> read per message (<code>IInboxStore.cs:28</code>), then a per-handler
-          <code>RecordAsync</code> (<code>:41</code>), and a handler built on <code>ScopedIntegrationEventHandlerBase</code> usually commits
-          its own row with its own writes (the contract at <code>:10-15</code>)
-          (<a href="021-consumer-inbox-idempotency.html">ADR-021</a>). A broker supplies the redelivery; nothing else here
-          is the broker&#39;s.</li>
-          <li><strong>The publish and consume leg is the only part a transport owns.</strong> <code>OutboxProcessor</code> resolves
-          <code>IMessageBus</code> from the per-row scope in <code>DeliverAsync</code>
-          (<code>.../Persistence/Outbox/Processing/OutboxProcessor.Dispatch.cs:189</code>, <code>:193</code>) and publishes every
-          integration event through it (<code>PublishAsync</code> at <code>:202</code>), and only that <code>IMessageBus</code> publish is
-          wrapped in the circuit breaker (<code>:200-204</code>, the comment saying so at <code>:195-199</code>; the domain-event
-          branch at <code>:206-210</code> is not). In broker mode that publish is the broker hop; on a monolith the
-          default <code>InProcessMessageBus</code> runs the integration-event handlers inside the same breaker (the
-          field doc in <code>OutboxProcessor.cs</code> at <code>:111-125</code>, that sentence at <code>:113-115</code>, the field at <code>:126</code>)
+          <li><strong>The inbox is ours.</strong> <code>IInboxStore</code> (<code>.../Persistence/Inbox/IInboxStore.cs</code>, keyed per handler as its doc
+          comment says), <code>InboxMessage</code> (one row per <code>MessageId</code> and <code>Consumer</code>,
+          <code>.../Persistence/Inbox/InboxMessage.cs</code>) and <code>EfInboxStore</code> (<code>.../Persistence/Inbox/EfInboxStore.cs</code>,
+          reading the <code>(MessageId, Consumer)</code> index) dedup redeliveries in the consumer&#39;s own database: one
+          <code>GetProcessedConsumersAsync</code> read per message (<code>IInboxStore.cs</code>), then a per-handler <code>RecordAsync</code>, and a
+          handler built on <code>ScopedIntegrationEventHandlerBase</code> usually commits its own row with its own writes
+          (<a href="021-consumer-inbox-idempotency.html">ADR-021</a>). A broker supplies the redelivery; nothing else here is the
+          broker&#39;s.</li>
+          <li><strong>The publish and consume leg is the only part a transport owns.</strong> <code>OutboxProcessor</code> resolves <code>IMessageBus</code>
+          from the per-row scope in <code>DeliverAsync</code> (<code>.../Persistence/Outbox/Processing/OutboxProcessor.Dispatch.cs</code>)
+          and publishes every integration event through it (<code>PublishAsync</code>), and only that <code>IMessageBus</code> publish is
+          wrapped in the circuit breaker (the comment there says so; the domain-event branch is not). In broker mode
+          that publish is the broker hop; on a monolith the default <code>InProcessMessageBus</code> runs the integration-event
+          handlers inside the same breaker (the field doc in <code>OutboxProcessor.cs</code>)
           (<a href="087-broker-poison-message-handling.html">ADR-087</a>).</li>
           </ul>
           <p>The abstractions between application code and the transports are this workspace&#39;s own types:
-          <code>IMessageBus</code> (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Messaging/IMessageBus.cs:30</code>) and
-          <code>IEventBus</code> (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Events/IEventBus.cs:13</code>).
+          <code>IMessageBus</code> (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Messaging/IMessageBus.cs</code>) and
+          <code>IEventBus</code> (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Events/IEventBus.cs</code>).
           <code>BrokerMessageBus</code> implements the first over a framework <code>IBrokerPublisher</code> and <code>BrokerTopology</code>
-          (its primary constructor at <code>.../Infrastructure/Messaging/BrokerMessageBus.cs:46-51</code>,
-          <code>: IMessageBus</code> at <code>:51</code>), opening its publish span on <code>BrokerWire.ActivitySource</code> (<code>:76</code>), the
-          <code>MMCA.Common.Messaging</code> source (<code>.../Messaging/BrokerWire.cs:19</code>, <code>:25</code>). <code>BrokerEventBus</code>
-          implements the second (<code>.../Infrastructure/Messaging/BrokerEventBus.cs:31</code>, <code>: IEventBus</code> at <code>:35</code>):
-          in broker mode its whole job is to write the outbox row and signal the processor (the doc comment at
-          <code>:14-18</code>). Each broker is one <code>IBrokerTransport</code>
-          (<code>.../Infrastructure/Messaging/Transports/IBrokerTransport.cs:23</code>): RabbitMQ and PostgreSQL are built
-          in (<code>Messaging/Transports/RabbitMq/</code>, <code>Messaging/Transports/PostgreSql/PostgreSqlBrokerTransport.cs:40</code>),
+          (its primary constructor at <code>.../Infrastructure/Messaging/BrokerMessageBus.cs</code>, <code>: IMessageBus</code>), opening its publish span on <code>BrokerWire.ActivitySource</code>, the
+          <code>MMCA.Common.Messaging</code> source (<code>.../Messaging/BrokerWire.cs</code>). <code>BrokerEventBus</code>
+          implements the second (<code>.../Infrastructure/Messaging/BrokerEventBus.cs</code>, <code>: IEventBus</code>):
+          in broker mode its whole job is to write the outbox row and signal the processor (the doc comment). Each broker is one <code>IBrokerTransport</code>
+          (<code>.../Infrastructure/Messaging/Transports/IBrokerTransport.cs</code>): RabbitMQ and PostgreSQL are built
+          in (<code>Messaging/Transports/RabbitMq/</code>, <code>Messaging/Transports/PostgreSql/PostgreSqlBrokerTransport.cs</code>),
           Azure Service Bus and Amazon SQS are adapter transports
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/Messaging/AzureServiceBusTransport.cs:37</code>,
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Messaging/AmazonSqsTransport.cs:40</code>;
-          <a href="134-cloud-neutral-core-vendor-adapters.html">ADR-134</a>). Transports move bytes only: every delivery
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/Messaging/AzureServiceBusTransport.cs</code>, <code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Messaging/AmazonSqsTransport.cs</code>; <a href="134-cloud-neutral-core-vendor-adapters.html">ADR-134</a>). Transports move bytes only: every delivery
           goes through the one <code>BrokerReceivePipeline</code>
-          (<code>.../Infrastructure/Messaging/Consumers/BrokerReceivePipeline.cs:29</code>), which owns trace restore,
-          in-process retry, second-level redelivery and the dead-letter decision (its doc comment at <code>:14-28</code>).
+          (<code>.../Infrastructure/Messaging/Consumers/BrokerReceivePipeline.cs</code>), which owns trace restore,
+          in-process retry, second-level redelivery and the dead-letter decision (its doc comment).
           Authenticating a message&#39;s origin sits on that same transport-neutral path, in the bus
-          (<code>BrokerMessageBus.cs:93-96</code>) and the pipeline (<code>BrokerReceivePipeline.cs:125-131</code>), so no transport
+          (<code>BrokerMessageBus.cs</code>) and the pipeline (<code>BrokerReceivePipeline.cs</code>), so no transport
           implements it and a new one inherits it
           (<a href="150-authenticated-origin-on-background-hops.html">ADR-150</a> owns that design).
           No file under <code>MMCA.Common/Source</code> carries <code>using MassTransit</code>; the name survives only in the ban
           rules and their comments (the build targets, <code>DependencyVersionTestsBase</code>,
           <code>MicroserviceExtractionTestsBase</code>, the cloud-vendor and transport architecture rules, and one
           <code>PublicAPI.Shipped.txt</code> line for the ban test).</p>
-          <p>Consumer registration is a framework type too. <code>AddBrokerMessaging</code> takes an
-          <code>Action&lt;IBrokerConsumerBuilder&gt;?</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:66-68</code>), and
-          <code>IBrokerConsumerBuilder</code> (<code>.../Infrastructure/Messaging/Broker/IBrokerConsumerBuilder.cs:16</code>) offers
-          <code>RegisterIntegrationEventConsumer&lt;TEvent&gt;</code> (<code>:26</code>) and <code>RegisterUpcastedIntegrationEventConsumer&lt;TEvent&gt;</code>
-          (<code>:40</code>). Every service host that consumes events passes a method group to a per-host
+          <p>Consumer registration is a framework type too. <code>AddBrokerMessaging</code> takes an <code>Action&lt;IBrokerConsumerBuilder&gt;?</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs</code>), and
+          <code>IBrokerConsumerBuilder</code> (<code>.../Infrastructure/Messaging/Broker/IBrokerConsumerBuilder.cs</code>) offers
+          <code>RegisterIntegrationEventConsumer&lt;TEvent&gt;</code> and <code>RegisterUpcastedIntegrationEventConsumer&lt;TEvent&gt;</code>. Every
+          service host that consumes events passes a method group to a per-host
           <code>{Module}BrokerConsumers.Register(IBrokerConsumerBuilder)</code>: Store Sales
-          (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:154</code>, <code>SalesBrokerConsumers.cs:20</code>),
-          Store Catalog (<code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:112</code>,
-          <code>CatalogBrokerConsumers.cs:21</code>), ADC Engagement
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:231</code>,
-          <code>EngagementBrokerConsumers.cs:24</code>), ADC Conference
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:368</code>,
-          <code>ConferenceBrokerConsumers.cs:20</code>) and ADC Identity
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:292</code>,
-          <code>IdentityBrokerConsumers.cs:20</code>). The publisher-only hosts call <code>AddBrokerMessaging</code> with no callback:
-          ADC Notification (<code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:121</code>) and Store
-          Identity (<code>MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs:126</code>). Helpdesk&#39;s web host
-          (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:149</code>) passes none either: that in-process
-          monolith handles its own event, and the call registers nothing until a provider is configured
-          (<code>DependencyInjection.Messaging.cs:75-78</code>). None of those files, and neither consumer emulator fixture
+          (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs</code>, <code>SalesBrokerConsumers.cs</code>), Store Catalog
+          (<code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs</code>, <code>CatalogBrokerConsumers.cs</code>), ADC
+          Engagement (<code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs</code>,
+          <code>EngagementBrokerConsumers.cs</code>), ADC Conference
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs</code>, <code>ConferenceBrokerConsumers.cs</code>) and ADC
+          Identity (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs</code>, <code>IdentityBrokerConsumers.cs</code>). The
+          publisher-only hosts call <code>AddBrokerMessaging</code> with no callback: ADC Notification
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs</code>) and Store Identity
+          (<code>MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs</code>). Helpdesk&#39;s web host
+          (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs</code>) passes none either: that in-process monolith
+          handles its own event, and the call registers nothing until a provider is configured
+          (<code>DependencyInjection.Messaging.cs</code>). None of those files, and neither consumer emulator fixture
           (<code>MMCA.ADC/Tests/Integration/MMCA.ADC.ServiceBusEmulator.IntegrationTests/Infrastructure/ServiceBusEmulatorFixture.cs</code>,
           <code>MMCA.Store/Tests/Integration/MMCA.Store.ServiceBusEmulator.IntegrationTests/Infrastructure/ServiceBusEmulatorFixture.cs</code>),
-          names MassTransit. Domain, Application and Shared hold the interfaces alone, and that is
-          build-gated: <code>MicroserviceExtractionTestsBase</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Layering/MicroserviceExtractionTestsBase.cs:9</code>)
+          names MassTransit. Domain, Application and Shared hold the interfaces alone, and that is build-gated:
+          <code>MicroserviceExtractionTestsBase</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Layering/MicroserviceExtractionTestsBase.cs</code>)
           bans the broker SDKs, MassTransit, gRPC and Protobuf from those three layers
-          (<code>.../Rules/Layering/ArchitectureRules.Transport.cs:14-23</code>, the layers at <code>:28</code>); other layers are
-          not checked, and Infrastructure, the vendor adapters, <code>*.Service</code> and <code>*.Contracts</code> are the edges a
-          transport is meant to live at (<code>:8-9</code>).</p>
+          (<code>.../Rules/Layering/ArchitectureRules.Transport.cs</code>); other layers are not checked, and Infrastructure, the
+          vendor adapters, <code>*.Service</code> and <code>*.Contracts</code> are the edges a transport is meant to live at.</p>
           <p>The comparison landscape is also public rather than internal: the August 2025 Visual Studio Magazine
           article &quot;Messaging Made Simple: Choosing the Right Framework for .NET&quot; surveys the same shift, and
           the two candidates Decision 4 weighed are the ones that survived this workspace&#39;s constraints. That
@@ -420,7 +401,7 @@
           <li><p><strong>Superseded: the v8 pin is now a ban.</strong> The pin on MassTransit v8 and its major-version ceiling
           ended with the library (Amendment (2026-11-23)). What replaces them is a ban: no repo may declare
           a <code>MassTransit*</code> PackageVersion
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/DependencyVersionTestsBase.cs:13-18</code>),
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/DependencyVersionTestsBase.cs</code>),
           and all four repos subclass the base (see Context). Patch and minor updates of the vendor SDKs
           the transports run on are ordinary dependency work in MMCA.Common, shipped in a framework
           release that the consumers take through
@@ -462,20 +443,19 @@
           <li><p><strong>Superseded: a trial beside the incumbent.</strong> The cutover was a single release, not a trial run
           beside MassTransit. The extension point and the proving ground remain. A transport is one more
           <code>IBrokerTransport</code> registered by name through <code>AddBrokerTransport</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:208</code>) and
-          resolved by <code>ResolveBrokerTransport</code> (<code>:233</code>, the built-in RabbitMQ and PostgreSQL arms at
-          <code>:235-243</code>), so a new transport is exercised by configuration without removing anything. ADC&#39;s
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs</code>) and
+          resolved by <code>ResolveBrokerTransport</code> (the built-in RabbitMQ and PostgreSQL arms), so a new transport is exercised by configuration without removing anything. ADC&#39;s
           nightly Service Bus emulator smoke is authoritative rather than advisory: it has carried no
           <code>continue-on-error</code> since 2026-08-31 (TD-17)
-          (<code>MMCA.ADC/.github/workflows/cross-service-tests.yml:169</code>, the gating rationale at <code>:143-153</code>). Two
-          checks use it. The workflow runs on every pull request to <code>main</code> (<code>:33-35</code>), and its header records
-          <code>cross-service</code> and <code>servicebus-emulator-smoke</code> as required checks (<code>:25-30</code>), so a change in ADC
+          (<code>MMCA.ADC/.github/workflows/cross-service-tests.yml</code>, the gating rationale). Two
+          checks use it. The workflow runs on every pull request to <code>main</code>, and its header records
+          <code>cross-service</code> and <code>servicebus-emulator-smoke</code> as required checks, so a change in ADC
           that regresses Service Bus topology or the AMQP round-trip is stopped at merge. The
           <code>cross-service-freshness</code> gate in <code>deploy.yml</code> is a recency gate: it passes on the newest completed
-          run in which both jobs succeeded (<code>MMCA.ADC/.github/workflows/deploy.yml:1391</code>, <code>:1406-1409</code>). It
-          fails when that run is six or more whole days old (<code>window-days: &#39;5&#39;</code> at <code>:1404</code>, the floored age in
-          <code>MMCA.Common/.github/actions/freshness-gate/action.yml:158-168</code>), or when none of the newest 25
-          completed runs proves both jobs (<code>max-runs</code> at <code>:1410</code>; <code>action.yml:228-236</code>).</p>
+          run in which both jobs succeeded (<code>MMCA.ADC/.github/workflows/deploy.yml</code>). It
+          fails when that run is six or more whole days old (<code>window-days: &#39;5&#39;</code>, the floored age in
+          <code>MMCA.Common/.github/actions/freshness-gate/action.yml</code>), or when none of the newest 25
+          completed runs proves both jobs (<code>max-runs</code>; <code>action.yml</code>).</p>
           </li>
           </ol>
           <h2 id="rationale">Rationale</h2>
@@ -514,75 +494,51 @@
           <a href="016-lockstep-versioning-masstransit-pin.html">ADR-016</a>&#39;s lockstep policy.</li>
           <li><strong>The PostgreSQL transport is core, so it ships to every consumer.</strong> <code>PostgreSqlBrokerTransport</code>
           ships in MMCA.Common.Infrastructure because any PostgreSQL is the broker
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlBrokerTransport.cs:16</code>,
-          <code>:40</code>), and it is written on Npgsql; Dapper, which arrived with the MassTransit SQL transport, left
-          with it (<code>MMCA.Common/CHANGELOG.md:774</code>).</li>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlBrokerTransport.cs</code>), and it is written on Npgsql; Dapper, which arrived with the MassTransit SQL transport, left
+          with it (<code>MMCA.Common/CHANGELOG.md</code>).</li>
           <li><strong>The emulator test tier is coupled to the Service Bus SDK.</strong> <code>ServiceBusEmulatorFixtureBase</code>
           shares the <code>Azure.Messaging.ServiceBus</code> 7.21.0 pin with the <code>MMCA.Common.Azure</code> Service Bus
-          transport (<code>MMCA.Common/Directory.Packages.props:176-181</code>), so a bump of that SDK re-checks both.</li>
+          transport (<code>MMCA.Common/Directory.Packages.props</code>), so a bump of that SDK re-checks both.</li>
           </ul>
           <h2 id="revision-2026-10-01">Revision (2026-10-01)</h2>
-          <p>No decision, trigger, replacement order or rationale changed. Facts restated from source: all five
-          pinned MassTransit entries are at the v8 patch 8.5.11 (<code>MMCA.Common/Directory.Packages.props:128-130</code>,
-          <code>MMCA.ADC/Directory.Packages.props:65</code>, <code>MMCA.Store/Directory.Packages.props:93</code>), an ordinary v8
-          patch update under decision 1, and <code>Azure.Messaging.ServiceBus</code> is at 7.21.0
-          (<code>MMCA.Common/Directory.Packages.props:135</code>). Both consumer <code>dependabot.yml</code> files also manage a
-          docker ecosystem (<code>MMCA.ADC/.github/dependabot.yml:28</code>, <code>MMCA.Store/.github/dependabot.yml:32</code>);
-          NuGet is still excluded. The transport fitness rule checks Domain, Application and Shared only
-          (<code>ArchitectureRules.Transport.cs:21</code>), not every layer outside API and Infrastructure. ADR-016&#39;s
-          <strong>Related</strong> section now links back to this record without ceding the exit-options list. The broker
-          transport configuration moved to <code>DependencyInjection.Messaging.cs</code> (<code>:258</code>), which is also the ninth
-          <code>using MassTransit</code> file in place of <code>DependencyInjection.cs</code>; the count of nine is unchanged. The
-          <code>OutboxProcessor</code>, <code>BrokerMessageBus</code> and ADC workflow citations are re-anchored.</p>
+          <p>No decision, trigger, replacement order or rationale changed. Facts restated from source: all five pinned
+          MassTransit entries are at the v8 patch 8.5.11 (<code>MMCA.Common/Directory.Packages.props</code>,
+          <code>MMCA.ADC/Directory.Packages.props</code>, <code>MMCA.Store/Directory.Packages.props</code>), an ordinary v8 patch update under
+          decision 1, and <code>Azure.Messaging.ServiceBus</code> is at 7.21.0 (<code>MMCA.Common/Directory.Packages.props</code>). Both
+          consumer <code>dependabot.yml</code> files also manage a docker ecosystem (<code>MMCA.ADC/.github/dependabot.yml</code>,
+          <code>MMCA.Store/.github/dependabot.yml</code>); NuGet is still excluded. The transport fitness rule checks Domain,
+          Application and Shared only (<code>ArchitectureRules.Transport.cs</code>), not every layer outside API and
+          Infrastructure. ADR-016&#39;s <strong>Related</strong> section now links back to this record without ceding the exit-options
+          list. The broker transport configuration moved to <code>DependencyInjection.Messaging.cs</code>, which is also the ninth
+          <code>using MassTransit</code> file in place of <code>DependencyInjection.cs</code>; the count of nine is unchanged.</p>
           <h2 id="revision-2026-10-06">Revision (2026-10-06)</h2>
-          <p>No decision, trigger, replacement order or rationale changed, and no fact changed: every corrected
-          item is a moved line. The 2026-10-01 anchors above now sit at: the three Common MassTransit entries
-          <code>MMCA.Common/Directory.Packages.props:124-126</code> (still 8.5.11), <code>Azure.Messaging.ServiceBus</code> 7.21.0 at
-          <code>:131</code>, and <code>ConfigureBrokerTransport</code> at <code>DependencyInjection.Messaging.cs:264</code>. Anchors in Context
-          and Decision were re-verified against current source (the <code>OutboxMessage</code> columns, the
-          <code>OutboxProcessor</code> publish leg and breaker, the transport switch arms, and ADC <code>deploy.yml</code>&#39;s
-          <code>required-jobs</code>).</p>
+          <p>No decision, trigger, replacement order or rationale changed, and no fact changed. The three Common
+          MassTransit entries are still 8.5.11 and <code>Azure.Messaging.ServiceBus</code> 7.21.0. The code references in this ADR
+          were re-checked against the source.</p>
           <h2 id="revision-2026-10-07">Revision (2026-10-07)</h2>
-          <p>Re-verified against current source. No decision, trigger, replacement order or rationale changed,
-          and no fact changed: all five MassTransit entries are still at 8.5.11 and the Service Bus emulator
-          smoke is still authoritative and deploy-gated. Four groups of anchors in Context and Decision moved
-          after the 2026-10-06 revision and are re-pointed in place.</p>
+          <p>Re-verified against current source. No decision, trigger, replacement order or rationale changed, and no fact
+          changed: all five MassTransit entries are still at 8.5.11 and the Service Bus emulator smoke is still
+          authoritative and deploy-gated.</p>
           <ol>
-          <li>Anchors re-verified against current source: the Store <code>MassTransit.Azure.ServiceBus.Core</code> entry
-          <code>MMCA.Store/Directory.Packages.props:89</code> (still 8.5.11; the ADC entry stays at
-          <code>MMCA.ADC/Directory.Packages.props:65</code>); the <code>OutboxProcessor</code> publish leg inside <code>DeliverAsync</code>,
-          with <code>IMessageBus</code> resolved at <code>OutboxProcessor.cs:680</code>, the breaker call at <code>:685-689</code>,
-          <code>PublishAsync</code> at <code>:687</code> and the only-the-broker-hop comment at <code>:682-684</code>; the ADC
-          <code>servicebus-emulator-smoke</code> job at <code>MMCA.ADC/.github/workflows/cross-service-tests.yml:142</code> with
-          its AUTHORITATIVE SINCE 2026-08-31 (TD-17) rationale at <code>:116-126</code> (<code>continue-on-error</code> appears
-          there only in comments, never as a key); and the <code>cross-service-freshness</code> gate&#39;s <code>required-jobs</code>
-          at <code>MMCA.ADC/.github/workflows/deploy.yml:885-887</code> (<code>required-jobs-mode: same-run</code> at <code>:888</code>).
-          The Store anchor inside the 2026-10-01 revision is left as written.</li>
+          <li>The code references in this ADR were re-checked against the source. The Store
+          <code>MassTransit.Azure.ServiceBus.Core</code> entry is still 8.5.11; the ADC <code>servicebus-emulator-smoke</code> job
+          (<code>MMCA.ADC/.github/workflows/cross-service-tests.yml</code>) keeps its AUTHORITATIVE SINCE 2026-08-31 (TD-17)
+          rationale (<code>continue-on-error</code> appears there only in comments, never as a key); and the
+          <code>cross-service-freshness</code> gate runs with <code>required-jobs-mode: same-run</code>
+          (<code>MMCA.ADC/.github/workflows/deploy.yml</code>).</li>
           </ol>
           <h2 id="revision-2026-10-21">Revision (2026-10-21)</h2>
-          <p>Re-verified against current source. No decision, trigger, replacement order or rationale changed:
-          all five MassTransit entries are still at 8.5.11, the build gate&#39;s ceiling is still major 9, and
-          the Service Bus emulator smoke is still authoritative and deploy-gated. One description in Context
-          moved with the code. Three of the four anchor groups the 2026-10-07 revision re-pointed have moved
-          again (the Store entry, the <code>OutboxProcessor</code> publish leg and the <code>deploy.yml</code> gate); the ADC
-          <code>servicebus-emulator-smoke</code> job is still at <code>cross-service-tests.yml:142</code> with its TD-17 rationale
-          at <code>:116-126</code>. That revision is left as written.</p>
+          <p>Re-verified against current source. No decision, trigger, replacement order or rationale changed: all five
+          MassTransit entries are still at 8.5.11, the build gate&#39;s ceiling is still major 9, and the Service Bus
+          emulator smoke is still authoritative and deploy-gated. One description in Context moved with the code.</p>
           <ol>
           <li>The publish-leg bullet in Context no longer says only the broker hop is wrapped. The breaker in
           <code>OutboxProcessor.DeliverAsync</code> wraps the <code>IMessageBus</code> publish
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:781-785</code>),
-          and its comment (<code>:776-780</code>) and field doc (<code>:102-105</code>) state that with broker messaging this is
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs</code>),
+          and its comment and field doc state that with broker messaging this is
           the broker hop, while on a monolith the default <code>InProcessMessageBus</code> runs the integration-event
           handlers inside the same breaker, so failing handlers can open it too.</li>
-          <li>Anchors re-verified against current source: the Store <code>MassTransit.Azure.ServiceBus.Core</code> entry
-          <code>MMCA.Store/Directory.Packages.props:92</code> (still 8.5.11; ADC still at
-          <code>MMCA.ADC/Directory.Packages.props:65</code>); <code>MassTransit_MustNotExceed_MajorVersion8</code> at
-          <code>DependencyVersionTestsBase.cs:26</code> with <code>exclusiveMajorCeiling: 9</code> at <code>:32</code>; <code>IMessageBus</code>
-          resolved at <code>OutboxProcessor.cs:774</code>, <code>PublishAsync</code> at <code>:783</code>; and the
-          <code>cross-service-freshness</code> gate&#39;s <code>required-jobs</code> at <code>MMCA.ADC/.github/workflows/deploy.yml:900-902</code>
-          (<code>required-jobs-mode: same-run</code> at <code>:903</code>). The <code>MicroserviceExtractionTestsBase</code> citation in
-          Context now names the class declaration (<code>MicroserviceExtractionTestsBase.cs:8</code>) rather than the
-          <code>CoreLayers_ShouldNotDependOn_Transport</code> test at <code>:13</code>; neither line moved.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-24">Revision (2026-10-24)</h2>
           <p><a href="134-cloud-neutral-core-vendor-adapters.html">ADR-134</a> moves the vendor transports into adapter
@@ -590,17 +546,16 @@
           <ol>
           <li><strong><code>MassTransit.AmazonSQS</code> stays on the v8 pin.</strong> It is pinned at 8.5.11, documented as the same
           version as every MassTransit entry above it
-          (<code>MMCA.Common/Directory.Packages.props:129</code>-<code>:130</code>), beside <code>MassTransit</code>, <code>MassTransit.RabbitMQ</code>
-          and <code>MassTransit.Azure.ServiceBus.Core</code> at 8.5.11 (<code>:125</code>-<code>:127</code>). MMCA.Common therefore carries
+          (<code>MMCA.Common/Directory.Packages.props</code>), beside <code>MassTransit</code>, <code>MassTransit.RabbitMQ</code>
+          and <code>MassTransit.Azure.ServiceBus.Core</code> at 8.5.11. MMCA.Common therefore carries
           four MassTransit entries; the five-entry workspace count in the 2026-09-19 amendment is left as
           recorded. Only <code>MMCA.Common.Aws</code> consumes the new entry, through <code>AmazonSqsTransport</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Messaging/AmazonSqsTransport.cs:37</code>).</li>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Messaging/AmazonSqsTransport.cs</code>).</li>
           <li><strong>The vendor transports left the core.</strong> The Azure Service Bus transport and its emulator helper
           are in <code>MMCA.Common.Azure</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/Messaging/AzureServiceBusTransport.cs:16</code>,
-          <code>Messaging/ServiceBusEmulatorSupport.cs:32</code>), and the build gate refuses a vendor MassTransit
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/Messaging/AzureServiceBusTransport.cs</code>, <code>Messaging/ServiceBusEmulatorSupport.cs</code>), and the build gate refuses a vendor MassTransit
           transport in any core project
-          (<code>MMCA.Common/Source/Build/MMCA.Common.LayerEnforcement.targets:108-111</code>, <code>:126</code>).</li>
+          (<code>MMCA.Common/Source/Build/MMCA.Common.LayerEnforcement.targets</code>).</li>
           <li><strong>Corrected in place:</strong> Decision item 6, which placed the trial point in a <code>MessageBusProvider</code>
           switch inside <code>ConfigureBrokerTransport</code> (neither exists now; a trial is one more registered
           <code>IBrokerTransport</code>), and the Context surface inventory, which listed
@@ -611,25 +566,23 @@
           <p>The library choice, the v8 pin, the exit triggers and the replacement order are unchanged.</p>
           <ol>
           <li><strong><code>MassTransit.SqlTransport.PostgreSQL</code> joins the v8 pin.</strong> It is pinned at 8.5.11
-          (<code>MMCA.Common/Directory.Packages.props:136</code>) under a comment tying it to the same v8 line and
-          version as every MassTransit entry and noting that it brings Dapper (<code>:134-135</code>); its license is
-          Apache-2.0 (<code>MMCA.Common/CHANGELOG.md:24</code>). It backs the built-in <code>PostgreSqlBrokerTransport</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSqlBrokerTransport.cs:40</code>),
+          (<code>MMCA.Common/Directory.Packages.props</code>) under a comment tying it to the same v8 line and
+          version as every MassTransit entry and noting that it brings Dapper; its license is
+          Apache-2.0 (<code>MMCA.Common/CHANGELOG.md</code>). It backs the built-in <code>PostgreSqlBrokerTransport</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSqlBrokerTransport.cs</code>),
           selected by <code>MessageBus:Provider=PostgreSql</code> (<a href="066-broker-transport-selection.html">ADR-066</a>).
           Because that transport is core, every consumer of MMCA.Common.Infrastructure now restores it and
-          Dapper (<code>MMCA.Common/CHANGELOG.md:24</code>), recorded as a new Trade-offs bullet.</li>
+          Dapper (<code>MMCA.Common/CHANGELOG.md</code>), recorded as a new Trade-offs bullet.</li>
           <li><strong>The build gate does not cover it.</strong> <code>MassTransitPackageIds</code> still lists <code>MassTransit</code>,
           <code>MassTransit.RabbitMQ</code> and <code>MassTransit.Azure.ServiceBus.Core</code> only
-          (<code>DependencyVersionTestsBase.cs:20-22</code>), with no override in Common&#39;s subclass
-          (<code>DependencyVersionTests.cs:9</code>), so neither <code>MassTransit.SqlTransport.PostgreSQL</code> nor the
+          (<code>DependencyVersionTestsBase.cs</code>), with no override in Common&#39;s subclass
+          (<code>DependencyVersionTests.cs</code>), so neither <code>MassTransit.SqlTransport.PostgreSQL</code> nor the
           <code>MassTransit.AmazonSQS</code> entry the 2026-10-24 revision added is checked against the major-9 ceiling
-          (<code>DependencyVersionTestsBase.cs:32</code>). Decision 1 now says so; the 2026-10-24 revision&#39;s &quot;the pin
+          (<code>DependencyVersionTestsBase.cs</code>). Decision 1 now says so; the 2026-10-24 revision&#39;s &quot;the pin
           and its gate unchanged&quot; describes the gate&#39;s list, not its reach over the new entry.</li>
-          <li><strong>Corrected in place:</strong> Decision 1 (three packages, now five MMCA.Common entries with three gated)
-          and Decision 6&#39;s <code>DependencyInjection.Messaging.cs</code> anchors (<code>:148</code>, <code>:177</code>, <code>:179-181</code>, now <code>:159</code>,
-          <code>:188</code>, <code>:188-197</code>). The three-entry and five-entry counts in Context and their props anchors are
-          left as recorded, Decision 1 carrying the current figures, and the <code>using MassTransit</code> file count
-          in Context was not recounted in this pass.</li>
+          <li><strong>Corrected in place:</strong> Decision 1 (three packages, now five MMCA.Common entries with three gated). The
+          three-entry and five-entry counts in Context are left as recorded, Decision 1 carrying the current figures,
+          and the <code>using MassTransit</code> file count in Context was not recounted in this pass.</li>
           </ol>
           <h2 id="revision-2026-10-26">Revision (2026-10-26)</h2>
           <p>Re-verified against current source. The library choice, the v8 pin, the major-9 ceiling, the exit
@@ -639,16 +592,14 @@
           service hosts. The earlier revisions are left as written.</p>
           <ol>
           <li><strong>All seven MassTransit entries are at 8.5.12</strong>, an ordinary v8 patch update under decision 1:
-          MMCA.Common&#39;s five (<code>MMCA.Common/Directory.Packages.props:125-127</code>, <code>:130</code>, <code>:136</code>) and the two
-          consumer <code>MassTransit.Azure.ServiceBus.Core</code> entries (<code>MMCA.ADC/Directory.Packages.props:73</code>,
-          <code>MMCA.Store/Directory.Packages.props:97</code>). Context now states the five MMCA.Common entries and
+          MMCA.Common&#39;s five (<code>MMCA.Common/Directory.Packages.props</code>) and the two
+          consumer <code>MassTransit.Azure.ServiceBus.Core</code> entries (<code>MMCA.ADC/Directory.Packages.props</code>, <code>MMCA.Store/Directory.Packages.props</code>). Context now states the five MMCA.Common entries and
           the seven-entry workspace count in place of the three-package and five-entry wording.</li>
           <li><strong>The build gate covers every MMCA.Common MassTransit entry.</strong> <code>MassTransitPackageIds</code> now names
           <code>MassTransit.AmazonSQS</code> and <code>MassTransit.SqlTransport.PostgreSQL</code> beside the original three
-          (<code>DependencyVersionTestsBase.cs:18-25</code>, the two at <code>:23-24</code>; recorded in
-          <code>MMCA.Common/CHANGELOG.md:65</code>, release 1.258.0), and Common&#39;s subclass still inherits the list
-          (<code>DependencyVersionTests.cs:9</code>). Decision 1 and Context now say the gate covers all five; the
-          2026-10-25 revision&#39;s &quot;three gated&quot; describes the list as it was.</li>
+          (<code>DependencyVersionTestsBase.cs</code>; recorded in <code>MMCA.Common/CHANGELOG.md</code>, release 1.258.0), and Common&#39;s
+          subclass still inherits the list (<code>DependencyVersionTests.cs</code>). Decision 1 and Context now say the gate
+          covers all five; the 2026-10-25 revision&#39;s &quot;three gated&quot; describes the list as it was.</li>
           <li><strong>The <code>using MassTransit</code> surface is fifteen files, not nine</strong>: eleven in
           <code>MMCA.Common.Infrastructure</code> (the four <code>Messaging/Transports/</code> files <code>IBrokerTransport.cs</code>,
           <code>BrokerTransportPolicies.cs</code>, <code>RabbitMqBrokerTransport.cs</code> and <code>PostgreSqlBrokerTransport.cs</code>
@@ -657,103 +608,60 @@
           <code>ServiceBusEmulatorFixtureBase</code> fixture. That count is MMCA.Common&#39;s own. Context and Rationale
           are corrected in place.</li>
           <li><strong>The swap surface reaches the consumer service hosts.</strong> <code>AddBrokerMessaging</code> takes an
-          <code>Action&lt;IBusRegistrationConfigurator&gt;</code> (<code>DependencyInjection.Messaging.cs:48-50</code>) and
+          <code>Action&lt;IBusRegistrationConfigurator&gt;</code> (<code>DependencyInjection.Messaging.cs</code>) and
           <code>RegisterIntegrationEventConsumer</code> an <code>Action&lt;IEndpointRegistrationConfigurator&gt;</code>
-          (<code>IntegrationEventConsumerExtensions.cs:60-62</code>); the consumer hosts pass such lambdas
-          (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:269-283</code>,
-          <code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:279-301</code>,
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:303-307</code>), ADC&#39;s Conference host
-          references MassTransit directly (<code>ConferenceBrokerConsumers.cs:1</code>, <code>:32-37</code>, wired at
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:432</code>), and both consumer emulator
-          fixtures carry <code>using MassTransit</code> (<code>ServiceBusEmulatorFixture.cs:1</code> in each). Context, Decision 4,
+          (<code>IntegrationEventConsumerExtensions.cs</code>); the consumer hosts pass such lambdas
+          (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs</code>, <code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs</code>, <code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs</code>), ADC&#39;s Conference host
+          references MassTransit directly (<code>ConferenceBrokerConsumers.cs</code>, wired at
+          <code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs</code>), and both consumer emulator
+          fixtures carry <code>using MassTransit</code> (<code>ServiceBusEmulatorFixture.cs</code> in each). Context, Decision 4,
           Rationale and the adapter-spike Trade-offs bullet no longer say a swap is Common-only or leaves
           consumers untouched; the <code>MicroserviceExtractionTestsBase</code> ban covers Domain, Application and
           Shared only.</li>
           <li><strong><code>Azure.Messaging.ServiceBus</code> 7.21.0 also serves the <code>MMCA.Common.Azure</code> Service Bus transport</strong>,
-          not only the emulator test tier (<code>MMCA.Common/Directory.Packages.props:137-141</code>). Decision 4 and
+          not only the emulator test tier (<code>MMCA.Common/Directory.Packages.props</code>). Decision 4 and
           the emulator Trade-offs bullet now say so.</li>
-          <li>Anchors re-verified against current source: <code>MassTransit_MustNotExceed_MajorVersion8</code> at
-          <code>DependencyVersionTestsBase.cs:28</code> with <code>exclusiveMajorCeiling: 9</code> at <code>:34</code>; the props pin comment
-          at <code>MMCA.Common/Directory.Packages.props:120-124</code>; <code>IMessageBus</code> resolved at
-          <code>OutboxProcessor.cs:776</code>, the breaker at <code>:783-787</code>, <code>PublishAsync</code> at <code>:785</code>, the comment at
-          <code>:778-782</code> and the field doc at <code>:103-110</code>; the <code>cross-service-freshness</code> gate&#39;s <code>required-jobs</code>
-          at <code>MMCA.ADC/.github/workflows/deploy.yml:901-903</code> (<code>required-jobs-mode: same-run</code> at <code>:904</code>);
-          and the PostgreSQL transport entry in the Trade-offs bullet at <code>MMCA.Common/CHANGELOG.md:86</code>
-          (release 1.257.0). The <code>MMCA.Common.LayerEnforcement.targets</code> and <code>CHANGELOG.md:24</code> anchors
-          inside the 2026-10-24 and 2026-10-25 revisions are left as written; the vendor-transport refusal
-          now sits in target <code>EnforceCloudVendorBoundary</code> (<code>:130</code>, conditions at <code>:144-145</code>, error at
-          <code>:151</code>).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-28">Revision (2026-10-28)</h2>
-          <p>Re-verified against current source. The library choice, the v8 pin, the major-9 ceiling, the exit
-          triggers, the replacement order and every fact are unchanged: all five MMCA.Common MassTransit
-          entries are still at 8.5.12 (<code>MMCA.Common/Directory.Packages.props:125-127</code>, <code>:130</code>, <code>:136</code>) under
-          the pin comment at <code>:120-124</code>, and the ADC Engagement host still passes a MassTransit-typed
-          consumer-registration lambda. Only anchors moved. The anchors inside the 2026-10-26 and earlier
-          revisions are left as written.</p>
+          <p>Re-verified against current source. The library choice, the v8 pin, the major-9 ceiling, the exit triggers,
+          the replacement order and every fact are unchanged: all five MMCA.Common MassTransit entries are still at
+          8.5.12 (<code>MMCA.Common/Directory.Packages.props</code>) under the pin comment, and the ADC Engagement host still
+          passes a MassTransit-typed consumer-registration lambda.</p>
           <ol>
-          <li>Anchors re-verified against current source: the ADC Engagement host&#39;s <code>AddBrokerMessaging</code>
-          lambda at <code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:304-310</code> (its four
-          <code>RegisterIntegrationEventConsumer</code> calls at <code>:306-309</code>), re-pointed in Context; the PostgreSQL
-          transport entry (&quot;every consumer of MMCA.Common.Infrastructure now restores this package and
-          Dapper&quot;) at <code>MMCA.Common/CHANGELOG.md:129</code>, release 1.257.0, re-pointed in the Trade-offs bullet
-          (the companion <code>MMCA.Common/Directory.Packages.props:134-135</code> still holds); and the
-          <code>MassTransitPackageIds</code> widening the 2026-10-26 revision cites at <code>CHANGELOG.md:65</code> now at
-          <code>MMCA.Common/CHANGELOG.md:108</code>, still under release 1.258.0.</li>
+          <li>The code references in this ADR were re-checked against the source. The ADC Engagement host&#39;s
+          <code>AddBrokerMessaging</code> lambda makes four <code>RegisterIntegrationEventConsumer</code> calls.</li>
           </ol>
           <h2 id="revision-2026-11-23">Revision (2026-11-23)</h2>
-          <p>Re-verified against current source. The library choice, the v8 pin, the major-9 ceiling, the exit
-          triggers and the replacement order are unchanged: all seven MassTransit entries are still at 8.5.12,
-          <code>MassTransitPackageIds</code> still names all five MMCA.Common entries
-          (<code>DependencyVersionTestsBase.cs:18-25</code>), and the Service Bus emulator smoke is still authoritative
-          and deploy-gated. What moved: the consumer hosts&#39; registration shape, a fact under the .NET 11
-          trigger, and most anchors. The anchors inside the 2026-10-28 and earlier revisions are left as
-          written; that revision&#39;s &quot;the ADC Engagement host still passes a MassTransit-typed
-          consumer-registration lambda&quot; no longer holds.</p>
+          <p>Re-verified against current source. The library choice, the v8 pin, the major-9 ceiling, the exit triggers and
+          the replacement order are unchanged: all seven MassTransit entries are still at 8.5.12,
+          <code>MassTransitPackageIds</code> still names all five MMCA.Common entries (<code>DependencyVersionTestsBase.cs</code>), and the
+          Service Bus emulator smoke is still authoritative and deploy-gated. What moved: the consumer hosts&#39;
+          registration shape and a fact under the .NET 11 trigger. The 2026-10-28 revision&#39;s &quot;the ADC Engagement host
+          still passes a MassTransit-typed consumer-registration lambda&quot; no longer holds.</p>
           <ol>
           <li><strong>Consumer hosts register through per-host <code>{Module}BrokerConsumers</code> classes.</strong> Store Sales,
           Store Catalog, ADC Engagement and ADC Conference pass a method group to
-          <code>AddBrokerMessaging</code> (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:139</code>,
-          <code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:110</code>,
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:222</code>,
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:359</code>), each a
+          <code>AddBrokerMessaging</code> (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs</code>, <code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs</code>, <code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs</code>, <code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs</code>), each a
           <code>Register(IBusRegistrationConfigurator)</code> in a file that opens with <code>using MassTransit</code>
-          (<code>SalesBrokerConsumers.cs:1</code>, <code>:22</code>; <code>CatalogBrokerConsumers.cs:1</code>, <code>:32</code>;
-          <code>EngagementBrokerConsumers.cs:1</code>, <code>:34-42</code>; <code>ConferenceBrokerConsumers.cs:1</code>, <code>:32-37</code>). Only
+          (<code>SalesBrokerConsumers.cs</code>; <code>CatalogBrokerConsumers.cs</code>; <code>EngagementBrokerConsumers.cs</code>; <code>ConferenceBrokerConsumers.cs</code>). Only
           ADC Identity keeps an inline lambda
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:307-315</code>). Conference is
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs</code>). Conference is
           therefore no longer the one host that names MassTransit directly. The MassTransit-typed
           registration surface, and so the host-level part of a swap, is unchanged in substance. Context
           is corrected in place.</li>
           <li><strong>The .NET 11 trigger has a source fact beside it.</strong> ADC builds <code>net11.0</code> by default
-          (<code>MMCA.ADC/Directory.Build.props:17</code>, <code>:41</code>), and its service hosts resolve MassTransit 8.5.12
-          transitively from MMCA.Common (<code>MMCA.Common/Directory.Packages.props:188</code>; the <code>net11.0</code> graph
-          in <code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/packages.lock.json:4</code>, <code>:485-487</code>),
+          (<code>MMCA.ADC/Directory.Build.props</code>), and its service hosts resolve MassTransit 8.5.12
+          transitively from MMCA.Common (<code>MMCA.Common/Directory.Packages.props</code>; the <code>net11.0</code> graph
+          in <code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/packages.lock.json</code>),
           so v8 runs on .NET 11 in this workspace. ADC&#39;s own <code>MassTransit.Azure.ServiceBus.Core</code> pin
-          (<code>MMCA.ADC/Directory.Packages.props:117</code>) serves the emulator test tier, not the hosts.
+          (<code>MMCA.ADC/Directory.Packages.props</code>) serves the emulator test tier, not the hosts.
           Whether the vendor lists <code>net11.0</code> as supported for v8 is not verifiable here. Decision 3 now
           says so.</li>
-          <li><strong><code>BrokerEventBus</code> is MassTransit-free in code only.</strong> Its using block has no <code>using MassTransit</code> (<code>.../Infrastructure/Messaging/BrokerEventBus.cs:1-8</code>; <code>: IEventBus</code> at <code>:35</code>),
-          but its doc comment names MassTransit (<code>:17</code>). Context now says &quot;its code does not reference MassTransit&quot;
+          <li><strong><code>BrokerEventBus</code> is MassTransit-free in code only.</strong> Its using block has no <code>using MassTransit</code> (<code>.../Infrastructure/Messaging/BrokerEventBus.cs</code>; <code>: IEventBus</code>),
+          but its doc comment names MassTransit. Context now says &quot;its code does not reference MassTransit&quot;
           rather than &quot;at all&quot;.</li>
-          <li>Anchors re-verified against current source: the MMCA.Common MassTransit entries at
-          <code>MMCA.Common/Directory.Packages.props:188-190</code>, <code>:193</code>, <code>:199</code> under the pin comment at
-          <code>:183-187</code>, the SQS and PostgreSQL comments at <code>:191-192</code> and <code>:194-198</code> (the Dapper wording at
-          <code>:197-198</code>), and <code>Azure.Messaging.ServiceBus</code> 7.21.0 at <code>:204</code> with its comment at <code>:200-203</code>;
-          the consumer entries at <code>MMCA.ADC/Directory.Packages.props:117</code> and
-          <code>MMCA.Store/Directory.Packages.props:115</code>; <code>IMessageBus</code> resolved at <code>OutboxProcessor.cs:814</code>,
-          the comment at <code>:816-820</code>, the breaker wrap at <code>:821-825</code>, <code>PublishAsync</code> at <code>:823</code> and the
-          field doc at <code>:107-113</code>; <code>IMessageBus.cs:29</code> and <code>IEventBus.cs:13</code>; <code>BrokerMessageBus.cs:44-45</code>
-          (<code>: IMessageBus</code> at <code>:48</code>); the <code>servicebus-emulator-smoke</code> job at
-          <code>MMCA.ADC/.github/workflows/cross-service-tests.yml:146</code> with its TD-17 rationale at <code>:120-130</code>
-          (<code>continue-on-error</code> only in comments, <code>:120</code>, <code>:128</code>); the <code>cross-service-freshness</code> gate at
-          <code>MMCA.ADC/.github/workflows/deploy.yml:1282</code>, its <code>required-jobs</code> at <code>:1297-1299</code> and
-          <code>required-jobs-mode: same-run</code> at <code>:1300</code>; target <code>EnforceCloudVendorBoundary</code> at
-          <code>MMCA.Common/Source/Build/MMCA.Common.LayerEnforcement.targets:131</code>, its MassTransit conditions
-          at <code>:145-146</code>, the error at <code>:152-153</code> and the comment naming the MassTransit transports at <code>:103</code>,
-          <code>:112-113</code>; and the CHANGELOG entries, the 1.257.0 PostgreSQL transport entry (restore plus
-          Dapper, Apache-2.0) at <code>MMCA.Common/CHANGELOG.md:1066</code> and the 1.258.0 <code>MassTransitPackageIds</code>
-          widening at <code>:1045</code>. <code>PostgreSqlBrokerTransport.cs:10-14</code>, <code>:40</code> are unchanged.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="amendment-2026-11-23-native-transports">Amendment (2026-11-23): native transports</h2>
           <p><strong>Decision.</strong> MassTransit leaves the workspace. MMCA.Common implements the publish and consume leg
@@ -793,49 +701,44 @@
           <p>Re-verified against current source. Decision 5 is unchanged, Decision 2 keeps its substance (item
           7 records its wording), and the Amendment (2026-11-23) is the decision of record. What moved: the live sections still described the MassTransit v8 pin the
           Amendment ended, so the title, Context, Decision, Rationale, Trade-offs and Related now describe the
-          native transports that shipped in MMCA.Common 1.316.0 (<code>MMCA.Common/CHANGELOG.md:577</code>). The
+          native transports that shipped in MMCA.Common 1.316.0 (<code>MMCA.Common/CHANGELOG.md</code>). The
           Amendment and the revisions above are left as written.</p>
           <ol>
-          <li><strong>No MassTransit entry exists anywhere.</strong> <code>MMCA.Common/Directory.Packages.props</code> has no
-          MassTransit <code>PackageVersion</code>; its messaging comment says no messaging library is referenced and
-          names the gate (<code>:164-167</code>), and the transport SDKs are pinned instead (<code>RabbitMQ.Client</code> 7.3.0
-          at <code>:429</code>, <code>Npgsql</code> at <code>:427</code>, <code>Azure.Messaging.ServiceBus</code> 7.21.0 at <code>:173</code> under the comment at
-          <code>:168-172</code>, <code>AWSSDK.SQS</code> at <code>:207</code> and <code>AWSSDK.SimpleNotificationService</code>, the publish half of
-          the SQS/SNS transport, at <code>:203</code> under the comment at <code>:200-202</code>). Neither consumer pins one
-          (<code>MMCA.ADC/Directory.Packages.props:111-114</code>, <code>MMCA.Store/Directory.Packages.props:113-115</code>), and
-          no MassTransit package resolves in <code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/packages.lock.json</code>.
-          Context and Decision 1 no longer describe five or seven pinned entries.</li>
+          <li><strong>No MassTransit entry exists anywhere.</strong> <code>MMCA.Common/Directory.Packages.props</code> has no MassTransit
+          <code>PackageVersion</code>; its messaging comment says no messaging library is referenced and names the gate, and the
+          transport SDKs are pinned instead (<code>RabbitMQ.Client</code> 7.3.0, <code>Npgsql</code>, <code>Azure.Messaging.ServiceBus</code> 7.21.0
+          under its comment, <code>AWSSDK.SQS</code> and <code>AWSSDK.SimpleNotificationService</code>, the publish half of the SQS/SNS
+          transport, under its comment). Neither consumer pins one (<code>MMCA.ADC/Directory.Packages.props</code>,
+          <code>MMCA.Store/Directory.Packages.props</code>), and no MassTransit package resolves in
+          <code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/packages.lock.json</code>. Context and Decision 1 no longer
+          describe five or seven pinned entries.</li>
           <li><strong>The build gate is a ban, and every repo runs it.</strong> <code>MassTransit_MustNotExceed_MajorVersion8</code>,
           its major-9 ceiling and <code>MassTransitPackageIds</code> are gone; <code>MassTransit_MustNotBeReferenced</code>
-          (<code>DependencyVersionTestsBase.cs:13</code>) calls <code>ArchitectureRules.NoPackageVersionWithPrefix</code>
-          (<code>:14-18</code>), and the base&#39;s doc comment invites consumers to subclass it (<code>:8</code>). MMCA.Common
-          (<code>.../Governance/DependencyVersionTests.cs:10</code>), MMCA.ADC and MMCA.Store
-          (<code>.../Layering/DependencyVersionTests.cs:10</code> in each) and MMCA.Helpdesk
-          (<code>.../Governance/DependencyVersionTests.cs:9</code>) all do. Context no longer says Common is
+          (<code>DependencyVersionTestsBase.cs</code>) calls <code>ArchitectureRules.NoPackageVersionWithPrefix</code>, and the base&#39;s doc comment invites consumers to subclass it. MMCA.Common
+          (<code>.../Governance/DependencyVersionTests.cs</code>), MMCA.ADC and MMCA.Store
+          (<code>.../Layering/DependencyVersionTests.cs</code> in each) and MMCA.Helpdesk
+          (<code>.../Governance/DependencyVersionTests.cs</code>) all do. Context no longer says Common is
           the only subclass or that the base tells consumers not to subclass it; Decision 1 names all four.</li>
           <li><strong>No <code>using MassTransit</code> remains in <code>MMCA.Common/Source</code>.</strong> The fifteen-file surface is gone; the
           name appears only in ban rules and comments (seven files: the two build targets,
           <code>DependencyVersionTestsBase.cs</code>, <code>MicroserviceExtractionTestsBase.cs</code>,
           <code>ArchitectureRules.CloudVendors.cs</code>, <code>ArchitectureRules.Transport.cs</code> and the Testing.Architecture
           <code>PublicAPI.Shipped.txt</code>). <code>FaultIntegrationEventConsumer.cs</code> no longer exists, and
-          <code>BrokerEventBus</code>&#39;s doc comment no longer names the library (<code>BrokerEventBus.cs:14-18</code>).</li>
+          <code>BrokerEventBus</code>&#39;s doc comment no longer names the library (<code>BrokerEventBus.cs</code>).</li>
           <li><strong>Consumer registration is framework-typed.</strong> <code>AddBrokerMessaging</code> takes an
-          <code>Action&lt;IBrokerConsumerBuilder&gt;?</code> (<code>DependencyInjection.Messaging.cs:63-65</code>), and all five
+          <code>Action&lt;IBrokerConsumerBuilder&gt;?</code> (<code>DependencyInjection.Messaging.cs</code>), and all five
           consumer hosts, ADC Identity included, pass a <code>{Module}BrokerConsumers.Register(IBrokerConsumerBuilder)</code>
-          method group (Store Sales <code>Program.cs:140</code>, <code>SalesBrokerConsumers.cs:20</code>; Store Catalog
-          <code>Program.cs:111</code>, <code>CatalogBrokerConsumers.cs:21</code>; ADC Engagement <code>Program.cs:231</code>,
-          <code>EngagementBrokerConsumers.cs:24</code>; ADC Conference <code>Program.cs:364</code>, <code>ConferenceBrokerConsumers.cs:20</code>;
-          ADC Identity <code>Program.cs:292</code>, <code>IdentityBrokerConsumers.cs:20</code>). No inline lambda remains, and
+          method group (Store Sales <code>Program.cs</code>, <code>SalesBrokerConsumers.cs</code>; Store Catalog
+          <code>Program.cs</code>, <code>CatalogBrokerConsumers.cs</code>; ADC Engagement <code>Program.cs</code>, <code>EngagementBrokerConsumers.cs</code>; ADC Conference <code>Program.cs</code>, <code>ConferenceBrokerConsumers.cs</code>; ADC Identity <code>Program.cs</code>, <code>IdentityBrokerConsumers.cs</code>). No inline lambda remains, and
           neither those files nor the consumer emulator fixtures name MassTransit.</li>
           <li><strong><code>BrokerMessageBus</code> publishes through a framework <code>IBrokerPublisher</code>.</strong> Its primary constructor
-          takes an <code>IBrokerPublisher</code> and a <code>BrokerTopology</code> (<code>BrokerMessageBus.cs:46-51</code>, <code>: IMessageBus</code>
-          at <code>:51</code>) and its publish span runs on <code>BrokerWire.ActivitySource</code> (<code>:70</code>). Context says so in
+          takes an <code>IBrokerPublisher</code> and a <code>BrokerTopology</code> (<code>BrokerMessageBus.cs</code>, <code>: IMessageBus</code>) and its publish span runs on <code>BrokerWire.ActivitySource</code>. Context says so in
           place of the MassTransit <code>IPublishEndpoint</code>.</li>
           <li><strong>The inbox contract changed shape.</strong> <code>TryBeginAsync</code> no longer exists on <code>IInboxStore</code>; the
-          consume path is one <code>GetProcessedConsumersAsync</code> read (<code>IInboxStore.cs:28</code>) and a per-handler
-          <code>RecordAsync</code> (<code>:41</code>), and the store is keyed per handler (<code>IInboxStore.cs:4-6</code>): a row per
-          <code>MessageId</code> and <code>Consumer</code> (<code>InboxMessage.cs:20</code>, <code>:35</code>), read through the <code>(MessageId, Consumer)</code>
-          index (<code>EfInboxStore.cs:48</code>). The inbox bullet in Context says so in place of &quot;keyed on
+          consume path is one <code>GetProcessedConsumersAsync</code> read (<code>IInboxStore.cs</code>) and a per-handler
+          <code>RecordAsync</code>, and the store is keyed per handler (<code>IInboxStore.cs</code>): a row per
+          <code>MessageId</code> and <code>Consumer</code> (<code>InboxMessage.cs</code>), read through the <code>(MessageId, Consumer)</code>
+          index (<code>EfInboxStore.cs</code>). The inbox bullet in Context says so in place of &quot;keyed on
           <code>MessageId</code>&quot;.</li>
           <li><strong>Decisions 1, 4 and 6 are marked superseded in place, and Decision 3 is restated.</strong> Decision 1
           now records the ban, Decision 4 the reversed order, Decision 6 the single cutover with the
@@ -846,105 +749,60 @@
           named MassTransit&#39;s outbox feature alone. Rationale replaces
           the Wolverine-first bullet with the Amendment&#39;s reasoning. Trade-offs drop the v8 support-horizon,
           v8-advisory and candidate-ordering bullets, gain the framework-owned transport and SDK-advisory
-          bullets, and restate the PostgreSQL (<code>Transports/PostgreSql/PostgreSqlBrokerTransport.cs:16</code>,
-          <code>:40</code>; Dapper gone, <code>MMCA.Common/CHANGELOG.md:597</code>) and emulator bullets
+          bullets, and restate the PostgreSQL (<code>Transports/PostgreSql/PostgreSqlBrokerTransport.cs</code>; Dapper gone, <code>MMCA.Common/CHANGELOG.md</code>) and emulator bullets
           (<code>ServiceBusEmulatorFixtureBase</code> has no MassTransit reference). Related now speaks of the ban
           and the SDK pins, not the v8 pin.</li>
           <li><strong>The <code>dependabot.yml</code> comments no longer mention MassTransit.</strong> They say only that NuGet is not
-          managed there (<code>MMCA.ADC/.github/dependabot.yml:1-4</code>, <code>MMCA.Store/.github/dependabot.yml:6-8</code>).
+          managed there (<code>MMCA.ADC/.github/dependabot.yml</code>, <code>MMCA.Store/.github/dependabot.yml</code>).
           Context is corrected in place.</li>
-          <li>Anchors re-verified against current source: <code>AddBrokerTransport</code> at
-          <code>DependencyInjection.Messaging.cs:189</code>, <code>ResolveBrokerTransport</code> at <code>:214</code> with the built-in arms
-          at <code>:216-224</code>; the <code>servicebus-emulator-smoke</code> job at
-          <code>MMCA.ADC/.github/workflows/cross-service-tests.yml:160</code> with its TD-17 rationale at <code>:134-144</code>
-          (<code>continue-on-error</code> only in comments, <code>:134</code>, <code>:142</code>); the <code>cross-service-freshness</code> gate at
-          <code>MMCA.ADC/.github/workflows/deploy.yml:1374</code>, its <code>required-jobs</code> at <code>:1389-1391</code> and
-          <code>required-jobs-mode: same-run</code> at <code>:1392</code>; the <code>OutboxMessage</code> columns (<code>:48</code>, <code>:51</code>, <code>:60</code>,
-          <code>:68</code>, <code>:75</code>, <code>:104</code>, <code>:107</code>, <code>:128</code>); <code>IInboxStore.cs:18</code>, <code>InboxMessage.cs:20</code>,
-          <code>EfInboxStore.cs:33</code>; <code>IMessageBus</code> resolved at <code>OutboxProcessor.cs:930</code>, the comment at
-          <code>:932-936</code>, the breaker wrap at <code>:937-941</code>, <code>PublishAsync</code> at <code>:939</code> and the field doc at
-          <code>:118-132</code> (the monolith sentence at <code>:120-122</code>); <code>IMessageBus.cs:30</code> and <code>IEventBus.cs:13</code>; <code>BrokerEventBus.cs:31</code>, <code>:35</code>;
-          <code>MicroserviceExtractionTestsBase.cs:9</code> and <code>ArchitectureRules.Transport.cs:14-23</code> (the layers at
-          <code>:28</code>, the edges at <code>:8-9</code>).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
-          <p>Re-verified against current source. No decision, rationale or fact changed: there is still no
-          MassTransit <code>PackageVersion</code> in any repo, the ban still names its gate, Decisions 2 and 5 stand (no
-          MediatR reference exists in any project or props file of the four repos), and the Service Bus
-          emulator smoke is still authoritative and deploy-gated (<code>cross-service-tests.yml</code> has no
-          <code>continue-on-error</code> key). Only anchors moved, and the <code>OutboxProcessor</code> delivery code now sits in a
-          partial file. The anchors inside the 2026-12-06 and earlier revisions are left as written.</p>
+          <p>Re-verified against current source. No decision, rationale or fact changed: there is still no MassTransit
+          <code>PackageVersion</code> in any repo, the ban still names its gate, Decisions 2 and 5 stand (no MediatR reference
+          exists in any project or props file of the four repos), and the Service Bus emulator smoke is still
+          authoritative and deploy-gated (<code>cross-service-tests.yml</code> has no <code>continue-on-error</code> key). The
+          <code>OutboxProcessor</code> delivery code now sits in a partial file.</p>
           <ol>
           <li><strong>The outbox publish leg lives in <code>OutboxProcessor.Dispatch.cs</code>.</strong> <code>DeliverAsync</code>
-          (<code>.../Persistence/Outbox/Processing/OutboxProcessor.Dispatch.cs:185</code>) resolves <code>IMessageBus</code> at
-          <code>:189</code> and wraps only its <code>PublishAsync</code> (<code>:198</code>) in <code>_brokerPublishPipeline.ExecuteAsync</code>
-          (<code>:196-200</code>, the comment at <code>:191-195</code>); the domain-event branch (<code>:204-205</code>) is not wrapped. The
-          breaker&#39;s field doc stays in <code>OutboxProcessor.cs</code> (<code>:111-125</code>, the monolith sentence at
-          <code>:113-115</code>, the field at <code>:126</code>). Context is re-pointed in place.</li>
-          <li>Anchors re-verified against current source: the messaging comment at
-          <code>MMCA.Common/Directory.Packages.props:166-169</code>; <code>Npgsql</code> at <code>:429</code> and <code>RabbitMQ.Client</code> 7.3.0 at
-          <code>:431</code> under the shared comment at <code>:422-428</code>; <code>Azure.Messaging.ServiceBus</code> 7.21.0 at <code>:175</code> under
-          the comment at <code>:170-174</code>; <code>AWSSDK.SimpleNotificationService</code> at <code>:205</code> (comment <code>:202-204</code>) and
-          <code>AWSSDK.SQS</code> at <code>:209</code> (comment <code>:206-208</code>); the 1.316.0 heading at <code>MMCA.Common/CHANGELOG.md:646</code>
-          and its MassTransit and Dapper removal entry at <code>:666</code>, re-pointed in Context and the PostgreSQL
-          Trade-offs bullet; the <code>servicebus-emulator-smoke</code> job at
-          <code>MMCA.ADC/.github/workflows/cross-service-tests.yml:169</code> with its TD-17 rationale at <code>:143-153</code>
-          (<code>continue-on-error</code> only in comments, <code>:143</code>, <code>:151</code>); and the <code>cross-service-freshness</code> gate at
-          <code>MMCA.ADC/.github/workflows/deploy.yml:1391</code>, its <code>required-jobs</code> at <code>:1406-1408</code> and
-          <code>required-jobs-mode: same-run</code> at <code>:1409</code>. The consumer props anchors
-          (<code>MMCA.ADC/Directory.Packages.props:111-114</code>, <code>MMCA.Store/Directory.Packages.props:113-115</code>) are
-          unchanged.</li>
+          (<code>.../Persistence/Outbox/Processing/OutboxProcessor.Dispatch.cs</code>) resolves <code>IMessageBus</code> and wraps only its
+          <code>PublishAsync</code> in <code>_brokerPublishPipeline.ExecuteAsync</code>; the domain-event branch is not wrapped. The
+          breaker&#39;s field doc stays in <code>OutboxProcessor.cs</code>. Context is re-pointed in place.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
           <p>Re-verified against current source. No decision or rationale changed: no repo has a MassTransit
-          <code>PackageVersion</code>, the ban still names its gate, and the four transports still sit behind
-          <code>IMessageBus</code>. What moved: Decision 6 overstated what the deploy gate does, one SDK patch, the
-          description of the hosts that pass no consumer callback, the pointer to origin authentication, the
-          description of ADR-016 in Related, and anchors. The anchors inside the 2026-12-08 and earlier
-          revisions are left as written.</p>
+          <code>PackageVersion</code>, the ban still names its gate, and the four transports still sit behind <code>IMessageBus</code>. What
+          moved: Decision 6 overstated what the deploy gate does, one SDK patch, the description of the hosts that pass
+          no consumer callback, the pointer to origin authentication, and the description of ADR-016 in Related.</p>
           <ol>
           <li><strong>The Service Bus smoke&#39;s deploy gate is a recency gate.</strong> Decision 6 said a transport regression
           blocks the next deploy. <code>cross-service-freshness</code> passes on the newest completed run in which
           <code>cross-service</code> and <code>servicebus-emulator-smoke</code> both succeeded within <code>window-days: &#39;5&#39;</code>
-          (<code>MMCA.ADC/.github/workflows/deploy.yml:1391-1410</code>, the window at <code>:1404</code>), with the age floored and
-          compared as greater-than (<code>MMCA.Common/.github/actions/freshness-gate/action.yml:158-168</code>), so a red
+          (<code>MMCA.ADC/.github/workflows/deploy.yml</code>, the window), with the age floored and
+          compared as greater-than (<code>MMCA.Common/.github/actions/freshness-gate/action.yml</code>), so a red
           nightly blocks a deploy once the last proving run is six or more whole days old. The gate also
           fails, whatever the age, when none of the newest 25 completed runs proves both jobs
-          (<code>max-runs: &#39;25&#39;</code>, <code>deploy.yml:1410</code>; <code>action.yml:228-236</code>); pull-request and cancelled runs count
+          (<code>max-runs: &#39;25&#39;</code>, <code>deploy.yml</code>; <code>action.yml</code>); pull-request and cancelled runs count
           toward those 25. What stops a regression in an ADC change is the pull-request run of the same workflow
-          (<code>MMCA.ADC/.github/workflows/cross-service-tests.yml:33-35</code>, both jobs recorded as required checks
-          at <code>:25-30</code>), so Context no longer says that CI never starts a broker.
+          (<code>MMCA.ADC/.github/workflows/cross-service-tests.yml</code>, both jobs recorded as required checks), so Context no longer says that CI never starts a broker.
           <a href="016-lockstep-versioning-masstransit-pin.html">ADR-016</a> already describes the gate as a recency gate.</li>
-          <li><strong><code>RabbitMQ.Client</code> is at 7.3.1</strong> (<code>MMCA.Common/Directory.Packages.props:437</code>,
-          <code>MMCA.Common/CHANGELOG.md:21</code>), an ordinary patch update under Decision 1.</li>
+          <li><strong><code>RabbitMQ.Client</code> is at 7.3.1</strong> (<code>MMCA.Common/Directory.Packages.props</code>, <code>MMCA.Common/CHANGELOG.md</code>), an ordinary patch update under Decision 1.</li>
           <li><strong>Publisher-only hosts are named.</strong> Context said every consumer service host passes a
           <code>{Module}BrokerConsumers.Register</code> method group; that holds for the five hosts that consume. ADC
-          Notification (<code>Program.cs:121</code>) and Store Identity (<code>Program.cs:126</code>) only publish and call
-          <code>AddBrokerMessaging</code> with no callback. Helpdesk&#39;s web host (<code>Program.cs:149</code>) passes none either,
+          Notification (<code>Program.cs</code>) and Store Identity (<code>Program.cs</code>) only publish and call
+          <code>AddBrokerMessaging</code> with no callback. Helpdesk&#39;s web host (<code>Program.cs</code>) passes none either,
           but it is an in-process monolith that handles its own integration event
-          (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Application/Tickets/IntegrationEventHandlers/TicketOpenedHandler.cs:13-14</code>):
+          (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Application/Tickets/IntegrationEventHandlers/TicketOpenedHandler.cs</code>):
           with no <code>MessageBus:Provider</code> configured the call registers nothing
-          (<code>DependencyInjection.Messaging.cs:75-78</code>).</li>
+          (<code>DependencyInjection.Messaging.cs</code>).</li>
           <li><strong>Origin authentication is transport-neutral.</strong> It runs in <code>BrokerMessageBus</code> and
           <code>BrokerReceivePipeline</code>, not in any <code>IBrokerTransport</code>, so the choice of transport does not affect
           it. <a href="150-authenticated-origin-on-background-hops.html">ADR-150</a> owns the design; Context and Related
           link it.</li>
           <li><strong>ADR-016&#39;s Transport exit options section is closed.</strong> It no longer keeps a surface inventory or a
           competing candidate list, so Related no longer says which of two lists governs.</li>
-          <li>Anchors re-verified against current source: the messaging comment at
-          <code>MMCA.Common/Directory.Packages.props:172-175</code>; <code>Npgsql</code> at <code>:435</code> under the shared comment at
-          <code>:428-434</code>; <code>Azure.Messaging.ServiceBus</code> 7.21.0 at <code>:181</code> (comment <code>:176-180</code>);
-          <code>AWSSDK.SimpleNotificationService</code> at <code>:211</code> (comment <code>:208-210</code>) and <code>AWSSDK.SQS</code> at <code>:215</code>
-          (comment <code>:212-214</code>); the 1.316.0 heading at <code>MMCA.Common/CHANGELOG.md:754</code> and its MassTransit and
-          Dapper removal entry at <code>:774</code>; <code>DeliverAsync</code> at <code>OutboxProcessor.Dispatch.cs:189</code>, <code>IMessageBus</code>
-          resolved at <code>:193</code>, the comment at <code>:195-199</code>, the breaker wrap at <code>:200-204</code>, <code>PublishAsync</code> at
-          <code>:202</code> and the unwrapped domain-event branch at <code>:206-210</code>; <code>AddBrokerMessaging</code> at
-          <code>DependencyInjection.Messaging.cs:66-68</code>, <code>AddBrokerTransport</code> at <code>:208</code> and
-          <code>ResolveBrokerTransport</code> at <code>:233</code> with the built-in arms at <code>:235-243</code>; the publish span at
-          <code>BrokerMessageBus.cs:76</code>; <code>BrokerReceivePipeline.cs:29</code> with its doc comment at <code>:14-28</code>; and the
-          consumer registrations at Store Sales <code>Program.cs:154</code>, Store Catalog <code>Program.cs:112</code> and ADC
-          Conference <code>Program.cs:368</code>. ADC Engagement (<code>Program.cs:231</code>) and ADC Identity
-          (<code>Program.cs:292</code>) are unchanged.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="related">Related</h2>
           <p><a href="016-lockstep-versioning-masstransit-pin.html">ADR-016</a> (the lockstep release policy the transport SDK

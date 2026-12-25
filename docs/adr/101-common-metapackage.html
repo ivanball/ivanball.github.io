@@ -305,19 +305,18 @@
           <p>Publish a metapackage named <code>MMCA.Common</code> that carries dependencies and no code.</p>
           <ol>
           <li><p><strong>It bundles the Core 6, in layer order.</strong>
-          <code>Source/MMCA.Common/MMCA.Common.csproj:22-27</code> references Shared, Domain, Application,
-          Infrastructure, API and Aspire, ordered so the bundle reads as the architecture it installs
-          (<code>:19-21</code>). One <code>PackageReference</code> replaces six.</p>
+          <code>Source/MMCA.Common/MMCA.Common.csproj</code> references Shared, Domain, Application,
+          Infrastructure, API and Aspire, ordered so the bundle reads as the architecture it installs. One <code>PackageReference</code> replaces six.</p>
           </li>
-          <li><p><strong>It ships no assembly.</strong> <code>IncludeBuildOutput</code> is <code>false</code> (<code>:9</code>) because a metapackage ships
+          <li><p><strong>It ships no assembly.</strong> <code>IncludeBuildOutput</code> is <code>false</code> because a metapackage ships
           dependencies, not code: the project has no compile items of its own, and packing its empty
-          assembly would add a DLL every consumer loads for nothing (<code>:5-8</code>). <code>NU5128</code> (a dependency group
+          assembly would add a DLL every consumer loads for nothing. <code>NU5128</code> (a dependency group
           with no matching <code>lib/</code> folder) is suppressed in this project alone, because that warning
           describes exactly the shape <code>IncludeBuildOutput=false</code> is meant to produce and
-          <code>TreatWarningsAsErrors</code> would otherwise turn it into a pack failure (<code>:10-14</code>).</p>
+          <code>TreatWarningsAsErrors</code> would otherwise turn it into a pack failure.</p>
           </li>
           <li><p><strong>It is an ordinary packable project in every other respect.</strong> Version is the same release tag, packaging metadata from <code>Directory.Build.props</code>, and the repository README is packed
-          with it (<code>:30</code>). It therefore publishes to both registries in the same release run with no
+          with it. It therefore publishes to both registries in the same release run with no
           workflow change (ADR-053).</p>
           </li>
           <li><p><strong>UI, Gateway, Grpc, Aspire.Hosting and the Testing packages stay out.</strong> The bundle is what a
@@ -328,9 +327,9 @@
           be included in any case: it is the one MAUI-TFM package (ADR-042), targeting only the
           <code>-android</code>, <code>-ios</code>, <code>-maccatalyst</code> and <code>-windows10.0.19041.0</code> platform frameworks of each line
           and no plain one
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/MMCA.Common.UI.Maui.csproj:15</code>, <code>:18</code>), so
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/MMCA.Common.UI.Maui.csproj</code>), so
           the metapackage, built for the plain <code>net10.0</code> and <code>net11.0</code> frameworks
-          (<code>MMCA.Common/build/Frameworks.props:23</code>, <a href="141-two-framework-lines-from-one-tree.html">ADR-141</a>),
+          (<code>MMCA.Common/build/Frameworks.props</code>, <a href="141-two-framework-lines-from-one-tree.html">ADR-141</a>),
           cannot reference it.</p>
           </li>
           <li><p><strong>The name is the bare prefix, deliberately.</strong> <code>MMCA.Common</code> was the one unused id in the family
@@ -387,224 +386,171 @@
           justified in place, but it is a warning switched off, and a future genuine packaging problem in
           this project would have to be caught by the pack output rather than by the build.</li>
           <li><strong>No consumer exercises it.</strong> The package-consumption CI job
-          (<code>MMCA.Common/.github/workflows/ci.yml:958</code>, stage steps <code>:995-1020</code>) runs its stages through
+          (<code>MMCA.Common/.github/workflows/ci.yml</code>, stage steps) runs its stages through
           <code>MMCA.Common/build/consumer-check/Invoke-ConsumerCheck.ps1</code>, whose pack stage packs every package
-          in <code>MMCA.Common.slnx</code> (<code>:143-147</code>), the metapackage included, so a pack break is caught, but it
+          in <code>MMCA.Common.slnx</code>, the metapackage included, so a pack break is caught, but it
           never restores the metapackage: its throwaway consumer references only <code>MMCA.Common.API</code>,
-          <code>MMCA.Common.Infrastructure</code> and <code>MMCA.Common.Testing.Architecture</code> (<code>:185-187</code>), its layer-rule
-          probes take only Domain, Application and Infrastructure (<code>:262-278</code>), and the <code>MMCA.Common.*</code>
-          source-mapping pattern in the generated <code>nuget.config</code> (<code>:168</code>) would not route the bare
-          <code>MMCA.Common</code> id, which falls through to nuget.org under the <code>*</code> pattern (<code>:171</code>).
+          <code>MMCA.Common.Infrastructure</code> and <code>MMCA.Common.Testing.Architecture</code>, its layer-rule
+          probes take only Domain, Application and Infrastructure, and the <code>MMCA.Common.*</code>
+          source-mapping pattern in the generated <code>nuget.config</code> would not route the bare
+          <code>MMCA.Common</code> id, which falls through to nuget.org under the <code>*</code> pattern.
           No application in this workspace builds against the metapackage today, so its ergonomics are
           asserted rather than demonstrated. That is a deliberate consequence of point 6.</li>
           </ul>
           <h2 id="revision-2026-10-07">Revision (2026-10-07)</h2>
           <p>Re-verified against current source. The decision is unchanged: <code>MMCA.Common</code> still bundles Shared,
           Domain, Application, Infrastructure, API and Aspire in layer order
-          (<code>MMCA.Common/Source/MMCA.Common/MMCA.Common.csproj:26-31</code>), still ships no assembly (<code>:9</code>) with
-          NU5128 suppressed in this project alone (<code>:14</code>), and no application or CI consumer restores it. Two
+          (<code>MMCA.Common/Source/MMCA.Common/MMCA.Common.csproj</code>), still ships no assembly with
+          NU5128 suppressed in this project alone, and no application or CI consumer restores it. Two
           rationale statements were stated more strongly than source supports and are corrected in place.</p>
           <ol>
           <li><strong>The six dependencies are floors, not exact pins.</strong> The metapackage references the six through
-          plain <code>ProjectReference</code> items (<code>MMCA.Common/Source/MMCA.Common/MMCA.Common.csproj:26-31</code>), which
+          plain <code>ProjectReference</code> items (<code>MMCA.Common/Source/MMCA.Common/MMCA.Common.csproj</code>), which
           NuGet packs as bare <code>version=&quot;X&quot;</code> dependencies, a minimum-inclusive range, and nothing in
           <code>MMCA.Common/Directory.Build.props</code> rewrites them to exact <code>[X]</code> ranges. The floor equals the
           metapackage&#39;s own version, so bumping it raises all six, but a consumer can still pin a layer
           entry above the metapackage without a restore error, unless it also pins, at the old version, a
           layer the raised one depends on (the layers take each other as floors too, for example
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/MMCA.Common.API.csproj:33-34</code>, so that case is
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/MMCA.Common.API.csproj</code>, so that case is
           an NU1605 downgrade). Agreement of the set comes from the ADR-016 one-pass sweep, and the
           Rationale bullet now says so.</li>
           <li><strong>Hosts depend on the six mostly transitively.</strong> No host in ADC, Store or MMCA.Helpdesk
           references all six directly, and the ADC and Store gateway hosts depend on none of the layers
-          below Aspire (they take only <code>MMCA.Common.Aspire</code> and <code>MMCA.Common.Gateway</code>,
-          <code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/MMCA.ADC.Gateway.csproj:3-4</code>); the Context, Rationale
+          below Aspire (they take only <code>MMCA.Common.Aspire</code> and <code>MMCA.Common.Gateway</code>, <code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/MMCA.ADC.Gateway.csproj</code>); the Context, Rationale
           and Trade-offs now say application hosts depend on all six. The Helpdesk web host references
           only <code>MMCA.Common.Aspire</code>
-          (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/MMCA.Helpdesk.Web.csproj:10</code>) and gets the other
-          layers through its module and migrations <code>ProjectReference</code> items (<code>:13-14</code>); the ADC and Store
+          (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/MMCA.Helpdesk.Web.csproj</code>) and gets the other
+          layers through its module and migrations <code>ProjectReference</code> items; the ADC and Store
           Blazor web hosts reference Aspire and API
-          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/MMCA.ADC.UI.Web.csproj:14-15</code>,
-          <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/MMCA.Store.UI.Web.csproj:16-17</code>). What every
+          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/MMCA.ADC.UI.Web.csproj</code>, <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/MMCA.Store.UI.Web.csproj</code>). What every
           application does take as a set is the six <code>PackageVersion</code> pins
-          (<code>MMCA.Helpdesk/Directory.Packages.props:84-89</code>). The Rationale bullet now states that.</li>
-          <li>Anchors re-verified against current source: the pack step is
-          <code>MMCA.Common/.github/workflows/ci.yml:671</code> (it packs every <code>MMCA.Common.slnx</code> package, the
-          metapackage included), the throwaway consumer&#39;s three <code>PackageReference</code> items are <code>:706-708</code>,
-          the layer-rule probes that also never take the bare id are <code>:750-757</code>, and the <code>MMCA.Common.*</code>
-          source-mapping pattern is <code>:690</code>.</li>
+          (<code>MMCA.Helpdesk/Directory.Packages.props</code>). The Rationale bullet now states that.</li>
+          <li>The pack step in <code>MMCA.Common/.github/workflows/ci.yml</code> packs every <code>MMCA.Common.slnx</code> package, the
+          metapackage included, and the layer-rule probes also never take the bare id.</li>
           </ol>
           <h2 id="revision-2026-10-21">Revision (2026-10-21)</h2>
           <p>Re-verified against current source. The decision and every Trade-off are unchanged: the metapackage
-          still bundles the six in layer order (<code>MMCA.Common/Source/MMCA.Common/MMCA.Common.csproj:26-31</code>),
-          still ships no assembly (<code>:9</code>) with NU5128 suppressed (<code>:14</code>), and the package-consumption check
+          still bundles the six in layer order (<code>MMCA.Common/Source/MMCA.Common/MMCA.Common.csproj</code>),
+          still ships no assembly with NU5128 suppressed, and the package-consumption check
           still packs it without ever restoring it. What moved is where that check lives: the CI job&#39;s pack,
           scaffold, build and probe stages are now one script that <code>ci.yml</code> invokes stage by stage, so the
           Trade-offs bullet cites the script instead of inline workflow steps.</p>
           <ol>
           <li><strong>The package-consumption check runs through a script.</strong> Each step of the job calls
           <code>MMCA.Common/build/consumer-check/Invoke-ConsumerCheck.ps1</code> with one <code>-Stage</code>
-          (<code>MMCA.Common/.github/workflows/ci.yml:674-699</code>). The script packs <code>MMCA.Common.slnx</code> (<code>:143-147</code>),
-          writes the throwaway consumer&#39;s <code>nuget.config</code> mapping <code>MMCA.Common.*</code> to the local feed and <code>*</code> to
-          nuget.org (<code>:168</code>, <code>:171</code>), references only API, Infrastructure and Testing.Architecture
-          (<code>:184-186</code>), and builds layer-rule probes over Domain, Application and Infrastructure only
-          (<code>:261-277</code>). The bare <code>MMCA.Common</code> id is referenced nowhere, so the &quot;No consumer exercises it&quot;
-          statement still holds; the bullet is re-anchored in place.</li>
-          <li>Anchors re-verified against current source: the six core <code>PackageVersion</code> pins are
-          <code>MMCA.Helpdesk/Directory.Packages.props:83-88</code> (ADC and Store carry the same six), the job steps
-          <code>MMCA.Common/.github/workflows/ci.yml:674-699</code>, and the script stages
-          <code>MMCA.Common/build/consumer-check/Invoke-ConsumerCheck.ps1:143-147</code>, <code>:168</code>, <code>:171</code>, <code>:184-186</code>
-          and <code>:261-277</code>.</li>
+          (<code>MMCA.Common/.github/workflows/ci.yml</code>). The script packs <code>MMCA.Common.slnx</code>, writes the throwaway
+          consumer&#39;s <code>nuget.config</code> mapping <code>MMCA.Common.*</code> to the local feed and <code>*</code> to nuget.org, references only
+          API, Infrastructure and Testing.Architecture, and builds layer-rule probes over Domain, Application and
+          Infrastructure only. The bare <code>MMCA.Common</code> id is referenced nowhere, so the &quot;No consumer exercises it&quot;
+          statement still holds.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-26">Revision (2026-10-26)</h2>
-          <p>Re-verified against current source. The decision, the Trade-offs and the &quot;No consumer exercises it&quot;
-          statement are unchanged: the metapackage still bundles the six in layer order
-          (<code>MMCA.Common/Source/MMCA.Common/MMCA.Common.csproj:26-31</code>), still ships no assembly (<code>:9</code>) with
-          NU5128 suppressed (<code>:14</code>), and the package-consumption check still packs it without restoring it.
-          Two Rationale statements about which hosts take <code>MMCA.Common.Azure</code> are corrected, and the CI job anchors moved.</p>
+          <p>Re-verified against current source. The decision, the Trade-offs and the &quot;No consumer exercises it&quot; statement
+          are unchanged: the metapackage still bundles the six in layer order
+          (<code>MMCA.Common/Source/MMCA.Common/MMCA.Common.csproj</code>), still ships no assembly with NU5128 suppressed, and the
+          package-consumption check still packs it without restoring it. Two Rationale statements about which hosts take
+          <code>MMCA.Common.Azure</code> are corrected.</p>
           <ol>
           <li><strong>The gateway hosts also take <code>MMCA.Common.Azure</code>.</strong> The ADC gateway references
           <code>MMCA.Common.Aspire</code>, <code>MMCA.Common.Azure</code> and <code>MMCA.Common.Gateway</code>
-          (<code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/MMCA.ADC.Gateway.csproj:3-5</code>), and the Store gateway the
-          same three (<code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/MMCA.Store.Gateway.csproj:25-27</code>).
+          (<code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/MMCA.ADC.Gateway.csproj</code>), and the Store gateway the
+          same three (<code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/MMCA.Store.Gateway.csproj</code>).
           Neither references a core layer directly, but <code>MMCA.Common.Azure</code> references Infrastructure and
-          Aspire (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/MMCA.Common.Azure.csproj:43-44</code>), so each
+          Aspire (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/MMCA.Common.Azure.csproj</code>), so each
           gateway now resolves Shared, Domain, Application and Infrastructure transitively
-          (<code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/packages.lock.json:40</code>, <code>:74</code>, <code>:1047</code>, <code>:1061</code>). API is
+          (<code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/packages.lock.json</code>). API is
           the one core layer absent, so the gateway is still not an all-six host; the Rationale bullet no
           longer says the gateway takes only Aspire and Gateway, and states the transitive set.</li>
           <li><strong>The Blazor web hosts also take <code>MMCA.Common.Azure</code>.</strong> The ADC and Store Blazor web hosts
           reference Aspire, Azure and API
-          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/MMCA.ADC.UI.Web.csproj:14-16</code>,
-          <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/MMCA.Store.UI.Web.csproj:16-18</code>); the Rationale
+          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/MMCA.ADC.UI.Web.csproj</code>, <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/MMCA.Store.UI.Web.csproj</code>); the Rationale
           bullet now names Azure alongside API for those hosts.</li>
-          <li>Anchors re-verified against current source: the package-consumption job header is
-          <code>MMCA.Common/.github/workflows/ci.yml:693</code> and its four stage steps, each calling
-          <code>Invoke-ConsumerCheck.ps1</code> with one <code>-Stage</code>, run <code>:727-752</code> (Pack <code>:730</code>, Scaffold <code>:737</code>, Build
-          <code>:742</code>, Probes <code>:752</code>); the script stages are unchanged at
-          <code>MMCA.Common/build/consumer-check/Invoke-ConsumerCheck.ps1:143-147</code>, <code>:168</code>, <code>:171</code>, <code>:184-186</code>
-          and <code>:261-277</code>. The ADC and Store Blazor web hosts reference Aspire and API at
-          <code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/MMCA.ADC.UI.Web.csproj:14</code> and <code>:16</code>, and
-          <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/MMCA.Store.UI.Web.csproj:16</code> and <code>:18</code>. The six core
-          <code>PackageVersion</code> pins remain <code>MMCA.Helpdesk/Directory.Packages.props:83-88</code>, and the API package&#39;s
-          Application and Infrastructure floors are
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/MMCA.Common.API.csproj:32-33</code>.</li>
+          <li>The ADC and Store Blazor web hosts reference Aspire and API
+          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/MMCA.ADC.UI.Web.csproj</code>,
+          <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/MMCA.Store.UI.Web.csproj</code>). The six core <code>PackageVersion</code>
+          pins remain in <code>MMCA.Helpdesk/Directory.Packages.props</code>, and the API package sets the Application and
+          Infrastructure floors (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/MMCA.Common.API.csproj</code>).</li>
           </ol>
           <h2 id="revision-2026-10-28">Revision (2026-10-28)</h2>
-          <p>Re-verified against current source. The decision, the Rationale, the Trade-offs and the &quot;No
-          consumer exercises it&quot; statement are unchanged: the package-consumption check still packs every
-          <code>MMCA.Common.slnx</code> package and its throwaway consumer still never references the bare <code>MMCA.Common</code>
-          id. Only anchors moved, in the CI workflow and the Store gateway project.</p>
+          <p>Re-verified against current source. The decision, the Rationale, the Trade-offs and the &quot;No consumer exercises
+          it&quot; statement are unchanged: the package-consumption check still packs every <code>MMCA.Common.slnx</code> package and
+          its throwaway consumer still never references the bare <code>MMCA.Common</code> id.</p>
           <ol>
-          <li>Anchors re-verified against current source: the package-consumption job header is
-          <code>MMCA.Common/.github/workflows/ci.yml:725</code> and its four stage steps, each calling
-          <code>Invoke-ConsumerCheck.ps1</code> with one <code>-Stage</code>, run <code>:759-784</code> (Pack <code>:762</code>, Scaffold <code>:769</code>, Build
-          <code>:774</code>, Probes <code>:784</code>); the Trade-offs bullet is re-anchored in place. The script stages are
-          unchanged at <code>MMCA.Common/build/consumer-check/Invoke-ConsumerCheck.ps1:143-147</code>, <code>:168</code>, <code>:171</code>
-          and <code>:184-186</code>. The Store gateway&#39;s three <code>PackageReference</code> items (<code>MMCA.Common.Aspire</code>,
-          <code>MMCA.Common.Azure</code>, <code>MMCA.Common.Gateway</code>) are now
-          <code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/MMCA.Store.Gateway.csproj:27-29</code>; what it references is
-          unchanged.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-11-23">Revision (2026-11-23)</h2>
-          <p>Re-verified against current source. The decision, the Trade-offs and the &quot;No consumer exercises it&quot;
-          statement are unchanged: the metapackage still bundles the six in layer order
-          (<code>MMCA.Common/Source/MMCA.Common/MMCA.Common.csproj:26-31</code>), still ships no assembly (<code>:9</code>) with
-          NU5128 suppressed (<code>:14</code>), and the package-consumption check still packs it without restoring it.
-          One Rationale statement about the gateway hosts is corrected, and the CI and script anchors moved.</p>
+          <p>Re-verified against current source. The decision, the Trade-offs and the &quot;No consumer exercises it&quot; statement
+          are unchanged: the metapackage still bundles the six in layer order
+          (<code>MMCA.Common/Source/MMCA.Common/MMCA.Common.csproj</code>), still ships no assembly with NU5128 suppressed, and the
+          package-consumption check still packs it without restoring it. One Rationale statement about the gateway hosts
+          is corrected.</p>
           <ol>
           <li><strong>The gateway hosts take <code>MMCA.Common.Azure.Startup</code>, not <code>MMCA.Common.Azure</code>, and depend on
           Shared alone.</strong> The ADC gateway references <code>MMCA.Common.Aspire</code>, <code>MMCA.Common.Azure.Startup</code> and
-          <code>MMCA.Common.Gateway</code> (<code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/MMCA.ADC.Gateway.csproj:3</code>, <code>:6</code>,
-          <code>:7</code>), and the Store gateway the same three
-          (<code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/MMCA.Store.Gateway.csproj:27-29</code>). Azure.Startup
+          <code>MMCA.Common.Gateway</code> (<code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/MMCA.ADC.Gateway.csproj</code>), and the Store gateway the same three
+          (<code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/MMCA.Store.Gateway.csproj</code>). Azure.Startup
           references only Aspire
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure.Startup/MMCA.Common.Azure.Startup.csproj:37</code>),
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure.Startup/MMCA.Common.Azure.Startup.csproj</code>),
           Aspire references only Shared
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/MMCA.Common.Aspire.csproj:67</code>), and
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/MMCA.Common.Aspire.csproj</code>), and
           <code>MMCA.Common.Gateway</code> takes no MMCA project reference, so each gateway&#39;s lock file resolves
-          Shared as its only core layer (<code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/packages.lock.json:696</code>,
-          <code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/packages.lock.json:696</code>). The Rationale bullet no
+          Shared as its only core layer (<code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/packages.lock.json</code>, <code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/packages.lock.json</code>). The Rationale bullet no
           longer says the gateway depends on every core layer except API through Azure. <code>MMCA.Common.Azure</code>
           itself references Infrastructure, Aspire and Azure.Startup
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/MMCA.Common.Azure.csproj:45-47</code>) and is taken by
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/MMCA.Common.Azure.csproj</code>) and is taken by
           the ADC and Store Blazor web hosts, not by the gateways.</li>
-          <li>Anchors re-verified against current source: the package-consumption job header is
-          <code>MMCA.Common/.github/workflows/ci.yml:924</code> and its four stage steps, each calling
-          <code>Invoke-ConsumerCheck.ps1</code> with one <code>-Stage</code>, run <code>:962-987</code> (Pack <code>:965</code>, Scaffold <code>:972</code>, Build
-          <code>:977</code>, Probes <code>:987</code>). The script stages are
-          <code>MMCA.Common/build/consumer-check/Invoke-ConsumerCheck.ps1:143-147</code> (pack), <code>:168</code> and <code>:171</code>
-          (source mapping), <code>:185-187</code> (the three <code>PackageReference</code> items) and <code>:262-278</code> (the layer-rule
-          probes, still over Domain, Application and Infrastructure only); the Trade-offs bullet is
-          re-anchored in place. The ADC and Store Blazor web hosts reference Aspire, Azure and API at
-          <code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/MMCA.ADC.UI.Web.csproj:14-16</code> and
-          <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/MMCA.Store.UI.Web.csproj:16-18</code>. The Helpdesk web
-          host&#39;s only MMCA package reference is Aspire
-          (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/MMCA.Helpdesk.Web.csproj:5</code>), with the migrations
-          and module <code>ProjectReference</code> items at <code>:8</code> and <code>:9</code> (the module carries API,
-          <code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.API/MMCA.Helpdesk.Tickets.API.csproj:3</code>).
-          The six core <code>PackageVersion</code> pins are <code>MMCA.Helpdesk/Directory.Packages.props:85-90</code>,
-          <code>MMCA.ADC/Directory.Packages.props:148-151</code> and <code>:161-162</code>, and
-          <code>MMCA.Store/Directory.Packages.props:28-33</code>.</li>
+          <li>The package-consumption layer-rule probes are still over Domain, Application and Infrastructure only. The
+          ADC and Store Blazor web hosts reference Aspire, Azure and API
+          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/MMCA.ADC.UI.Web.csproj</code>,
+          <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/MMCA.Store.UI.Web.csproj</code>). The Helpdesk web host&#39;s only MMCA
+          package reference is Aspire (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/MMCA.Helpdesk.Web.csproj</code>),
+          beside the migrations and module <code>ProjectReference</code> items (the module carries API,
+          <code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.API/MMCA.Helpdesk.Tickets.API.csproj</code>). The six
+          core <code>PackageVersion</code> pins are in <code>MMCA.Helpdesk/Directory.Packages.props</code>,
+          <code>MMCA.ADC/Directory.Packages.props</code> and <code>MMCA.Store/Directory.Packages.props</code>.</li>
           </ol>
           <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
-          <p>Re-verified against current source. The bundle&#39;s contents, the Rationale, the Trade-offs and the
-          &quot;No consumer exercises it&quot; statement are unchanged: the metapackage still bundles the six in layer
-          order, still ships no assembly (<code>MMCA.Common/Source/MMCA.Common/MMCA.Common.csproj:9</code>) with NU5128 suppressed in
-          this project alone (<code>:14</code>), and the package-consumption check still packs it without restoring it.
-          One Decision 4 statement about the target framework is corrected in place, and anchors moved.</p>
+          <p>Re-verified against current source. The bundle&#39;s contents, the Rationale, the Trade-offs and the &quot;No consumer
+          exercises it&quot; statement are unchanged: the metapackage still bundles the six in layer order, still ships no
+          assembly (<code>MMCA.Common/Source/MMCA.Common/MMCA.Common.csproj</code>) with NU5128 suppressed in this project alone,
+          and the package-consumption check still packs it without restoring it. One Decision 4 statement about the
+          target framework is corrected in place.</p>
           <ol>
           <li><strong>The metapackage is not a <code>net10.0</code>-only package.</strong> Common builds every library for
-          <code>$(MmcaNetVersions)</code> (<code>MMCA.Common/Directory.Build.props:6-8</code>), which is <code>net10.0;net11.0</code>
-          (<code>MMCA.Common/build/Frameworks.props:23</code>, ADR-141), and <code>MMCA.Common.csproj</code> sets no target
+          <code>$(MmcaNetVersions)</code> (<code>MMCA.Common/Directory.Build.props</code>), which is <code>net10.0;net11.0</code>
+          (<code>MMCA.Common/build/Frameworks.props</code>, ADR-141), and <code>MMCA.Common.csproj</code> sets no target
           framework of its own and is not in either single-target list, so it builds for both lines.
           <code>MMCA.Common.UI.Maui</code> stays out because it targets only the four MAUI platform frameworks of
           each line and no plain one
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/MMCA.Common.UI.Maui.csproj:15</code>, <code>:18</code>,
-          ADR-042), so the plain-TFM bundle cannot reference it; Decision 4 and the ADR-042 entry under
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/MMCA.Common.UI.Maui.csproj</code>, ADR-042), so the plain-TFM bundle cannot reference it; Decision 4 and the ADR-042 entry under
           Related now give that reason and no longer call the bundle a <code>net10.0</code> package.</li>
-          <li>Anchors re-verified against current source: the six <code>ProjectReference</code> items are
-          <code>MMCA.Common/Source/MMCA.Common/MMCA.Common.csproj:22-27</code> with the ordering comment at <code>:19-21</code>,
-          the packed README is <code>:30</code>, and <code>IncludeBuildOutput</code> (<code>:9</code>), its comment (<code>:5-8</code>) and the NU5128
-          suppression (<code>:14</code>) are unchanged; the NU5128 comment (<code>:10-13</code>) still says the nuspec declares a
-          <code>net10.0</code> dependency group, which predates the second framework line (with both lines the pack
-          emits a group per framework), so Decision 2 states the warning without naming a framework.
-          Decisions 1 and 3 are re-anchored in place. The
-          package-consumption job header is <code>MMCA.Common/.github/workflows/ci.yml:946</code> and its four stage
-          steps, each calling <code>Invoke-ConsumerCheck.ps1</code> with one <code>-Stage</code>, run <code>:983-1008</code> (Pack <code>:986</code>,
-          Scaffold <code>:993</code>, Build <code>:998</code>, Probes <code>:1008</code>); the Trade-offs bullet is re-anchored in place. The
-          script stages are unchanged at <code>MMCA.Common/build/consumer-check/Invoke-ConsumerCheck.ps1:143-147</code>,
-          <code>:168</code>, <code>:171</code>, <code>:185-187</code> and <code>:262-278</code>. The ADC and Store Blazor web hosts reference Aspire,
-          Azure and API at <code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/MMCA.ADC.UI.Web.csproj:17-19</code> and
-          <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/MMCA.Store.UI.Web.csproj:19-21</code>. Aspire&#39;s only
-          project reference is Shared
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/MMCA.Common.Aspire.csproj:67</code>), Azure.Startup&#39;s
-          only one is Aspire
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure.Startup/MMCA.Common.Azure.Startup.csproj:33</code>), and
-          <code>MMCA.Common.Azure</code> references Infrastructure, Aspire and Azure.Startup
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/MMCA.Common.Azure.csproj:37-39</code>). The API
-          package&#39;s Application and Infrastructure floors are
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/MMCA.Common.API.csproj:25-26</code>. Each gateway lock
-          file resolves <code>MMCA.Common.Aspire</code> directly
-          (<code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/packages.lock.json:28</code>) and Shared as the only layer
-          below it (<code>:645</code>; <code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/packages.lock.json:644</code>). The six
-          core <code>PackageVersion</code> pins are <code>MMCA.Helpdesk/Directory.Packages.props:84-89</code>,
-          <code>MMCA.ADC/Directory.Packages.props:146-149</code> and <code>:159-160</code>, and
-          <code>MMCA.Store/Directory.Packages.props:28-33</code>.</li>
+          <li>The metapackage&#39;s <code>IncludeBuildOutput</code> setting, its comment and the NU5128 suppression are unchanged; the
+          NU5128 comment (<code>MMCA.Common/Source/MMCA.Common/MMCA.Common.csproj</code>) still says the nuspec declares a
+          <code>net10.0</code> dependency group, which predates the second framework line (with both lines the pack emits a
+          group per framework), so Decision 2 states the warning without naming a framework. The ADC and Store Blazor
+          web hosts reference Aspire, Azure and API
+          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/MMCA.ADC.UI.Web.csproj</code>,
+          <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/MMCA.Store.UI.Web.csproj</code>). Aspire&#39;s only project reference
+          is Shared (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/MMCA.Common.Aspire.csproj</code>), Azure.Startup&#39;s only
+          one is Aspire (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure.Startup/MMCA.Common.Azure.Startup.csproj</code>),
+          and <code>MMCA.Common.Azure</code> references Infrastructure, Aspire and Azure.Startup
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/MMCA.Common.Azure.csproj</code>). The API package sets the
+          Application and Infrastructure floors
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/MMCA.Common.API.csproj</code>). Each gateway lock file resolves
+          <code>MMCA.Common.Aspire</code> directly and Shared as the only layer below it
+          (<code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/packages.lock.json</code>,
+          <code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/packages.lock.json</code>). The six core <code>PackageVersion</code> pins are in
+          <code>MMCA.Helpdesk/Directory.Packages.props</code>, <code>MMCA.ADC/Directory.Packages.props</code> and
+          <code>MMCA.Store/Directory.Packages.props</code>.</li>
           </ol>
           <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
-          <p>Re-verified against current source. The decision, the Rationale, the Trade-offs and the &quot;No
-          consumer exercises it&quot; statement are unchanged: the package-consumption check still packs every
-          <code>MMCA.Common.slnx</code> package and its throwaway consumer still references only API, Infrastructure and
-          Testing.Architecture, never the bare <code>MMCA.Common</code> id. Only the CI job anchors moved.</p>
+          <p>Re-verified against current source. The decision, the Rationale, the Trade-offs and the &quot;No consumer exercises
+          it&quot; statement are unchanged: the package-consumption check still packs every <code>MMCA.Common.slnx</code> package and
+          its throwaway consumer still references only API, Infrastructure and Testing.Architecture, never the bare
+          <code>MMCA.Common</code> id.</p>
           <ol>
-          <li>Anchors re-verified against current source: the package-consumption job key is
-          <code>MMCA.Common/.github/workflows/ci.yml:958</code> (its name line,
-          <code>Package-mode consumer (pack + local feed)</code>, is <code>:959</code>) and its four stage steps, each calling
-          <code>Invoke-ConsumerCheck.ps1</code> with one <code>-Stage</code>, run <code>:995-1020</code> (Pack <code>:998</code>, Scaffold <code>:1005</code>,
-          Build <code>:1010</code>, Probes <code>:1020</code>); the Trade-offs bullet is re-anchored in place. The script stages
-          are unchanged at <code>MMCA.Common/build/consumer-check/Invoke-ConsumerCheck.ps1:143-147</code>, <code>:168</code>,
-          <code>:171</code>, <code>:185-187</code> and <code>:262-278</code>.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="related">Related</h2>
           <p><a href="053-dual-registry-package-publishing.html">ADR-053</a> (dual-registry publishing, which the metapackage

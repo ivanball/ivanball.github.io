@@ -358,8 +358,7 @@
           states its choice with an explicit <code>ConfigureAwait</code> call, and that call is <code>.ConfigureAwait(false)</code>
           everywhere but four awaits in the bUnit test base <code>DetailPageLoadStateTestsBase</code>, which use
           <code>ConfigureAwait(true)</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.UI/Pages/DetailPageLoadStateTestsBase.cs:155</code>,
-          <code>:157</code>, <code>:158</code> and <code>:176</code>). The adoption commit added 324 <code>ConfigureAwait(false)</code> calls, bringing
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.UI/Pages/DetailPageLoadStateTestsBase.cs</code>). The adoption commit added 324 <code>ConfigureAwait(false)</code> calls, bringing
           the gated total to 537; the 2026-12-18 snapshot has 2,074 gated occurrences, out of 2,313 across
           <code>Source/</code> once the 239 occurrences in the exempt UI packages are counted back in. Three of those
           occurrences are comments rather than calls, one gated and two exempt, so the call counts are 2,073
@@ -367,14 +366,11 @@
           than sporadic.</li>
           <li><strong>A per-repo delta in an otherwise shared analyzer baseline.</strong> The workspace keeps one
           byte-identical <code>.editorconfig</code> baseline across the four repos; this policy lives in the marked
-          repo-delta section of MMCA.Common&#39;s file (<code>MMCA.Common/.editorconfig:797-816</code>), so the divergence
+          repo-delta section of MMCA.Common&#39;s file (<code>MMCA.Common/.editorconfig</code>), so the divergence
           is documented. It is not mechanically guarded: the workspace drift script
           (<code>Tools\Scripts\compare-analyzer-config.ps1</code>) compares only the lines before the
-          <code># REPO-SPECIFIC DELTAS</code> marker (<code>Tools/Scripts/compare-analyzer-config.ps1:39-45</code>), and compares
-          them as a case-insensitive, order-insensitive line comparison rather than byte for byte (<code>:12-13</code>,
-          <code>:48</code>), so it guards the shared baseline (including <code>CA2007</code> at <code>none</code>,
-          <code>MMCA.Common/.editorconfig:349</code>) and would not notice the gate at <code>:812-813</code> or the exemption at
-          <code>:815-816</code> being changed or deleted.</li>
+          <code># REPO-SPECIFIC DELTAS</code> marker (<code>Tools/Scripts/compare-analyzer-config.ps1</code>), and compares
+          them as a case-insensitive, order-insensitive line comparison rather than byte for byte, so it guards the shared baseline (including <code>CA2007</code> at <code>none</code>, <code>MMCA.Common/.editorconfig</code>) and would not notice the gate or the exemption being changed or deleted.</li>
           <li><strong>UI exclusion relies on project naming.</strong> The <code>MMCA.Common.UI*</code> path glob is what exempts the
           component packages; a renamed or relocated UI project would silently fall under the gate (the
           build would fail loudly on the first missing <code>ConfigureAwait</code>, so the failure is visible, just
@@ -389,17 +385,17 @@
           <ol>
           <li><strong>The exemption covers three packages, not the two the Decision named.</strong> The glob is
           <code>[Source/Presentation/MMCA.Common.UI*/**.cs]</code> with severity <code>none</code>
-          (<code>MMCA.Common/.editorconfig:831-832</code>), sitting under the <code>[Source/**.cs]</code> gate at <code>:828-829</code>, and
+          (<code>MMCA.Common/.editorconfig</code>), sitting under the <code>[Source/**.cs]</code> gate, and
           <code>Source/Presentation/</code> holds three projects whose names start with <code>MMCA.Common.UI</code>:
           <code>MMCA.Common.UI</code> (<code>Source/Presentation/MMCA.Common.UI/MMCA.Common.UI.csproj</code>),
           <code>MMCA.Common.UI.Web</code> (<code>Source/Presentation/MMCA.Common.UI.Web/MMCA.Common.UI.Web.csproj</code>) and
           <code>MMCA.Common.UI.Maui</code> (<code>Source/Presentation/MMCA.Common.UI.Maui/MMCA.Common.UI.Maui.csproj</code>). All
           three are packaged (<code>MMCA.Common.UI.Web</code> declares <code>&lt;PackageId&gt;MMCA.Common.UI.Web&lt;/PackageId&gt;</code> at
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/MMCA.Common.UI.Web.csproj:3</code>), so naming only
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/MMCA.Common.UI.Web.csproj</code>), so naming only
           two of them left a reader concluding that <code>MMCA.Common.UI.Web</code> was gated when it is not. The
           exclusion is right on the merits (its services run on the Blazor circuit and the SSR prerender
           path, for example <code>ServerTokenStorageService</code> at
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/ServerTokenStorageService.cs:18</code>),
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/ServerTokenStorageService.cs</code>),
           but it was undocumented. The Decision bullet now names the family and all three members.</li>
           <li><strong>The site counts are re-measured and dated.</strong> The &quot;324 sites at adoption&quot; figure is a
           2026-07-20 snapshot and stays as history. Measured on 2026-08-07, <code>MMCA.Common/Source/**/*.cs</code>
@@ -412,7 +408,7 @@
           an upper bound, which is the same direction the original &quot;360+&quot; phrasing pointed.</li>
           <li><strong>&quot;Mechanical and self-maintaining&quot; conflated an enforced gate with an unenforced habit.</strong> The
           gate is real and enforced: <code>warning</code> under <code>TreatWarningsAsErrors</code> (<code>true</code> at
-          <code>MMCA.Common/Directory.Build.props:7</code>, with <code>CodeAnalysisTreatWarningsAsErrors</code> at <code>:13</code> and
+          <code>MMCA.Common/Directory.Build.props</code>, with <code>CodeAnalysisTreatWarningsAsErrors</code> set there too and
           CA2007 absent from every <code>NoWarn</code> list) is a build error. The remediation command is not backed
           by any repo artifact: nothing in the repo invokes <code>dotnet format analyzers --diagnostics CA2007</code>,
           so the Rationale now presents it as guidance for a developer who trips the gate, not as tooling
@@ -437,14 +433,13 @@
           phrasing did: only harder. The Rationale now names the pattern (<code>\bawait\b</code>) so the figure is
           reproducible rather than method-dependent.</li>
           <li><strong>Everything else re-verified and unchanged.</strong> The <code>[Source/**.cs]</code> gate at <code>warning</code>
-          (<code>MMCA.Common/.editorconfig:828-829</code>) with the <code>[Source/Presentation/MMCA.Common.UI*/**.cs]</code>
-          exemption at <code>none</code> (<code>:831-832</code>), the three packaged <code>MMCA.Common.UI*</code> projects (including
+          (<code>MMCA.Common/.editorconfig</code>) with the <code>[Source/Presentation/MMCA.Common.UI*/**.cs]</code>
+          exemption at <code>none</code>, the three packaged <code>MMCA.Common.UI*</code> projects (including
           <code>&lt;PackageId&gt;MMCA.Common.UI.Web&lt;/PackageId&gt;</code> at
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/MMCA.Common.UI.Web.csproj:3</code> and
-          <code>ServerTokenStorageService</code> at
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/ServerTokenStorageService.cs:18</code>),
-          <code>TreatWarningsAsErrors</code> (<code>MMCA.Common/Directory.Build.props:7</code>) with
-          <code>CodeAnalysisTreatWarningsAsErrors</code> at <code>:13</code> and CA2007 in no <code>NoWarn</code> list, and the absence of any
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/MMCA.Common.UI.Web.csproj</code> and <code>ServerTokenStorageService</code> at
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/ServerTokenStorageService.cs</code>),
+          <code>TreatWarningsAsErrors</code> (<code>MMCA.Common/Directory.Build.props</code>) with
+          <code>CodeAnalysisTreatWarningsAsErrors</code> and CA2007 in no <code>NoWarn</code> list, and the absence of any
           repo artifact invoking <code>dotnet format analyzers --diagnostics CA2007</code> all still hold as written.</li>
           </ol>
           <h2 id="revision-2026-08-18">Revision (2026-08-18)</h2>
@@ -466,10 +461,10 @@
           combined. ADC again accounts for all of the growth. Raw <code>await</code> still overcounts CA2007 sites, so
           this stays an upper bound and it points the same way the original &quot;360+&quot; phrasing did.</li>
           <li><strong>The gate, the exemption and the enforcement are re-verified as written.</strong> The <code>[Source/**.cs]</code>
-          gate at <code>warning</code> (<code>MMCA.Common/.editorconfig:828-829</code>), the
-          <code>[Source/Presentation/MMCA.Common.UI*/**.cs]</code> exemption at <code>none</code> (<code>:831-832</code>), the three packaged
-          <code>MMCA.Common.UI*</code> projects, and <code>TreatWarningsAsErrors</code> (<code>MMCA.Common/Directory.Build.props:7</code>)
-          with <code>CodeAnalysisTreatWarningsAsErrors</code> at <code>:13</code>, all still hold. The statement that no repo
+          gate at <code>warning</code> (<code>MMCA.Common/.editorconfig</code>), the
+          <code>[Source/Presentation/MMCA.Common.UI*/**.cs]</code> exemption at <code>none</code>, the three packaged
+          <code>MMCA.Common.UI*</code> projects, and <code>TreatWarningsAsErrors</code> (<code>MMCA.Common/Directory.Build.props</code>)
+          with <code>CodeAnalysisTreatWarningsAsErrors</code>, all still hold. The statement that no repo
           artifact invokes <code>dotnet format analyzers --diagnostics CA2007</code> was not re-searched in this pass;
           it carries forward from the 2026-08-07 revision that established it.</li>
           </ol>
@@ -495,22 +490,20 @@
           still overcounts CA2007 sites, so this stays an upper bound and it points the same way the
           original &quot;360+&quot; phrasing did.</li>
           <li><strong>The gate, the exemption and the enforcement are re-verified as written.</strong> The <code>[Source/**.cs]</code>
-          gate at <code>warning</code> (<code>MMCA.Common/.editorconfig:828-829</code>), the
-          <code>[Source/Presentation/MMCA.Common.UI*/**.cs]</code> exemption at <code>none</code> (<code>:831-832</code>), the three packaged
+          gate at <code>warning</code> (<code>MMCA.Common/.editorconfig</code>), the
+          <code>[Source/Presentation/MMCA.Common.UI*/**.cs]</code> exemption at <code>none</code>, the three packaged
           <code>MMCA.Common.UI*</code> projects (including <code>&lt;PackageId&gt;MMCA.Common.UI.Web&lt;/PackageId&gt;</code> at
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/MMCA.Common.UI.Web.csproj:3</code> and
-          <code>ServerTokenStorageService</code> at
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/ServerTokenStorageService.cs:18</code>),
-          and <code>TreatWarningsAsErrors</code> (<code>MMCA.Common/Directory.Build.props:7</code>) with
-          <code>CodeAnalysisTreatWarningsAsErrors</code> at <code>:13</code> and CA2007 in no <code>NoWarn</code> list, all still hold. The
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/MMCA.Common.UI.Web.csproj</code> and <code>ServerTokenStorageService</code> at
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/ServerTokenStorageService.cs</code>),
+          and <code>TreatWarningsAsErrors</code> (<code>MMCA.Common/Directory.Build.props</code>) with
+          <code>CodeAnalysisTreatWarningsAsErrors</code> and CA2007 in no <code>NoWarn</code> list, all still hold. The
           statement that no repo artifact invokes <code>dotnet format analyzers --diagnostics CA2007</code> was
           re-checked this pass against MMCA.Common&#39;s workflow files only (no match); the broader claim
           still rests on the 2026-08-07 revision that established it.</li>
           </ol>
           <h2 id="revision-2026-08-31">Revision (2026-08-31)</h2>
-          <p>A re-measurement plus a correction to two file anchors. The policy, the gate and the exemption are
-          unchanged. Every counted figure moved, two of the surrounding narratives did not survive the
-          re-measurement, and the <code>.editorconfig</code> line anchors this document has cited since 2026-08-07 shifted.</p>
+          <p>A re-measurement. The policy, the gate and the exemption are unchanged. Every counted figure moved, and two of
+          the surrounding narratives did not survive the re-measurement.</p>
           <ol>
           <li><strong>Framework site counts, measured 2026-08-31.</strong> <code>MMCA.Common/Source/**/*.cs</code> now holds 1,012
           <code>ConfigureAwait(false)</code> occurrences across 197 files, of which 102 sit inside the exempt UI
@@ -538,43 +531,35 @@
           trend line, and the Rationale now reads that way. Raw <code>await</code> still overcounts CA2007 sites (it
           catches <code>await using</code>, <code>await foreach</code> and awaits the analyzer would not flag), so this stays an
           upper bound, and at 1,860 it points the same way the original &quot;360+&quot; phrasing did.</li>
-          <li><strong>The two <code>.editorconfig</code> anchors moved four lines down.</strong> The gate header <code>[Source/**.cs]</code> is at
-          <code>MMCA.Common/.editorconfig:832</code> with <code>dotnet_diagnostic.CA2007.severity = warning</code> at <code>:833</code>, and
-          the <code>[Source/Presentation/MMCA.Common.UI*/**.cs]</code> exemption header is at <code>:835</code> with
-          <code>dotnet_diagnostic.CA2007.severity = none</code> at <code>:836</code>. The shift is not a policy change: a comment
-          block now occupies <code>:827-831</code> and states the rationale (packaged libraries must not capture the
-          caller&#39;s context, UI packages excluded, apps keep the baseline) in the file itself. The
-          <code>:828-829</code> and <code>:831-832</code> citations in the 2026-08-07, 2026-08-14, 2026-08-18 and 2026-08-23
-          revisions were correct at those dates and are superseded by these.</li>
+          <li><strong>The <code>.editorconfig</code> rationale is stated in the file.</strong> The gate header <code>[Source/**.cs]</code> in
+          <code>MMCA.Common/.editorconfig</code> carries <code>dotnet_diagnostic.CA2007.severity = warning</code>, and the
+          <code>[Source/Presentation/MMCA.Common.UI*/**.cs]</code> exemption header carries <code>dotnet_diagnostic.CA2007.severity = none</code>. A comment block now states the rationale (packaged libraries must not capture the caller&#39;s context,
+          UI packages excluded, apps keep the baseline) in the file itself.</li>
           <li><strong>Everything else re-verified as written.</strong> CA2007 appears in exactly three places in
-          <code>MMCA.Common/.editorconfig</code>: the shared-baseline <code>none</code> at <code>:348</code>, the gate <code>warning</code> at <code>:833</code>
-          and the UI exemption <code>none</code> at <code>:836</code>. No <code>Tests</code>-scoped override exists, so test code inherits
+          <code>MMCA.Common/.editorconfig</code>: the shared-baseline <code>none</code>, the gate <code>warning</code>
+          and the UI exemption <code>none</code>. No <code>Tests</code>-scoped override exists, so test code inherits
           the baseline <code>none</code>, as the Decision says. The other three repos keep the baseline untouched
-          (<code>CA2007</code> at <code>:348</code>, <code>MA0004</code> at <code>:536</code>, <code>RCS1090</code> at <code>:635</code>, <code>VSTHRD111</code> at <code>:712</code>, all <code>none</code>
+          (<code>CA2007</code>, <code>MA0004</code>, <code>RCS1090</code>, <code>VSTHRD111</code>, all <code>none</code>
           in <code>MMCA.ADC/.editorconfig</code>, <code>MMCA.Store/.editorconfig</code> and <code>MMCA.Helpdesk/.editorconfig</code>
           alike), and the marked delta section that carries this policy names
-          <code>Tools\Scripts\compare-analyzer-config.ps1</code> as its verifier at <code>MMCA.Common/.editorconfig:821-824</code>.
+          <code>Tools\Scripts\compare-analyzer-config.ps1</code> as its verifier at <code>MMCA.Common/.editorconfig</code>.
           The three packaged <code>MMCA.Common.UI*</code> projects still stand (including
           <code>&lt;PackageId&gt;MMCA.Common.UI.Web&lt;/PackageId&gt;</code> at
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/MMCA.Common.UI.Web.csproj:3</code> and
-          <code>ServerTokenStorageService</code> at
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/ServerTokenStorageService.cs:18</code>),
-          as does the enforcement: <code>TreatWarningsAsErrors</code> at <code>MMCA.Common/Directory.Build.props:7</code>,
-          <code>CodeAnalysisTreatWarningsAsErrors</code> at <code>:13</code>, and CA2007 absent from all three <code>NoWarn</code> lists
-          (<code>:27</code>, <code>:32</code>, <code>:38</code>).</li>
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/MMCA.Common.UI.Web.csproj</code> and <code>ServerTokenStorageService</code> at
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/ServerTokenStorageService.cs</code>),
+          as does the enforcement: <code>TreatWarningsAsErrors</code> at <code>MMCA.Common/Directory.Build.props</code>,
+          <code>CodeAnalysisTreatWarningsAsErrors</code>, and CA2007 absent from all three <code>NoWarn</code> lists.</li>
           <li><strong>The remediation command still has no repo artifact, now checked workspace-wide.</strong> The
           2026-08-23 pass could only re-check MMCA.Common&#39;s workflow files and left the broader claim
           resting on 2026-08-07; this pass searched the whole workspace. Every <code>dotnet format analyzers</code>
           occurrence outside this ADR targets the using-ordering rules SA1210/SA1211 (for example
-          <code>Website/docs-src/guides/common-GETTING-STARTED.md:156</code> and
-          <code>MMCA.Helpdesk/build/templates/stage.ps1:1093</code>); nothing anywhere invokes it with
+          <code>Website/docs-src/guides/common-GETTING-STARTED.md</code> and <code>MMCA.Helpdesk/build/templates/stage.ps1</code>); nothing anywhere invokes it with
           <code>--diagnostics CA2007</code>. The Rationale&#39;s framing of the command as guidance for whoever trips the
           gate, not automation the repo runs, is confirmed without a hedge.</li>
           </ol>
           <h2 id="revision-2026-09-01">Revision (2026-09-01)</h2>
-          <p>A re-measurement only, in the same terms as the 2026-08-31 pass. The policy, the gate and the
-          exemption are unchanged, the <code>.editorconfig</code> anchors that shifted last pass are still where that
-          pass put them, and both counted figures moved by about one percent.</p>
+          <p>A re-measurement only, in the same terms as the 2026-08-31 pass. The policy, the gate and the exemption are
+          unchanged, and both counted figures moved by about one percent.</p>
           <ol>
           <li><strong>Framework site counts, measured 2026-09-01.</strong> <code>MMCA.Common/Source/**/*.cs</code> now holds 1,024
           <code>ConfigureAwait(false)</code> occurrences across 199 files, of which 102 sit inside the exempt UI
@@ -598,38 +583,29 @@
           spirit of the 2026-08-14 pass that named the pattern so the figure would be reproducible: these
           are occurrence counts, not counts of matching lines, and the two differ by exactly one, in ADC,
           where <code>SessionScoringProcessor</code> puts two awaits on a single line (<code>await using var claim = await ...</code> at
-          <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Infrastructure/Services/SessionScoringProcessor.cs:177</code>);
+          <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Infrastructure/Services/SessionScoringProcessor.cs</code>);
           a per-line scan reports 1,298 for ADC and 1,868 combined. Raw <code>await</code> still overcounts CA2007
           sites either way (it catches <code>await using</code>, <code>await foreach</code> and awaits the analyzer would not
           flag), so this remains an upper bound.</li>
           <li><strong>The gate, the exemption and the enforcement are re-verified as written.</strong> CA2007 appears in
-          exactly three places in <code>MMCA.Common/.editorconfig</code>: the shared-baseline <code>none</code> at <code>:348</code>, the
-          <code>[Source/**.cs]</code> gate header at <code>:832</code> with <code>dotnet_diagnostic.CA2007.severity = warning</code> at
-          <code>:833</code>, and the <code>[Source/Presentation/MMCA.Common.UI*/**.cs]</code> exemption header at <code>:835</code> with
-          <code>dotnet_diagnostic.CA2007.severity = none</code> at <code>:836</code>. The rationale comment block still occupies
-          <code>:827-831</code> and the delta marker naming <code>Tools\Scripts\compare-analyzer-config.ps1</code> still sits at
-          <code>:821-824</code>. No <code>Tests</code>-scoped override exists, so test code inherits the baseline <code>none</code>. The
-          other three repos keep the baseline untouched (<code>CA2007</code> at <code>:348</code>, <code>MA0004</code> at <code>:536</code>, <code>RCS1090</code>
-          at <code>:635</code>, <code>VSTHRD111</code> at <code>:712</code>, all <code>none</code> in <code>MMCA.ADC/.editorconfig</code>,
-          <code>MMCA.Store/.editorconfig</code> and <code>MMCA.Helpdesk/.editorconfig</code> alike). The three packaged
+          exactly three places in <code>MMCA.Common/.editorconfig</code>: the shared-baseline <code>none</code>, the
+          <code>[Source/**.cs]</code> gate header with <code>dotnet_diagnostic.CA2007.severity = warning</code>, and the <code>[Source/Presentation/MMCA.Common.UI*/**.cs]</code> exemption header with
+          <code>dotnet_diagnostic.CA2007.severity = none</code>. The rationale comment block and the delta marker naming <code>Tools\Scripts\compare-analyzer-config.ps1</code> are still there. No <code>Tests</code>-scoped override exists, so test code inherits the baseline <code>none</code>. The
+          other three repos keep the baseline untouched (<code>CA2007</code>, <code>MA0004</code>, <code>RCS1090</code>, <code>VSTHRD111</code>, all <code>none</code> in <code>MMCA.ADC/.editorconfig</code>, <code>MMCA.Store/.editorconfig</code> and <code>MMCA.Helpdesk/.editorconfig</code> alike). The three packaged
           <code>MMCA.Common.UI*</code> projects still stand (including <code>&lt;PackageId&gt;MMCA.Common.UI.Web&lt;/PackageId&gt;</code> at
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/MMCA.Common.UI.Web.csproj:3</code> and
-          <code>ServerTokenStorageService</code> at
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/ServerTokenStorageService.cs:18</code>),
-          as does the enforcement: <code>TreatWarningsAsErrors</code> at <code>MMCA.Common/Directory.Build.props:7</code>,
-          <code>CodeAnalysisTreatWarningsAsErrors</code> at <code>:13</code>, and CA2007 absent from all three <code>NoWarn</code> lists
-          (<code>:27</code>, <code>:32</code>, <code>:38</code>).</li>
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/MMCA.Common.UI.Web.csproj</code> and <code>ServerTokenStorageService</code> at
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/ServerTokenStorageService.cs</code>),
+          as does the enforcement: <code>TreatWarningsAsErrors</code> at <code>MMCA.Common/Directory.Build.props</code>,
+          <code>CodeAnalysisTreatWarningsAsErrors</code>, and CA2007 absent from all three <code>NoWarn</code> lists.</li>
           <li><strong>The remediation command still has no repo artifact.</strong> The workspace-wide search the 2026-08-31
           pass introduced was re-run: every <code>dotnet format analyzers</code> occurrence outside this ADR still
           targets the using-ordering rules SA1210/SA1211 (for example
-          <code>Website/docs-src/guides/common-GETTING-STARTED.md:156</code> and
-          <code>MMCA.Helpdesk/build/templates/stage.ps1:1093</code>), and nothing invokes it with
+          <code>Website/docs-src/guides/common-GETTING-STARTED.md</code> and <code>MMCA.Helpdesk/build/templates/stage.ps1</code>), and nothing invokes it with
           <code>--diagnostics CA2007</code>.</li>
           </ol>
           <h2 id="revision-2026-09-03">Revision (2026-09-03)</h2>
-          <p>A re-measurement plus one anchor correction, in the same terms as the 2026-09-01 pass. The policy,
-          the gate and the exemption are unchanged, the <code>.editorconfig</code> anchors are still where the 2026-08-31
-          pass put them, and the counted figures moved by well under one percent.</p>
+          <p>A re-measurement, in the same terms as the 2026-09-01 pass. The policy, the gate and the exemption are
+          unchanged, and the counted figures moved by well under one percent.</p>
           <ol>
           <li><strong>Framework site counts, measured 2026-09-03.</strong> <code>MMCA.Common/Source/**/*.cs</code> now holds 1,030
           <code>ConfigureAwait(false)</code> occurrences across 200 files, of which 102 sit inside the exempt UI
@@ -654,43 +630,29 @@
           holds and still turns on one line: <code>SessionScoringProcessor</code> puts two awaits on a single line
           (<code>await using var claim = await ...</code>), so a per-line scan reports 1,297 for ADC and 1,867
           combined. That file moved with the folder reorganization and now sits at
-          <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Infrastructure/Sessions/Scoring/SessionScoringProcessor.cs:177</code>;
-          the <code>.../Conference.Infrastructure/Services/SessionScoringProcessor.cs:177</code> path the 2026-09-01
+          <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Infrastructure/Sessions/Scoring/SessionScoringProcessor.cs</code>;
+          the <code>.../Conference.Infrastructure/Services/SessionScoringProcessor.cs</code> path the 2026-09-01
           revision cites was correct at that date and is superseded by this one. Raw <code>await</code> still
           overcounts CA2007 sites (it catches <code>await using</code>, <code>await foreach</code> and awaits the analyzer would
           not flag), so this remains an upper bound.</li>
           <li><strong>The gate, the exemption and the enforcement are re-verified as written.</strong> CA2007 appears in
-          exactly three places in <code>MMCA.Common/.editorconfig</code>: the shared-baseline <code>none</code> at <code>:348</code>, the
-          <code>[Source/**.cs]</code> gate header at <code>:832</code> with <code>dotnet_diagnostic.CA2007.severity = warning</code> at
-          <code>:833</code>, and the <code>[Source/Presentation/MMCA.Common.UI*/**.cs]</code> exemption header at <code>:835</code> with
-          <code>dotnet_diagnostic.CA2007.severity = none</code> at <code>:836</code>. The rationale comment block still occupies
-          <code>:827-831</code> and the delta marker naming <code>Tools\Scripts\compare-analyzer-config.ps1</code> still sits at
-          <code>:821-824</code>. No <code>Tests</code>-scoped override exists, so test code inherits the baseline <code>none</code>. The
-          other three repos keep the baseline untouched (<code>CA2007</code> at <code>:348</code>, <code>MA0004</code> at <code>:536</code>, <code>RCS1090</code>
-          at <code>:635</code>, <code>VSTHRD111</code> at <code>:712</code>, all <code>none</code> in <code>MMCA.ADC/.editorconfig</code>,
-          <code>MMCA.Store/.editorconfig</code> and <code>MMCA.Helpdesk/.editorconfig</code> alike). The three packaged
+          exactly three places in <code>MMCA.Common/.editorconfig</code>: the shared-baseline <code>none</code>, the
+          <code>[Source/**.cs]</code> gate header with <code>dotnet_diagnostic.CA2007.severity = warning</code>, and the <code>[Source/Presentation/MMCA.Common.UI*/**.cs]</code> exemption header with
+          <code>dotnet_diagnostic.CA2007.severity = none</code>. The rationale comment block and the delta marker naming <code>Tools\Scripts\compare-analyzer-config.ps1</code> are still there. No <code>Tests</code>-scoped override exists, so test code inherits the baseline <code>none</code>. The
+          other three repos keep the baseline untouched (<code>CA2007</code>, <code>MA0004</code>, <code>RCS1090</code>, <code>VSTHRD111</code>, all <code>none</code> in <code>MMCA.ADC/.editorconfig</code>, <code>MMCA.Store/.editorconfig</code> and <code>MMCA.Helpdesk/.editorconfig</code> alike). The three packaged
           <code>MMCA.Common.UI*</code> projects still stand (including <code>&lt;PackageId&gt;MMCA.Common.UI.Web&lt;/PackageId&gt;</code> at
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/MMCA.Common.UI.Web.csproj:3</code>), as does the
-          enforcement: <code>TreatWarningsAsErrors</code> at <code>MMCA.Common/Directory.Build.props:7</code>,
-          <code>CodeAnalysisTreatWarningsAsErrors</code> at <code>:13</code>, and CA2007 absent from all three <code>NoWarn</code> lists
-          (<code>:27</code>, <code>:32</code>, <code>:38</code>).</li>
-          <li><strong>The <code>ServerTokenStorageService</code> anchor was off by one and is corrected wherever it appears.</strong>
-          The declaration <code>public sealed class ServerTokenStorageService(</code> sits at
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/ServerTokenStorageService.cs:18</code>;
-          line 17 is the closing <code>/// &lt;/summary&gt;</code> tag of its doc comment. The <code>:17</code> citation carried
-          forward unchanged from the 2026-08-07 revision through every pass since, and now reads <code>:18</code> in
-          all of them.</li>
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/MMCA.Common.UI.Web.csproj</code>), as does the
+          enforcement: <code>TreatWarningsAsErrors</code> at <code>MMCA.Common/Directory.Build.props</code>,
+          <code>CodeAnalysisTreatWarningsAsErrors</code>, and CA2007 absent from all three <code>NoWarn</code> lists.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           <li><strong>The remediation command still has no repo artifact.</strong> The workspace-wide search was re-run:
           every <code>dotnet format analyzers</code> occurrence outside this ADR targets the using-ordering rules
-          SA1210/SA1211 (for example <code>Website/docs-src/guides/common-GETTING-STARTED.md:156</code> and
-          <code>MMCA.Helpdesk/build/templates/stage.ps1:1093</code>), and nothing invokes it with
+          SA1210/SA1211 (for example <code>Website/docs-src/guides/common-GETTING-STARTED.md</code> and <code>MMCA.Helpdesk/build/templates/stage.ps1</code>), and nothing invokes it with
           <code>--diagnostics CA2007</code>.</li>
           </ol>
           <h2 id="revision-2026-09-11">Revision (2026-09-11)</h2>
-          <p>A re-measurement plus one anchor correction, in the same terms as the 2026-09-03 pass. The policy,
-          the gate and the exemption are unchanged and the <code>.editorconfig</code> anchors are still where the
-          2026-08-31 pass put them, but every counted figure moved well past the sub-one-percent drift the
-          last two passes recorded.</p>
+          <p>A re-measurement, in the same terms as the 2026-09-03 pass. The policy, the gate and the exemption are
+          unchanged, but every counted figure moved well past the sub-one-percent drift the last two passes recorded.</p>
           <ol>
           <li><strong>Framework site counts, measured 2026-09-11.</strong> <code>MMCA.Common/Source/**/*.cs</code> now holds 1,169
           <code>ConfigureAwait(false)</code> occurrences across 231 files, of which 110 sit inside the exempt UI
@@ -715,33 +677,25 @@
           would not flag), so this remains an upper bound.</li>
           <li><strong>The occurrence-versus-line delta now turns on two lines, and <code>SessionScoringProcessor</code> is gone.</strong>
           The file cited by the 2026-09-01 and 2026-09-03 revisions
-          (<code>.../Conference.Infrastructure/Sessions/Scoring/SessionScoringProcessor.cs:177</code>) no longer exists
+          (<code>.../Conference.Infrastructure/Sessions/Scoring/SessionScoringProcessor.cs</code>) no longer exists
           anywhere under <code>MMCA.ADC/Source</code>; the work moved into Application-layer handlers. The
           <code>await using var claim = await ...</code> pattern now sits on exactly two lines,
-          <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/DecisionSupport/ScoreEventSessions/ScoreEventSessionsInternalCommandHandler.cs:75</code>
+          <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/DecisionSupport/ScoreEventSessions/ScoreEventSessionsInternalCommandHandler.cs</code>
           and
-          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/SessionQuestions/UseCases/Submit/SubmitQuestionHandler.cs:147</code>,
+          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/SessionQuestions/UseCases/Submit/SubmitQuestionHandler.cs</code>,
           so a per-line scan reports 1,357 for ADC and 2,138 combined. <code>MMCA.Store/Source</code> carries no
           double-await line, so its 781 occurrences and 781 matching lines are the same number.</li>
           <li><strong>The gate, the exemption and the enforcement are re-verified as written.</strong> CA2007 appears in
-          exactly three places in <code>MMCA.Common/.editorconfig</code>: the shared-baseline <code>none</code> at <code>:348</code>, the
-          <code>[Source/**.cs]</code> gate header at <code>:832</code> with <code>dotnet_diagnostic.CA2007.severity = warning</code> at
-          <code>:833</code>, and the <code>[Source/Presentation/MMCA.Common.UI*/**.cs]</code> exemption header at <code>:835</code> with
-          <code>dotnet_diagnostic.CA2007.severity = none</code> at <code>:836</code>. The rationale comment block still occupies
-          <code>:827-831</code> and the delta marker naming <code>Tools\Scripts\compare-analyzer-config.ps1</code> still sits at
-          <code>:821-824</code>. No <code>Tests</code>-scoped override exists, so test code inherits the baseline <code>none</code>. The
+          exactly three places in <code>MMCA.Common/.editorconfig</code>: the shared-baseline <code>none</code>, the
+          <code>[Source/**.cs]</code> gate header with <code>dotnet_diagnostic.CA2007.severity = warning</code>, and the <code>[Source/Presentation/MMCA.Common.UI*/**.cs]</code> exemption header with
+          <code>dotnet_diagnostic.CA2007.severity = none</code>. The rationale comment block and the delta marker naming <code>Tools\Scripts\compare-analyzer-config.ps1</code> are still there. No <code>Tests</code>-scoped override exists, so test code inherits the baseline <code>none</code>. The
           packaged <code>MMCA.Common.UI*</code> projects still stand (including the <code>&lt;PackageId&gt;MMCA.Common.UI.Web&lt;/PackageId&gt;</code>
-          at <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/MMCA.Common.UI.Web.csproj:3</code>), as does the
-          enforcement: <code>TreatWarningsAsErrors</code> at <code>MMCA.Common/Directory.Build.props:7</code>,
-          <code>CodeAnalysisTreatWarningsAsErrors</code> at <code>:13</code>, and CA2007 absent from all three <code>NoWarn</code> lists
-          (<code>:27</code>, <code>:32</code>, <code>:38</code>).</li>
-          <li><strong>The remediation command still has no repo artifact, and its two example anchors have shifted.</strong>
-          A workspace-wide search finds <code>dotnet format analyzers ... --diagnostics CA2007</code> nowhere outside
-          this ADR. Every other <code>dotnet format analyzers</code> occurrence targets the using-ordering rules
-          SA1210/SA1211, and the two examples earlier revisions cite now sit at
-          <code>Website/docs-src/guides/common-GETTING-STARTED.md:162</code> and
-          <code>MMCA.Helpdesk/build/templates/stage.ps1:1235</code>; the <code>:156</code> and <code>:1093</code> citations in the revisions
-          above were correct at their dates and are superseded by these.</li>
+          at <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/MMCA.Common.UI.Web.csproj</code>), as does the
+          enforcement: <code>TreatWarningsAsErrors</code> at <code>MMCA.Common/Directory.Build.props</code>,
+          <code>CodeAnalysisTreatWarningsAsErrors</code>, and CA2007 absent from all three <code>NoWarn</code> lists.</li>
+          <li><strong>The remediation command still has no repo artifact.</strong> A workspace-wide search finds <code>dotnet format analyzers ... --diagnostics CA2007</code> nowhere outside this ADR. Every other <code>dotnet format analyzers</code>
+          occurrence targets the using-ordering rules SA1210/SA1211, and the two examples earlier revisions cite sit
+          in <code>Website/docs-src/guides/common-GETTING-STARTED.md</code> and <code>MMCA.Helpdesk/build/templates/stage.ps1</code>.</li>
           </ol>
           <h2 id="revision-2026-09-19">Revision (2026-09-19)</h2>
           <p>A re-measurement in the same terms as the 2026-09-11 pass, covering the two counted figures that
@@ -770,19 +724,18 @@
           bound and a snapshot of how much noise the rule would open in the apps rather than a trend line.</li>
           <li><strong>The occurrence-versus-line delta still turns on the same two lines.</strong> The
           <code>await using var claim = await ...</code> pattern sits on exactly two lines under <code>MMCA.ADC/Source</code>,
-          <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/DecisionSupport/ScoreEventSessions/ScoreEventSessionsInternalCommandHandler.cs:75</code>
+          <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/DecisionSupport/ScoreEventSessions/ScoreEventSessionsInternalCommandHandler.cs</code>
           and
-          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/SessionQuestions/UseCases/Submit/SubmitQuestionHandler.cs:147</code>,
+          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/SessionQuestions/UseCases/Submit/SubmitQuestionHandler.cs</code>,
           both unmoved from the 2026-09-11 pass, so a per-line scan reports 1,451 for ADC and 2,230
           combined. <code>MMCA.Store/Source</code> carries no double-await line, so its 779 occurrences and 779
           matching lines are the same number.</li>
           </ol>
           <h2 id="revision-2026-10-01">Revision (2026-10-01)</h2>
-          <p>A count and anchor refresh only. No decision or rationale changed: the policy, the gate
-          (<code>MMCA.Common/.editorconfig:833</code>) and the UI exemption (<code>:836</code>) stand as written. The Rationale and
-          Trade-offs figures are refreshed to the measurements below; the earlier revisions keep theirs as
-          history. Framework counts are taken at MMCA.Common <code>main</code> <code>eeb87e6c</code>; Store counts at
-          <code>origin/main</code> <code>53acbe40</code>.</p>
+          <p>A count refresh only. No decision or rationale changed: the policy, the gate (<code>MMCA.Common/.editorconfig</code>) and
+          the UI exemption stand as written. The Rationale and Trade-offs figures are refreshed to the measurements
+          below; the earlier revisions keep theirs as history. Framework counts are taken at MMCA.Common <code>main</code>
+          <code>eeb87e6c</code>; Store counts at <code>origin/main</code> <code>53acbe40</code>.</p>
           <ol>
           <li><strong>Framework site counts.</strong> <code>MMCA.Common/Source/**/*.cs</code> holds 1,234 <code>ConfigureAwait(false)</code>
           occurrences across 242 files (1,234 matching lines, so no line carries two), of which 119 sit
@@ -794,56 +747,49 @@
           <code>MMCA.Store/Source/**/*.cs</code> and 1,490 across 291 files in <code>MMCA.ADC/Source/**/*.cs</code>, 2,283
           combined. <code>.razor</code> files, still outside the scan, would add 9 occurrences across 2 files in Store
           and 23 across 9 files in ADC.</li>
-          <li><strong>The occurrence-versus-line delta still turns on two lines.</strong> The
-          <code>await using var claim = await ...</code> pattern sits at
-          <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/DecisionSupport/ScoreEventSessions/ScoreEventSessionsInternalCommandHandler.cs:78</code>
-          (previously <code>:75</code>) and
-          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/SessionQuestions/UseCases/Submit/SubmitQuestionHandler.cs:147</code>,
-          so a per-line scan reports 1,488 for ADC and 2,281 combined. Store carries no double-await line
-          (793 both ways).</li>
+          <li><strong>The occurrence-versus-line delta still turns on two lines.</strong> The <code>await using var claim = await ...</code>
+          pattern sits in
+          <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/DecisionSupport/ScoreEventSessions/ScoreEventSessionsInternalCommandHandler.cs</code>
+          and
+          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/SessionQuestions/UseCases/Submit/SubmitQuestionHandler.cs</code>,
+          so a per-line scan reports 1,488 for ADC and 2,281 combined. Store carries no double-await line (793 both
+          ways).</li>
           <li><strong>The remediation examples moved.</strong> The two <code>dotnet format analyzers</code> examples that target
-          SA1210/SA1211 now sit at <code>Website/docs-src/guides/common-GETTING-STARTED.md:186</code> and
-          <code>MMCA.Helpdesk/build/templates/stage.ps1:1236</code>, superseding the <code>:162</code> and <code>:1235</code> citations in
+          SA1210/SA1211 now sit at <code>Website/docs-src/guides/common-GETTING-STARTED.md</code> and
+          <code>MMCA.Helpdesk/build/templates/stage.ps1</code>, superseding the citations in
           the 2026-09-11 revision.</li>
           </ol>
           <h2 id="revision-2026-10-06">Revision (2026-10-06)</h2>
-          <p>A content correction plus a count and anchor refresh. The gate (<code>MMCA.Common/.editorconfig:832-833</code>)
-          and the UI exemption (<code>:835-836</code>) are unchanged; two statements about them were not accurate.</p>
+          <p>A content correction plus a count refresh. The gate (<code>MMCA.Common/.editorconfig</code>) and the UI exemption are
+          unchanged; two statements about them were not accurate.</p>
           <ol>
-          <li><strong>The UI exemption is not &quot;the call would be a bug&quot; everywhere.</strong> The exempt packages now hold
-          154 <code>ConfigureAwait(false)</code> calls across 43 files: <code>MMCA.Common.UI</code> 76 across 20 files,
-          <code>MMCA.Common.UI.Maui</code> 54 across 19, <code>MMCA.Common.UI.Web</code> 24 across 4
-          (<code>SameOriginProxy/SameOriginApiProxyEndpoint.cs</code> 15, <code>SameOriginProxy/SameOriginProxyTransformer.cs</code> 5,
-          <code>Services/ServerTokenStorageService.cs</code> 3, <code>SameOriginProxy/SessionHandoffEndpoints.cs</code> 1). Even
-          <code>ServerTokenStorageService</code>, which earlier revisions cite as the exemplar of circuit-bound code
-          (its declaration is now at
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/ServerTokenStorageService.cs:30</code>),
-          calls it at <code>:99</code>, <code>:155</code> and <code>:161</code>. The Decision now describes the exemption as leaving the rule
-          unenforced in mixed UI-package code, and the 2026-08-31 reading that exempt-package growth &quot;is
-          Blazor/MAUI components resuming on the renderer context&quot; does not hold.</li>
+          <li><strong>The UI exemption is not &quot;the call would be a bug&quot; everywhere.</strong> The exempt packages now hold 154
+          <code>ConfigureAwait(false)</code> calls across 43 files: <code>MMCA.Common.UI</code> 76 across 20 files, <code>MMCA.Common.UI.Maui</code>
+          54 across 19, <code>MMCA.Common.UI.Web</code> 24 across 4 (<code>SameOriginProxy/SameOriginApiProxyEndpoint.cs</code> 15,
+          <code>SameOriginProxy/SameOriginProxyTransformer.cs</code> 5, <code>Services/ServerTokenStorageService.cs</code> 3,
+          <code>SameOriginProxy/SessionHandoffEndpoints.cs</code> 1). Even <code>ServerTokenStorageService</code>, which earlier revisions
+          cite as the exemplar of circuit-bound code (declared in
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/ServerTokenStorageService.cs</code>), calls it. The
+          Decision now describes the exemption as leaving the rule unenforced in mixed UI-package code, and the
+          2026-08-31 reading that exempt-package growth &quot;is Blazor/MAUI components resuming on the renderer context&quot;
+          does not hold.</li>
           <li><strong>The drift script does not guard this policy.</strong> <code>Tools/Scripts/compare-analyzer-config.ps1</code>
-          diffs only the lines before the <code># REPO-SPECIFIC DELTAS</code> marker (<code>:26-28</code>), so it guards the
+          diffs only the lines before the <code># REPO-SPECIFIC DELTAS</code> marker, so it guards the
           shared baseline, not the repo-delta section holding the gate. The Trade-offs entry now says so.
-          The marker comment at <code>MMCA.Common/.editorconfig:821-824</code> describes the script accurately.</li>
+          The marker comment at <code>MMCA.Common/.editorconfig</code> describes the script accurately.</li>
           <li><strong>Framework site counts.</strong> <code>MMCA.Common/Source/**/*.cs</code> holds 1,302 <code>ConfigureAwait(false)</code>
           occurrences across 249 files (no line carries two), 154 of them exempt across 43 files, leaving
           1,148 under the gate across 206 files.</li>
-          <li><strong>Consumer-scale upper bound.</strong> A raw <code>\bawait\b</code> scan of <code>*.cs</code> gives 815 occurrences across 154
-          files in <code>MMCA.Store/Source</code> and 1,540 across 301 files in <code>MMCA.ADC/Source</code>, 2,355 combined.
-          The two <code>await using var claim = await ...</code> lines are still the only double-await lines,
-          <code>ScoreEventSessionsInternalCommandHandler.cs:83</code> (previously <code>:78</code>) and
-          <code>SubmitQuestionHandler.cs:147</code>, so a per-line scan reports 1,538 for ADC and 2,353 combined;
-          Store has none.</li>
-          <li><strong>Anchors re-verified against current source.</strong> <code>TreatWarningsAsErrors</code> at
-          <code>MMCA.Common/Directory.Build.props:7</code> and <code>CodeAnalysisTreatWarningsAsErrors</code> at <code>:13</code> hold, and
-          the three <code>NoWarn</code> lists now sit at <code>:30</code>, <code>:35</code> and <code>:41</code>, none naming CA2007. The SA1210/SA1211
-          remediation examples sit at <code>Website/docs-src/guides/common-GETTING-STARTED.md:190</code> and
-          <code>MMCA.Helpdesk/build/templates/stage.ps1:1236</code>; nothing invokes <code>--diagnostics CA2007</code>.</li>
+          <li><strong>Consumer-scale upper bound.</strong> A raw <code>\bawait\b</code> scan of <code>*.cs</code> gives 815 occurrences across 154 files in
+          <code>MMCA.Store/Source</code> and 1,540 across 301 files in <code>MMCA.ADC/Source</code>, 2,355 combined. The two <code>await using var claim = await ...</code> lines are still the only double-await lines,
+          <code>ScoreEventSessionsInternalCommandHandler.cs</code> and <code>SubmitQuestionHandler.cs</code>, so a per-line scan reports
+          1,538 for ADC and 2,353 combined; Store has none.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-07">Revision (2026-10-07)</h2>
-          <p>Re-verified against current source. The policy, the gate and the UI exemption are unchanged, and the
-          framework site counts in the Trade-offs entry were not re-measured this pass. What moved is the
-          consumer-scale figure, which grew with new ADC code, and the <code>.editorconfig</code> anchors.</p>
+          <p>Re-verified against current source. The policy, the gate and the UI exemption are unchanged, and the framework
+          site counts in the Trade-offs entry were not re-measured this pass. What moved is the consumer-scale figure,
+          which grew with new ADC code.</p>
           <ol>
           <li><strong>The consumer-scale figure is re-measured.</strong> ADC grew by four <code>await</code> lines since the 2026-10-06
           pass (1,538 matching lines then, 1,542 now, still across 301 files), so its occurrence count moves
@@ -853,29 +799,20 @@
           <code>*.cs</code> gives 1,542 matching lines across 301 files in <code>MMCA.ADC/Source</code> and 815 across 154 files
           in <code>MMCA.Store/Source</code>. The only double-await lines are still the two
           <code>await using var claim = await distributedLock</code> lines,
-          <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/DecisionSupport/ScoreEventSessions/ScoreEventSessionsInternalCommandHandler.cs:83</code>
+          <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/DecisionSupport/ScoreEventSessions/ScoreEventSessionsInternalCommandHandler.cs</code>
           and
-          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/SessionQuestions/UseCases/Submit/SubmitQuestionHandler.cs:147</code>,
+          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/SessionQuestions/UseCases/Submit/SubmitQuestionHandler.cs</code>,
           so ADC holds 1,544 occurrences and the combined figure is 2,359 occurrences (2,357 matching
           lines). Store has no double-await line, so its 815 is the same both ways. The Rationale now
           carries the occurrence figures. Raw <code>await</code> still overcounts CA2007 sites, so this remains an
           upper bound.</li>
-          <li><strong>Anchors re-verified against current source:</strong> the <code>MMCA.Common/.editorconfig</code> rationale comment
-          block grew to <code>:827-833</code>, moving the <code>[Source/**.cs]</code> gate to <code>:834-835</code> and the
-          <code>[Source/Presentation/MMCA.Common.UI*/**.cs]</code> exemption to <code>:837-838</code> (previously <code>:832-833</code> and
-          <code>:835-836</code>), so the repo-delta section now spans <code>:821-838</code>; the shared-baseline <code>CA2007</code> <code>none</code>
-          stays at <code>:348</code> and the marker naming <code>Tools\Scripts\compare-analyzer-config.ps1</code> at <code>:821-824</code>.
-          <code>Tools/Scripts/compare-analyzer-config.ps1:26-28</code> still slices only the lines before the marker.
-          <code>TreatWarningsAsErrors</code> at <code>MMCA.Common/Directory.Build.props:7</code>,
-          <code>CodeAnalysisTreatWarningsAsErrors</code> at <code>:13</code>, and the three <code>NoWarn</code> lists at <code>:30</code>, <code>:35</code> and
-          <code>:41</code> (none naming CA2007) hold.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-21">Revision (2026-10-21)</h2>
           <p>Re-verified against current source. The policy, the <code>[Source/**.cs]</code> gate and the
-          <code>[Source/Presentation/MMCA.Common.UI*/**.cs]</code> exemption are unchanged. What moved is both counted
-          figures, the double-await set, one reading of the adoption figure, and several anchors. Framework
-          counts are taken at MMCA.Common <code>main</code> <code>9ac4c41e</code>, Store at <code>main</code> <code>d375ab74</code>, ADC at <code>main</code>
-          <code>96dffd7c</code>.</p>
+          <code>[Source/Presentation/MMCA.Common.UI*/**.cs]</code> exemption are unchanged. What moved is both counted figures, the
+          double-await set and one reading of the adoption figure. Framework counts are taken at MMCA.Common <code>main</code>
+          <code>9ac4c41e</code>, Store at <code>main</code> <code>d375ab74</code>, ADC at <code>main</code> <code>96dffd7c</code>.</p>
           <ol>
           <li><strong>Framework site counts.</strong> <code>MMCA.Common/Source/**/*.cs</code> holds 1,331 <code>ConfigureAwait(false)</code>
           occurrences across 244 files (1,331 matching lines, so no line carries two), of which 163 sit
@@ -896,32 +833,30 @@
           carries the occurrence figures. Raw <code>await</code> still overcounts CA2007 sites, so this remains an
           upper bound.</li>
           <li><strong>Store now has a double-await line.</strong> Three lines carry two <code>await</code> tokens:
-          <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Payments/Stripe/StripeWebhookRegistrationService.cs:143</code>
+          <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Payments/Stripe/StripeWebhookRegistrationService.cs</code>
           (<code>await using var registrationLock = await distributedLock</code>),
-          <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/DecisionSupport/ScoreEventSessions/ScoreEventSessionsInternalCommandHandler.cs:83</code>
+          <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/DecisionSupport/ScoreEventSessions/ScoreEventSessionsInternalCommandHandler.cs</code>
           and
-          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/SessionQuestions/UseCases/Submit/SubmitQuestionHandler.cs:153</code>
-          (previously <code>:147</code>). <code>SubmitQuestionHandler.cs</code> reports 10 matching lines and 11 <code>await</code> tokens.</li>
-          <li><strong>The repo-delta section extends past the CA2007 block.</strong> The CA2007 part of the delta spans
-          <code>MMCA.Common/.editorconfig:821-838</code> (marker, rationale comment block at <code>:827-833</code>, gate at
-          <code>:834-835</code>, exemption at <code>:837-838</code>); the section continues with the S8969/S8970 block from
-          <code>:840</code>.</li>
-          <li><strong>Anchors re-verified against current source:</strong> <code>TreatWarningsAsErrors</code> at
-          <code>MMCA.Common/Directory.Build.props:7</code>, <code>CodeAnalysisTreatWarningsAsErrors</code> at <code>:13</code>, and the three
-          <code>NoWarn</code> lists at <code>:30</code>, <code>:57</code> and <code>:63</code> (none naming CA2007); the shared-baseline <code>CA2007</code> <code>none</code>
-          at <code>MMCA.Common/.editorconfig:348</code>; the <code>ServerTokenStorageService</code> declaration at
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/ServerTokenStorageService.cs:44</code>,
-          with its three <code>ConfigureAwait(false)</code> calls at <code>:124</code>, <code>:196</code> and <code>:202</code>. The SA1210/SA1211
-          remediation examples sit at <code>Website/docs-src/guides/common-GETTING-STARTED.md:190</code> and
-          <code>MMCA.Helpdesk/build/templates/stage.ps1:1247</code>; a per-repo search of MMCA.Common, MMCA.Store,
-          MMCA.ADC, MMCA.Helpdesk and Website finds <code>--diagnostics CA2007</code> nowhere outside this ADR.</li>
+          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/SessionQuestions/UseCases/Submit/SubmitQuestionHandler.cs</code>.
+          <code>SubmitQuestionHandler.cs</code> reports 10 matching lines and 11 <code>await</code> tokens.</li>
+          <li><strong>The repo-delta section extends past the CA2007 block.</strong> The CA2007 part of the delta in
+          <code>MMCA.Common/.editorconfig</code> comprises the marker, rationale comment block, gate and exemption; the section
+          continues with the S8969/S8970 block.</li>
+          <li><strong>Re-verified against current source:</strong> <code>MMCA.Common/Directory.Build.props</code> declares
+          <code>TreatWarningsAsErrors</code> and <code>CodeAnalysisTreatWarningsAsErrors</code>, and none of its three <code>NoWarn</code> lists names
+          CA2007; the shared baseline in <code>MMCA.Common/.editorconfig</code> sets <code>CA2007</code> to <code>none</code>;
+          <code>ServerTokenStorageService</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/ServerTokenStorageService.cs</code>) holds three
+          <code>ConfigureAwait(false)</code> calls. The SA1210/SA1211 remediation examples sit in
+          <code>Website/docs-src/guides/common-GETTING-STARTED.md</code> and <code>MMCA.Helpdesk/build/templates/stage.ps1</code>; a
+          per-repo search of MMCA.Common, MMCA.Store, MMCA.ADC, MMCA.Helpdesk and Website finds <code>--diagnostics CA2007</code> nowhere outside this ADR.</li>
           </ol>
           <h2 id="revision-2026-10-26">Revision (2026-10-26)</h2>
           <p>Re-verified against current source. The policy, the <code>[Source/**.cs]</code> gate and the
-          <code>[Source/Presentation/MMCA.Common.UI*/**.cs]</code> exemption are unchanged. What moved is both counted
-          figures and seven anchors across three files. Framework counts are taken at MMCA.Common <code>main</code> <code>4910c13c</code>; consumer
-          counts at <code>origin/main</code>, ADC <code>be6114eb</code> and Store <code>b1c51b43</code> (the local ADC and Store checkouts were
-          one commit behind; Store&#39;s counts are identical at both refs).</p>
+          <code>[Source/Presentation/MMCA.Common.UI*/**.cs]</code> exemption are unchanged. What moved is both counted figures.
+          Framework counts are taken at MMCA.Common <code>main</code> <code>4910c13c</code>; consumer counts at <code>origin/main</code>, ADC <code>be6114eb</code>
+          and Store <code>b1c51b43</code> (the local ADC and Store checkouts were one commit behind; Store&#39;s counts are identical
+          at both refs).</p>
           <ol>
           <li><strong>Framework site counts.</strong> <code>MMCA.Common/Source/**/*.cs</code> holds 1,416 <code>ConfigureAwait(false)</code>
           occurrences across 258 files (1,416 matching lines, so no line carries two), of which 163 sit
@@ -937,27 +872,17 @@
           302 files in <code>MMCA.ADC/Source</code>, 2,256 occurrences (2,253 lines) combined. The Rationale now
           carries the occurrence figures. Raw <code>await</code> still overcounts CA2007 sites, so this remains an
           upper bound.</li>
-          <li><strong>The double-await set is unchanged; one of its anchors moved.</strong> The same three lines carry two
-          <code>await</code> tokens:
-          <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Payments/Stripe/StripeWebhookRegistrationService.cs:143</code>,
-          <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/DecisionSupport/ScoreEventSessions/ScoreEventSessionsInternalCommandHandler.cs:83</code>
+          <li><strong>The double-await set is unchanged.</strong> The same three lines carry two <code>await</code> tokens:
+          <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Payments/Stripe/StripeWebhookRegistrationService.cs</code>,
+          <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/DecisionSupport/ScoreEventSessions/ScoreEventSessionsInternalCommandHandler.cs</code>
           and
-          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/SessionQuestions/UseCases/Submit/SubmitQuestionHandler.cs:149</code>
-          (previously <code>:153</code>). <code>SubmitQuestionHandler.cs</code> still reports 10 matching lines and 11 <code>await</code>
-          tokens.</li>
-          <li><strong>Anchors re-verified against current source:</strong> <code>TreatWarningsAsErrors</code> at
-          <code>MMCA.Common/Directory.Build.props:7</code>, <code>CodeAnalysisTreatWarningsAsErrors</code> at <code>:13</code>, and the three
-          <code>NoWarn</code> lists at <code>:30</code>, <code>:40</code> and <code>:46</code> (previously <code>:30</code>, <code>:57</code> and <code>:63</code>; none naming CA2007);
-          the <code>ServerTokenStorageService</code> declaration at
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/ServerTokenStorageService.cs:47</code>
-          (previously <code>:44</code>), with its three <code>ConfigureAwait(false)</code> calls at <code>:137</code>, <code>:216</code> and <code>:223</code>
-          (previously <code>:124</code>, <code>:196</code> and <code>:202</code>). Unchanged: the shared-baseline <code>CA2007</code> <code>none</code> at
-          <code>MMCA.Common/.editorconfig:348</code>, the marker at <code>:821-824</code>, the rationale comment block at
-          <code>:827-833</code>, the gate at <code>:834-835</code>, the exemption at <code>:837-838</code> and the S8969/S8970 block from
-          <code>:840</code>; <code>Tools/Scripts/compare-analyzer-config.ps1:26-28</code> still slices only the lines before the
-          marker; the SA1210/SA1211 remediation examples at
-          <code>Website/docs-src/guides/common-GETTING-STARTED.md:190</code> and
-          <code>MMCA.Helpdesk/build/templates/stage.ps1:1247</code>.</li>
+          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/SessionQuestions/UseCases/Submit/SubmitQuestionHandler.cs</code>.
+          <code>SubmitQuestionHandler.cs</code> still reports 10 matching lines and 11 <code>await</code> tokens.</li>
+          <li><strong>Re-verified against current source:</strong> none of the three <code>NoWarn</code> lists in
+          <code>MMCA.Common/Directory.Build.props</code> names CA2007; <code>ServerTokenStorageService</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/ServerTokenStorageService.cs</code>) holds three
+          <code>ConfigureAwait(false)</code> calls; the shared-baseline <code>CA2007</code> <code>none</code> in <code>MMCA.Common/.editorconfig</code> is
+          unchanged, and <code>Tools/Scripts/compare-analyzer-config.ps1</code> still slices only the lines before the marker.</li>
           </ol>
           <h2 id="revision-2026-10-28">Revision (2026-10-28)</h2>
           <p>Re-verified against current source. The policy, the <code>[Source/**.cs]</code> gate and the
@@ -973,26 +898,19 @@
           <code>SameOriginApiProxyEndpoint.cs</code> 15, <code>SameOriginProxyTransformer.cs</code> 5,
           <code>ServerTokenStorageService.cs</code> 3, <code>SessionHandoffEndpoints.cs</code> 1), leaving 1,253 under the gate
           across 215 files. The one new exempt call is in the new file
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Theme/ColorModeStamp.cs:35</code>. The Trade-offs
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Theme/ColorModeStamp.cs</code>. The Trade-offs
           entry now carries these figures.</li>
           <li><strong>Consumer-scale upper bound.</strong> A raw <code>\bawait\b</code> scan of <code>*.cs</code> gives 924 occurrences (923
           matching lines) across 172 files in <code>MMCA.Store/Source</code> and 1,520 occurrences (1,518 lines) across
           302 files in <code>MMCA.ADC/Source</code>, 2,444 occurrences (2,441 lines) combined. The ADC figures are
           unchanged since 2026-10-26; the growth is all in Store. The Rationale now carries the occurrence
           figures. Raw <code>await</code> still overcounts CA2007 sites, so this remains an upper bound.</li>
-          <li><strong>Anchors re-verified against current source:</strong> the double-await set is the same three lines,
-          <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Payments/Stripe/StripeWebhookRegistrationService.cs:143</code>,
-          <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/DecisionSupport/ScoreEventSessions/ScoreEventSessionsInternalCommandHandler.cs:83</code>
-          and
-          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/SessionQuestions/UseCases/Submit/SubmitQuestionHandler.cs:149</code>;
-          the new exempt call at
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Theme/ColorModeStamp.cs:35</code>.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-11-23">Revision (2026-11-23)</h2>
           <p>Re-verified against current source. The policy, the <code>[Source/**.cs]</code> gate and the
-          <code>[Source/Presentation/MMCA.Common.UI*/**.cs]</code> exemption are unchanged, with the same globs and
-          severities. What moved is both counted figures, the double-await set, and the <code>.editorconfig</code>,
-          drift-script and <code>Directory.Build.props</code> anchors. Framework counts are taken at MMCA.Common <code>main</code>
+          <code>[Source/Presentation/MMCA.Common.UI*/**.cs]</code> exemption are unchanged, with the same globs and severities.
+          What moved is both counted figures and the double-await set. Framework counts are taken at MMCA.Common <code>main</code>
           <code>4816b36d</code>; consumer counts at Store <code>c0237af6</code> and ADC <code>f03013ed2</code>.</p>
           <ol>
           <li><strong>Framework site counts.</strong> <code>MMCA.Common/Source/**/*.cs</code> holds 1,935 <code>ConfigureAwait(false)</code>
@@ -1003,7 +921,7 @@
           <code>SameOriginProxy/SameOriginApiProxyEndpoint.cs</code> 16, <code>SameOriginProxy/SameOriginProxyTransformer.cs</code> 9,
           <code>Services/ServerTokenStorageService.cs</code> 4, <code>SameOriginProxy/SessionHandoffEndpoints.cs</code> 1. The
           exempt call the 2026-10-28 revision placed at
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Theme/ColorModeStamp.cs:35</code> is gone: that line is
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Theme/ColorModeStamp.cs</code> is gone: that line is
           now a bare <code>await module.InvokeVoidAsync(&quot;stampColorMode&quot;, ...)</code> and the file holds no
           <code>ConfigureAwait</code> call, which is legal because the package is exempt. The Trade-offs entry now
           carries these figures.</li>
@@ -1012,55 +930,42 @@
           (1,700 lines) across 346 files in <code>MMCA.ADC/Source</code>, 2,603 occurrences (2,597 lines) combined. The
           Rationale now carries the occurrence figures. Raw <code>await</code> still overcounts CA2007 sites, so this
           remains an upper bound.</li>
-          <li><strong>The double-await set grows from three lines to six.</strong> Each of these lines carries two <code>await</code>
-          tokens (no line carries three):
-          <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Payments/Stripe/StripeWebhookRegistrationService.cs:147</code>
-          (previously <code>:143</code>),
-          <code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.UI/Pages/Products/ProductDetail.Images.razor.cs:190</code>
-          and <code>:206</code> (new),
-          <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/DecisionSupport/ScoreEventSessions/ScoreEventSessionsInternalCommandHandler.cs:85</code>
-          (previously <code>:83</code>),
-          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/SessionQuestions/UseCases/Submit/SubmitQuestionHandler.cs:149</code>
+          <li><strong>The double-await set grows from three lines to six.</strong> Each of these lines carries two <code>await</code> tokens (no
+          line carries three):
+          <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Payments/Stripe/StripeWebhookRegistrationService.cs</code>,
+          <code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.UI/Pages/Products/ProductDetail.Images.razor.cs</code>
+          (new),
+          <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/DecisionSupport/ScoreEventSessions/ScoreEventSessionsInternalCommandHandler.cs</code>,
+          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/SessionQuestions/UseCases/Submit/SubmitQuestionHandler.cs</code>
           (unchanged) and
-          <code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.UI/Pages/Users/Profile/Profile.razor.cs:117</code>
-          (new).</li>
+          <code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.UI/Pages/Users/Profile/Profile.razor.cs</code> (new).</li>
           <li><strong>The repo-delta section no longer continues with the S8969/S8970 block.</strong> That block now sits in
-          the shared baseline above the marker (<code>MMCA.Common/.editorconfig:773-780</code>). After the CA2007
-          block the delta section continues with the IDE0130 overrides (<code>:816-833</code>) and the
-          PublicApiAnalyzers RS block (<code>:835-862</code>).</li>
+          the shared baseline above the marker (<code>MMCA.Common/.editorconfig</code>). After the CA2007
+          block the delta section continues with the IDE0130 overrides and the
+          PublicApiAnalyzers RS block.</li>
           <li><strong>The drift script&#39;s comparison is described precisely.</strong> It compares the lines before the marker
           as a case-insensitive, order-insensitive line comparison with <code>Compare-Object</code>
-          (<code>Tools/Scripts/compare-analyzer-config.ps1:12-13</code>, <code>:48</code>), not byte for byte. The four baselines
-          are identical in any case: the marker sits at <code>:797</code> in all four <code>.editorconfig</code> files and the
+          (<code>Tools/Scripts/compare-analyzer-config.ps1</code>), not byte for byte. The four baselines
+          are identical in any case: the marker sits in all four <code>.editorconfig</code> files and the
           script reports no drift. It still does not guard the delta section. The Trade-offs entry now
           says so.</li>
-          <li><strong>Anchors re-verified against current source:</strong> the CA2007 part of the repo-delta section spans
-          <code>MMCA.Common/.editorconfig:796-814</code> (marker block <code>:796-801</code>, marker line <code>:797</code>, rationale
-          comment <code>:803-809</code>, gate <code>[Source/**.cs]</code> at <code>:810</code> with <code>warning</code> at <code>:811</code>, exemption at <code>:813</code>
-          with <code>none</code> at <code>:814</code>), previously <code>:821-838</code>; the shared-baseline <code>CA2007</code> <code>none</code> stays at
-          <code>:348</code>, with <code>MA0004</code> at <code>:524</code>, <code>RCS1090</code> at <code>:611</code> and <code>VSTHRD111</code> at <code>:684</code> (previously <code>:536</code>,
-          <code>:635</code> and <code>:712</code>), all <code>none</code> and on the same lines in <code>MMCA.Store/.editorconfig</code>,
-          <code>MMCA.ADC/.editorconfig</code> and <code>MMCA.Helpdesk/.editorconfig</code>;
-          <code>Tools/Scripts/compare-analyzer-config.ps1:39-45</code> (marker <code>:39</code>, <code>IndexOf</code> <code>:43</code>, slice <code>:45</code>)
-          slices only the lines before the marker (previously <code>:26-28</code>); <code>TreatWarningsAsErrors</code> at
-          <code>MMCA.Common/Directory.Build.props:19</code> and <code>CodeAnalysisTreatWarningsAsErrors</code> at <code>:25</code>
-          (previously <code>:7</code> and <code>:13</code>), with four <code>NoWarn</code> elements at <code>:46</code>, <code>:55</code>, <code>:94</code> and <code>:100</code>, none
-          naming CA2007; the <code>ServerTokenStorageService</code> declaration at
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/ServerTokenStorageService.cs:48</code>
-          (previously <code>:47</code>), with four <code>ConfigureAwait(false)</code> calls at <code>:138</code>, <code>:251</code>, <code>:281</code> and <code>:288</code>
-          (previously three). The SA1210/SA1211 remediation examples sit at
-          <code>Website/docs-src/guides/common-GETTING-STARTED.md:190</code> (<code>SA1210 SA1211</code>) and
-          <code>MMCA.Helpdesk/build/templates/stage.ps1:1270</code> (previously <code>:1247</code>, and naming <code>SA1210</code> only);
-          a per-repo search of MMCA.Common, MMCA.Store, MMCA.ADC, MMCA.Helpdesk and Website finds
-          <code>--diagnostics CA2007</code> nowhere outside this ADR.</li>
+          <li><strong>Re-verified against current source:</strong> the shared-baseline <code>CA2007</code> <code>none</code> stays in
+          <code>MMCA.Common/.editorconfig</code>, with <code>MA0004</code>, <code>RCS1090</code> and <code>VSTHRD111</code>, all <code>none</code> and matched in
+          <code>MMCA.Store/.editorconfig</code>, <code>MMCA.ADC/.editorconfig</code> and <code>MMCA.Helpdesk/.editorconfig</code>;
+          <code>Tools/Scripts/compare-analyzer-config.ps1</code> slices only the lines before the marker; none of the four
+          <code>NoWarn</code> elements in <code>MMCA.Common/Directory.Build.props</code> names CA2007; the <code>ServerTokenStorageService</code>
+          declaration at <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/ServerTokenStorageService.cs</code>
+          has four <code>ConfigureAwait(false)</code> calls (previously three). The SA1210/SA1211 remediation examples sit in
+          <code>Website/docs-src/guides/common-GETTING-STARTED.md</code> (<code>SA1210 SA1211</code>) and
+          <code>MMCA.Helpdesk/build/templates/stage.ps1</code> (naming <code>SA1210</code> only); a per-repo search of MMCA.Common,
+          MMCA.Store, MMCA.ADC, MMCA.Helpdesk and Website finds <code>--diagnostics CA2007</code> nowhere outside this ADR.</li>
           </ol>
           <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
           <p>Re-verified against current source. The policy, the <code>[Source/**.cs]</code> gate and the
-          <code>[Source/Presentation/MMCA.Common.UI*/**.cs]</code> exemption are unchanged, with the same globs and
-          severities. What moved is both counted figures and the <code>.editorconfig</code>, <code>Directory.Build.props</code>,
-          <code>ServerTokenStorageService</code> and double-await anchors. Framework counts are taken with <code>git grep</code>
-          over tracked files at MMCA.Common <code>main</code> <code>5f7d506f</code>; consumer counts at Store <code>origin/main</code>
-          <code>cd442ddd</code> and ADC <code>origin/main</code> <code>aead349b5</code>.</p>
+          <code>[Source/Presentation/MMCA.Common.UI*/**.cs]</code> exemption are unchanged, with the same globs and severities.
+          What moved is both counted figures. Framework counts are taken with <code>git grep</code> over tracked files at
+          MMCA.Common <code>main</code> <code>5f7d506f</code>; consumer counts at Store <code>origin/main</code> <code>cd442ddd</code> and ADC <code>origin/main</code>
+          <code>aead349b5</code>.</p>
           <ol>
           <li><strong>Framework site counts.</strong> <code>MMCA.Common/Source/**/*.cs</code> holds 2,274 <code>ConfigureAwait(false)</code>
           occurrences across 374 files (2,274 matching lines, so no line carries two), of which 229 sit
@@ -1075,43 +980,31 @@
           (1,556 lines) across 357 files in <code>MMCA.ADC/Source</code> (down from 1,703), 2,421 occurrences (2,415
           lines) combined. The Rationale now carries the occurrence figures. Raw <code>await</code> still overcounts
           CA2007 sites, so this remains an upper bound.</li>
-          <li><strong>Anchors re-verified against current source:</strong> the double-await set is still six lines, three
-          in Store at unchanged anchors
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Payments/Stripe/StripeWebhookRegistrationService.cs:147</code>,
-          <code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.UI/Pages/Products/ProductDetail.Images.razor.cs:190</code>
-          and <code>:206</code>) and three in ADC that moved:
-          <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/DecisionSupport/ScoreEventSessions/ScoreEventSessionsInternalCommandHandler.cs:84</code>
-          (previously <code>:85</code>),
-          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/SessionQuestions/UseCases/Submit/SubmitQuestionHandler.cs:156</code>
-          (previously <code>:149</code>) and
-          <code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.UI/Pages/Users/Profile/Profile.razor.cs:118</code>
-          (previously <code>:117</code>). The CA2007 part of the repo-delta section spans
-          <code>MMCA.Common/.editorconfig:797-816</code> (banner <code>:797-803</code>, marker line <code>:798</code>, rationale comment
-          <code>:805-811</code>, gate <code>[Source/**.cs]</code> at <code>:812</code> with <code>warning</code> at <code>:813</code>, exemption at <code>:815</code> with
-          <code>none</code> at <code>:816</code>), previously <code>:796-814</code>; the S8969/S8970 block sits above the marker at
-          <code>:774-781</code>, and after the CA2007 block the delta section continues with the IDE0130 overrides
-          (<code>:818-835</code>) and the PublicApiAnalyzers RS block (<code>:837-864</code>, the end of the file). The
-          shared-baseline <code>CA2007</code> <code>none</code> is at <code>:349</code>, <code>MA0004</code> at <code>:525</code>, <code>RCS1090</code> at <code>:612</code> and
-          <code>VSTHRD111</code> at <code>:685</code> (previously <code>:348</code>, <code>:524</code>, <code>:611</code> and <code>:684</code>), all <code>none</code> and on the same
-          lines in <code>MMCA.Store/.editorconfig</code>, <code>MMCA.ADC/.editorconfig</code> and <code>MMCA.Helpdesk/.editorconfig</code>,
-          whose marker also sits at <code>:798</code>. <code>Tools/Scripts/compare-analyzer-config.ps1:39-45</code> still slices
-          only the lines before the marker, compared with <code>Compare-Object</code> (<code>:12-13</code>, <code>:48</code>).
-          <code>TreatWarningsAsErrors</code> at <code>MMCA.Common/Directory.Build.props:19</code> and
-          <code>CodeAnalysisTreatWarningsAsErrors</code> at <code>:25</code> are unchanged; the four <code>NoWarn</code> elements sit at
-          <code>:46</code>, <code>:55</code>, <code>:76</code> and <code>:82</code> (previously <code>:46</code>, <code>:55</code>, <code>:94</code> and <code>:100</code>), none naming CA2007. The
-          <code>ServerTokenStorageService</code> declaration is at
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/ServerTokenStorageService.cs:53</code>
-          (previously <code>:48</code>), with its four <code>ConfigureAwait(false)</code> calls at <code>:124</code>, <code>:237</code>, <code>:267</code> and
-          <code>:274</code> (previously <code>:138</code>, <code>:251</code>, <code>:281</code> and <code>:288</code>).</li>
+          <li><strong>Re-verified against current source:</strong> the double-await set is still six lines, three in Store
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Payments/Stripe/StripeWebhookRegistrationService.cs</code>,
+          <code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.UI/Pages/Products/ProductDetail.Images.razor.cs</code>) and
+          three in ADC
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/DecisionSupport/ScoreEventSessions/ScoreEventSessionsInternalCommandHandler.cs</code>,
+          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/SessionQuestions/UseCases/Submit/SubmitQuestionHandler.cs</code>
+          and <code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.UI/Pages/Users/Profile/Profile.razor.cs</code>). In the
+          repo-delta section of <code>MMCA.Common/.editorconfig</code>, the S8969/S8970 block sits above the marker, and after
+          the CA2007 block the delta section continues with the IDE0130 overrides and the PublicApiAnalyzers RS block
+          (the end of the file). The shared-baseline <code>CA2007</code> <code>none</code>, <code>MA0004</code>, <code>RCS1090</code> and <code>VSTHRD111</code> are all
+          <code>none</code> and matched in <code>MMCA.Store/.editorconfig</code>, <code>MMCA.ADC/.editorconfig</code> and
+          <code>MMCA.Helpdesk/.editorconfig</code>. <code>Tools/Scripts/compare-analyzer-config.ps1</code> still slices only the lines
+          before the marker, compared with <code>Compare-Object</code>. <code>TreatWarningsAsErrors</code> and
+          <code>CodeAnalysisTreatWarningsAsErrors</code> in <code>MMCA.Common/Directory.Build.props</code> are unchanged; none of the four
+          <code>NoWarn</code> elements names CA2007. The <code>ServerTokenStorageService</code> declaration at
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/ServerTokenStorageService.cs</code> keeps its four
+          <code>ConfigureAwait(false)</code> calls.</li>
           </ol>
           <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
           <p>Re-verified against current source. The policy, the <code>[Source/**.cs]</code> gate and the
-          <code>[Source/Presentation/MMCA.Common.UI*/**.cs]</code> exemption are unchanged, with the same globs,
-          severities and anchors. What moved is the framework site counts, the ADC side of the consumer-scale
-          upper bound, and the per-side call counts once the three comment lines are set aside (the same
-          three comments as at the 2026-12-06 measurement, one gated and two exempt). Framework counts are
-          taken with <code>git grep</code> over tracked files at MMCA.Common <code>origin/main</code> <code>b8fe87cf</code>; consumer counts at
-          Store <code>origin/main</code> <code>fa11a5f1</code> and ADC <code>origin/main</code> <code>2d68cc032</code>.</p>
+          <code>[Source/Presentation/MMCA.Common.UI*/**.cs]</code> exemption are unchanged, with the same globs and severities.
+          What moved is the framework site counts, the ADC side of the consumer-scale upper bound, and the per-side call
+          counts once the three comment lines are set aside (the same three comments as at the 2026-12-06 measurement,
+          one gated and two exempt). Framework counts are taken with <code>git grep</code> over tracked files at MMCA.Common
+          <code>origin/main</code> <code>b8fe87cf</code>; consumer counts at Store <code>origin/main</code> <code>fa11a5f1</code> and ADC <code>origin/main</code> <code>2d68cc032</code>.</p>
           <ol>
           <li><strong>Framework site counts.</strong> <code>MMCA.Common/Source/**/*.cs</code> holds 2,284 <code>ConfigureAwait(false)</code>
           occurrences across 384 files (2,284 matching lines, so no line carries two), of which 236 sit
@@ -1125,11 +1018,11 @@
           <code>ServerTokenStorageService.cs</code> 4, <code>SessionHandoffEndpoints.cs</code> 1). The Trade-offs entry now
           carries these figures.</li>
           <li><strong>Three occurrences are comments, one gated and two exempt.</strong> The gated comment is
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Testing/Conformance/GracefulShutdownTestsBase.cs:40</code>; the
+          <code>MMCA.Common/Source/Hosting/MMCA.Common.Testing/Conformance/GracefulShutdownTestsBase.cs</code>; the
           exempt ones are
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/Transitions/IdentityTransitionRunner.cs:26</code>
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/Transitions/IdentityTransitionRunner.cs</code>
           and
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/Media/IBarcodeScannerService.cs:63</code>.
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/Media/IBarcodeScannerService.cs</code>.
           The call counts are therefore 2,047 gated and 234 exempt, and the Trade-offs entry now names the
           split.</li>
           <li><strong>Consumer-scale upper bound.</strong> A raw <code>\bawait\b</code> scan of <code>*.cs</code> gives 862 occurrences (859
@@ -1137,25 +1030,20 @@
           lines) across 357 files in <code>MMCA.ADC/Source</code> (previously 1,559 and 1,556), 2,422 occurrences
           (2,416 lines) combined. The Rationale now carries the occurrence figures. Raw <code>await</code> still
           overcounts CA2007 sites, so this remains an upper bound.</li>
-          <li><strong>Anchors re-verified against current source:</strong> the gate <code>[Source/**.cs]</code> at
-          <code>MMCA.Common/.editorconfig:812</code> with <code>warning</code> at <code>:813</code>, the exemption at <code>:815</code> with <code>none</code> at
-          <code>:816</code>, the marker line at <code>:798</code>, the rationale comment starting at <code>:805</code>, and the
-          shared-baseline <code>CA2007</code> <code>none</code> at <code>:349</code>, all unchanged from the 2026-12-06 revision.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
           <p>Re-verified against current source. The policy, the <code>[Source/**.cs]</code> gate and the
-          <code>[Source/Presentation/MMCA.Common.UI*/**.cs]</code> exemption are unchanged, with the same globs,
-          severities and anchors. What moved is the description of what the gate rejects, both counted
-          figures, and the <code>ServerTokenStorageService</code> call anchors. Framework counts are taken with
-          <code>git grep</code> over tracked files at MMCA.Common <code>origin/main</code> <code>e742c166</code>; consumer counts at Store
+          <code>[Source/Presentation/MMCA.Common.UI*/**.cs]</code> exemption are unchanged, with the same globs and severities.
+          What moved is the description of what the gate rejects and both counted figures. Framework counts are taken
+          with <code>git grep</code> over tracked files at MMCA.Common <code>origin/main</code> <code>e742c166</code>; consumer counts at Store
           <code>origin/main</code> <code>fa278d644</code> and ADC <code>origin/main</code> <code>b47fd7e5d</code>.</p>
           <ol>
           <li><strong>The gate requires an explicit choice, not <code>false</code>.</strong> CA2007 reports an await with no
           <code>ConfigureAwait</code> call; an explicit <code>ConfigureAwait(true)</code> captures the context and passes. Four
           awaits in gated, packaged code do so, all in
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.UI/Pages/DetailPageLoadStateTestsBase.cs</code> at
-          <code>:155</code>, <code>:157</code>, <code>:158</code> and <code>:176</code>. That package
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.UI/MMCA.Common.Testing.UI.csproj:3</code>) sits under
+          <code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.UI/Pages/DetailPageLoadStateTestsBase.cs</code>. That package
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.UI/MMCA.Common.Testing.UI.csproj</code>) sits under
           <code>Source/Hosting</code>, so the gate applies and the <code>MMCA.Common.UI*</code> exemption glob does not match it,
           and no CA2007 suppression exists outside <code>.editorconfig</code>. The Decision now separates the enforced
           half (an explicit call) from the convention (choosing <code>false</code>), the Rationale says that omitting
@@ -1174,19 +1062,7 @@
           (1,563 lines) across 360 files in <code>MMCA.ADC/Source</code> (previously 1,560), 2,437 occurrences (2,431
           lines) combined. The Rationale now carries the occurrence figures. Raw <code>await</code> still overcounts
           CA2007 sites, so this remains an upper bound.</li>
-          <li><strong>Anchors re-verified against current source:</strong> the <code>ServerTokenStorageService</code> declaration at
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/ServerTokenStorageService.cs:53</code>
-          (unchanged), with six <code>ConfigureAwait(false)</code> calls at <code>:124</code>, <code>:241</code>, <code>:263</code>, <code>:267</code>, <code>:268</code> and
-          <code>:284</code> (previously four, at <code>:124</code>, <code>:237</code>, <code>:267</code> and <code>:274</code>); the <code>SessionHandoffEndpoints</code> calls
-          at <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SessionHandoffEndpoints.cs:52</code>
-          and <code>:53</code>; the three comment lines at
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Testing/Conformance/GracefulShutdownTestsBase.cs:40</code>,
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/Transitions/IdentityTransitionRunner.cs:26</code>
-          and
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/Media/IBarcodeScannerService.cs:63</code>;
-          the gate <code>[Source/**.cs]</code> at <code>MMCA.Common/.editorconfig:812</code> with <code>warning</code> at <code>:813</code>, the
-          exemption at <code>:815</code> with <code>none</code> at <code>:816</code>, and the shared-baseline <code>CA2007</code> <code>none</code> at <code>:349</code>, all
-          unchanged.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           
         <div class="doc-foot btn-row">

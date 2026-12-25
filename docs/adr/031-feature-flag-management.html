@@ -306,21 +306,19 @@
           <h2 id="decision">Decision</h2>
           <p>Standardize on <strong><code>Microsoft.FeatureManagement</code></strong>, configured from the <code>&quot;FeatureManagement&quot;</code> configuration
           section and registered once in <code>AddAPI</code>
-          (<code>services.AddFeatureManagement()</code> + <code>services.AddSingleton&lt;IDisabledFeaturesHandler, DisabledFeatureHandler&gt;()</code>, <code>MMCA.Common.API/DependencyInjection.cs:110-113</code>), with the built-in
+          (<code>services.AddFeatureManagement()</code> + <code>services.AddSingleton&lt;IDisabledFeaturesHandler, DisabledFeatureHandler&gt;()</code>, <code>MMCA.Common.API/DependencyInjection.cs</code>), with the built-in
           <strong>Percentage / TimeWindow / Targeting</strong> filters available for progressive rollout. The same flag <em>name</em>
           is enforced at two independent surfaces:</p>
           <ul>
           <li><strong>HTTP edge:</strong> <code>[FeatureGate(&quot;X&quot;)]</code> (<code>Microsoft.FeatureManagement.Mvc</code>) on a controller or action. When
           <code>X</code> is off, <code>DisabledFeatureHandler</code> returns an <strong>RFC 9457 ProblemDetails <code>404</code></strong> (&quot;Feature not
-          available&quot;, <code>MMCA.Common.API/FeatureManagement/DisabledFeatureHandler.cs:19-27</code>). The body is built by
+          available&quot;, <code>MMCA.Common.API/FeatureManagement/DisabledFeatureHandler.cs</code>). The body is built by
           hand, so it does not carry the <code>ApiControllerBase.HandleFailure</code> shape (title &quot;Operation failed&quot; plus
-          an <code>errors</code> extension, <code>MMCA.Common.API/Controllers/ApiControllerBase.cs:50-78</code>, title at <code>:68</code>,
-          <code>errors</code> at <code>:73</code>).</li>
+          an <code>errors</code> extension, <code>MMCA.Common.API/Controllers/ApiControllerBase.cs</code>, title, <code>errors</code>).</li>
           <li><strong>CQRS pipeline:</strong> a command/query implements <code>IFeatureGated</code> (exposing <code>FeatureName</code>). The
           <code>FeatureGateQueryDecorator</code> is the <strong>outermost</strong> query decorator, and the
           <code>FeatureGateCommandDecorator</code> sits directly inside <code>ViewAsCommandDecorator</code>, outside every other
-          command decorator (ADR-014;
-          <code>MMCA.Common.Application/DependencyInjection.cs:174-175</code>, <code>:187</code>). Each delegates to the shared
+          command decorator (ADR-014; <code>MMCA.Common.Application/DependencyInjection.cs</code>). Each delegates to the shared
           internal <code>FeatureFlagGate.EvaluateAsync</code>, which checks
           <code>IFeatureManager.IsEnabledAsync(FeatureName)</code> and, when off, short-circuits with
           <code>Error.NotFoundError(&quot;Feature.Disabled&quot;, ...)</code> (<code>ErrorType.NotFound</code>) <strong>before</strong> any authorization,
@@ -331,7 +329,7 @@
           available&quot;, and the CQRS failure carries code <code>Feature.Disabled</code> with the generic message &quot;The
           requested feature is not currently available.&quot; (the flag name is kept out of it; clients branch on
           the code), the same wording as the edge&#39;s <code>Detail</code>
-          (<code>MMCA.Common.Application/UseCases/Decorators/FeatureFlagGate.cs:33-35</code>).</li>
+          (<code>MMCA.Common.Application/UseCases/Decorators/FeatureFlagGate.cs</code>).</li>
           <li><strong>Flag names are module constants</strong> (<code>CatalogFeatures</code> / <code>SalesFeatures</code> in Store,
           <code>ConferenceFeatures</code> / <code>EngagementFeatures</code> in ADC) that match keys in each service&#39;s
           <code>&quot;FeatureManagement&quot;</code> config, so a flag flips at config + restart, not at deploy (in a host that calls
@@ -348,7 +346,7 @@
           is unreachable from either entry instead of leaking through the one that was missed.</li>
           <li><strong>The <code>404</code> convention reuses the not-found status.</strong> The CQRS surface goes through the
           Result to ProblemDetails edge (ADR-013), whose <code>errors</code> extension serializes each error&#39;s <code>Code</code> and
-          <code>Message</code> (<code>MMCA.Common.API/Middleware/ErrorHttpMapping.cs:65-74</code>); the MVC edge writes its own
+          <code>Message</code> (<code>MMCA.Common.API/Middleware/ErrorHttpMapping.cs</code>); the MVC edge writes its own
           ProblemDetails. Both answer <code>404</code> rather than <code>403</code>, so neither reveals a guarded capability, but
           neither body is identical to an ordinary not-found: each states that a feature is unavailable.</li>
           </ul>
@@ -367,18 +365,17 @@
           will silently hide a feature you meant to ship if the key is forgotten. In a host that calls
           <code>AddReloadableFeatureFlags</code>, a stored override also defines a flag configuration never mentions: the
           evaluation path answers from the override before the configured provider is consulted
-          (<code>MMCA.Common.Infrastructure/FeatureFlags/StoredOverrideFeatureDefinitionProvider.cs:43-50</code>, override
-          branch <code>:45-49</code>; the enumeration path yields it too, <code>:65-69</code>), so a missing configuration key means
+          (<code>MMCA.Common.Infrastructure/FeatureFlags/StoredOverrideFeatureDefinitionProvider.cs</code>, override
+          branch; the enumeration path yields it too), so a missing configuration key means
           off only while no override exists for it.</li>
           <li><strong>Only the Targeting filter is sticky per user.</strong> Filters are evaluated locally in each process.
           <code>AddAPI</code> registers <code>CurrentUserTargetingContextAccessor</code> through <code>WithTargeting</code> unconditionally
-          (<code>MMCA.Common.API/DependencyInjection.cs:111-112</code>), so in a host that goes through <code>AddAPI</code> a
+          (<code>MMCA.Common.API/DependencyInjection.cs</code>), so in a host that goes through <code>AddAPI</code> a
           Targeting-filter rollout gives a signed-in user the same answer across requests and replicas, keyed
           on the targeting id: the <code>sub</code> (or mapped <code>NameIdentifier</code>) claim, falling back to <code>Identity.Name</code>
-          when a principal carries neither (<code>MMCA.Common.API/FeatureManagement/CurrentUserTargetingContextAccessor.cs:116</code>).
-          An anonymous caller gets no user id, and its only group is the resolved tenant&#39;s, if any
-          (<code>:101-108</code>), so it matches no named user or role; the accessor documents a targeted feature as off
-          for anonymous callers unless the audience opts everyone in or names their tenant (<code>:37-39</code>). When the
+          when a principal carries neither (<code>MMCA.Common.API/FeatureManagement/CurrentUserTargetingContextAccessor.cs</code>).
+          An anonymous caller gets no user id, and its only group is the resolved tenant&#39;s, if any, so it matches no named user or role; the accessor documents a targeted feature as off
+          for anonymous callers unless the audience opts everyone in or names their tenant. When the
           request has resolved a tenant, every caller also carries the group <code>tenant:&lt;tenantId&gt;</code> (see the
           Revision (2026-11-07)). The built-in <strong>Percentage</strong> filter never reads the targeting
           context: it activates on a random percentage at each evaluation, so a Percentage-filter flag can
@@ -392,24 +389,22 @@
           rollout assigns a user differently on each replica and a user can see a feature appear and disappear
           between requests.</p>
           <p><code>CurrentUserTargetingContextAccessor</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/FeatureManagement/CurrentUserTargetingContextAccessor.cs:54-55</code>)
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/FeatureManagement/CurrentUserTargetingContextAccessor.cs</code>)
           implements <code>ITargetingContextAccessor</code> and is registered inside <code>AddAPI</code> as
           <code>services.AddFeatureManagement().WithTargeting&lt;CurrentUserTargetingContextAccessor&gt;()</code>, preceded by
-          <code>AddHttpContextAccessor()</code> (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:90-92</code>,
-          rationale at <code>:84-89</code>). It takes <code>IHttpContextAccessor</code> rather than the scoped <code>ICurrentUserService</code>
+          <code>AddHttpContextAccessor()</code> (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs</code>, rationale). It takes <code>IHttpContextAccessor</code> rather than the scoped <code>ICurrentUserService</code>
           precisely because <code>WithTargeting</code> registers the accessor as a singleton. <code>UserId</code> resolves to the JWT
-          <code>sub</code> claim through <code>user.FindUserIdValue()</code>, falling back to <code>Identity.Name</code> (<code>:86</code>), and <code>Groups</code>
-          accepts role claims under <code>ClaimTypes.Role</code>, <code>&quot;role&quot;</code> or <code>&quot;roles&quot;</code> (<code>:76-82</code>), so a rollout can target
+          <code>sub</code> claim through <code>user.FindUserIdValue()</code>, falling back to <code>Identity.Name</code>, and <code>Groups</code>
+          accepts role claims under <code>ClaimTypes.Role</code>, <code>&quot;role&quot;</code> or <code>&quot;roles&quot;</code>, so a rollout can target
           a role as well as a user. An unauthenticated or absent principal yields an empty context rather than an
-          exception (<code>:67-74</code>), which keeps anonymous traffic evaluating to the flag&#39;s non-targeted result
+          exception, which keeps anonymous traffic evaluating to the flag&#39;s non-targeted result
           instead of failing. <code>FindUserIdValue</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:26-28</code>) reads the raw
-          <code>sub</code> claim (<code>AuthClaimTypes.Subject</code>,
-          <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/AuthClaimTypes.cs:25</code>) and falls back to the mapped
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs</code>) reads the raw
+          <code>sub</code> claim (<code>AuthClaimTypes.Subject</code>, <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/AuthClaimTypes.cs</code>) and falls back to the mapped
           <code>ClaimTypes.NameIdentifier</code> the JWT bearer handler produces, so targeting buckets on exactly the
           identifier <code>CurrentUserService</code> and the idempotency filter read.</p>
           <p><strong>No decorator changed.</strong> <code>FeatureGateCommandDecorator</code> still depends only on <code>IFeatureManager</code> and
-          still calls <code>IsEnabledAsync(featureGated.FeatureName)</code> with no targeting argument (<code>:20</code>, <code>:51</code>); the
+          still calls <code>IsEnabledAsync(featureGated.FeatureName)</code> with no targeting argument; the
           targeting context is resolved inside the filter through the registered accessor. Both enforcement
           surfaces therefore inherit consistent bucketing with no change at either call site, which is the
           property that made this a registration-only change.</p>
@@ -429,88 +424,73 @@
           the branch behind it: once a rollout finishes, the losing branch is unreachable code that no test, no
           coverage report and no reviewer is prompted to notice.</p>
           <p><strong>A flag declares its lifecycle on the constant.</strong> <code>[FeatureFlag]</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/FeatureFlags/FeatureFlagAttribute.cs:32</code>) takes a
-          <code>FeatureFlagLifetime</code> (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/FeatureFlags/FeatureFlagLifetime.cs:9</code>,
-          <code>Permanent</code> at <code>:15</code>, <code>Temporary</code> at <code>:21</code>) and carries an optional <code>Owner</code>
-          (<code>FeatureFlagAttribute.cs:52</code>) and a <code>RemoveBy</code> written as ISO <code>yyyy-MM-dd</code> (<code>:46</code>, the format constant
-          at <code>:35</code>, the parser at <code>:60</code>). <code>RemoveBy</code> is required on a temporary flag and forbidden on a permanent
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/FeatureFlags/FeatureFlagAttribute.cs</code>) takes a
+          <code>FeatureFlagLifetime</code> (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/FeatureFlags/FeatureFlagLifetime.cs</code>, <code>Permanent</code>, <code>Temporary</code>) and carries an optional <code>Owner</code>
+          (<code>FeatureFlagAttribute.cs</code>) and a <code>RemoveBy</code> written as ISO <code>yyyy-MM-dd</code> (the format constant, the parser). <code>RemoveBy</code> is required on a temporary flag and forbidden on a permanent
           one, which is what keeps a removal date meaningful rather than decorative.</p>
           <p><strong>The inventory is readable at runtime.</strong> <code>FeatureFlagRegistry</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/FeatureFlags/FeatureFlagRegistry.cs:35</code>) describes the
-          <code>public const string</code> fields of every static <code>*Features</code> class in an assembly (<code>:46</code>, <code>:64</code>, the class
-          test at <code>:77</code>, the field selection at <code>:91</code>) as <code>FeatureFlagDescriptor</code> records (<code>:17</code>) carrying field
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/FeatureFlags/FeatureFlagRegistry.cs</code>) describes the
+          <code>public const string</code> fields of every static <code>*Features</code> class in an assembly (the class
+          test, the field selection) as <code>FeatureFlagDescriptor</code> records carrying field
           name, flag name, lifetime, removal date and owner, so an administration surface reporting a host&#39;s
           flags does not have to re-derive the <code>*Features</code> convention for itself.</p>
           <p><strong>Two fitness rules make it a build gate.</strong> <code>ArchitectureRules.FeatureFlagsDeclareLifetime</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Governance/ArchitectureRules.FeatureFlags.cs:28</code>)
-          fails for a constant with no attribute (<code>:42</code>), for a permanent flag that sets <code>RemoveBy</code> (<code>:46</code>), and
-          for a temporary flag whose date is missing or unparseable (<code>:51</code>).
-          <code>TemporaryFeatureFlagsAreNotPastRemoveBy</code> (<code>:70</code>) fails for any temporary flag whose date has passed
-          (<code>:77</code>), naming the flag, the date and the owner. The second rule is the dead-toggle detector: the red
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Governance/ArchitectureRules.FeatureFlags.cs</code>)
+          fails for a constant with no attribute, for a permanent flag that sets <code>RemoveBy</code>, and
+          for a temporary flag whose date is missing or unparseable.
+          <code>TemporaryFeatureFlagsAreNotPastRemoveBy</code> fails for any temporary flag whose date has passed, naming the flag, the date and the owner. The second rule is the dead-toggle detector: the red
           build is what tells you the rollout finished and the branch it chose between can go. Both are exposed
           as facts on <code>FeatureFlagLifecycleTestsBase</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/FeatureFlagLifecycleTestsBase.cs:10</code>,
-          the two facts at <code>:20</code>-<code>:25</code>, the architecture map at <code>:12</code>), whose <code>Today</code> is a <code>protected virtual</code>
-          property (<code>:18</code>) so a repo can pin the judgement date rather than let the build&#39;s clock decide when a
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/FeatureFlagLifecycleTestsBase.cs</code>, the two facts, the architecture map), whose <code>Today</code> is a <code>protected virtual</code>
+          property so a repo can pin the judgement date rather than let the build&#39;s clock decide when a
           toggle goes red.</p>
           <p><strong>Adoption is per repo, and the framework annotates its own flags.</strong> Like every fitness base
           (<a href="058-runtime-conformance-suites-as-a-package.html">ADR-058</a>), the gate exists only where a repo subclasses it,
           so this closes the trade-off for an adopting repo and leaves it open for one that changes nothing; it
           is additive, and a consumer that adopts none of it keeps building exactly as before. The framework&#39;s
           own two flags are annotated <code>Permanent</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Notifications/NotificationFeatures.cs:11</code>,
-          <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Privacy/PrivacyFeatures.cs:11</code>). The fix for a flag that
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Notifications/NotificationFeatures.cs</code>, <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Privacy/PrivacyFeatures.cs</code>). The fix for a flag that
           goes red is to delete the flag and the branch it no longer chooses between, not to push the date out.</p>
           <h2 id="revision-2026-10-01">Revision (2026-10-01)</h2>
-          <p><strong>The disabled response is not-found, but not anonymous.</strong> The Decision and Rationale said both surfaces
-          emit the <code>HandleFailure</code> not-found shape, so a disabled feature is indistinguishable from a nonexistent
-          one. The code does not do that. <code>DisabledFeatureHandler</code> writes its own ProblemDetails with title
-          &quot;Feature not available&quot; and no <code>errors</code> extension
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/FeatureManagement/DisabledFeatureHandler.cs:18-26</code>),
-          unlike <code>HandleFailure</code>&#39;s &quot;Operation failed&quot; body
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/ApiControllerBase.cs:50-58</code>). The CQRS
-          surface does go through <code>HandleFailure</code>, and <code>BuildErrorsExtension</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/ErrorHttpMapping.cs:61-69</code>) serializes the
+          <p><strong>The disabled response is not-found, but not anonymous.</strong> The Decision and Rationale said both surfaces emit
+          the <code>HandleFailure</code> not-found shape, so a disabled feature is indistinguishable from a nonexistent one. The
+          code does not do that. <code>DisabledFeatureHandler</code> writes its own ProblemDetails with title &quot;Feature not
+          available&quot; and no <code>errors</code> extension
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/FeatureManagement/DisabledFeatureHandler.cs</code>), unlike
+          <code>HandleFailure</code>&#39;s &quot;Operation failed&quot; body
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/ApiControllerBase.cs</code>). The CQRS surface does go
+          through <code>HandleFailure</code>, and <code>BuildErrorsExtension</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/ErrorHttpMapping.cs</code>) serializes the
           <code>Feature.Disabled</code> code and the message &quot;Feature &#39;{FeatureName}&#39; is not currently available.&quot;
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/FeatureGateCommandDecorator.cs:57-59</code>),
-          so that response names the flag. The decision itself (<code>404</code>, never <code>403</code>, at both surfaces) is
-          unchanged; the Decision and Rationale bullets now describe the bodies as they are. The <code>AddAPI</code>
-          registration anchor in the Decision is refreshed to <code>DependencyInjection.cs:105-107</code>.</p>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/FeatureGateCommandDecorator.cs</code>), so
+          that response names the flag. The decision itself (<code>404</code>, never <code>403</code>, at both surfaces) is unchanged; the
+          Decision and Rationale bullets now describe the bodies as they are.</p>
           <h2 id="revision-2026-10-06">Revision (2026-10-06)</h2>
           <ul>
           <li><strong>The CQRS disabled failure no longer names the flag.</strong> The Revision (2026-10-01) quoted the message
           &quot;Feature &#39;{FeatureName}&#39; is not currently available.&quot; and said that response names the flag. Both
           decorators now return <code>Error.NotFoundError(&quot;Feature.Disabled&quot;, &quot;The requested feature is not currently available.&quot;)</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/FeatureGateCommandDecorator.cs:60-62</code>,
-          <code>FeatureGateQueryDecorator.cs:59-61</code>), the same wording as <code>DisabledFeatureHandler</code>&#39;s <code>Detail</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/FeatureManagement/DisabledFeatureHandler.cs:22</code>).
-          The source comment (<code>FeatureGateCommandDecorator.cs:56-58</code>) records why: the message reaches the user
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/FeatureGateCommandDecorator.cs</code>, <code>FeatureGateQueryDecorator.cs</code>), the same wording as <code>DisabledFeatureHandler</code>&#39;s <code>Detail</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/FeatureManagement/DisabledFeatureHandler.cs</code>).
+          The source comment (<code>FeatureGateCommandDecorator.cs</code>) records why: the message reaches the user
           verbatim, so the internal flag name stays out and clients branch on the code. The response is still
           not anonymous (the code and the edge title both say a feature is off); the Decision bullet now says
           so.</li>
           <li><strong>Current locations for facts recorded in the Revision (2026-08-18).</strong> The decorator&#39;s
-          <code>IFeatureManager</code> parameter is at <code>FeatureGateCommandDecorator.cs:22</code> (class at <code>:20</code>) and the
-          <code>IsEnabledAsync(featureGated.FeatureName)</code> call at <code>:53</code>. <code>AddHttpContextAccessor()</code> is at
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:104</code> and
-          <code>AddFeatureManagement().WithTargeting&lt;CurrentUserTargetingContextAccessor&gt;()</code> at <code>:105-106</code>, with the
-          singleton rationale at <code>:98-103</code>. <code>AuthClaimTypes.Subject</code> (<code>&quot;sub&quot;</code>) is at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/AuthClaimTypes.cs:34</code>.</li>
-          <li>Anchors in the live sections were re-verified against current source; <code>BuildErrorsExtension</code> is at
-          <code>ErrorHttpMapping.cs:62-70</code>.</li>
+          <code>IFeatureManager</code> parameter is at <code>FeatureGateCommandDecorator.cs</code> and the
+          <code>IsEnabledAsync(featureGated.FeatureName)</code> call. <code>AddHttpContextAccessor()</code> is at
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs</code> and
+          <code>AddFeatureManagement().WithTargeting&lt;CurrentUserTargetingContextAccessor&gt;()</code>, with the
+          singleton rationale. <code>AuthClaimTypes.Subject</code> (<code>&quot;sub&quot;</code>) is at
+          <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/AuthClaimTypes.cs</code>.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ul>
           <h2 id="revision-2026-10-21">Revision (2026-10-21)</h2>
-          <p>Re-verified against current source. The decision is unchanged: both surfaces answer <code>404</code>, the edge
-          writes its own &quot;Feature not available&quot; ProblemDetails, and both decorators return the generic
-          <code>Feature.Disabled</code> failure that does not name the flag. Only the edge handler&#39;s anchor moved.</p>
+          <p>Re-verified against current source. The decision is unchanged: both surfaces answer <code>404</code>, the edge writes its
+          own &quot;Feature not available&quot; ProblemDetails, and both decorators return the generic <code>Feature.Disabled</code> failure
+          that does not name the flag.</p>
           <ol>
-          <li>Anchors re-verified against current source: the <code>DisabledFeatureHandler</code> result statement is at
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/FeatureManagement/DisabledFeatureHandler.cs:19-27</code>
-          (Title at <code>:22</code>, Detail at <code>:23</code>); the decorators&#39; <code>Error.NotFoundError(&quot;Feature.Disabled&quot;, ...)</code>
-          is at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/FeatureGateCommandDecorator.cs:60-62</code>
-          and <code>FeatureGateQueryDecorator.cs:59-61</code>; the <code>AddAPI</code> registration at <code>DependencyInjection.cs:105-107</code>,
-          <code>HandleFailure</code>&#39;s body at <code>ApiControllerBase.cs:50-58</code> and <code>BuildErrorsExtension</code> at
-          <code>ErrorHttpMapping.cs:62-70</code> are unchanged.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-26">Revision (2026-10-26)</h2>
           <p>Re-verified against current source. The decision is unchanged: both surfaces answer <code>404</code>, the edge
@@ -521,33 +501,24 @@
           2026-08-18 that the last Trade-offs entry was narrowed, but only that Revision qualified it; the
           entry itself still said the rollout is per-process out of the box. <code>AddAPI</code> calls
           <code>AddFeatureManagement().WithTargeting&lt;CurrentUserTargetingContextAccessor&gt;()</code> unconditionally
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:105-106</code>, preceded by
-          <code>AddHttpContextAccessor()</code> at <code>:104</code>), so the entry now states the residual limits instead. The
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs</code>, preceded by
+          <code>AddHttpContextAccessor()</code>), so the entry now states the residual limits instead. The
           per-user stickiness belongs to the Targeting filter alone: the built-in Percentage filter never
           reads the targeting context and activates &quot;based on a random percentage&quot; on each evaluation
-          (<code>Microsoft.FeatureManagement</code> 4.8.0, pinned at <code>MMCA.Common/Directory.Packages.props:32</code>), so the
+          (<code>Microsoft.FeatureManagement</code> 4.8.0, pinned at <code>MMCA.Common/Directory.Packages.props</code>), so the
           Status sentence of 2026-08-18 (&quot;the built-in Targeting and Percentage filters give consistent
           per-user bucketing&quot;) holds for Targeting only. The targeting id is the <code>sub</code> claim falling back
           to <code>Identity.Name</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/FeatureManagement/CurrentUserTargetingContextAccessor.cs:86</code>),
-          and an anonymous caller gets an empty context (<code>:67-74</code>), which the accessor documents as leaving
-          a targeted feature off unless the audience opts everyone in (<code>:27-28</code>).</li>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/FeatureManagement/CurrentUserTargetingContextAccessor.cs</code>),
+          and an anonymous caller gets an empty context, which the accessor documents as leaving
+          a targeted feature off unless the audience opts everyone in.</li>
           <li><strong>The lifecycle gate is adopted in all four repos.</strong> <code>FeatureFlagLifecycleTestsBase</code> is subclassed
-          in <code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/FeatureFlagLifecycleTests.cs:13</code>,
-          <code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Governance/FeatureFlagLifecycleTests.cs:9</code>,
-          <code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Governance/FeatureFlagLifecycleTests.cs:9</code>
-          and <code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:210</code>.
+          in <code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/FeatureFlagLifecycleTests.cs</code>,
+          <code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Governance/FeatureFlagLifecycleTests.cs</code>,
+          <code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Governance/FeatureFlagLifecycleTests.cs</code>
+          and <code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs</code>.
           Adoption stays per repo; the flag-debt entry now records the current state.</li>
-          <li>Anchors re-verified against current source: the decorators&#39; <code>IFeatureManager</code> parameter at
-          <code>FeatureGateCommandDecorator.cs:22</code> and <code>FeatureGateQueryDecorator.cs:22</code>, <code>IsEnabledAsync</code> at
-          <code>:53</code> in both, and <code>Error.NotFoundError</code> at <code>FeatureGateCommandDecorator.cs:60-62</code> and
-          <code>FeatureGateQueryDecorator.cs:59-61</code>; <code>DisabledFeatureHandler.cs:19-27</code> with Title at <code>:22</code> and
-          Detail at <code>:23</code> (the <code>:22</code> Detail anchor in the Revision (2026-10-06) is superseded by this one);
-          <code>AuthClaimTypes.Subject</code> at <code>AuthClaimTypes.cs:34</code>; <code>BuildErrorsExtension</code> at
-          <code>ErrorHttpMapping.cs:62</code>; the <code>AddAPI</code> registration at <code>DependencyInjection.cs:105-107</code>. The stale
-          anchors inside the Revisions (2026-08-18) and (2026-10-01) stay as written, as does the <code>:22</code>
-          Detail anchor in the Revision (2026-10-06) superseded above; the rest of the Revision (2026-10-06)
-          and the Revision (2026-10-21) carry current locations.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-11-07">Revision (2026-11-07)</h2>
           <p>Tenant targeting. The two enforcement surfaces, the <code>404</code> answers and the lifecycle gate are unchanged;
@@ -556,91 +527,80 @@
           <li><strong>A resolved tenant becomes a targeting group.</strong> <code>CurrentUserTargetingContextAccessor.GetContextAsync</code>
           reads the request&#39;s scoped <code>ITenantContext</code> from <code>HttpContext.RequestServices</code> and, when it holds a
           non-blank <code>TenantId</code>, adds the group <code>tenant:&lt;tenantId&gt;</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/FeatureManagement/CurrentUserTargetingContextAccessor.cs:99</code>,
-          <code>:128-132</code>). It is appended after the role groups for a signed-in caller (<code>:110-117</code>) and is the only
-          group of an anonymous one (<code>:101-108</code>), so a request in tenant <code>acme</code> matches an audience group named
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/FeatureManagement/CurrentUserTargetingContextAccessor.cs</code>). It is appended after the role groups for a signed-in caller and is the only
+          group of an anonymous one, so a request in tenant <code>acme</code> matches an audience group named
           <code>tenant:acme</code> whether or not the caller is signed in. The name is built by the public
-          <code>TenantGroup(tenantId)</code> from <code>TenantGroupPrefix</code> = <code>&quot;tenant:&quot;</code> (<code>:75</code>, <code>:83-87</code>), so a test or an
+          <code>TenantGroup(tenantId)</code> from <code>TenantGroupPrefix</code> = <code>&quot;tenant:&quot;</code>, so a test or an
           admin tool can produce the exact group string.</li>
-          <li><strong>No host changes.</strong> The accessor is the one <code>AddAPI</code> already registers (<code>MMCA.Common.API/DependencyInjection.cs:104-106</code>).
+          <li><strong>No host changes.</strong> The accessor is the one <code>AddAPI</code> already registers (<code>MMCA.Common.API/DependencyInjection.cs</code>).
           A host without tenancy never registers or resolves a tenant, so no group is added
-          (<code>CurrentUserTargetingContextAccessor.cs:126-127</code>), and the group only matters to an audience that
+          (<code>CurrentUserTargetingContextAccessor.cs</code>), and the group only matters to an audience that
           names it. The tenant is the one <a href="073-multi-tenancy-model.html">ADR-073</a>&#39;s resolution put on the
           request.</li>
-          <li>The Trade-offs entry now names the tenant group and the current anchors (<code>:121</code> for the targeting
-          id, <code>:101-108</code> for the anonymous context, <code>:37-39</code> for the documented anonymous behavior). The
-          accessor&#39;s own example targets a tenant with <code>RolloutPercentage</code> 100 (<code>:53-55</code>).</li>
+          <li>The Trade-offs entry now names the tenant group. The accessor&#39;s own example targets a tenant with
+          <code>RolloutPercentage</code> 100.</li>
           </ol>
           <h2 id="revision-2026-11-08-stored-overrides-over-configuration">Revision (2026-11-08): stored overrides over configuration</h2>
           <p><strong>Context.</strong> A flag&#39;s value came from configuration alone, so flipping a kill switch meant a new
           revision: the very deploy a kill switch exists to avoid. MMCA.Common v1.281.0
-          (<code>MMCA.Common/CHANGELOG.md:19</code>) adds an opt-in layer of stored overrides. The two enforcement surfaces,
+          (<code>MMCA.Common/CHANGELOG.md</code>) adds an opt-in layer of stored overrides. The two enforcement surfaces,
           the <code>404</code> answers, the targeting context and the lifecycle gate are unchanged.</p>
           <p><strong>Decision.</strong></p>
           <ol>
           <li><strong>Overrides are a definition provider layered over the configured one.</strong>
           <code>AddReloadableFeatureFlags(configuration, params Assembly[] flagAssemblies)</code>, called after <code>AddAPI()</code>,
           decorates the registered <code>IFeatureDefinitionProvider</code> and throws when none is registered yet
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.FeatureFlags.cs:47</code>,
-          <code>:77-86</code>). <code>StoredOverrideFeatureDefinitionProvider</code> answers a flag with a stored override from that
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.FeatureFlags.cs</code>). <code>StoredOverrideFeatureDefinitionProvider</code> answers a flag with a stored override from that
           override and every other flag from the configured provider, unchanged
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/FeatureFlags/StoredOverrideFeatureDefinitionProvider.cs:43-70</code>).
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/FeatureFlags/StoredOverrideFeatureDefinitionProvider.cs</code>).
           The FeatureGate decorators and <code>[FeatureGate]</code> keep calling <code>IFeatureManager</code>, so an override takes
-          effect on the next evaluation with no restart (<code>:16-18</code>).</li>
+          effect on the next evaluation with no restart.</li>
           <li><strong>An override is expressed with the built-in filters.</strong> On becomes <code>AlwaysOn</code>, off becomes no
           filter, and a percentage or a targeted audience becomes the targeting filter&#39;s audience, so a
-          percentage stays sticky per user (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/FeatureFlags/FeatureFlagDefinitions.cs:13-17</code>,
-          <code>:33-46</code>).</li>
+          percentage stays sticky per user (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/FeatureFlags/FeatureFlagDefinitions.cs</code>).</li>
           <li><strong>One snapshot, invalidated on write.</strong> The whole override table is one cache entry in the host&#39;s
           <code>ICacheService</code>, keyed by the owning data source under <code>featureflags:overrides:</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/FeatureFlags/FeatureFlagOverrideSnapshot.cs:43-57</code>),
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/FeatureFlags/FeatureFlagOverrideSnapshot.cs</code>),
           the <code>PermissionGrantCache</code> shape. Every set or clear invalidates it by prefix
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/FeatureFlags/FeatureFlagAdministrationService.cs:80</code>,
-          <code>:99</code>, <code>:111-119</code>). With the two-level cache the prefix invalidation replaces one generation token
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/FeatureFlags/FeatureFlagAdministrationService.cs</code>). With the two-level cache the prefix invalidation replaces one generation token
           on the shared Redis (<a href="077-hybridcache-substrate.html">ADR-077</a>), so a flip reaches every replica
           within seconds; on a memory-only host <code>FeatureFlags:OverrideCacheSeconds</code> (default 30, 1 to 3600)
           bounds how long another replica serves the old snapshot
-          (<code>FeatureFlagOverrideSnapshot.cs:16-23</code>;
-          <code>MMCA.Common/Source/Core/MMCA.Common.Application/FeatureFlags/FeatureFlagOverrideSettings.cs:14-24</code>).
+          (<code>FeatureFlagOverrideSnapshot.cs</code>; <code>MMCA.Common/Source/Core/MMCA.Common.Application/FeatureFlags/FeatureFlagOverrideSettings.cs</code>).
           A failed invalidation after a committed write is logged and the write still succeeds
-          (<code>FeatureFlagAdministrationService.cs:19-23</code>).</li>
+          (<code>FeatureFlagAdministrationService.cs</code>).</li>
           <li><strong>Configuration answers when the overrides cannot be loaded.</strong> A load failure is logged as a
           Warning and every flag answers from configuration until the next load succeeds; cancellation is
-          never swallowed (<code>StoredOverrideFeatureDefinitionProvider.cs:75-95</code>). The override layer is never
+          never swallowed (<code>StoredOverrideFeatureDefinitionProvider.cs</code>). The override layer is never
           more fragile than the configuration under it: a transient database error or an unapplied migration
           would otherwise fail every feature-gated command and query.</li>
           <li><strong>Only declared flags can be overridden.</strong> The catalog is <code>FeatureFlagRegistry.Describe</code> over the
-          assemblies the host passes (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/FeatureFlags/FeatureFlagCatalog.cs:17-20</code>);
+          assemblies the host passes (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/FeatureFlags/FeatureFlagCatalog.cs</code>);
           any other name, including one configuration happens to carry, is refused with
-          <code>FeatureFlag.Undeclared</code> (404) before anything is written (<code>FeatureFlagAdministrationService.cs:15-17</code>,
-          <code>:69-72</code>, <code>:88-91</code>, <code>:103-106</code>). An override must name a flag some code reads, or it is a typo
+          <code>FeatureFlag.Undeclared</code> (404) before anything is written (<code>FeatureFlagAdministrationService.cs</code>). An override must name a flag some code reads, or it is a typo
           stored as data.</li>
           <li><strong>Stored in the owning service&#39;s database, mapped only where enabled.</strong> <code>FeatureFlagOverrides</code> lives
-          in the database <code>FeatureFlags:DataSourceName</code> names (<code>FeatureFlagOverrideSettings.cs:26-31</code>), and the
+          in the database <code>FeatureFlags:DataSourceName</code> names (<code>FeatureFlagOverrideSettings.cs</code>), and the
           call registers the model gate that maps it there and nowhere else
-          (<code>DependencyInjection.FeatureFlags.cs:36-40</code>, <code>:69-70</code>;
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:470</code>,
-          <code>:1009</code>). Clearing an override soft-deletes the row, so the audit fields record who cleared it.</li>
+          (<code>DependencyInjection.FeatureFlags.cs</code>; <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs</code>). Clearing an override soft-deletes the row, so the audit fields record who cleared it.</li>
           <li><strong>An administration surface behind <code>features:manage</code>.</strong> <code>FeatureFlagsControllerBase</code> (abstract, no
           route) lists each declared flag with its lifetime, owner, configured value, override and effective
           value, sets an override with a required <code>Reason</code>, and clears one
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/FeatureFlagsControllerBase.cs:37-38</code>,
-          <code>:49</code>, <code>:68</code>, <code>:93</code>; <code>AdministrationPermissions.ManageFeatures</code>,
-          <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Permissions/AdministrationPermissions.cs:33</code>). The
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/FeatureFlagsControllerBase.cs</code>; <code>AdministrationPermissions.ManageFeatures</code>, <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Permissions/AdministrationPermissions.cs</code>). The
           routeless <code>FeatureFlagAdmin</code> page shows one table across the flag sources given to
           <code>AddFeatureFlagAdministrationUI(params string[] sources)</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:387</code>), so a multi-service
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs</code>), so a multi-service
           host shows every service&#39;s flags together.</li>
           </ol>
           <p><strong>Consequences.</strong></p>
           <ul>
           <li>A host opts in per service: the call, one <code>FeatureFlagOverrides</code> migration on that service&#39;s
           database (<code>DesignTimeDbContextOptions.EnableFeatureFlagOverrides</code>), the controller subclass and a
-          page route behind <code>features:manage</code> (<code>MMCA.Common/UPGRADING.md:72-88</code>). A host that never calls it
+          page route behind <code>features:manage</code> (<code>MMCA.Common/UPGRADING.md</code>). A host that never calls it
           changes nothing.</li>
           <li>MMCA.ADC adopts it on Conference and Engagement, with <code>features:manage</code> granted to Organizer only
           and one Feature flags page over both sources
-          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:58-60</code>).</li>
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs</code>).</li>
           <li>An override outlives its reason: it is not time-boxed, and the page shows each active override with
           its <code>Reason</code> so a stale one is visible.</li>
           <li>Rejected: Azure App Configuration (a paid service and a vendor dependency for a table the owning
@@ -648,137 +608,85 @@
           Revision (2026-11-07)).</li>
           </ul>
           <h2 id="revision-2026-11-23">Revision (2026-11-23)</h2>
-          <p>Re-verified against current source. The decision is unchanged: both surfaces answer <code>404</code>, the edge
-          writes its own &quot;Feature not available&quot; ProblemDetails, both decorators return the generic
-          <code>Feature.Disabled</code> failure, and the override layer stays opt-in. Three facts moved and the live
-          anchors were re-pointed.</p>
+          <p>Re-verified against current source. The decision is unchanged: both surfaces answer <code>404</code>, the edge writes its
+          own &quot;Feature not available&quot; ProblemDetails, both decorators return the generic <code>Feature.Disabled</code> failure, and
+          the override layer stays opt-in. Three facts moved.</p>
           <ol>
           <li><strong>FeatureGate is outermost for queries only.</strong> The command chain registers
           <code>ViewAsCommandDecorator</code> after <code>FeatureGateCommandDecorator</code>, so <code>ViewAs</code> is outermost and
           FeatureGate sits directly inside it
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:158-159</code>; the decorator&#39;s
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs</code>; the decorator&#39;s
           own doc says so at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/FeatureGateCommandDecorator.cs:14-16</code>).
-          The query chain still ends with <code>FeatureGateQueryDecorator</code> (<code>DependencyInjection.cs:167</code>). The
+          <code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/FeatureGateCommandDecorator.cs</code>).
+          The query chain still ends with <code>FeatureGateQueryDecorator</code> (<code>DependencyInjection.cs</code>). The
           Context, Decision and Related sections now say so, and the Decision notes the consequence: a
           view-as caller&#39;s command is refused by <code>ViewAs</code> before the flag is read.</li>
           <li><strong>A missing configuration key is off only while no override exists.</strong> With
           <code>AddReloadableFeatureFlags</code>, <code>StoredOverrideFeatureDefinitionProvider</code> answers a flag from its stored
           override before consulting the configured provider
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/FeatureFlags/StoredOverrideFeatureDefinitionProvider.cs:43-50</code>,
-          override branch <code>:45-49</code>) and also enumerates every stored override that configuration never
-          mentions (<code>:65-69</code>).
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/FeatureFlags/StoredOverrideFeatureDefinitionProvider.cs</code>, override branch) and also enumerates every stored override that configuration never
+          mentions.
           The per-service configuration Trade-offs entry now records it.</li>
           <li><strong>The override snapshot is keyed by the owning service and the data source.</strong> The Revision
           (2026-11-08) says the entry is keyed by the owning data source under <code>featureflags:overrides:</code>.
           The key is <code>featureflags:overrides:&lt;service&gt;:&lt;DataSourceName&gt;:all</code>, where the service is the host&#39;s
           <code>IHostEnvironment.ApplicationName</code>, else the entry assembly name, else the literal <code>host</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/FeatureFlags/FeatureFlagOverrideSnapshot.cs:53</code>,
-          <code>:62</code>, <code>:66</code>, <code>:77-78</code>; the resolver <code>:85-94</code>, <code>host</code> fallback <code>:93</code>), because two services on one Redis that keep the default
-          <code>FeatureFlags:DataSourceName</code> would otherwise share one snapshot (<code>:27-33</code>). A write still
-          invalidates that one prefix (<code>:70-71</code>). The memory-only staleness remarks are at <code>:16-25</code>.</li>
-          <li>Anchors re-verified against current source: <code>Error.NotFoundError(&quot;Feature.Disabled&quot;, ...)</code> at
-          <code>FeatureGateCommandDecorator.cs:61-63</code> (class <code>:21</code>, <code>IFeatureManager</code> <code>:23</code>, <code>IsEnabledAsync</code>
-          <code>:54</code>, the rationale comment <code>:57-59</code>) and <code>FeatureGateQueryDecorator.cs:59-61</code> (<code>IFeatureManager</code>
-          <code>:22</code>, <code>IsEnabledAsync</code> <code>:53</code>); the <code>AddAPI</code> registration at
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:107-110</code>
-          (<code>AddHttpContextAccessor</code> <code>:107</code>, <code>WithTargeting</code> <code>:108-109</code>, <code>DisabledFeatureHandler</code> <code>:110</code>,
-          singleton rationale <code>:101-106</code>); <code>HandleFailure</code> at <code>ApiControllerBase.cs:49-77</code> (title <code>:67</code>,
-          <code>errors</code> <code>:72</code>); <code>BuildErrorsExtension</code> at <code>ErrorHttpMapping.cs:65-74</code>; <code>Microsoft.FeatureManagement</code>
-          and <code>.AspNetCore</code> 4.8.0 at <code>MMCA.Common/Directory.Packages.props:99-100</code>. For the Revision
-          (2026-11-08): the <code>FeatureFlagOverrides</code> model gate is resolved at
-          <code>ApplicationDbContext.cs:437</code>, applied at <code>:537</code> and decided by <code>ResolveFeatureFlagOverrideGate</code> at
-          <code>:1083</code>; <code>AddFeatureFlagAdministrationUI(params string[] sources)</code> is at
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:456</code>; v1.281.0 is at
-          <code>MMCA.Common/CHANGELOG.md:695</code> and its opt-in steps under <code>MMCA.Common/UPGRADING.md:525</code> (the
-          reloadable-feature-flags block at <code>:562</code>, steps <code>:565-574</code>). The stale anchors inside the earlier Revisions stay as written.</li>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/FeatureFlags/FeatureFlagOverrideSnapshot.cs</code>), because two services on one Redis that keep the default
+          <code>FeatureFlags:DataSourceName</code> would otherwise share one snapshot. A write still
+          invalidates that one prefix.</li>
+          <li><code>Microsoft.FeatureManagement</code> and <code>.AspNetCore</code> are at 4.8.0 (<code>MMCA.Common/Directory.Packages.props</code>). The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
-          <p>Re-verified against current source. The decision is unchanged: both surfaces answer <code>404</code>, the edge
-          writes its own &quot;Feature not available&quot; ProblemDetails, both decorators return the generic
-          <code>Feature.Disabled</code> failure, the command FeatureGate sits directly inside <code>ViewAs</code> and the query
-          FeatureGate is outermost, and the override layer stays opt-in. Two mechanisms moved and the live
-          anchors were re-pointed.</p>
+          <p>Re-verified against current source. The decision is unchanged: both surfaces answer <code>404</code>, the edge writes its
+          own &quot;Feature not available&quot; ProblemDetails, both decorators return the generic <code>Feature.Disabled</code> failure, the
+          command FeatureGate sits directly inside <code>ViewAs</code> and the query FeatureGate is outermost, and the override
+          layer stays opt-in. Two mechanisms moved.</p>
           <ol>
           <li><strong>The flag check lives once, in <code>FeatureFlagGate</code>.</strong> Both decorators take <code>IFeatureManager</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/FeatureGateCommandDecorator.cs:23</code>,
-          <code>FeatureGateQueryDecorator.cs:22</code>) and hand the request to the internal static
-          <code>FeatureFlagGate.EvaluateAsync</code> (<code>FeatureGateCommandDecorator.cs:28</code>, <code>FeatureGateQueryDecorator.cs:27</code>;
-          class at <code>FeatureFlagGate.cs:12</code>, method <code>:21</code>), which tests <code>IFeatureGated</code> and calls
-          <code>IsEnabledAsync(FeatureName)</code> (<code>:23-24</code>) and returns
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/FeatureGateCommandDecorator.cs</code>, <code>FeatureGateQueryDecorator.cs</code>) and hand the request to the internal static
+          <code>FeatureFlagGate.EvaluateAsync</code> (<code>FeatureGateCommandDecorator.cs</code>, <code>FeatureGateQueryDecorator.cs</code>; class at <code>FeatureFlagGate.cs</code>, method), which tests <code>IFeatureGated</code> and calls
+          <code>IsEnabledAsync(FeatureName)</code> and returns
           <code>Error.NotFoundError(&quot;Feature.Disabled&quot;, &quot;The requested feature is not currently available.&quot;)</code>
-          (<code>:33-35</code>, the rationale comment <code>:29-32</code>). The two surfaces therefore cannot drift, the same
+          (the rationale comment). The two surfaces therefore cannot drift, the same
           shape as <code>AuthorizationGate</code>. The Decision now names it.</li>
           <li><strong>The override table is mapped by a model contributor, not a gate in the context.</strong> The Revision
           (2026-11-08) says the call registers a model gate resolved in <code>ApplicationDbContext</code>; that context
           no longer references <code>FeatureFlagOverrides</code> and only enumerates the registered <code>IModelContributor</code>
-          services (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:83</code>,
-          <code>:554</code>). <code>AddReloadableFeatureFlags</code> registers the internal <code>FeatureFlagOverrideModelContributor</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.FeatureFlags.cs:73</code>), which
+          services (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs</code>). <code>AddReloadableFeatureFlags</code> registers the internal <code>FeatureFlagOverrideModelContributor</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.FeatureFlags.cs</code>), which
           applies only to the source <code>FeatureFlags:DataSourceName</code> names and runs before the entity passes
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/FeatureFlags/FeatureFlagOverrideModelBuilderExtensions.cs:86</code>,
-          <code>AppliesTo</code> <code>:92-93</code>, <code>Phase</code> <code>:89</code>), the optional-table pattern of
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/FeatureFlags/FeatureFlagOverrideModelBuilderExtensions.cs</code>, <code>AppliesTo</code>, <code>Phase</code>), the optional-table pattern of
           <a href="148-model-contributors-for-optional-framework-tables.html">ADR-148</a>. The outcome is unchanged: the
           table is mapped in the owning service&#39;s database and nowhere else.</li>
-          <li>Anchors re-verified against current source: the <code>AddAPI</code> registration at
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:109-112</code>
-          (<code>AddHttpContextAccessor</code> <code>:109</code>, <code>WithTargeting</code> <code>:110-111</code>, <code>DisabledFeatureHandler</code> <code>:112</code>);
-          <code>HandleFailure</code> at <code>ApiControllerBase.cs:50-78</code> (title <code>:68</code>, <code>errors</code> <code>:73</code>); the decorator
-          registrations at <code>MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:174-175</code>
-          (<code>ViewAs</code>, then FeatureGate, with Authorization at <code>:176</code>) and <code>:187</code> (the query FeatureGate);
-          the targeting id at <code>CurrentUserTargetingContextAccessor.cs:116</code>. The anonymous context
-          (<code>:101-108</code>), the documented anonymous behavior (<code>:37-39</code>), <code>TenantGroupPrefix</code> (<code>:75</code>) and
-          <code>TenantGroup</code> (<code>:83-87</code>) are unchanged. The stale anchors inside the earlier Revisions stay as
-          written.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
-          <p>Re-verified against current source. The decision is unchanged: both surfaces answer <code>404</code>, the edge
-          writes its own &quot;Feature not available&quot; ProblemDetails, both decorators delegate to <code>FeatureFlagGate</code>,
-          the override table is mapped by a registered model contributor, and the override layer stays opt-in.
-          No behavior moved; the context class was split into partial files and several anchors in the
-          earlier Revisions now point at moved or missing lines. Those Revisions stay as written; their
-          current locations are recorded here.</p>
+          <p>Re-verified against current source. The decision is unchanged: both surfaces answer <code>404</code>, the edge writes its
+          own &quot;Feature not available&quot; ProblemDetails, both decorators delegate to <code>FeatureFlagGate</code>, the override table
+          is mapped by a registered model contributor, and the override layer stays opt-in. No behavior moved; the
+          context class was split into partial files.</p>
           <ol>
-          <li>Anchors re-verified against current source: <code>AddReloadableFeatureFlags</code> is declared at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.FeatureFlags.cs:49</code>, with
-          the decorate-or-throw block at <code>:80-89</code> (<code>TryDecorateWith</code> <code>:80-84</code>, the throw <code>:86-88</code>) and the
-          <code>FeatureFlagOverrideModelContributor</code> registration still at <code>:73</code>. <code>ApplicationDbContext</code> holds
-          the <code>_modelContributors</code> field at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:68</code>,
-          enumerates the registered <code>IModelContributor</code> services at <code>ApplicationDbContext.Model.cs:57-61</code>
-          and applies them in <code>ApplyModelContributors</code> at <code>ApplicationDbContext.Model.cs:182-189</code>; no
-          <code>DbContexts</code> partial names <code>FeatureFlagOverride</code> (only the design-time helpers under
-          <code>DbContexts/Design/</code> do), so the Revision (2026-12-06) item 2 holds with these anchors in place of
-          <code>ApplicationDbContext.cs:83</code>, <code>:554</code>. <code>Microsoft.FeatureManagement</code> and <code>.AspNetCore</code> are still
-          4.8.0, at <code>MMCA.Common/Directory.Packages.props:90-91</code>.
-          <code>AddFeatureFlagAdministrationUI(params string[] sources)</code> is at
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:496</code>. v1.281.0 is at
-          <code>MMCA.Common/CHANGELOG.md:1376</code> and <code>MMCA.Common/UPGRADING.md:972</code> (the reloadable-feature-flags
-          block at <code>:1009</code>, its steps from <code>:1012</code>). Helpdesk subclasses <code>FeatureFlagLifecycleTestsBase</code> at
-          <code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:227</code>, so
-          all four repos still adopt the gate. In <code>CurrentUserTargetingContextAccessor.cs</code> the tenant groups
-          are resolved at <code>:99</code> by <code>ResolveTenantGroups</code> (<code>:123-127</code>, empty when no tenant resolved
-          <code>:125-126</code>), the role groups are built at <code>:110-112</code> and the targeting id is at <code>:116</code>. The stale
-          anchors inside the earlier Revisions stay as written.</li>
+          <li><code>ApplicationDbContext</code> enumerates the registered <code>IModelContributor</code> services in
+          <code>ApplicationDbContext.Model.cs</code> and applies them in <code>ApplyModelContributors</code>; no <code>DbContexts</code> partial names
+          <code>FeatureFlagOverride</code> (only the design-time helpers under <code>DbContexts/Design/</code> do), so the Revision
+          (2026-12-06) item 2 holds. <code>Microsoft.FeatureManagement</code> and <code>.AspNetCore</code> are still 4.8.0. Helpdesk
+          subclasses <code>FeatureFlagLifecycleTestsBase</code> in
+          <code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs</code>, so all four repos
+          still adopt the gate. In <code>CurrentUserTargetingContextAccessor.cs</code> the tenant groups come from
+          <code>ResolveTenantGroups</code>, which is empty when no tenant resolved.</li>
           </ol>
           <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
-          <p>Re-verified against current source. The decision is unchanged: both surfaces answer <code>404</code>, the edge
-          writes its own &quot;Feature not available&quot; ProblemDetails, both decorators delegate to <code>FeatureFlagGate</code>,
-          <code>AddAPI</code> wires the targeting context unconditionally, and the override layer stays opt-in. No behavior
-          moved; only anchors did, and the earlier Revisions stay as written.</p>
+          <p>Re-verified against current source. The decision is unchanged: both surfaces answer <code>404</code>, the edge writes its
+          own &quot;Feature not available&quot; ProblemDetails, both decorators delegate to <code>FeatureFlagGate</code>, <code>AddAPI</code> wires the
+          targeting context unconditionally, and the override layer stays opt-in. No behavior moved, and the earlier
+          Revisions stay as written.</p>
           <ol>
-          <li>Anchors re-verified against current source: the <code>AddAPI</code> registration at
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:110-113</code>
-          (<code>AddHttpContextAccessor</code> <code>:110</code>, <code>WithTargeting</code> <code>:111-112</code>, <code>DisabledFeatureHandler</code> <code>:113</code>,
-          singleton rationale <code>:104-109</code>). <code>ApplicationDbContext</code> enumerates the registered
-          <code>IModelContributor</code> services at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.Model.cs:64-68</code>
+          <li><code>ApplicationDbContext</code> enumerates the registered <code>IModelContributor</code> services in
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.Model.cs</code>
           (relational engines only, filtered by <code>AppliesTo</code>, ordered by <code>Phase</code>) and applies them in
-          <code>ApplyModelContributors</code> at <code>:189-196</code>, called at <code>:163</code> for the before-entity-passes phase the
-          override contributor uses and at <code>:180</code> for the after-entity-passes phase. The release notes are
-          the <code>[1.281.0]</code> sections, at <code>MMCA.Common/CHANGELOG.md:1484</code> and <code>MMCA.Common/UPGRADING.md:1152</code>
-          (the reloadable-feature-flags block at <code>:1189</code>, its steps from <code>:1192</code>); both move with every
-          release, so find them by version heading.</li>
+          <code>ApplyModelContributors</code>, called for the before-entity-passes phase the override contributor uses and for
+          the after-entity-passes phase. The release notes are the <code>[1.281.0]</code> sections of <code>MMCA.Common/CHANGELOG.md</code>
+          and <code>MMCA.Common/UPGRADING.md</code>; find them by version heading.</li>
           </ol>
           
         <div class="doc-foot btn-row">

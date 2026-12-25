@@ -336,7 +336,7 @@
           path is untouched.</li>
           <li><strong>Registration follows the accumulate-across-modules idiom.</strong>
           <code>services.AddEventUpcaster&lt;TSource, TTarget, TUpcaster&gt;()</code>
-          (<code>Source/Core/MMCA.Common.Application/DependencyInjection.Extensibility.cs:81</code>) registers the upcaster as a
+          (<code>Source/Core/MMCA.Common.Application/DependencyInjection.Extensibility.cs</code>) registers the upcaster as a
           singleton via <code>TryAddEnumerable</code>, the same shape as <code>AddScheduledJob</code> and
           <code>AddUserDataExportSection</code>: each module contributes its own upcasters independently, duplicates
           are idempotent, and the registry is assembled once from the union. The generic source and target
@@ -413,11 +413,11 @@ x.RegisterUpcastedIntegrationEventConsumer&lt;ProductVariantChanged&gt;(); <span
           <ol>
           <li><strong>Outbox type resolution is no longer assembly-qualified-name-only.</strong> <code>OutboxMessage.FromDomainEvent</code>
           stores <code>EventNameResolver.GetStorageName(type)</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs:107</code>),
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs</code>),
           which is the <code>[EventName]</code> declared identity when the event carries one and its assembly-qualified
-          name otherwise. <code>ResolveEventType</code> (<code>OutboxMessage.cs:147</code>) reads that stored name CLR-name-first
+          name otherwise. <code>ResolveEventType</code> (<code>OutboxMessage.cs</code>) reads that stored name CLR-name-first
           and falls back to an attribute scan
-          (<code>Type.GetType(typeName) ?? EventNameResolver.FindTypeByDeclaredName(typeName)</code> at <code>:153</code>), so a
+          (<code>Type.GetType(typeName) ?? EventNameResolver.FindTypeByDeclaredName(typeName)</code>), so a
           rename, a namespace move, or an assembly move leaves rows already written still resolvable. That
           is <a href="003-outbox-dual-dispatch.html">ADR-003</a>&#39;s mechanism, not this one&#39;s, and it does not move the
           policy: a breaking reshape is still a new type plus an upcaster, and the old contract still stays
@@ -425,11 +425,10 @@ x.RegisterUpcastedIntegrationEventConsumer&lt;ProductVariantChanged&gt;(); <span
           correctly is the premise, that resolution keys on the assembly-qualified name alone.</li>
           <li><strong>The dead-letter half holds, with one retry in front of it.</strong> A row whose type does not resolve
           goes to <code>HandleUnresolvableType</code>
-          (<code>.../Outbox/Processing/OutboxProcessor.cs:585</code>, on the null return from <code>DeserializeEvent</code> at
-          <code>:582</code>; method at <code>:703</code>), which schedules exactly one
+          (<code>.../Outbox/Processing/OutboxProcessor.cs</code>, on the null return from <code>DeserializeEvent</code>; method), which schedules exactly one
           more attempt through the normal backoff (skipped when the host configured <code>MaxRetries</code> as 1);
           only the second miss stamps <code>ProcessedOn</code> and increments the dead-letter counter tagged
-          <code>reason</code> <code>type_unresolvable</code> (<code>:719</code>).</li>
+          <code>reason</code> <code>type_unresolvable</code>.</li>
           <li><strong>Three citations are re-anchored after the flat-namespace split.</strong> <code>IEventUpcaster</code> now lives
           under <code>MMCA.Common.Application/Interfaces/Events/</code>, <code>IntegrationEventConsumerExtensions</code> under
           <code>MMCA.Common.Infrastructure/Messaging/Consumers/</code>, and <code>ArchitectureRules.Upcasters.cs</code> under
@@ -437,223 +436,157 @@ x.RegisterUpcastedIntegrationEventConsumer&lt;ProductVariantChanged&gt;(); <span
           paths; the types and their members are unchanged.</li>
           </ol>
           <h2 id="revision-2026-10-01">Revision (2026-10-01)</h2>
-          <p>No decision, mechanism, or rationale changed; this revision refreshes citations only.
-          <code>AddEventUpcaster</code> is defined in
-          <code>MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.Extensibility.cs:81</code> (singleton
-          via <code>TryAddEnumerable</code> at <code>:86</code>), while <code>DependencyInjection.cs:40</code> registers only
-          <code>IEventUpcasterRegistry</code>; Decision item 4 now carries that path. The 2026-09-03 revision&#39;s anchors
-          are left as recorded; the current locations are <code>OutboxMessage.cs:139</code> (<code>GetStorageName</code>), <code>:183</code>
-          (<code>ResolveEventType</code>) with the fallback at <code>:189</code>, and in <code>OutboxProcessor.cs</code> the <code>DeserializeEvent</code>
-          call at <code>:533</code>, the <code>HandleUnresolvableType</code> call at <code>:536</code>, the method at <code>:661</code>, and the
-          <code>type_unresolvable</code> reason tag at <code>:681</code>.</p>
+          <p>No decision, mechanism, or rationale changed; this revision refreshes citations only. <code>AddEventUpcaster</code> is
+          defined in <code>MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.Extensibility.cs</code> (singleton
+          via <code>TryAddEnumerable</code>), while <code>DependencyInjection.cs</code> registers only <code>IEventUpcasterRegistry</code>; Decision item
+          4 now carries that path.</p>
           <h2 id="revision-2026-10-06">Revision (2026-10-06)</h2>
           <p>No decision, mechanism, or rationale changed.</p>
           <ul>
           <li><strong>Correction to the 2026-09-03 revision, item 2.</strong> The terminal miss does not stamp
           <code>ProcessedOn</code>. <code>HandleUnresolvableType</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:658</code>)
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs</code>)
           dead-letters the row the way exhausted retries do: <code>RetryCount</code> is set to <code>MaxRetries</code> and
-          <code>LockedUntil</code> cleared (<code>:673-674</code>) while <code>ProcessedOn</code> stays null, so the row leaves the poll but
-          stays listed and replayable by the outbox administration (XML doc at <code>:648-651</code>). The dead-letter
-          counter increment tagged <code>reason</code> <code>type_unresolvable</code> is unchanged (<code>:675-678</code>).</li>
-          <li><strong>Anchors re-verified against current source.</strong> In <code>OutboxMessage.cs</code>, <code>GetStorageName</code> is at
-          <code>:141</code> (inside <code>FromDomainEvent</code>, <code>:133</code>), <code>DeserializeEvent</code> at <code>:168</code> calls <code>ResolveEventType</code>
-          (<code>:191</code>), and the fallback is at <code>:201</code>. In <code>OutboxProcessor.cs</code>, the <code>DeserializeEvent</code> call is
-          at <code>:530</code>, the <code>HandleUnresolvableType</code> call at <code>:533</code>, the method at <code>:658</code>, and the reason tag
-          at <code>:678</code>. <code>AddEventUpcaster</code> remains at <code>DependencyInjection.Extensibility.cs:81</code>.</li>
+          <code>LockedUntil</code> cleared while <code>ProcessedOn</code> stays null, so the row leaves the poll but
+          stays listed and replayable by the outbox administration (XML doc). The dead-letter
+          counter increment tagged <code>reason</code> <code>type_unresolvable</code> is unchanged.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ul>
           <h2 id="revision-2026-10-07">Revision (2026-10-07)</h2>
-          <p>Re-verified against current source. The decision, the mechanism, both delivery paths, and the
-          terminal unresolvable-type behavior recorded by the 2026-10-06 revision are unchanged; only line
-          anchors in <code>OutboxProcessor.cs</code> moved. Anchors inside the earlier revisions are left as recorded.</p>
+          <p>Re-verified against current source. The decision, the mechanism, both delivery paths, and the terminal
+          unresolvable-type behavior recorded by the 2026-10-06 revision are unchanged.</p>
           <ol>
-          <li><strong>Anchors re-verified against current source:</strong> In
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs</code>,
-          the <code>DeserializeEvent</code> call is at <code>:513</code>, the <code>HandleUnresolvableType</code> call at <code>:516</code>, and the
-          method at <code>:828</code>, with its XML doc at <code>:812-822</code> (<code>ProcessedOn</code> stays null, <code>:818-819</code>). The
-          terminal miss sets <code>RetryCount</code> to <code>MaxRetries</code> and clears <code>LockedUntil</code> at <code>:843-844</code>, and the
-          dead-letter counter increment is at <code>:845-848</code> with the <code>reason</code> <code>type_unresolvable</code> tag at
-          <code>:848</code>. In <code>OutboxMessage.cs</code>, <code>FromDomainEvent</code> (<code>:133</code>) stores <code>GetStorageName</code> at <code>:141</code>,
-          <code>DeserializeEvent</code> (<code>:168</code>) calls <code>ResolveEventType</code> (<code>:191</code>), and the fallback is at <code>:201</code>.
-          <code>AddEventUpcaster</code> remains at <code>DependencyInjection.Extensibility.cs:81</code> (singleton via
-          <code>TryAddEnumerable</code> at <code>:86</code>). The Decision section paths for <code>IEventUpcaster</code>,
-          <code>EventUpcasterRegistry</code>, <code>IntegrationEventConsumerExtensions</code> and <code>ArchitectureRules.Upcasters.cs</code>
-          are unchanged.</li>
+          <li>In <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs</code>,
+          the terminal miss sets <code>RetryCount</code> to <code>MaxRetries</code> and clears <code>LockedUntil</code> (<code>ProcessedOn</code> stays null),
+          and the dead-letter counter is incremented with the <code>reason</code> <code>type_unresolvable</code> tag. In
+          <code>OutboxMessage.cs</code>, <code>FromDomainEvent</code> stores <code>GetStorageName</code> and <code>DeserializeEvent</code> calls
+          <code>ResolveEventType</code>. <code>AddEventUpcaster</code> remains at <code>DependencyInjection.Extensibility.cs</code> (singleton via
+          <code>TryAddEnumerable</code>). The Decision section paths for <code>IEventUpcaster</code>, <code>EventUpcasterRegistry</code>,
+          <code>IntegrationEventConsumerExtensions</code> and <code>ArchitectureRules.Upcasters.cs</code> are unchanged.</li>
           </ol>
           <h2 id="revision-2026-10-21">Revision (2026-10-21)</h2>
-          <p>Re-verified against current source. The decision, the mechanism, both delivery paths, and the
-          terminal unresolvable-type behavior recorded by the 2026-10-06 revision are unchanged; line anchors
-          moved in both <code>OutboxProcessor.cs</code> and <code>OutboxMessage.cs</code> (the latter after the v1.247.0 release
-          added the <code>UserPermissions</code> ambient-context column to the outbox row). Anchors inside the earlier
-          revisions are left as recorded.</p>
+          <p>Re-verified against current source. The decision, the mechanism, both delivery paths, and the terminal
+          unresolvable-type behavior recorded by the 2026-10-06 revision are unchanged. The v1.247.0 release added the
+          <code>UserPermissions</code> ambient-context column to the outbox row.</p>
           <ol>
-          <li><strong>Anchors re-verified against current source:</strong> In
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs</code>,
-          the <code>DeserializeEvent</code> call is at <code>:572</code>, the <code>HandleUnresolvableType</code> call at <code>:575</code>, and the
-          method at <code>:1032</code>, with its XML doc at <code>:1016-1026</code> (<code>ProcessedOn</code> stays null, <code>:1022-1023</code>). The
-          terminal miss sets <code>RetryCount</code> to <code>MaxRetries</code> and clears <code>LockedUntil</code> at <code>:1047-1048</code>, and the
-          dead-letter counter increment is at <code>:1049-1052</code> with the <code>reason</code> <code>type_unresolvable</code> tag at
-          <code>:1052</code>. In
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs</code>,
-          <code>FromDomainEvent</code> (<code>:140</code>) stores <code>GetStorageName</code> at <code>:148</code>, <code>DeserializeEvent</code> (<code>:176</code>) calls
-          <code>ResolveEventType</code> at <code>:178</code> (defined at <code>:199</code>), and the
-          <code>Type.GetType(...) ?? EventNameResolver.FindTypeByDeclaredName(...)</code> fallback is at <code>:209</code>.
-          <code>AddEventUpcaster</code> remains at <code>DependencyInjection.Extensibility.cs:81</code> (singleton via
-          <code>TryAddEnumerable</code> at <code>:86</code>). The Decision section paths for <code>IEventUpcaster</code>,
-          <code>EventUpcasterRegistry</code>, <code>IntegrationEventConsumerExtensions</code> and <code>ArchitectureRules.Upcasters.cs</code>
-          are unchanged.</li>
+          <li>In <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs</code>,
+          the terminal miss sets <code>RetryCount</code> to <code>MaxRetries</code> and clears <code>LockedUntil</code> (<code>ProcessedOn</code> stays null),
+          and the dead-letter counter is incremented with the <code>reason</code> <code>type_unresolvable</code> tag. In
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs</code>, <code>FromDomainEvent</code>
+          stores <code>GetStorageName</code>, and <code>DeserializeEvent</code> calls <code>ResolveEventType</code> with the <code>Type.GetType(...) ?? EventNameResolver.FindTypeByDeclaredName(...)</code> fallback. <code>AddEventUpcaster</code> remains at
+          <code>DependencyInjection.Extensibility.cs</code> (singleton via <code>TryAddEnumerable</code>). The Decision section paths for
+          <code>IEventUpcaster</code>, <code>EventUpcasterRegistry</code>, <code>IntegrationEventConsumerExtensions</code> and
+          <code>ArchitectureRules.Upcasters.cs</code> are unchanged.</li>
           </ol>
           <h2 id="revision-2026-10-26">Revision (2026-10-26)</h2>
-          <p>Re-verified against current source. The decision, the mechanism, and both delivery paths are
-          unchanged, and a terminal unresolvable-type miss still leaves <code>ProcessedOn</code> null so the row stays
-          listed and replayable. One detail of that terminal path moved in v1.261.0, which the 2026-10-21
-          revision&#39;s &quot;unchanged&quot; no longer covers. Line anchors in <code>OutboxProcessor.cs</code> moved by two, except
-          inside <code>HandleUnresolvableType</code>&#39;s terminal block, where they moved by five (item 1).
-          Anchors inside the earlier revisions are left as recorded.</p>
+          <p>Re-verified against current source. The decision, the mechanism, and both delivery paths are unchanged, and a
+          terminal unresolvable-type miss still leaves <code>ProcessedOn</code> null so the row stays listed and replayable. One
+          detail of that terminal path moved in v1.261.0, which the 2026-10-21 revision&#39;s &quot;unchanged&quot; no longer covers
+          (item 1).</p>
           <ol>
           <li><strong>The terminal miss stamps <code>LockedUntil</code> rather than clearing it.</strong> <code>HandleUnresolvableType</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:1034</code>)
-          sets <code>RetryCount</code> to <code>MaxRetries</code> (<code>:1049</code>) and then sets <code>LockedUntil</code> to the current UTC time
-          (<code>:1053</code>), so the dead-letter retention window runs from the last failed attempt (comment at
-          <code>:1051-1052</code>). The row still leaves the poll through the <code>RetryCount &lt; MaxRetries</code> filter in
-          <code>FetchCandidatesAsync</code> (<code>:302</code>, filter at <code>:313</code>; the backlog gauge <code>CountPendingAsync</code> at <code>:270</code>
-          copies it at <code>:287</code>), and the dead-letter sweep keys its cutoff on <code>LockedUntil ?? OccurredOn</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxCleanupService.cs:163</code>).
-          The dead-letter counter increment tagged <code>reason</code> <code>type_unresolvable</code> is unchanged
-          (<code>:1054-1057</code>).</li>
-          <li><strong>Anchors re-verified against current source:</strong> In <code>OutboxProcessor.cs</code>, the <code>DeserializeEvent</code>
-          call is at <code>:574</code>, the <code>HandleUnresolvableType</code> call at <code>:577</code>, and the method at <code>:1034</code>, with
-          its XML doc at <code>:1018-1028</code> (<code>ProcessedOn</code> stays null, <code>:1024-1025</code>). In
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs</code>,
-          <code>FromDomainEvent</code> (<code>:140</code>) stores <code>GetStorageName</code> at <code>:148</code>, <code>DeserializeEvent</code> (<code>:176</code>) calls
-          <code>ResolveEventType</code> at <code>:178</code> (defined at <code>:199</code>), and the fallback is at <code>:209</code>, all unchanged.</li>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs</code>)
+          sets <code>RetryCount</code> to <code>MaxRetries</code> and then sets <code>LockedUntil</code> to the current UTC time, so the dead-letter retention window runs from the last failed attempt. The row still leaves the poll through the <code>RetryCount &lt; MaxRetries</code> filter in
+          <code>FetchCandidatesAsync</code> (the backlog gauge <code>CountPendingAsync</code> copies
+          it), and the dead-letter sweep keys its cutoff on <code>LockedUntil ?? OccurredOn</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxCleanupService.cs</code>).
+          The dead-letter counter increment tagged <code>reason</code> <code>type_unresolvable</code> is unchanged.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-11-23">Revision (2026-11-23)</h2>
-          <p>Re-verified against current source. The decision, the mechanism, both delivery paths, and the
-          terminal unresolvable-type behavior recorded by the 2026-10-26 revision (<code>RetryCount</code> set to
-          <code>MaxRetries</code>, <code>LockedUntil</code> stamped to the current UTC time, <code>ProcessedOn</code> left null) are
-          unchanged; only line anchors in <code>OutboxProcessor.cs</code> and <code>OutboxCleanupService.cs</code> moved. Anchors
-          inside the earlier revisions are left as recorded.</p>
+          <p>Re-verified against current source. The decision, the mechanism, both delivery paths, and the terminal
+          unresolvable-type behavior recorded by the 2026-10-26 revision (<code>RetryCount</code> set to <code>MaxRetries</code>,
+          <code>LockedUntil</code> stamped to the current UTC time, <code>ProcessedOn</code> left null) are unchanged.</p>
           <ol>
-          <li><strong>Anchors re-verified against current source:</strong> In
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs</code>,
-          the <code>DeserializeEvent</code> call is at <code>:577</code>, the <code>HandleUnresolvableType</code> call at <code>:580</code>, and the
-          method at <code>:1074</code>, with its XML summary at <code>:1058-1068</code> (<code>ProcessedOn</code> stays null,
-          <code>:1064-1065</code>). The terminal miss sets <code>RetryCount</code> to <code>MaxRetries</code> at <code>:1089</code> and stamps
-          <code>LockedUntil</code> at <code>:1093</code> (comment at <code>:1091-1092</code>); the dead-letter counter increment is at
-          <code>:1094-1097</code>, tagged <code>event_type</code> (<code>:1096</code>) and <code>reason</code> <code>type_unresolvable</code> (<code>:1097</code>). The
-          <code>RetryCount &lt; MaxRetries</code> poll filter sits in <code>FetchCandidatesAsync</code> (<code>:305</code>, filter at <code>:316</code>),
-          and the backlog gauge <code>CountPendingAsync</code> (<code>:273</code>) copies it at <code>:290</code>. In
+          <li>In <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs</code>,
+          the terminal miss sets <code>RetryCount</code> to <code>MaxRetries</code> and stamps <code>LockedUntil</code> (<code>ProcessedOn</code> stays null),
+          and the dead-letter counter is tagged <code>event_type</code> and <code>reason</code> <code>type_unresolvable</code>. The <code>RetryCount &lt; MaxRetries</code> poll filter sits in <code>FetchCandidatesAsync</code>, and the backlog gauge <code>CountPendingAsync</code> copies
+          it. In
           <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxCleanupService.cs</code>,
-          <code>SweepDeadLettersAsync</code> (<code>:155</code>) computes the cutoff at <code>:163-164</code> and keys it on
-          <code>LockedUntil ?? OccurredOn</code> at <code>:172</code> (key selector at <code>:173</code>). In
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs</code>,
-          <code>FromDomainEvent</code> (<code>:140</code>) stores <code>GetStorageName</code> at <code>:148</code>, <code>DeserializeEvent</code> (<code>:176</code>) calls
-          <code>ResolveEventType</code> at <code>:178</code> (defined at <code>:199</code>), and the fallback is at <code>:209</code>, all unchanged.
-          <code>AddEventUpcaster</code> remains at <code>DependencyInjection.Extensibility.cs:81</code> (singleton via
-          <code>TryAddEnumerable</code> at <code>:86</code>).</li>
+          <code>SweepDeadLettersAsync</code> computes the cutoff and keys it on <code>LockedUntil ?? OccurredOn</code>. In
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs</code>, <code>FromDomainEvent</code>
+          stores <code>GetStorageName</code>, and <code>DeserializeEvent</code> calls <code>ResolveEventType</code>, all unchanged. <code>AddEventUpcaster</code>
+          remains at <code>DependencyInjection.Extensibility.cs</code> (singleton via <code>TryAddEnumerable</code>).</li>
           </ol>
           <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
-          <p>Re-verified against current source. The decision, the upcaster abstraction, the chaining registry
-          with envelope preservation, the registration idiom and the fitness functions are unchanged, and the
-          migration recipe still matches the API (<code>AddBrokerMessaging</code> takes an
-          <code>Action&lt;IBrokerConsumerBuilder&gt;? configureConsumers</code> callback,
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:65</code>). What moved
-          is the broker half, now framework code over vendor SDKs
-          (<a href="118-message-transport-library-policy.html">ADR-118</a>), and the outbox&#39;s dead-letter state. Anchors
-          inside the earlier revisions are left as recorded.</p>
+          <p>Re-verified against current source. The decision, the upcaster abstraction, the chaining registry with
+          envelope preservation, the registration idiom and the fitness functions are unchanged, and the migration
+          recipe still matches the API (<code>AddBrokerMessaging</code> takes an <code>Action&lt;IBrokerConsumerBuilder&gt;? configureConsumers</code> callback,
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs</code>). What moved is the
+          broker half, now framework code over vendor SDKs (<a href="118-message-transport-library-policy.html">ADR-118</a>), and the
+          outbox&#39;s dead-letter state.</p>
           <ol>
           <li><strong>The broker binds by wire name, not by .NET type.</strong> Each subscription is keyed by the event&#39;s
           wire name, its <code>[EventName]</code> declared name or its CLR full name in kebab case
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Broker/BrokerNaming.cs:25-29</code>), and
-          the topology indexes subscriptions by that name (<code>Messaging/Broker/BrokerTopology.cs:36</code>). The
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Broker/BrokerNaming.cs</code>), and
+          the topology indexes subscriptions by that name (<code>Messaging/Broker/BrokerTopology.cs</code>). The
           consumer is still closed over the .NET type
-          (<code>Messaging/Consumers/BrokerConsumerBuilder.cs:36-44</code>) and the registry still keys on it
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Services/Events/EventUpcasterRegistry.cs:110</code>).
+          (<code>Messaging/Consumers/BrokerConsumerBuilder.cs</code>) and the registry still keys on it
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Services/Events/EventUpcasterRegistry.cs</code>).
           Context, Decision item 1 and the declared-type Rationale bullet now say so; the extraction rule
           they cite is that Application references no broker client.</li>
           <li><strong>The draining registration is a builder member, and no fault consumer exists.</strong>
           <code>RegisterUpcastedIntegrationEventConsumer&lt;TEvent&gt;()</code> is declared on <code>IBrokerConsumerBuilder</code>
-          (<code>Messaging/Broker/IBrokerConsumerBuilder.cs:40</code>) and implemented at
-          <code>Messaging/Consumers/BrokerConsumerBuilder.cs:25-27</code>; <code>IntegrationEventConsumerExtensions.cs</code> now
-          holds only <code>RegisterOutputCacheEvictionConsumer</code> (<code>:28</code>). No <code>FaultIntegrationEventConsumer</code>
+          (<code>Messaging/Broker/IBrokerConsumerBuilder.cs</code>) and implemented at
+          <code>Messaging/Consumers/BrokerConsumerBuilder.cs</code>; <code>IntegrationEventConsumerExtensions.cs</code> now
+          holds only <code>RegisterOutputCacheEvictionConsumer</code>. No <code>FaultIntegrationEventConsumer</code>
           type exists and the call has no opt-out: the framework receive pipeline dead-letters, logs and
-          counts <code>broker.fault.count</code> (<code>IBrokerConsumerBuilder.cs:11-13</code>). Registering one event both as a
-          current and a retired contract throws at <code>BrokerConsumerBuilder.cs:51-58</code> and again at
-          <code>Messaging/Broker/BrokerTopology.cs:25-34</code>. The consumer is an <code>IBrokerMessageConsumer</code>
-          (<code>Messaging/Consumers/UpcastingIntegrationEventConsumer.cs:30-34</code>), takes the original
-          <code>MessageId</code> before upcasting (<code>:67-69</code>), upcasts to the terminal contract (<code>:82</code>) and runs the
-          inbox handler loop (<code>:92-99</code>), whose failures rethrow to the pipeline
-          (<code>Messaging/Consumers/InboxHandlerLoop.cs:97-104</code>).</li>
+          counts <code>broker.fault.count</code> (<code>IBrokerConsumerBuilder.cs</code>). Registering one event both as a
+          current and a retired contract throws at <code>BrokerConsumerBuilder.cs</code> and again at
+          <code>Messaging/Broker/BrokerTopology.cs</code>. The consumer is an <code>IBrokerMessageConsumer</code>
+          (<code>Messaging/Consumers/UpcastingIntegrationEventConsumer.cs</code>), takes the original
+          <code>MessageId</code> before upcasting, upcasts to the terminal contract and runs the
+          inbox handler loop, whose failures rethrow to the pipeline
+          (<code>Messaging/Consumers/InboxHandlerLoop.cs</code>).</li>
           <li><strong>The duplicated invoker plumbing moved into <code>UpcastDispatch</code>.</strong> The Infrastructure copy is the
-          internal static class at <code>Messaging/Consumers/UpcastDispatch.cs:15</code> (<code>BuildInvoker</code> at <code>:39</code>),
-          called at <code>UpcastingIntegrationEventConsumer.cs:90</code>; it is still duplicated against
+          internal static class at <code>Messaging/Consumers/UpcastDispatch.cs</code> (<code>BuildInvoker</code>),
+          called at <code>UpcastingIntegrationEventConsumer.cs</code>; it is still duplicated against
           <code>DomainEventDispatcher.BuildInvoker</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Services/Events/DomainEventDispatcher.cs:136</code>).</li>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Services/Events/DomainEventDispatcher.cs</code>).</li>
           <li><strong>Correction to the 2026-10-26 and 2026-11-23 revisions: a terminal unresolvable-type miss is a
           stamped dead letter.</strong> <code>HandleUnresolvableType</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:1196</code>)
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs</code>)
           still schedules one retry through the normal backoff on the first miss when <code>MaxRetries</code> is
-          above 1 (<code>:1202-1209</code>); with <code>MaxRetries</code> of 1 the first miss is already terminal. The
-          terminal miss increments <code>RetryCount</code> (<code>:1213</code>) and calls <code>DeadLetter</code> with the
-          <code>type_unresolvable</code> reason (<code>:1214</code>, constant at <code>:105</code>), which stamps <code>DeadLetteredOn</code> and
-          <code>DeadLetterReason</code> and clears <code>LockedUntil</code> (<code>:1232-1237</code>); <code>ProcessedOn</code> stays null (XML doc at
-          <code>:1185-1189</code>). There is no <code>RetryCount &lt; MaxRetries</code> poll filter: the poll and the backlog gauge
-          exclude rows by <code>DeadLetteredOn == null</code> (<code>PendingCandidates</code> at <code>:374-377</code>, <code>CountPendingAsync</code>
-          at <code>:299</code> with the predicate at <code>:315-317</code>), and exhausted retries dead-letter through the same
-          method (<code>:801</code>). The dead-letter sweep keys on <code>DeadLetteredOn</code>
-          (<code>.../Persistence/Outbox/Administration/OutboxCleanupService.cs:180</code>, predicate at <code>:189-192</code>).
-          The counter is tagged <code>event_type</code> and <code>reason</code> <code>type_unresolvable</code> (<code>:1215-1218</code>).</li>
-          <li><strong>Anchors re-verified against current source:</strong> <code>EventUpcasterRegistry</code> is at
-          <code>Services/Events/EventUpcasterRegistry.cs:30</code> (the Decision section carries the new path), its
-          self-map and duplicate-source checks throw at <code>:59-79</code>, the cycle check at <code>:150</code>, the walk
-          advances by the declared <code>TargetType</code> at <code>:119</code>, and <code>MessageId</code> and <code>DateOccurred</code> are stamped
-          per hop at <code>:171-178</code>. <code>IEventUpcasterRegistry</code> is registered at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:49</code>. In
-          <code>OutboxProcessor.cs</code>, the <code>DeserializeEvent</code> call is at <code>:691</code> and the <code>HandleUnresolvableType</code>
-          call at <code>:694</code>. In
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs</code>,
-          <code>FromDomainEvent</code> (<code>:180</code>) stores <code>GetStorageName</code> at <code>:188</code>, <code>DeserializeEvent</code> (<code>:217</code>) calls
-          <code>ResolveEventType</code> at <code>:219</code> (defined at <code>:240</code>, delegating to <code>ResolveStoredEventType</code> at
-          <code>:250</code>), and the <code>Type.GetType(...) ?? EventNameResolver.FindTypeByDeclaredName(...)</code> fallback is
-          at <code>:260</code>.</li>
+          above 1; with <code>MaxRetries</code> of 1 the first miss is already terminal. The
+          terminal miss increments <code>RetryCount</code> and calls <code>DeadLetter</code> with the
+          <code>type_unresolvable</code> reason, which stamps <code>DeadLetteredOn</code> and
+          <code>DeadLetterReason</code> and clears <code>LockedUntil</code>; <code>ProcessedOn</code> stays null (XML doc). There is no <code>RetryCount &lt; MaxRetries</code> poll filter: the poll and the backlog gauge
+          exclude rows by <code>DeadLetteredOn == null</code> (<code>PendingCandidates</code>, <code>CountPendingAsync</code>
+          with the predicate), and exhausted retries dead-letter through the same
+          method. The dead-letter sweep keys on <code>DeadLetteredOn</code>
+          (<code>.../Persistence/Outbox/Administration/OutboxCleanupService.cs</code>, predicate).
+          The counter is tagged <code>event_type</code> and <code>reason</code> <code>type_unresolvable</code>.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
-          <p>Re-verified against current source. The decision, the mechanism, both delivery paths, and the
-          terminal unresolvable-type behavior recorded by the 2026-12-06 revision (one retry through the
-          normal backoff, then <code>RetryCount</code> incremented, <code>DeadLetteredOn</code> and <code>DeadLetterReason</code> stamped,
-          <code>LockedUntil</code> cleared, <code>ProcessedOn</code> left null) are unchanged. What moved is the code&#39;s layout:
-          <code>OutboxProcessor</code> is now a partial class split across files, so the 2026-12-06 anchors into
-          <code>OutboxProcessor.cs</code> no longer point at this logic. Anchors inside the earlier revisions are left as
-          recorded.</p>
+          <p>Re-verified against current source. The decision, the mechanism, both delivery paths, and the terminal
+          unresolvable-type behavior recorded by the 2026-12-06 revision (one retry through the normal backoff, then
+          <code>RetryCount</code> incremented, <code>DeadLetteredOn</code> and <code>DeadLetterReason</code> stamped, <code>LockedUntil</code> cleared,
+          <code>ProcessedOn</code> left null) are unchanged. What moved is the code&#39;s layout: <code>OutboxProcessor</code> is now a partial
+          class split across files.</p>
           <ol>
           <li><strong>The outbox aliasing trade-off now states the current resolution.</strong> The Trade-offs bullet said
           <code>DeserializeEvent</code> resolves by assembly-qualified name alone and dead-letters a miss outright.
           <code>FromDomainEvent</code> stores <code>EventNameResolver.GetStorageName</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs:188</code>),
-          and <code>ResolveStoredEventType</code> (<code>:250</code>) tries <code>Type.GetType</code> first and falls back to
-          <code>EventNameResolver.FindTypeByDeclaredName</code> (<code>:260</code>), treating a resolved type that is not an
-          <code>IDomainEvent</code> as unresolvable (<code>:265</code>). The first miss is retried once through the normal
-          backoff when <code>MaxRetries</code> is above 1 (<code>.../Outbox/Processing/OutboxProcessor.Retry.cs:118-125</code>)
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs</code>),
+          and <code>ResolveStoredEventType</code> tries <code>Type.GetType</code> first and falls back to
+          <code>EventNameResolver.FindTypeByDeclaredName</code>, treating a resolved type that is not an
+          <code>IDomainEvent</code> as unresolvable. The first miss is retried once through the normal
+          backoff when <code>MaxRetries</code> is above 1 (<code>.../Outbox/Processing/OutboxProcessor.Retry.cs</code>)
           before the row dead-letters. The bullet now says both; the out-of-scope call is unchanged.</li>
-          <li><strong>Anchors re-verified against current source:</strong> In
+          <li><strong>Where the logic lives now.</strong> In
           <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/</code>,
-          <code>HandleUnresolvableType</code> is at <code>OutboxProcessor.Retry.cs:112</code>, with its XML summary at <code>:95-106</code>
-          (<code>ProcessedOn</code> stays null, <code>:101-103</code>), the one-shot retry at <code>:118-125</code> (the <code>MaxRetries</code> of 1
-          comment at <code>:116-117</code>), <code>RetryCount</code> incremented at <code>:129</code>, the
-          <code>DeadLetter(message, TypeUnresolvableReason)</code> call at <code>:130</code> and the counter tagged <code>event_type</code>
-          and <code>reason</code> at <code>:131-134</code>. <code>DeadLetter</code> is at <code>OutboxProcessor.Retry.cs:148</code>, stamping
-          <code>DeadLetteredOn</code> (<code>:150</code>) and <code>DeadLetterReason</code> (<code>:151</code>) and clearing <code>LockedUntil</code> (<code>:152</code>);
-          exhausted retries dead-letter through it at <code>:80</code>. The <code>type_unresolvable</code> constant is at
-          <code>OutboxProcessor.cs:98</code>. The <code>DeserializeEvent</code> call is at <code>OutboxProcessor.Dispatch.cs:137</code> and
-          the <code>HandleUnresolvableType</code> call at <code>:140</code>; the failed row persists through
-          <code>RecordFailureAsync</code> (<code>OutboxProcessor.Outcomes.cs:209</code>). The poll and the backlog gauge still
-          exclude rows by <code>DeadLetteredOn == null</code>: <code>PendingCandidates</code> is at <code>OutboxProcessor.Fetch.cs:122</code>
-          (predicate <code>:123-125</code>), <code>CountPendingAsync</code> at <code>:47</code> (predicate <code>:63-65</code>), and the claim repeats
-          the filter at <code>OutboxProcessor.Claim.cs:117</code>; there is still no <code>RetryCount &lt; MaxRetries</code> poll
-          filter. In <code>OutboxMessage.cs</code>, <code>FromDomainEvent</code> (<code>:180</code>), <code>DeserializeEvent</code> (<code>:217</code>, calling
-          <code>ResolveEventType</code> at <code>:219</code>), <code>ResolveEventType</code> (<code>:240</code>) and <code>ResolveStoredEventType</code> (<code>:250</code>)
-          are unchanged from the 2026-12-06 revision.</li>
+          <code>HandleUnresolvableType</code> is in <code>OutboxProcessor.Retry.cs</code> (<code>ProcessedOn</code> stays null), with the one-shot
+          retry (a <code>MaxRetries</code> of 1), the <code>RetryCount</code> increment, the <code>DeadLetter(message, TypeUnresolvableReason)</code>
+          call and the counter tagged <code>event_type</code> and <code>reason</code>. <code>DeadLetter</code> is also in <code>OutboxProcessor.Retry.cs</code>,
+          stamping <code>DeadLetteredOn</code> and <code>DeadLetterReason</code> and clearing <code>LockedUntil</code>; exhausted retries dead-letter
+          through it. The <code>type_unresolvable</code> constant is in <code>OutboxProcessor.cs</code>. The <code>DeserializeEvent</code> and
+          <code>HandleUnresolvableType</code> calls are in <code>OutboxProcessor.Dispatch.cs</code>; the failed row persists through
+          <code>RecordFailureAsync</code> (<code>OutboxProcessor.Outcomes.cs</code>). The poll and the backlog gauge still exclude rows by
+          <code>DeadLetteredOn == null</code>: <code>PendingCandidates</code> and <code>CountPendingAsync</code> are in <code>OutboxProcessor.Fetch.cs</code>,
+          and the claim repeats the filter in <code>OutboxProcessor.Claim.cs</code>; there is still no <code>RetryCount &lt; MaxRetries</code>
+          poll filter. In <code>OutboxMessage.cs</code>, <code>FromDomainEvent</code>, <code>DeserializeEvent</code> (calling <code>ResolveEventType</code>),
+          <code>ResolveEventType</code> and <code>ResolveStoredEventType</code> are unchanged from the 2026-12-06 revision.</li>
           </ol>
           
         <div class="doc-foot btn-row">

@@ -303,41 +303,38 @@
           <h2 id="context">Context</h2>
           <p>Explicit transactional writes in this workspace funnel through one method, with the two framework exceptions
           described below. <code>IUnitOfWork.ExecuteInTransactionAsync</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IUnitOfWork.cs:70</code>) is the
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IUnitOfWork.cs</code>) is the
           Application-layer name for it, <code>UnitOfWork</code> forwards straight through
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/UnitOfWork.cs:108-111</code>), and the implementation is
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/UnitOfWork.cs</code>), and the implementation is
           <code>DbContextFactory.ExecuteInTransactionAsync</code>
-          (<code>.../Infrastructure/Persistence/DbContexts/Factory/DbContextFactory.cs:312</code>, contract at
-          <code>.../Factory/IDbContextFactory.cs:55</code>), which hands the unit to the internal <code>TransactionRunner</code>
-          (<code>.../Factory/TransactionRunner.cs:24</code>). Two kinds of caller reach it: the ADR-014 pipeline, whose
+          (<code>.../Infrastructure/Persistence/DbContexts/Factory/DbContextFactory.cs</code>, contract at
+          <code>.../Factory/IDbContextFactory.cs</code>), which hands the unit to the internal <code>TransactionRunner</code>
+          (<code>.../Factory/TransactionRunner.cs</code>). Two kinds of caller reach it: the ADR-014 pipeline, whose
           <code>TransactionalCommandDecorator</code> calls it for any command carrying <code>ITransactional</code>
-          (<code>.../Application/UseCases/Decorators/TransactionalCommandDecorator.cs:33</code>), and a handler or service that calls it
+          (<code>.../Application/UseCases/Decorators/TransactionalCommandDecorator.cs</code>), and a handler or service that calls it
           directly.</p>
           <p>Two framework paths commit outside that method. The PostgreSQL message transport&#39;s schema migration
           (<code>PostgreSqlMessageStore.MigrateAsync</code>) opens and commits its own Npgsql transaction on a raw connection
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlMessageStore.cs:289</code>,
-          begin <code>:294</code>, commit <code>:303</code>), outside EF and any execution strategy, so none of this contract applies to it. The
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlMessageStore.cs</code>, begin, commit), outside EF and any execution strategy, so none of this contract applies to it. The
           other follows the same rules. When the audit trail is registered, the engine is relational, no transaction is
           open, automatic transactions are not switched off (<code>AutoTransactionBehavior</code> is not <code>Never</code>) and an audited
           insert still has a temporary key, <code>ApplicationDbContext</code> saves inside a transaction it opens itself, inside its own execution strategy
-          (<code>NeedsKeyFixUpTransaction</code>, <code>.../Persistence/DbContexts/ApplicationDbContext.SaveChanges.cs:99-105</code>; async
-          <code>SaveWithKeyFixUpTransactionAsync</code> <code>:128</code>, sync <code>:168</code>). Its commit is never retried either: <code>TryCommitAsync</code>
-          (<code>:208</code>) and <code>TryCommit</code> (<code>:227</code>) turn a commit failure into a single-source <code>TransactionCommitAmbiguousException</code>
-          (<code>:222</code>, <code>:240</code>), thrown past the strategy (<code>:157-158</code>, <code>:193-194</code>). Any open transaction, an
-          <code>ExecuteInTransactionAsync</code> unit included, makes the save join it instead (<code>:102-103</code>).</p>
+          (<code>NeedsKeyFixUpTransaction</code>, <code>.../Persistence/DbContexts/ApplicationDbContext.SaveChanges.cs</code>; async
+          <code>SaveWithKeyFixUpTransactionAsync</code>, sync). Its commit is never retried either: <code>TryCommitAsync</code> and <code>TryCommit</code> turn a commit failure into a single-source <code>TransactionCommitAmbiguousException</code>, thrown past the strategy. Any open transaction, an
+          <code>ExecuteInTransactionAsync</code> unit included, makes the save join it instead.</p>
           <p>The name suggests &quot;begin, do work, commit&quot;. The behavior is materially more specific, and every one of those
           specifics is a durability decision. The delegate runs under EF Core&#39;s execution strategy, which for SQL Server and
           PostgreSQL alike is a retrying one with the same budget:
           <code>EnableRetryOnFailure(maxRetryCount: 5, maxRetryDelay: TimeSpan.FromSeconds(10))</code>
-          (<code>.../Persistence/DbContexts/SQLServerDbContext.cs:63-66</code>, <code>.../Persistence/DbContexts/PostgreSQLDbContext.cs:102-105</code>).
+          (<code>.../Persistence/DbContexts/SQLServerDbContext.cs</code>, <code>.../Persistence/DbContexts/PostgreSQLDbContext.cs</code>).
           So the delegate can run more than once, the change
           tracker has to be reset between attempts, in-process event dispatch has to be held back until the data is durable,
           and a failure of the commit itself must not be retried at all because its outcome is unknown.</p>
           <p>The neighbouring records decide around this without deciding it. ADR-014 decides that the Transactional decorator
           wraps a command and rolls back on failure, including on a returned failed <code>Result</code>. ADR-006 lists &quot;no cross-database
-          FKs or transactions&quot; as a trade-off of database-per-service (<code>006-database-per-service.md:97</code>). ADR-054 cites
+          FKs or transactions&quot; as a trade-off of database-per-service (<code>006-database-per-service.md</code>). ADR-054 cites
           &quot;transactions are per data source and best-effort sequential&quot; as a given it builds compensation on top of
-          (<code>054-saga-compensation-and-reconciliation.md:309-310</code>). Nothing in ADR-001 through ADR-106 records the execution,
+          (<code>054-saga-compensation-and-reconciliation.md</code>). Nothing in ADR-001 through ADR-106 records the execution,
           retry and ambiguity contract itself, which is the layer all three depend on.</p>
           <h2 id="decision">Decision</h2>
           <p><strong><code>ExecuteInTransactionAsync</code> is a re-entrant, retriable, commit-once unit: the whole delegate is the retriable
@@ -345,192 +342,176 @@
           <code>TransactionCommitAmbiguousException</code> naming what each physical source did rather than being retried or swallowed.</strong></p>
           <ol>
           <li><p><strong>One entry point, per-scope state.</strong> <code>IDbContextFactory</code> and <code>IUnitOfWork</code> are both registered scoped
-          (<code>.../Infrastructure/DependencyInjection.cs:116</code>, <code>:138</code>), and the transaction flag is an instance property of the
-          factory&#39;s own context set (<code>TransactionActive</code>, <code>.../Factory/ScopedContextSet.cs:23</code>; <code>DbContextFactory.cs:58</code>), so
+          (<code>.../Infrastructure/DependencyInjection.cs</code>), and the transaction flag is an instance property of the
+          factory&#39;s own context set (<code>TransactionActive</code>, <code>.../Factory/ScopedContextSet.cs</code>; <code>DbContextFactory.cs</code>), so
           the whole contract below is per request scope. Neither interface offers begin, commit or rollback on its own:
           those are private steps of <code>TransactionRunner</code>. Its <code>BeginTransaction</code> enlists every
-          transaction-capable context and skips one already carrying a transaction (<code>TransactionRunner.cs:69-79</code>, <code>:77</code>); a
-          context materialized later in the same scope is enlisted on creation (<code>DbContextFactory.cs:95-96</code>).</p>
+          transaction-capable context and skips one already carrying a transaction (<code>TransactionRunner.cs</code>); a
+          context materialized later in the same scope is enlisted on creation (<code>DbContextFactory.cs</code>).</p>
           </li>
           <li><p><strong>A re-entrant call joins the ambient transaction instead of nesting.</strong> When the flag is already set, the method
-          awaits the operation and returns its result directly (<code>TransactionRunner.cs:35-36</code>). Begin, commit, rollback and the
-          deferred-event flush belong to the outermost call alone (<code>DbContextFactory.cs:263-265</code>), because an inner commit would
+          awaits the operation and returns its result directly (<code>TransactionRunner.cs</code>). Begin, commit, rollback and the
+          deferred-event flush belong to the outermost call alone (<code>DbContextFactory.cs</code>), because an inner commit would
           make the outer scope&#39;s earlier work durable ahead of its own decision. Before this, an <code>ITransactional</code> command whose
-          handler also opened a transaction hit an <code>InvalidOperationException</code> from EF (<code>TransactionRunner.cs:29-34</code>). Two tests
+          handler also opened a transaction hit an <code>InvalidOperationException</code> from EF (<code>TransactionRunner.cs</code>). Two tests
           pin the behavior:
           <code>ExecuteInTransactionAsync_Nested_DoesNotThrowAndCommitsOnce</code> and
           <code>ExecuteInTransactionAsync_NestedInnerSucceedsButOuterFails_RollsBackEverything</code>
-          (<code>MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/DbContexts/DbContextFactoryTransactionTests.cs:133</code>,
-          <code>:163</code>).</p>
+          (<code>MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/DbContexts/DbContextFactoryTransactionTests.cs</code>).</p>
           </li>
           <li><p><strong>The whole delegate is the retriable unit, and each attempt starts from a clean change tracker.</strong> The strategy
           comes from the first transaction-capable context, or from a context created on the spot so one exists
           before the handler&#39;s first repository call. That context is on a source the host uses
-          (<code>.../Persistence/DbContexts/Factory/DbContextFactory.TransactionStart.cs:22</code>): the default source when an
+          (<code>.../Persistence/DbContexts/Factory/DbContextFactory.TransactionStart.cs</code>): the default source when an
           entity maps to it, otherwise the first transaction-capable source an entity maps to, by engine and then name,
           and the default when there is no such source. A host that maps every entity to a named source therefore needs
           no default database. The default&#39;s engine goes through the data-source resolver
           (<code>ResolveLogical</code>) rather than being taken literally as SQL Server, so in a host that does not
           configure SQL Server it is the engine the host does configure
-          (<code>.../Persistence/DataSources/DataSourceResolver.cs:97</code>, <code>:110-118</code>). Every relational engine is
-          transaction-capable (<code>ScopedContextSet.cs:80-81</code>), and that includes SQLite
-          (<code>.../DataSources/Engines/SqliteDataSourceEngine.cs:41</code>). A SQL Server or PostgreSQL unit runs under a retrying
-          strategy (<code>SQLServerDbContext.cs:63-66</code>, <code>PostgreSQLDbContext.cs:102-105</code>), so the rules below cover a
+          (<code>.../Persistence/DataSources/DataSourceResolver.cs</code>). Every relational engine is
+          transaction-capable (<code>ScopedContextSet.cs</code>), and that includes SQLite
+          (<code>.../DataSources/Engines/SqliteDataSourceEngine.cs</code>). A SQL Server or PostgreSQL unit runs under a retrying
+          strategy (<code>SQLServerDbContext.cs</code>, <code>PostgreSQLDbContext.cs</code>), so the rules below cover a
           PostgreSQL unit exactly as they cover a SQL Server one. A SQLite unit runs under a non-retrying strategy,
-          because <code>SqliteDbContext</code> configures no <code>EnableRetryOnFailure</code> (<code>.../Persistence/DbContexts/SqliteDbContext.cs:23-33</code>);
+          because <code>SqliteDbContext</code> configures no <code>EnableRetryOnFailure</code> (<code>.../Persistence/DbContexts/SqliteDbContext.cs</code>);
           the reset, commit-once and ambiguity rules still apply to it, but a transient failure is never retried. The
           delegate is invoked inside
-          <code>strategy.ExecuteAsync</code> (<code>TransactionRunner.cs:48-56</code>). From the second attempt on, <code>ResetForRetry</code> runs first
-          (<code>:50-51</code>): it drops deferred dispatch and calls <code>ChangeTracker.Clear()</code> on every context (<code>:231-238</code>). Without it,
+          <code>strategy.ExecuteAsync</code> (<code>TransactionRunner.cs</code>). From the second attempt on, <code>ResetForRetry</code> runs first: it drops deferred dispatch and calls <code>ChangeTracker.Clear()</code> on every context. Without it,
           entities the failed attempt added are still <code>Added</code> and the retry inserts them a second time, with a duplicate outbox
-          row per event (<code>DbContextFactory.cs:284-289</code>). Anything the commit depends on therefore has to be produced inside the delegate, once per
+          row per event (<code>DbContextFactory.cs</code>). Anything the commit depends on therefore has to be produced inside the delegate, once per
           attempt.</p>
           </li>
           <li><p><strong>A returned failed <code>Result</code> rolls back exactly like a thrown exception.</strong> The attempt inspects the result and
-          calls <code>RollbackTransaction()</code> when <code>IsFailure</code> is true (<code>TransactionRunner.cs:98-105</code>), which is the ADR-013
+          calls <code>RollbackTransaction()</code> when <code>IsFailure</code> is true (<code>TransactionRunner.cs</code>), which is the ADR-013
           accommodation: a framework that mandates Result-over-exceptions cannot let a handler that saves and then fails a
           later invariant leave the partial mutation committed. A thrown exception, cancellation and failure alike, goes
-          through one catch that rolls back best-effort and rethrows the original exception (<code>:130-138</code>):
+          through one catch that rolls back best-effort and rethrows the original exception:
           <code>AbandonOpenTransactions</code> clears the transaction flag, drops every context&#39;s deferred work and rolls each source
-          back on its own (<code>.../Factory/TransactionRunner.Rollback.cs:34-45</code>). A rollback that itself throws (the connection may
+          back on its own (<code>.../Factory/TransactionRunner.Rollback.cs</code>). A rollback that itself throws (the connection may
           already be closed or the transaction zombied by the fault being reported) is logged as a warning, never thrown, and
-          its transaction is closed by disposing it (<code>:47-60</code>, <code>:66-76</code>), so no source keeps an open transaction that the next
+          its transaction is closed by disposing it, so no source keeps an open transaction that the next
           attempt would join and commit with its own writes. Rethrowing the original matters because the execution strategy judges
           retriability on the exception it sees, so a rollback error must never replace the transient one. On a successful
           result, <code>FlushEnrolledCommandsBeforeCommitAsync</code> runs
-          ahead of the commit (<code>TransactionRunner.cs:108</code>): when every pending change is an <code>Added</code> <code>InternalCommandMessage</code> (an internal
+          ahead of the commit (<code>TransactionRunner.cs</code>): when every pending change is an <code>Added</code> <code>InternalCommandMessage</code> (an internal
           command scheduled after the handler&#39;s last save and enrolled on the context), it saves them inside the
           transaction so they commit with the caller&#39;s change, and any other unsaved tracked change throws
           <code>InvalidOperationException</code>, which the same catch turns into a rollback, because committing would silently
-          discard it while the unit reported success (<code>:151-177</code>, the throw at <code>:168-174</code>).</p>
+          discard it while the unit reported success.</p>
           </li>
-          <li><p><strong>The commit is never retried.</strong> <code>TryCommit</code> returns its failure instead of throwing it (<code>:84-88</code>, <code>:110-112</code>)
-          so the execution strategy sees a completed attempt, and the failure is thrown outside the strategy afterwards
-          (<code>:62-63</code>). Throwing inside would not work: the strategy classifies retriability by walking the whole inner
-          exception chain, so even a wrapper carrying the transient commit error would be retried (<code>:58-61</code>). The reason
+          <li><p><strong>The commit is never retried.</strong> <code>TryCommit</code> returns its failure instead of throwing it
+          so the execution strategy sees a completed attempt, and the failure is thrown outside the strategy afterwards. Throwing inside would not work: the strategy classifies retriability by walking the whole inner
+          exception chain, so even a wrapper carrying the transient commit error would be retried. The reason
           the commit is excluded is that its outcome is unknowable, since a commit can fail after the database applied it
           but before the acknowledgement reached the client, and a retry against a possibly-durable commit duplicates every
-          write including the outbox rows (<code>DbContextFactory.cs:291-299</code>, and on the exception type at
-          <code>.../Factory/TransactionCommitAmbiguousException.cs:10-14</code>).</p>
+          write including the outbox rows (<code>DbContextFactory.cs</code>, and on the exception type at
+          <code>.../Factory/TransactionCommitAmbiguousException.cs</code>).</p>
           </li>
           <li><p><strong>The failure names what each physical source did.</strong> <code>TryCommit</code> snapshots the enlisted contexts in commit order
-          (creation order, with a context that holds an inbox row moved to the end, <code>ScopedContextSet.cs:55-61</code>), commits them in turn, and on a throw builds the ambiguity from three groups: the sources already committed, the
-          one that threw, and the ones after it in the order that never committed (<code>TransactionRunner.cs:189-224</code>).
-          <code>TransactionCommitAmbiguousException</code> is public and sealed (<code>TransactionCommitAmbiguousException.cs:29</code>) and
-          exposes <code>CommittedSources</code> (<code>:83</code>), <code>AmbiguousSource</code> (<code>:91</code>) and <code>RolledBackSources</code> (<code>:99</code>); its message is the
+          (creation order, with a context that holds an inbox row moved to the end, <code>ScopedContextSet.cs</code>), commits them in turn, and on a throw builds the ambiguity from three groups: the sources already committed, the
+          one that threw, and the ones after it in the order that never committed (<code>TransactionRunner.cs</code>).
+          <code>TransactionCommitAmbiguousException</code> is public and sealed (<code>TransactionCommitAmbiguousException.cs</code>) and
+          exposes <code>CommittedSources</code>, <code>AmbiguousSource</code> and <code>RolledBackSources</code>; its message is the
           default ambiguity text plus a &quot;Per-source outcome&quot; clause that omits empty groups, so a single-source failure
-          reads as one clause rather than three (<code>:105-124</code>). With one transactional source, the case every host runs today,
-          the ambiguous source is the whole outcome (<code>:88-89</code>); the key-fix-up save in <code>ApplicationDbContext</code> always
-          reports that shape, its own source as the ambiguous one (<code>ApplicationDbContext.SaveChanges.cs:222</code>, <code>:240</code>).</p>
+          reads as one clause rather than three. With one transactional source, the case every host runs today,
+          the ambiguous source is the whole outcome; the key-fix-up save in <code>ApplicationDbContext</code> always
+          reports that shape, its own source as the ambiguous one (<code>ApplicationDbContext.SaveChanges.cs</code>).</p>
           </li>
           <li><p><strong>Rollback after a commit failure is best-effort in the literal sense.</strong> The same <code>AbandonOpenTransactions</code> as in
-          item 4 rolls back whatever is still open (<code>TransactionRunner.cs:216</code>). A rollback that itself throws is logged rather
+          item 4 rolls back whatever is still open (<code>TransactionRunner.cs</code>). A rollback that itself throws is logged rather
           than reported, on the grounds that the transaction is already zombied or the connection is gone and the commit
-          ambiguity is the failure worth reporting (<code>TransactionRunner.Rollback.cs:25-33</code>, <code>:47-60</code>). A source listed in
-          <code>RolledBackSources</code> therefore wrote nothing that survives (<code>TransactionCommitAmbiguousException.cs:93-97</code>).</p>
+          ambiguity is the failure worth reporting (<code>TransactionRunner.Rollback.cs</code>). A source listed in
+          <code>RolledBackSources</code> therefore wrote nothing that survives (<code>TransactionCommitAmbiguousException.cs</code>).</p>
           </li>
           <li><p><strong>Deferred in-process dispatch is flushed only after a successful commit, and dropped on every other path.</strong>
           Handlers deferred while a transaction is open are flushed per context immediately after the commit succeeds
-          (<code>TransactionRunner.cs:119-126</code>, <code>.../Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:170</code>).
-          <code>RollbackTransaction</code> drops them (<code>TransactionRunner.Rollback.cs:15-23</code>, <code>DomainEventSaveChangesInterceptor.cs:202</code>),
+          (<code>TransactionRunner.cs</code>, <code>.../Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs</code>).
+          <code>RollbackTransaction</code> drops them (<code>TransactionRunner.Rollback.cs</code>, <code>DomainEventSaveChangesInterceptor.cs</code>),
           and so do <code>ResetForRetry</code> between attempts and <code>AbandonOpenTransactions</code> after an exception or an ambiguous commit
-          (<code>TransactionRunner.cs:235</code>, <code>TransactionRunner.Rollback.cs:40</code>). The processor wake owed by internal commands enrolled
+          (<code>TransactionRunner.cs</code>, <code>TransactionRunner.Rollback.cs</code>). The processor wake owed by internal commands enrolled
           in the unit follows the same rule: <code>EnrolledCommandWake.Release</code> runs right after a successful commit and ahead of
-          the event flush, so a throwing in-process handler cannot swallow it (<code>TransactionRunner.cs:114-117</code>), and
+          the event flush, so a throwing in-process handler cannot swallow it (<code>TransactionRunner.cs</code>), and
           every drop path above goes through <code>DropDeferredWork</code>, which drops the owed wake together with the deferred
-          dispatch (<code>:245-249</code>; the remark at <code>DbContextFactory.cs:278-282</code>). The consequence is stated on the exception: after an ambiguous commit the outbox rows are the only delivery
+          dispatch (the remark at <code>DbContextFactory.cs</code>). The consequence is stated on the exception: after an ambiguous commit the outbox rows are the only delivery
           record that survives, and the outbox processor delivers them if the commit did land
-          (<code>TransactionCommitAmbiguousException.cs:24-25</code>).</p>
+          (<code>TransactionCommitAmbiguousException.cs</code>).</p>
           </li>
           <li><p><strong>The witness row that would close a partial multi-source commit is deliberately not built.</strong> With several
           sources the commits are sequential, so a failure on the second leaves the first durable: the ambiguity is a
           partial commit rather than an unknown one, and the caller&#39;s replay is what reconciles it. A marker written inside
           each source&#39;s transaction that a replay could read to learn what landed would close this, and the code says it is
-          not built because a single transactional source needs none (<code>DbContextFactory.cs:300-310</code>). Reporting the
+          not built because a single transactional source needs none (<code>DbContextFactory.cs</code>). Reporting the
           per-source outcome is what makes the partial state observable in the meantime.</p>
           </li>
           <li><p><strong>Cosmos is outside the mechanism entirely.</strong> <code>SupportsTransactions</code> is true only for a relational engine
-          (<code>context.Engine.Capabilities.IsRelational</code>, <code>ScopedContextSet.cs:80-81</code>), so it is false for a Cosmos
-          context, and begin, commit and rollback all filter on it (<code>TransactionRunner.cs:77</code>, <code>:197</code>,
-          <code>TransactionRunner.Rollback.cs:18</code>, <code>:42</code>), so a
+          (<code>context.Engine.Capabilities.IsRelational</code>, <code>ScopedContextSet.cs</code>), so it is false for a Cosmos
+          context, and begin, commit and rollback all filter on it (<code>TransactionRunner.cs</code>, <code>TransactionRunner.Rollback.cs</code>), so a
           Cosmos context in the same scope is neither enlisted nor rolled back and is never named in an ambiguity report.</p>
           </li>
           <li><p><strong>Recovery belongs to the caller, and a blind resend is not it.</strong> An <code>[Idempotent]</code> request does NOT replay
           safely: the ADR-017 filter stores its record only for a 2xx, so a resend under the same key re-executes the
           handler, and against a commit that did land that duplicates the write. The caller verifies first (reads the
           resource back) or surfaces the error; only a handler idempotent by its own construction may simply run again
-          (<code>DbContextFactory.cs:291-299</code>, <code>TransactionCommitAmbiguousException.cs:17-23</code>). The exception is part of the
-          frozen public surface (<code>.../MMCA.Common.Infrastructure/PublicAPI.Shipped.txt:682-690</code>, nine entries), which is
+          (<code>DbContextFactory.cs</code>, <code>TransactionCommitAmbiguousException.cs</code>). The exception is part of the
+          frozen public surface (<code>.../MMCA.Common.Infrastructure/PublicAPI.Shipped.txt</code>, nine entries), which is
           what makes it a contract a caller can bind to rather than an internal detail. The API answers it with a coded
           500: <code>GlobalExceptionHandler</code> catches it
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/GlobalExceptionHandler.cs:112-114</code>) and
-          <code>WriteCommitOutcomeUnknownAsync</code> (<code>:139</code>) sets the <code>X-Commit-Outcome</code> header (<code>:144</code>) and puts the
-          <code>CommitOutcomeUnknown.Code</code> error in the <code>errors</code> array (<code>:152-153</code>), with a detail that never invites a blind
-          retry (<code>:136-137</code>): it says the change may or may not have been saved and to check the current state before
-          trying again (<code>:150</code>, <code>CommitOutcomeUnknown.Message</code> at <code>CommitOutcomeUnknown.cs:40-42</code>). The wire contract is <code>CommitOutcomeUnknown</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Http/CommitOutcomeUnknown.cs:28</code>, <code>Code</code> <code>:31</code>, <code>HeaderName</code>
-          <code>:34</code>), and Common&#39;s own clients never retry it: <code>AuthenticatedServiceBase</code>
-          (<code>.../MMCA.Common.UI/Services/Api/AuthenticatedServiceBase.cs:285</code>), the offline write queue
-          (<code>.../MMCA.Common.UI/Services/Offline/OfflineWriteQueue.cs:285</code>) and the Aspire service defaults&#39; HTTP retry
-          condition (<code>.../MMCA.Common.Aspire/Extensions.cs:111</code>). Three test classes pin the contract:
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/GlobalExceptionHandler.cs</code>) and
+          <code>WriteCommitOutcomeUnknownAsync</code> sets the <code>X-Commit-Outcome</code> header and puts the
+          <code>CommitOutcomeUnknown.Code</code> error in the <code>errors</code> array, with a detail that never invites a blind
+          retry: it says the change may or may not have been saved and to check the current state before
+          trying again (<code>CommitOutcomeUnknown.Message</code> at <code>CommitOutcomeUnknown.cs</code>). The wire contract is <code>CommitOutcomeUnknown</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Http/CommitOutcomeUnknown.cs</code>, <code>Code</code>, <code>HeaderName</code>), and Common&#39;s own clients never retry it: <code>AuthenticatedServiceBase</code>
+          (<code>.../MMCA.Common.UI/Services/Api/AuthenticatedServiceBase.cs</code>), the offline write queue
+          (<code>.../MMCA.Common.UI/Services/Offline/OfflineWriteQueue.cs</code>) and the Aspire service defaults&#39; HTTP retry
+          condition (<code>.../MMCA.Common.Aspire/Extensions.cs</code>). Three test classes pin the contract:
           <code>.../MMCA.Common.Infrastructure.Tests/Persistence/DbContexts/DbContextFactoryCommitAmbiguityTests.cs</code>, whose six
           cases pin the no-rerun wrapper, the dropped dispatch, the ordinary commit path, the still-retried pre-commit
-          failure, the original failure surviving a rollback that throws, and the per-source report (<code>:73</code>, <code>:108</code>,
-          <code>:132</code>, <code>:152</code>, <code>:171</code>, <code>:193</code>),
+          failure, the original failure surviving a rollback that throws, and the per-source report,
           <code>.../MMCA.Common.Infrastructure.Tests/Persistence/DbContexts/Factory/RollbackFailureTests.cs</code> for a rollback that
-          fails (it is logged, the later sources still roll back, and its transaction is closed before the retry, <code>:76</code>,
-          <code>:91</code>, <code>:112</code>, <code>:124</code>), and
+          fails (it is logged, the later sources still roll back, and its transaction is closed before the retry), and
           <code>MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/Middleware/CommitOutcomeUnknownHandlingTests.cs</code> for the
           HTTP answer. No ADC, Store or Helpdesk code references the type. The one consumer mention is prose: Store&#39;s
           <code>OrderPlacement</code> remarks name it and give the recovery rule above
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Checkout/OrderPlacement.cs:22-29</code>).</p>
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Checkout/OrderPlacement.cs</code>).</p>
           </li>
           <li><p><strong>Adoption is deliberately narrow.</strong> The framework ships two <code>ITransactional</code> commands of its own,
           <code>SendPushNotificationCommand</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/PushNotifications/UseCases/Send/SendPushNotificationCommand.cs:23</code>)
-          and the internal command <code>DeliverPushNotificationPageInternalCommand</code> (<code>DeliverPushNotificationPageInternalCommand.cs:25</code>,
-          so a page&#39;s inbox rows, its outcome and the next page&#39;s schedule commit together, <code>:13-15</code>),
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/PushNotifications/UseCases/Send/SendPushNotificationCommand.cs</code>)
+          and the internal command <code>DeliverPushNotificationPageInternalCommand</code> (<code>DeliverPushNotificationPageInternalCommand.cs</code>, so a page&#39;s inbox rows, its outcome and the next page&#39;s schedule commit together),
           and documents one internal-command handler as not <code>ITransactional</code> because it records its outcome on its own
-          save (<code>.../Application/Webhooks/Delivery/DeliverWebhookInternalCommandHandler.cs:16</code>). MMCA.ADC has ten
+          save (<code>.../Application/Webhooks/Delivery/DeliverWebhookInternalCommandHandler.cs</code>). MMCA.ADC has ten
           <code>ITransactional</code> commands: five in Conference
-          (<code>LinkUserToSpeakerCommand.cs:13</code>, <code>UnlinkUserFromSpeakerCommand.cs:12</code>,
-          <code>BatchAddSessionQuestionAnswersCommand.cs:24</code>, <code>BatchAddEventQuestionAnswersCommand.cs:23</code>,
-          <code>DeleteSessionAssetCommand.cs:17</code>), three in Engagement (<code>DeleteTicketRosterCommand.cs:11</code>,
-          <code>LinkExistingAccountsCommand.cs:12</code>, <code>StartTicketRosterImportCommand.cs:19</code>) and two in Identity
-          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/DeleteUser/DeleteUserCommand.cs:22</code>,
-          which carries the flag so the erasure lands as one write, and <code>RedeemSignInLinkCommand.cs:24</code>), plus two
-          documented opt-outs: <code>RefreshFromSessionizeCommand.cs:9</code> (&quot;Deliberately NOT <code>ITransactional</code>&quot;, because its
+          (<code>LinkUserToSpeakerCommand.cs</code>, <code>UnlinkUserFromSpeakerCommand.cs</code>, <code>BatchAddSessionQuestionAnswersCommand.cs</code>, <code>BatchAddEventQuestionAnswersCommand.cs</code>, <code>DeleteSessionAssetCommand.cs</code>), three in Engagement (<code>DeleteTicketRosterCommand.cs</code>, <code>LinkExistingAccountsCommand.cs</code>, <code>StartTicketRosterImportCommand.cs</code>) and two in Identity
+          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/DeleteUser/DeleteUserCommand.cs</code>, which carries the flag so the erasure lands as one write, <code>RedeemSignInLinkCommand.cs</code>), plus two
+          documented opt-outs: <code>RefreshFromSessionizeCommand.cs</code> (&quot;Deliberately NOT <code>ITransactional</code>&quot;, because its
           handler saves the throttle stamp on its own before the Sessionize call and then wraps the entity syncs and their
           save in an explicit transaction of its own, so it is a direct caller rather than a non-transactional path) and
-          Engagement&#39;s <code>ProcessTicketRosterImportInternalCommand.cs:16</code> (&quot;Not <code>ITransactional</code> either&quot;). MMCA.Store has
-          four (<code>AddVariantCommand.cs:28</code>,
-          <code>ReorderProductImagesCommand.cs:26</code>, <code>UploadProductImageCommand.cs:29</code>, and Identity&#39;s
-          <code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/UseCases/DeleteUser/DeleteUserCommand.cs:27</code>,
-          which carries the flag for the same one-write erasure) plus five commands whose XML doc records
+          Engagement&#39;s <code>ProcessTicketRosterImportInternalCommand.cs</code> (&quot;Not <code>ITransactional</code> either&quot;). MMCA.Store has
+          four (<code>AddVariantCommand.cs</code>, <code>ReorderProductImagesCommand.cs</code>, <code>UploadProductImageCommand.cs</code>, and Identity&#39;s
+          <code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/UseCases/DeleteUser/DeleteUserCommand.cs</code>, which carries the flag for the same one-write erasure) plus five commands whose XML doc records
           a deliberate opt-out
-          (&quot;Deliberately NOT <code>ITransactional</code>&quot;: <code>VerifyPaymentCommand.cs:12</code>, <code>ProcessPaymentWebhookCommand.cs:10</code>,
-          <code>CheckOutCommand.cs:12</code> and <code>BulkSetInventoryCommand.cs:14</code>; the fifth, <code>GuestCheckOutCommand.cs:9-10</code>, words it
+          (&quot;Deliberately NOT <code>ITransactional</code>&quot;: <code>VerifyPaymentCommand.cs</code>, <code>ProcessPaymentWebhookCommand.cs</code>, <code>CheckOutCommand.cs</code> and <code>BulkSetInventoryCommand.cs</code>; the fifth, <code>GuestCheckOutCommand.cs</code>, words it
           &quot;Deliberately not <code>ITransactional</code>, for the reason <code>CheckOutCommand</code> gives&quot;). MMCA.Helpdesk has one:
           <code>TicketCreateRequest</code>, used directly as the create command, so the ticket insert and the
           <code>TicketOpenedIntegrationEvent</code> it publishes (its outbox row, when an outbox is on) commit or roll back together
-          (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Application/Tickets/UseCases/Create/TicketCreateRequest.cs:16</code>,
-          doc <code>:8-14</code>). Direct callers are the
+          (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Application/Tickets/UseCases/Create/TicketCreateRequest.cs</code>). Direct callers are the
           framework&#39;s own <code>EFRefreshSessionStore</code> rotation
-          (<code>.../Infrastructure/Persistence/Auth/EFRefreshSessionStore.cs:346</code>), its permission-role edit unit
-          (<code>.../Infrastructure/Auth/Administration/PermissionRoleEditUnit.cs:65</code>), its process-manager step base
+          (<code>.../Infrastructure/Persistence/Auth/EFRefreshSessionStore.cs</code>), its permission-role edit unit
+          (<code>.../Infrastructure/Auth/Administration/PermissionRoleEditUnit.cs</code>), its process-manager step base
           <code>ProcessDomainEventHandlerBase</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/ProcessManagers/ProcessDomainEventHandlerBase.cs:53</code>) and its
-          webhook fan-out (<code>.../Application/Webhooks/Delivery/WebhookFanOutHandler.cs:101</code>); ADC&#39;s <code>AuthenticationService</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/ProcessManagers/ProcessDomainEventHandlerBase.cs</code>) and its
+          webhook fan-out (<code>.../Application/Webhooks/Delivery/WebhookFanOutHandler.cs</code>); ADC&#39;s <code>AuthenticationService</code>
           for both registration and external login
-          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.cs:90</code>, <code>:294</code>), ADC&#39;s
-          <code>RefreshFromSessionizeHandler</code> (<code>RefreshFromSessionizeHandler.cs:166</code>), <code>DeleteSessionHandler</code> and
-          <code>DeleteEventHandler</code> (<code>DeleteSessionHandler.cs:47</code>, <code>DeleteEventHandler.cs:43</code>, which open the transaction
+          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.cs</code>), ADC&#39;s
+          <code>RefreshFromSessionizeHandler</code> (<code>RefreshFromSessionizeHandler.cs</code>), <code>DeleteSessionHandler</code> and
+          <code>DeleteEventHandler</code> (<code>DeleteSessionHandler.cs</code>, <code>DeleteEventHandler.cs</code>, which open the transaction
           themselves because the shared CRUD delete command is not <code>ITransactional</code>), ADC&#39;s <code>SessionScoringRunner</code>
-          (<code>SessionScoringRunner.cs:166</code>, in a scope of its own), and Store&#39;s <code>OrderPlacement</code>
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Checkout/OrderPlacement.cs:60</code>), which writes
+          (<code>SessionScoringRunner.cs</code>, in a scope of its own), and Store&#39;s <code>OrderPlacement</code>
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Checkout/OrderPlacement.cs</code>), which writes
           the order for both <code>CheckOutHandler</code> and <code>GuestCheckOutHandler</code>, and
-          <code>UserRegisteredHandler</code> (<code>UserRegisteredHandler.cs:66</code>). Store&#39;s <code>OrderCancelledSagaHandler</code> reaches the method
-          through the framework base it derives (<code>OrderCancelledSagaHandler.cs:51</code>) rather than calling it itself, and
+          <code>UserRegisteredHandler</code> (<code>UserRegisteredHandler.cs</code>). Store&#39;s <code>OrderCancelledSagaHandler</code> reaches the method
+          through the framework base it derives (<code>OrderCancelledSagaHandler.cs</code>) rather than calling it itself, and
           MMCA.Helpdesk has no direct caller.</p>
           </li>
           </ol>
@@ -569,309 +550,194 @@
           Store&#39;s <code>CheckOutHandler</code> documents exactly this: its class doc says only the pre-flight stays outside the
           delegate, naming the non-tracking cart snapshot, the two cross-service gRPC reads (Catalog prices and the
           customer&#39;s display name, run through <code>CheckOutPreflight</code>) and the shipping and tax quote computed from them, so
-          their latency never holds database locks (<code>CheckOutHandler.cs:24-28</code>). The code matches it: before
-          opening the transaction it takes the snapshot, maps the delivery addresses (<code>:61-71</code>), runs the two gRPC reads
-          (<code>:78-84</code>, <code>CheckOutPreflight.ResolveAsync</code> at <code>:80-82</code>) and quotes shipping and tax through <code>QuoteChargesAsync</code>
-          (<code>:86-95</code>, the call at <code>:91-93</code>), all once per checkout (<code>:50-95</code>). The tax quote reaches Stripe only when
-          <code>Tax:Enabled</code> is on: while it is off, the default (<code>TaxSettings.cs:18</code>), and set in no Store appsettings, bicep
-          or workflow file, <code>StripeTaxCalculator</code> returns zero tax with no Stripe call
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Payments/Stripe/StripeTaxCalculator.cs:18-19</code>,
-          <code>:42-43</code>; section name <code>TaxSettings.cs:15</code>), so the network round trip the handler&#39;s comment names is opt-in. The remarks on
-          <code>BuildOrderAsync</code> explain why the order is built inside the unit, once per attempt (<code>CheckOutHandler.cs:117-122</code>), and
-          those on <code>OrderPlacement</code> why a commit failure is not retried (<code>OrderPlacement.cs:22-29</code>, citing this
-          record for the behavior MMCA.Common shipped in v1.135.0, <code>MMCA.Common/CHANGELOG.md:6473</code>, and that Store consumes at
-          v1.353.0, <code>MMCA.Store/Directory.Packages.props:28</code>). <code>OrderPlacement</code> takes a function that builds the order, not an
-          order, which steers a checkout to build it inside the unit. That is discipline, not enforcement: nothing checks that a
-          new handler keeps its commit dependencies inside the delegate.</li>
+          their latency never holds database locks (<code>CheckOutHandler.cs</code>). The code matches it: before
+          opening the transaction it takes the snapshot, maps the delivery addresses, runs the two gRPC reads
+          (<code>CheckOutPreflight.ResolveAsync</code>) and quotes shipping and tax through <code>QuoteChargesAsync</code>, all once per
+          checkout. The tax quote reaches Stripe only when <code>Tax:Enabled</code> is on: while it is off, the default
+          (<code>TaxSettings.cs</code>), and set in no Store appsettings, bicep or workflow file, <code>StripeTaxCalculator</code> returns
+          zero tax with no Stripe call
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Payments/Stripe/StripeTaxCalculator.cs</code>;
+          section name <code>TaxSettings.cs</code>), so the network round trip the handler&#39;s comment names is opt-in. The remarks
+          on <code>BuildOrderAsync</code> explain why the order is built inside the unit, once per attempt
+          (<code>CheckOutHandler.cs</code>), and those on <code>OrderPlacement</code> why a commit failure is not retried
+          (<code>OrderPlacement.cs</code>, citing this record for the behavior MMCA.Common shipped in v1.135.0,
+          <code>MMCA.Common/CHANGELOG.md</code>, and that Store consumes at v1.353.0, <code>MMCA.Store/Directory.Packages.props</code>).
+          <code>OrderPlacement</code> takes a function that builds the order, not an order, which steers a checkout to build it
+          inside the unit. That is discipline, not enforcement: nothing checks that a new handler keeps its commit
+          dependencies inside the delegate.</li>
           <li><strong>Cosmos participation is silent.</strong> A Cosmos context in a transactional scope is skipped without a warning
-          (<code>ScopedContextSet.cs:80-81</code>), so a future host mixing engines gets partial atomicity with no signal at the call
+          (<code>ScopedContextSet.cs</code>), so a future host mixing engines gets partial atomicity with no signal at the call
           site.</li>
           <li><strong>The commit-order snapshot makes source order load-bearing.</strong> <code>TryCommit</code> commits in the order the contexts
-          were created (<code>TransactionRunner.cs:193-199</code>), so which source is durable after a partial failure is determined by
+          were created (<code>TransactionRunner.cs</code>), so which source is durable after a partial failure is determined by
           materialization order rather than by anything the caller declared. The one exception is the framework&#39;s own: a
           context that holds an inbox row commits last, so when another source fails to commit the message stays unmarked
           (<a href="021-consumer-inbox-idempotency.html">ADR-021</a>).</li>
           </ul>
           <h2 id="revision-2026-10-01">Revision (2026-10-01)</h2>
-          <p>The commit phase gained a pre-commit step. Since v1.215.0 (<code>MMCA.Common/CHANGELOG.md:53</code>), a successful attempt
-          runs <code>FlushEnrolledCommandsBeforeCommitAsync</code> before <code>TryCommit</code> (<code>DbContextFactory.cs:653-654</code>, defined at
-          <code>:695-731</code>): internal-command rows enrolled after the handler&#39;s last save are saved inside the transaction and
-          commit with it, and any other unsaved tracked change throws <code>InvalidOperationException</code> and rolls the unit back
-          (<code>:688-692</code>) instead of being silently discarded. The default context created for the execution strategy now
-          resolves its engine through <code>_dataSourceResolver.ResolveLogical</code> (<code>:594-601</code>). Decision items 3 and 4 record both.
+          <p>The commit phase gained a pre-commit step. Since v1.215.0 (<code>MMCA.Common/CHANGELOG.md</code>), a successful attempt
+          runs <code>FlushEnrolledCommandsBeforeCommitAsync</code> before <code>TryCommit</code> (<code>DbContextFactory.cs</code>, defined): internal-command rows enrolled after the handler&#39;s last save are saved inside the transaction and
+          commit with it, and any other unsaved tracked change throws <code>InvalidOperationException</code> and rolls the unit back instead of being silently discarded. The default context created for the execution strategy now
+          resolves its engine through <code>_dataSourceResolver.ResolveLogical</code>. Decision items 3 and 4 record both.
           The re-entrant, retriable, commit-once and ambiguity rules are unchanged.</p>
           <p>The 2026-09-25 count of six ADC <code>ITransactional</code> commands was true then and is stale now: <code>RefreshFromSessionizeCommand</code>
-          dropped the flag on 2026-09-30 (ADC #227) and is now a documented opt-out (<code>RefreshFromSessionizeCommand.cs:9</code>), so ADC has
+          dropped the flag on 2026-09-30 (ADC #227) and is now a documented opt-out (<code>RefreshFromSessionizeCommand.cs</code>), so ADC has
           five, four in Conference. MMCA.Store has three, since <code>AddVariantCommand</code> gained the flag in Store #171
-          (<code>AddVariantCommand.cs:25</code>). Every <code>DbContextFactory.cs</code> anchor was refreshed after the file grew, along with the
-          <code>IUnitOfWork</code>, <code>UnitOfWork</code>, <code>TransactionalCommandDecorator</code>, <code>DependencyInjection</code>, nested-transaction test,
-          <code>PublicAPI.Shipped.txt</code>, <code>CheckOutHandler</code> and CHANGELOG anchors, and the Store package pin (v1.216.0).</p>
+          (<code>AddVariantCommand.cs</code>). The Store package pin was refreshed (v1.216.0).</p>
           <h2 id="revision-2026-10-06">Revision (2026-10-06)</h2>
           <ul>
           <li>The commit phase now also wakes the internal-command processor: <code>EnrolledCommandWake.Release</code> runs right after a
-          successful commit and before the event flush (<code>DbContextFactory.cs:631-634</code>, <code>:481</code>), and <code>DropDeferredWork</code>
-          drops the owed wake on rollback, ambiguous commit and retry (<code>:850-854</code>). Decision item 8 records it.</li>
+          successful commit and before the event flush (<code>DbContextFactory.cs</code>), and <code>DropDeferredWork</code>
+          drops the owed wake on rollback, ambiguous commit and retry. Decision item 8 records it.</li>
           <li>Decision item 10 now states what <code>SupportsTransactions</code> actually tests, the engine&#39;s relational capability
-          (<code>context.Engine.Capabilities.IsRelational</code>, <code>:860-861</code>), rather than naming <code>CosmosDbContext</code>; the Cosmos
+          (<code>context.Engine.Capabilities.IsRelational</code>), rather than naming <code>CosmosDbContext</code>; the Cosmos
           outcome is unchanged.</li>
-          <li>MMCA.ADC has six <code>ITransactional</code> commands, not five: <code>DeleteSessionAssetCommand</code> (<code>DeleteSessionAssetCommand.cs:16</code>)
-          is a fifth Conference command. ADC&#39;s direct callers also include <code>DeleteSessionHandler</code> (<code>:47</code>),
-          <code>DeleteEventHandler</code> (<code>:43</code>) and <code>SessionScoringRunner</code> (<code>:167</code>), and <code>AuthenticationService</code> moved to <code>:86</code>, <code>:221</code>.</li>
-          <li>Store now consumes MMCA.Common v1.232.0 (<code>MMCA.Store/Directory.Packages.props:11</code>); the v1.135.0 CHANGELOG
-          heading is at <code>MMCA.Common/CHANGELOG.md:3966</code> and the v1.215.0 heading cited in the 2026-10-01 revision is at <code>:390</code>.</li>
-          <li>Every <code>DbContextFactory.cs</code>, <code>UnitOfWork</code>, <code>DependencyInjection</code> and <code>PublicAPI.Shipped.txt</code> anchor in the live
-          sections was re-verified against current source and refreshed where it had moved.</li>
+          <li>MMCA.ADC has six <code>ITransactional</code> commands, not five: <code>DeleteSessionAssetCommand</code> (<code>DeleteSessionAssetCommand.cs</code>)
+          is a fifth Conference command. ADC&#39;s direct callers also include <code>DeleteSessionHandler</code>,
+          <code>DeleteEventHandler</code> and <code>SessionScoringRunner</code>.</li>
+          <li>Store now consumes MMCA.Common v1.232.0 (<code>MMCA.Store/Directory.Packages.props</code>); the v1.135.0 CHANGELOG
+          heading and the v1.215.0 heading cited in the 2026-10-01 revision are in <code>MMCA.Common/CHANGELOG.md</code>.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ul>
           <h2 id="revision-2026-10-07">Revision (2026-10-07)</h2>
-          <p>Re-verified against current source. The execution, retry, commit-once, ambiguity and deferred-dispatch
-          rules are unchanged, every live <code>DbContextFactory.cs</code> anchor still holds, and MMCA.ADC still has six
-          <code>ITransactional</code> commands; only the anchors and the Store package pin below moved.</p>
+          <p>Re-verified against current source. The execution, retry, commit-once, ambiguity and deferred-dispatch rules
+          are unchanged, and MMCA.ADC still has six <code>ITransactional</code> commands; only the Store package pin below moved.</p>
           <ol>
-          <li>Anchors re-verified against current source: <code>DomainEventSaveChangesInterceptor.FlushDeferredAsync</code>
-          is at <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:160</code>
-          and <code>DropDeferred</code> at <code>:177</code>; the <code>EFRefreshSessionStore</code> rotation calls <code>ExecuteInTransactionAsync</code> at
-          <code>.../Persistence/Auth/EFRefreshSessionStore.cs:134</code>; the v1.135.0 CHANGELOG heading is at
-          <code>MMCA.Common/CHANGELOG.md:3991</code>; Store consumes MMCA.Common v1.233.0
-          (<code>MMCA.Store/Directory.Packages.props:11</code>).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-21">Revision (2026-10-21)</h2>
           <p>Re-verified against current source. The re-entrant, retriable, commit-once, ambiguity and deferred-dispatch
-          rules are unchanged; the exception path of an attempt moved, a test was added, and nearly every
-          <code>DbContextFactory.cs</code> anchor shifted (only <code>:87</code> and <code>:119-120</code> held).</p>
+          rules are unchanged; the exception path of an attempt moved and a test was added.</p>
           <ol>
           <li>Decision item 4 now describes one exception path for every throw. Since v1.247.0
-          (<code>MMCA.Common/CHANGELOG.md:45</code>, entry <code>:98</code>, M229) a single catch handles cancellation and failure alike
-          (<code>DbContextFactory.cs:673-681</code>) and calls <code>RollbackBestEffort</code> (<code>:689-701</code>), which swallows a throwing
+          (<code>MMCA.Common/CHANGELOG.md</code>, entry, M229) a single catch handles cancellation and failure alike
+          (<code>DbContextFactory.cs</code>) and calls <code>RollbackBestEffort</code>, which swallows a throwing
           rollback, clears the transaction flag and drops every context&#39;s deferred work, then the original exception is
           rethrown so the execution strategy judges retriability on it rather than on the rollback error. The guarded
           path is no longer cancellation-only.</li>
           <li>Decision item 11 counts six commit-ambiguity cases, adding
           <code>ExecuteInTransactionAsync_OperationFailsAndRollbackThrows_StrategySeesTheOriginalFailure</code>
-          (<code>MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/DbContexts/DbContextFactoryCommitAmbiguityTests.cs:171</code>);
-          the per-source report case is now at <code>:193</code>.</li>
+          (<code>MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/DbContexts/DbContextFactoryCommitAmbiguityTests.cs</code>).</li>
           <li>The Related entry for ADR-009 says &quot;five-retry budget&quot;: the strategy sets <code>maxRetryCount: 5</code>
-          (<code>.../Persistence/DbContexts/SQLServerDbContext.cs:64</code>), which ADR-009 records as 5 retries
-          (<code>009-resilience-and-recovery-objectives.md:135-136</code>).</li>
-          <li>Anchors re-verified against current source: in <code>DbContextFactory.cs</code>, <code>ExecuteInTransactionAsync</code> <code>:577</code>,
-          <code>BeginTransaction</code> <code>:486-496</code> (skip filter <code>:494</code>), the join <code>:588-589</code>, the re-entrancy remark <code>:530-533</code> and
-          comment <code>:581-587</code>, the resolver <code>:597-598</code>, <code>strategy.ExecuteAsync</code> <code>:604-612</code>, the reset call <code>:606-607</code>,
-          <code>ResetForRetry</code> <code>:868-875</code>, the duplicate-outbox remark <code>:551-556</code>, the failed-<code>Result</code> rollback <code>:641-648</code>,
-          the enrolled-command flush call <code>:651</code> and definition <code>:713-739</code> (throw <code>:730-736</code>), the returned commit failure
-          <code>:653-655</code> (doc <code>:627-631</code>), the throw past the strategy <code>:618-619</code> and its comment <code>:614-617</code>, the ambiguity
-          remark <code>:558-564</code>, the caller-owns-recovery remark <code>:562-563</code>, <code>TryCommit</code> <code>:751-783</code> (snapshot <code>:755-760</code>),
-          <code>AbandonAfterCommitFailure</code> <code>:792-813</code> (swallow <code>:807-811</code>), the post-commit flush <code>:665-669</code>, the wake release
-          <code>:657-660</code> and <code>:507</code> in <code>CommitTransaction</code>, <code>RollbackTransaction</code> <code>:510-521</code>, the drops <code>:872</code> and <code>:798</code>,
-          <code>DropDeferredWork</code> <code>:882-886</code>, the wake remark <code>:546-549</code>, the witness-row remark <code>:565-575</code>,
-          <code>SupportsTransactions</code> <code>:892-893</code> and the begin, commit and rollback filters <code>:494</code>, <code>:501</code>, <code>:513</code>; the
-          <code>EFRefreshSessionStore</code> rotation calls <code>ExecuteInTransactionAsync</code> at <code>EFRefreshSessionStore.cs:184</code>; the
-          v1.135.0 CHANGELOG heading is at <code>MMCA.Common/CHANGELOG.md:4310</code>; Store consumes MMCA.Common v1.250.0
-          (<code>MMCA.Store/Directory.Packages.props:11</code>); the ADR-006 trade-off is at <code>006-database-per-service.md:71</code> and the
-          ADR-054 premise at <code>054-saga-compensation-and-reconciliation.md:219-220</code>.</li>
+          (<code>.../Persistence/DbContexts/SQLServerDbContext.cs</code>), which ADR-009 records as 5 retries
+          (<code>009-resilience-and-recovery-objectives.md</code>).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-26">Revision (2026-10-26)</h2>
           <p>Re-verified against current source. The re-entrant, retriable, commit-once, ambiguity and deferred-dispatch
-          rules are unchanged, every live <code>DbContextFactory.cs</code> anchor still holds, and the ADC and Store adoption counts
-          and remaining direct-caller anchors are unchanged; the record now names the second retrying engine, and a few
-          anchors and the Store package pin moved.</p>
+          rules are unchanged, as are the ADC and Store adoption counts; the record now names the second retrying
+          engine, and the Store package pin moved.</p>
           <ol>
           <li>The Context and Decision item 3 name PostgreSQL alongside SQL Server. <code>PostgreSQLDbContext</code> calls
           <code>npgsql.EnableRetryOnFailure(maxRetryCount: 5, maxRetryDelay: TimeSpan.FromSeconds(10), errorCodesToAdd: null)</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/PostgreSQLDbContext.cs:102-105</code>),
-          the same budget as <code>SQLServerDbContext.cs:63-66</code>, and the strategy is taken from the first
-          transaction-capable context (<code>DbContextFactory.cs:597-598</code>), so the retriable-delegate and commit-once rules
-          cover a PostgreSQL unit too. SQLite is also relational (<code>SqliteDataSourceEngine.cs:41</code>), so it is
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/PostgreSQLDbContext.cs</code>),
+          the same budget as <code>SQLServerDbContext.cs</code>, and the strategy is taken from the first
+          transaction-capable context (<code>DbContextFactory.cs</code>), so the retriable-delegate and commit-once rules
+          cover a PostgreSQL unit too. SQLite is also relational (<code>SqliteDataSourceEngine.cs</code>), so it is
           transaction-capable and can supply the strategy, including for the default context when the host configures
-          no SQL Server (<code>DataSourceResolver.cs:97</code>, <code>:110-118</code>); <code>SqliteDbContext</code> sets no <code>EnableRetryOnFailure</code>
-          (<code>SqliteDbContext.cs:23-33</code>), so a SQLite unit is not retried. The earlier text was an omission rather than a
+          no SQL Server (<code>DataSourceResolver.cs</code>); <code>SqliteDbContext</code> sets no <code>EnableRetryOnFailure</code>
+          (<code>SqliteDbContext.cs</code>), so a SQLite unit is not retried. The earlier text was an omission rather than a
           false statement.</li>
-          <li>Anchors re-verified against current source: <code>DomainEventSaveChangesInterceptor.FlushDeferredAsync</code> is at
-          <code>.../Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:162</code> and <code>DropDeferred</code> at <code>:179</code> (the
-          flush call in <code>DbContextFactory.cs</code> is at <code>:667</code>, inside <code>:665-669</code>); the <code>EFRefreshSessionStore</code> rotation
-          calls <code>ExecuteInTransactionAsync</code> at <code>EFRefreshSessionStore.cs:187</code>; ADC&#39;s <code>AuthenticationService</code> calls it at
-          <code>AuthenticationService.cs:86</code> and <code>:220</code>; the nine <code>TransactionCommitAmbiguousException</code> entries are at
-          <code>.../MMCA.Common.Infrastructure/PublicAPI.Shipped.txt:520-528</code>; the v1.135.0 CHANGELOG heading is at
-          <code>MMCA.Common/CHANGELOG.md:4525</code> (its <code>TransactionCommitAmbiguousException</code> entry at <code>:4567</code>), the v1.215.0
-          heading cited in the 2026-10-01 revision is at <code>:949</code>, and the v1.247.0 heading and M229 entry cited in the
-          2026-10-21 revision are at <code>:260</code> and <code>:313</code>; Store consumes MMCA.Common v1.260.0
-          (<code>MMCA.Store/Directory.Packages.props:11</code>, every <code>MMCA.Common.*</code> entry at the same version, on <code>:8-25</code>, <code>:27</code>, <code>:77</code> and <code>:114</code>). The
-          anchors restated in the dated revisions above stay as written.</li>
+          <li>The nine <code>TransactionCommitAmbiguousException</code> entries are at
+          <code>.../MMCA.Common.Infrastructure/PublicAPI.Shipped.txt</code>. Store consumes MMCA.Common v1.260.0
+          (<code>MMCA.Store/Directory.Packages.props</code>, every <code>MMCA.Common.*</code> entry at the same version).</li>
           </ol>
           <h2 id="revision-2026-10-28">Revision (2026-10-28)</h2>
           <p>Re-verified against current source. The re-entrant, retriable, commit-once, ambiguity and deferred-dispatch
           rules are unchanged, the type is still referenced in code only by <code>DbContextFactory.cs</code>,
           <code>TransactionCommitAmbiguousException.cs</code> and <code>DbContextFactoryCommitAmbiguityTests.cs</code>, and the ADC adoption
-          count is unchanged; Store&#39;s guest checkout adds an opt-out and a direct caller, the <code>CheckOutHandler</code> pre-flight
-          grew, and several anchors and the Store package pin moved.</p>
+          count is unchanged; Store&#39;s guest checkout adds an opt-out and a direct caller, the <code>CheckOutHandler</code>
+          pre-flight grew, and the Store package pin moved.</p>
           <ol>
           <li>Decision item 12 counts five Store opt-outs, adding <code>GuestCheckOutCommand</code>, whose XML doc says it is
           &quot;Deliberately not <code>ITransactional</code>, for the reason <code>CheckOutCommand</code> gives&quot;
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UseCases/GuestCheckout/GuestCheckOutCommand.cs:8-9</code>),
-          and lists <code>GuestCheckOutHandler</code> as a fourth Store direct caller (<code>GuestCheckOutHandler.cs:65</code>).</li>
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UseCases/GuestCheckout/GuestCheckOutCommand.cs</code>),
+          and lists <code>GuestCheckOutHandler</code> as a fourth Store direct caller (<code>GuestCheckOutHandler.cs</code>).</li>
           <li>The retry-contract trade-off no longer says the <code>CheckOutHandler</code> pre-flight is only the cart snapshot plus the
           two gRPC reads. Before the transaction the handler also maps the delivery addresses
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/ShoppingCarts/UseCases/CheckOut/CheckOutHandler.cs:69-79</code>)
-          and quotes shipping and tax through <code>QuoteChargesAsync</code> (<code>:94-102</code>), which calls Stripe Tax only when
-          <code>Tax:Enabled</code> is on; it is off by default and in every Store configuration file (<code>StripeTaxCalculator.cs:17-18</code>, <code>:35-36</code>).
-          Its class doc (<code>:29-32</code>) still names only the snapshot and the two reads, and the 2026-09-25 Status sentence
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/ShoppingCarts/UseCases/CheckOut/CheckOutHandler.cs</code>)
+          and quotes shipping and tax through <code>QuoteChargesAsync</code>, which calls Stripe Tax only when
+          <code>Tax:Enabled</code> is on; it is off by default and in every Store configuration file (<code>StripeTaxCalculator.cs</code>).
+          Its class doc still names only the snapshot and the two reads, and the 2026-09-25 Status sentence
           (&quot;names all three pre-flight reads&quot;) was true of the code at that date.</li>
-          <li>Anchors re-verified against current source: the nine <code>TransactionCommitAmbiguousException</code> entries are at
-          <code>.../MMCA.Common.Infrastructure/PublicAPI.Shipped.txt:522-530</code>; in <code>CheckOutHandler.cs</code> the
-          <code>ExecuteInTransactionAsync</code> call is at <code>:104</code>, the pre-flight code at <code>:56-102</code>, the write-phase remarks at
-          <code>:124-131</code> and the commit-failure remark at <code>:133-138</code>; <code>CheckOutCommand</code>&#39;s opt-out line is at
-          <code>CheckOutCommand.cs:10</code>; <code>OrderCancelledSagaHandler.cs:55</code> and <code>UserRegisteredHandler.cs:65</code> hold; the v1.135.0
-          CHANGELOG heading is at <code>MMCA.Common/CHANGELOG.md:4568</code> (its <code>TransactionCommitAmbiguousException</code> entry at
-          <code>:4610</code>), the v1.215.0 heading is at <code>:992</code>, and the v1.247.0 heading and M229 entry are at <code>:303</code> and <code>:356</code>;
-          Store consumes MMCA.Common v1.265.1 (<code>MMCA.Store/Directory.Packages.props:11</code>, every <code>MMCA.Common.*</code> entry
-          at the same version). The anchors restated in the dated revisions above stay as written.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-11-23">Revision (2026-11-23)</h2>
           <p>Re-verified against current source. The re-entrant, retriable, commit-once, ambiguity and deferred-dispatch
           rules are unchanged, the exception type is still referenced in code only by <code>DbContextFactory.cs</code>,
           <code>TransactionCommitAmbiguousException.cs</code> and <code>DbContextFactoryCommitAmbiguityTests.cs</code>, and the Store opt-outs
-          hold; the adoption counts, the direct-caller list and the <code>CheckOutHandler</code> class doc moved, and nearly every
-          <code>DbContextFactory.cs</code> anchor shifted (only <code>:87</code> and <code>:119-120</code> held).</p>
+          hold; the adoption counts, the direct-caller list and the <code>CheckOutHandler</code> class doc moved.</p>
           <ol>
           <li>Decision item 12 counts ten MMCA.ADC <code>ITransactional</code> commands, not six. Conference&#39;s five hold; Engagement,
           which the record did not mention, has three
-          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/Tickets/UseCases/DeleteRoster/DeleteTicketRosterCommand.cs:10</code>,
-          <code>LinkExistingAccountsCommand.cs:11</code>, <code>StartTicketRosterImportCommand.cs:18</code>), and Identity has a second,
-          <code>RedeemSignInLinkCommand.cs:23</code>. ADC also has a second documented opt-out,
-          <code>ProcessTicketRosterImportInternalCommand.cs:16</code>.</li>
+          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/Tickets/UseCases/DeleteRoster/DeleteTicketRosterCommand.cs</code>, <code>LinkExistingAccountsCommand.cs</code>, <code>StartTicketRosterImportCommand.cs</code>), and Identity has a second,
+          <code>RedeemSignInLinkCommand.cs</code>. ADC also has a second documented opt-out,
+          <code>ProcessTicketRosterImportInternalCommand.cs</code>.</li>
           <li>Decision item 12 counts four MMCA.Store <code>ITransactional</code> commands, adding Identity&#39;s
-          <code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/UseCases/DeleteUser/DeleteUserCommand.cs:25</code>.</li>
+          <code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/UseCases/DeleteUser/DeleteUserCommand.cs</code>.</li>
           <li>Decision item 12 now opens with the framework&#39;s own adoption: <code>SendPushNotificationCommand</code> is <code>ITransactional</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/PushNotifications/UseCases/Send/SendPushNotificationCommand.cs:23</code>),
-          and <code>DeliverWebhookInternalCommandHandler.cs:16</code> documents a not-<code>ITransactional</code> case.</li>
-          <li>The direct-caller list gains two framework callers, <code>ProcessDomainEventHandlerBase.cs:52</code> and
-          <code>WebhookFanOutHandler.cs:101</code>. Store&#39;s <code>OrderCancelledSagaHandler</code> no longer calls the method itself: it derives
-          <code>ProcessDomainEventHandlerBase</code> (<code>OrderCancelledSagaHandler.cs:52</code>), whose step makes the call.</li>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/PushNotifications/UseCases/Send/SendPushNotificationCommand.cs</code>),
+          and <code>DeliverWebhookInternalCommandHandler.cs</code> documents a not-<code>ITransactional</code> case.</li>
+          <li>The direct-caller list gains two framework callers, <code>ProcessDomainEventHandlerBase.cs</code> and
+          <code>WebhookFanOutHandler.cs</code>. Store&#39;s <code>OrderCancelledSagaHandler</code> no longer calls the method itself: it derives
+          <code>ProcessDomainEventHandlerBase</code> (<code>OrderCancelledSagaHandler.cs</code>), whose step makes the call.</li>
           <li>The retry-contract trade-off no longer says the code keeps more outside the delegate than <code>CheckOutHandler</code>&#39;s
           class doc names. The doc now names the shipping and tax quote alongside the snapshot and the two gRPC reads
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/ShoppingCarts/UseCases/CheckOut/CheckOutHandler.cs:29-33</code>)
-          and routes the reads through <code>CheckOutPreflight</code> (<code>:19-21</code>). <code>Tax:Enabled</code> is still off by default
-          (<code>TaxSettings.cs:18</code>) and set in no Store configuration file.</li>
-          <li>Anchors re-verified against current source: in <code>DbContextFactory.cs</code>, <code>ExecuteInTransactionAsync</code> <code>:578</code>,
-          <code>BeginTransaction</code> <code>:487-497</code> (skip filter <code>:495</code>), the join <code>:589-590</code>, the re-entrancy remark <code>:531-534</code> and
-          comment <code>:582-588</code>, the resolver <code>:598-599</code>, <code>strategy.ExecuteAsync</code> <code>:605-613</code>, the reset call <code>:607-608</code>,
-          <code>ResetForRetry</code> <code>:875-882</code>, the duplicate-outbox remark <code>:552-556</code>, the failed-<code>Result</code> rollback <code>:642-648</code>,
-          the catch <code>:674-682</code>, <code>RollbackBestEffort</code> <code>:690-704</code>, the enrolled-command flush call <code>:652</code> and definition
-          <code>:716-742</code> (throw <code>:735-738</code>), the returned commit failure <code>:654-656</code> (doc <code>:628-632</code>), the throw past the
-          strategy <code>:619-620</code> and its comment <code>:615-618</code>, the ambiguity remark <code>:559-564</code>, the caller-owns-recovery remark
-          <code>:563-564</code>, <code>TryCommit</code> <code>:754-788</code> (snapshot <code>:758-763</code>), <code>AbandonAfterCommitFailure</code> <code>:797-820</code> (swallow
-          <code>:813-818</code>), the post-commit flush <code>:666-670</code>, the wake release <code>:658-661</code> and <code>:508</code> in <code>CommitTransaction</code>,
-          <code>RollbackTransaction</code> <code>:511-522</code>, the drops <code>:879</code> and <code>:803</code>, <code>DropDeferredWork</code> <code>:889-893</code>, the wake remark
-          <code>:547-549</code>, the witness-row remark <code>:567-575</code>, <code>SupportsTransactions</code> <code>:899-900</code> and the begin, commit and
-          rollback filters <code>:495</code>, <code>:502</code>, <code>:514</code>; the scoped registrations are at <code>DependencyInjection.cs:109</code> and
-          <code>:131</code>; the nine <code>TransactionCommitAmbiguousException</code> entries are at
-          <code>.../MMCA.Common.Infrastructure/PublicAPI.Shipped.txt:568-576</code>; <code>EFRefreshSessionStore</code> calls the method at
-          <code>EFRefreshSessionStore.cs:317</code>, ADC&#39;s <code>AuthenticationService</code> at <code>:88</code> and <code>:289</code>, <code>RefreshFromSessionizeHandler</code>
-          at <code>:162</code>, <code>SessionScoringRunner</code> at <code>:166</code>, Store&#39;s <code>CheckOutHandler</code> at <code>:106</code> and <code>UserRegisteredHandler</code> at
-          <code>:66</code>; in <code>CheckOutHandler.cs</code> the pre-flight is at <code>:57-104</code>, the delivery mapping <code>:70-80</code>, the gRPC reads
-          <code>:87-93</code>, the quote <code>:95-104</code>, the write-phase remarks <code>:126-133</code> and the commit-failure remark <code>:135-140</code>;
-          <code>StripeTaxCalculator.cs</code>&#39;s off-by-default remark is at <code>:18-19</code> and its zero-tax return at <code>:40-41</code>; the
-          v1.135.0 CHANGELOG heading is at <code>MMCA.Common/CHANGELOG.md:5505</code> (its <code>TransactionCommitAmbiguousException</code>
-          entry at <code>:5547</code>), the v1.215.0 heading at <code>:1929</code>, and the v1.247.0 heading and M229 entry at <code>:1240</code> and
-          <code>:1293</code>; Store consumes MMCA.Common v1.315.0 (<code>MMCA.Store/Directory.Packages.props:28</code>, every
-          <code>MMCA.Common.*</code> entry at the same version); the ADR-006 trade-off is at <code>006-database-per-service.md:87</code> and the
-          ADR-054 premise at <code>054-saga-compensation-and-reconciliation.md:266-267</code>. The anchors restated in the dated
-          revisions above stay as written.</li>
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/ShoppingCarts/UseCases/CheckOut/CheckOutHandler.cs</code>)
+          and routes the reads through <code>CheckOutPreflight</code>. <code>Tax:Enabled</code> is still off by default
+          (<code>TaxSettings.cs</code>) and set in no Store configuration file.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
           <p>Re-verified against current source. The re-entrant, retriable, commit-once, ambiguity and deferred-dispatch
           rules and the ADC and Store adoption counts are unchanged; the caller-recovery half of Decision item 11 is
           reversed, the exception now has a handler and a wire contract, a second commit-once path is recorded, and the
-          framework and Helpdesk adoption, the direct-caller list and most anchors moved. The core decision stands, so this
-          is a revision rather than a supersede.</p>
+          framework and Helpdesk adoption and the direct-caller list moved. The core decision stands, so this is a
+          revision rather than a supersede.</p>
           <ol>
           <li>Decision item 11 no longer names the ADR-017 <code>[Idempotent]</code> replay as the caller&#39;s recovery. The remarks now
           say the opposite: the filter stores its record only for a 2xx, so a resend under the same key re-executes the
           handler, and the caller must verify before any resend
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/DbContextFactory.cs:562-565</code>,
-          <code>TransactionCommitAmbiguousException.cs:17-23</code>). The <code>[Idempotent]</code> trade-off and the ADR-017 Related entry
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/DbContextFactory.cs</code>, <code>TransactionCommitAmbiguousException.cs</code>). The <code>[Idempotent]</code> trade-off and the ADR-017 Related entry
           follow.</li>
-          <li>The exception is no longer uncaught. Since v1.330.0 (<code>MMCA.Common/CHANGELOG.md:201</code>, entry <code>:213</code>)
-          <code>GlobalExceptionHandler</code> catches it (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/GlobalExceptionHandler.cs:112-114</code>)
-          and <code>WriteCommitOutcomeUnknownAsync</code> (<code>:139</code>) writes a 500 carrying the <code>CommitOutcomeUnknown</code> code and the
-          <code>X-Commit-Outcome</code> header (<code>:144</code>, <code>:152-153</code>; <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Http/CommitOutcomeUnknown.cs:28</code>,
-          <code>:31</code>, <code>:34</code>), which <code>AuthenticatedServiceBase.cs:285</code>, <code>OfflineWriteQueue.cs:285</code> and the Aspire
-          <code>Extensions.cs:97</code> never retry. The type is now also referenced by <code>ApplicationDbContext.cs</code>,
+          <li>The exception is no longer uncaught. Since v1.330.0 (<code>MMCA.Common/CHANGELOG.md</code>, entry)
+          <code>GlobalExceptionHandler</code> catches it (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/GlobalExceptionHandler.cs</code>)
+          and <code>WriteCommitOutcomeUnknownAsync</code> writes a 500 carrying the <code>CommitOutcomeUnknown</code> code and the
+          <code>X-Commit-Outcome</code> header (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Http/CommitOutcomeUnknown.cs</code>), which <code>AuthenticatedServiceBase.cs</code>, <code>OfflineWriteQueue.cs</code> and the Aspire
+          <code>Extensions.cs</code> never retry. The type is now also referenced by <code>ApplicationDbContext.cs</code>,
           <code>GlobalExceptionHandler.cs</code> and <code>CommitOutcomeUnknownHandlingTests.cs</code> (six files in all with
           <code>DbContextFactory.cs</code>, <code>TransactionCommitAmbiguousException.cs</code> and <code>DbContextFactoryCommitAmbiguityTests.cs</code>); ADC, Store and Helpdesk code still does not reference it.</li>
           <li>The Context no longer says every transactional write goes through <code>ExecuteInTransactionAsync</code>.
           <code>ApplicationDbContext</code> opens its own transaction inside its own execution strategy for an audited insert with a
-          temporary key (<code>NeedsKeyFixUpTransaction</code>, <code>.../Persistence/DbContexts/ApplicationDbContext.cs:286-292</code>;
-          <code>:315</code>, <code>:355</code>) and reports a commit failure as a single-source <code>TransactionCommitAmbiguousException</code> thrown
-          past the strategy (<code>:395</code>, <code>:409</code>, <code>:414</code>, <code>:427</code>, <code>:344-345</code>, <code>:380-381</code>); the trigger also requires
-          automatic transactions not to be switched off (<code>:291</code>). Decision item 6 notes the shape. The PostgreSQL
+          temporary key (<code>NeedsKeyFixUpTransaction</code>, <code>.../Persistence/DbContexts/ApplicationDbContext.cs</code>) and reports a commit failure as a single-source <code>TransactionCommitAmbiguousException</code> thrown
+          past the strategy; the trigger also requires
+          automatic transactions not to be switched off. Decision item 6 notes the shape. The PostgreSQL
           message transport&#39;s <code>MigrateAsync</code> commits its own Npgsql transaction outside the method as well
-          (<code>PostgreSqlMessageStore.cs:294</code>, <code>:303</code>), under none of this contract.</li>
+          (<code>PostgreSqlMessageStore.cs</code>), under none of this contract.</li>
           <li>Decision item 12: the framework ships two <code>ITransactional</code> commands, adding
-          <code>DeliverPushNotificationPageInternalCommand.cs:25</code>; its direct callers include
-          <code>.../Infrastructure/Auth/Administration/PermissionRoleEditUnit.cs:65</code>; and MMCA.Helpdesk has one
-          <code>ITransactional</code> command, <code>TicketCreateRequest.cs:16</code>, not none (it still has no direct caller).</li>
-          <li>Anchors re-verified against current source: <code>IUnitOfWork.cs:70</code>; <code>DependencyInjection.cs:110</code>, <code>:132</code>; in
-          <code>DbContextFactory.cs</code>, <code>ExecuteInTransactionAsync</code> <code>:579</code>, <code>BeginTransaction</code> <code>:486-496</code> (skip filter <code>:494</code>),
-          the commit and rollback filters <code>:501</code>, <code>:513</code>, the wake in <code>CommitTransaction</code> <code>:507</code>, <code>RollbackTransaction</code>
-          <code>:510-521</code>, the re-entrancy remark <code>:530-533</code>, the comment <code>:583-588</code>, the ambiguity remark <code>:558-565</code> and the
-          witness-row remark <code>:568-577</code>; in <code>TransactionCommitAmbiguousException.cs</code>, the class <code>:29</code>, the rationale
-          <code>:10-14</code>, the outbox sentence <code>:24-25</code>, <code>CommittedSources</code> <code>:83</code>, <code>AmbiguousSource</code> <code>:91</code>, <code>RolledBackSources</code>
-          <code>:99</code>, <code>ComposeMessage</code> <code>:105-124</code>, the single-source remark <code>:88-89</code> and the rolled-back remark <code>:93-97</code>;
-          <code>DomainEventSaveChangesInterceptor.cs</code> <code>FlushDeferredAsync</code> <code>:170</code> and <code>DropDeferred</code> <code>:202</code>; the nine
-          exception entries at <code>PublicAPI.Shipped.txt:662-670</code>; <code>EFRefreshSessionStore.cs:346</code>,
-          <code>ProcessDomainEventHandlerBase.cs:53</code>; ADC <code>LinkUserToSpeakerCommand.cs:12</code>, <code>UnlinkUserFromSpeakerCommand.cs:11</code>,
-          <code>BatchAddSessionQuestionAnswersCommand.cs:23</code>, <code>BatchAddEventQuestionAnswersCommand.cs:22</code>,
-          <code>DeleteUserCommand.cs:21</code>, <code>RefreshFromSessionizeCommand.cs:8</code>, <code>AuthenticationService.cs:90</code>, <code>:291</code> and
-          <code>RefreshFromSessionizeHandler.cs:166</code>; Store <code>AddVariantCommand.cs:24</code>, <code>ReorderProductImagesCommand.cs:23</code>,
-          <code>UploadProductImageCommand.cs:25</code>, <code>DeleteUserCommand.cs:24</code>, <code>VerifyPaymentCommand.cs:10</code>,
-          <code>ProcessPaymentWebhookCommand.cs:6</code>, <code>CheckOutCommand.cs:8</code>, <code>BulkSetInventoryCommand.cs:9</code>,
-          <code>GuestCheckOutCommand.cs:6-7</code> and the zero-tax return <code>StripeTaxCalculator.cs:42-43</code>; the v1.135.0 CHANGELOG
-          heading is at <code>MMCA.Common/CHANGELOG.md:6117</code> (its <code>TransactionCommitAmbiguousException</code> entry at <code>:6159</code>);
-          Store consumes MMCA.Common v1.338.0 (<code>MMCA.Store/Directory.Packages.props:28</code>). The anchors restated in the
-          dated revisions above stay as written.</li>
+          <code>DeliverPushNotificationPageInternalCommand.cs</code>; its direct callers include
+          <code>.../Infrastructure/Auth/Administration/PermissionRoleEditUnit.cs</code>; and MMCA.Helpdesk has one
+          <code>ITransactional</code> command, <code>TicketCreateRequest.cs</code>, not none (it still has no direct caller).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
           <p>Re-verified against current source. The re-entrant, retriable, commit-once, ambiguity and deferred-dispatch
-          rules, the second commit-once path, the <code>CommitOutcomeUnknown</code> handling and every adoption count are unchanged;
-          <code>ApplicationDbContext</code> is now a partial class, so the key-fix-up save moved into its <code>SaveChanges</code> file, and a
-          few other anchors and the Store package pin moved.</p>
+          rules, the second commit-once path, the <code>CommitOutcomeUnknown</code> handling and every adoption count are
+          unchanged; <code>ApplicationDbContext</code> is now a partial class, so the key-fix-up save moved into its <code>SaveChanges</code>
+          file, and the Store package pin moved.</p>
           <ol>
-          <li>Anchors re-verified against current source: the key-fix-up save is in
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.SaveChanges.cs</code>
-          (<code>NeedsKeyFixUpTransaction</code> <code>:99-105</code>, the no-open-transaction join conditions <code>:102-103</code>, the
-          <code>AutoTransactionBehavior</code> check <code>:104</code>, <code>SaveWithKeyFixUpTransactionAsync</code> <code>:128</code>, the sync
-          <code>SaveWithKeyFixUpTransaction</code> <code>:168</code>, <code>TryCommitAsync</code> <code>:208</code>, <code>TryCommit</code> <code>:227</code>, the single-source
-          exception <code>:222</code> and <code>:240</code>, the throw past the strategy <code>:157-158</code> and <code>:193-194</code>), so the file the
-          2026-12-06 revision lists as <code>ApplicationDbContext.cs</code> among the six referencing the exception is this one
-          (still six files); the scoped registrations are at <code>DependencyInjection.cs:116</code> and <code>:138</code>; the Aspire
-          retry predicate that skips <code>CommitOutcomeUnknown</code> is at <code>.../MMCA.Common.Aspire/Extensions.cs:111</code>
-          (<code>AuthenticatedServiceBase.cs:285</code> and <code>OfflineWriteQueue.cs:285</code> hold); the v1.135.0 CHANGELOG heading is at
-          <code>MMCA.Common/CHANGELOG.md:6186</code> (its <code>TransactionCommitAmbiguousException</code> entry at <code>:6228</code>) and the
-          v1.330.0 heading and entry cited in the 2026-12-06 revision are at <code>:270</code> and <code>:282</code>; Store consumes
-          MMCA.Common v1.340.0 on merged <code>main</code> (<code>MMCA.Store/Directory.Packages.props:28</code>, every <code>MMCA.Common.*</code>
-          entry at the same version); the ADR-006 trade-off is at <code>006-database-per-service.md:92</code> and the ADR-054
-          premise at <code>054-saga-compensation-and-reconciliation.md:292-293</code>. The anchors restated in the dated
-          revisions above stay as written.</li>
+          <li>The key-fix-up save is in
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.SaveChanges.cs</code>,
+          so the file the 2026-12-06 revision lists as <code>ApplicationDbContext.cs</code> among the six referencing the
+          exception is this one (still six files). Store consumes MMCA.Common v1.340.0 on merged <code>main</code>
+          (<code>MMCA.Store/Directory.Packages.props</code>, every <code>MMCA.Common.*</code> entry at the same version).</li>
           </ol>
           <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
           <p>Re-verified against current source. The re-entrant, retriable, commit-once, ambiguity and deferred-dispatch
           rules, the second commit-once path, the <code>CommitOutcomeUnknown</code> handling, every adoption count and the
-          direct-caller list are unchanged; only anchors and the Store package pin moved.</p>
+          direct-caller list are unchanged; only the Store package pin moved.</p>
           <ol>
-          <li>Anchors re-verified against current source: <code>UnitOfWork</code> forwards at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/UnitOfWork.cs:108-111</code>; the nine
-          <code>TransactionCommitAmbiguousException</code> entries are at
-          <code>.../MMCA.Common.Infrastructure/PublicAPI.Shipped.txt:684-692</code>; in
-          <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/ShoppingCarts/UseCases/CheckOut/CheckOutHandler.cs</code>
-          the <code>ExecuteInTransactionAsync</code> call is at <code>:105</code>, the class doc&#39;s pre-flight sentence at <code>:30-34</code>, the
-          pre-flight code at <code>:58-103</code>, the delivery mapping <code>:69-79</code>, the gRPC reads <code>:86-92</code> (<code>ResolveAsync</code>
-          <code>:88-90</code>), the quote <code>:94-103</code> (the call <code>:99-101</code>), the write-phase remarks <code>:125-132</code> and the
-          commit-failure remark <code>:134-139</code> (its <code>[Idempotent]</code> sentence <code>:138-139</code>); the v1.135.0 CHANGELOG heading is
-          at <code>MMCA.Common/CHANGELOG.md:6294</code> (its <code>TransactionCommitAmbiguousException</code> entry at <code>:6336</code>) and the
-          v1.330.0 heading and entry cited in the 2026-12-06 revision are at <code>:378</code> and <code>:390</code>; Store consumes
-          MMCA.Common v1.346.0 (<code>MMCA.Store/Directory.Packages.props:28</code>, every <code>MMCA.Common.*</code> entry at the same
-          version); the ADR-006 trade-off is at <code>006-database-per-service.md:94</code> and the ADR-054 premise at
-          <code>054-saga-compensation-and-reconciliation.md:302-303</code>. The anchors restated in the dated revisions above stay
-          as written.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-22">Revision (2026-12-22)</h2>
           <p>MMCA.Common v1.350.0 changes which database an <code>ITransactional</code> unit opens when no context exists yet
@@ -898,7 +764,7 @@
           <h2 id="revision-2026-12-24-commit-order-mmcacommon-v13540">Revision (2026-12-24): commit order (MMCA.Common v1.354.0)</h2>
           <p>Commits are still sequential and independent, and the ambiguity still names what each source did. The order has one
           rule now: a context that tracks an inbox row goes after every other one, in the save loop
-          (<code>UnitOfWorkSaver.cs:46-53</code>) and in the commit (<code>TransactionRunner.cs:196-199</code>). The row tells a redelivery to skip
+          (<code>UnitOfWorkSaver.cs</code>) and in the commit (<code>TransactionRunner.cs</code>). The row tells a redelivery to skip
           the handler, so it must not be durable before the handler&#39;s other databases are. The rest keep their creation order.</p>
           <h2 id="related">Related</h2>
           <p><a href="014-cqrs-decorator-pipeline.html">ADR-014</a> (the Transactional decorator that is the main caller, and whose

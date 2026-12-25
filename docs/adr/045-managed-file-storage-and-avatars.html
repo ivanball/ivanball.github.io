@@ -6,21 +6,21 @@
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0e151f" media="(prefers-color-scheme: dark)">
   <title>ADR-045: Managed File Storage and User Avatars · MMCA · Ivan Ball-llovera</title>
-  <meta name="description" content="IFileStorageService (Application, MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Storage/IFileStorageService.cs:15):…">
+  <meta name="description" content="IFileStorageService (Application, MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Storage/IFileStorageService.cs):…">
   <link rel="canonical" href="https://ivanball.github.io/docs/adr/045-managed-file-storage-and-avatars.html">
   <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
   <link rel="alternate" type="application/rss+xml" title="Ivan Ball-llovera: deep dives on enterprise .NET" href="https://ivanball.github.io/feed.xml">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="Ivan Ball-llovera">
   <meta property="og:title" content="ADR-045: Managed File Storage and User Avatars">
-  <meta property="og:description" content="IFileStorageService (Application, MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Storage/IFileStorageService.cs:15):…">
+  <meta property="og:description" content="IFileStorageService (Application, MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Storage/IFileStorageService.cs):…">
   <meta property="og:url" content="https://ivanball.github.io/docs/adr/045-managed-file-storage-and-avatars.html">
   <meta property="og:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <meta property="og:image:alt" content="Ivan Ball-llovera, Principal Software Architect">
   <meta property="og:locale" content="en_US">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="ADR-045: Managed File Storage and User Avatars">
-  <meta name="twitter:description" content="IFileStorageService (Application, MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Storage/IFileStorageService.cs:15):…">
+  <meta name="twitter:description" content="IFileStorageService (Application, MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Storage/IFileStorageService.cs):…">
   <meta name="twitter:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Platform","item":"https://ivanball.github.io/platform.html"},{"@type":"ListItem","position":2,"name":"Reference","item":"https://ivanball.github.io/docs/index.html"},{"@type":"ListItem","position":3,"name":"Architecture Decision Records","item":"https://ivanball.github.io/docs/adr/index.html"},{"@type":"ListItem","position":4,"name":"045 · Managed File Storage and User Avatars","item":"https://ivanball.github.io/docs/adr/045-managed-file-storage-and-avatars.html"}]}</script>
   <script>(function(){try{var t=localStorage.getItem('mmca-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);if(localStorage.getItem('mmca-rail')==='hidden')document.documentElement.setAttribute('data-rail','hidden');if(localStorage.getItem('mmca-cites')==='shown')document.documentElement.setAttribute('data-cites','shown');}catch(e){}})();</script>
@@ -295,88 +295,74 @@
           directly against the Azure SDK inside a module, unusable by the next consumer and untestable.</p>
           <h2 id="decision">Decision</h2>
           <ul>
-          <li><p><strong><code>IFileStorageService</code></strong> (Application,
-          <code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Storage/IFileStorageService.cs:15</code>):
-          upload-by-blob-name returning the public URI, plus idempotent delete (<code>:47</code>). Default is an
+          <li><p><strong><code>IFileStorageService</code></strong> (Application, <code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Storage/IFileStorageService.cs</code>):
+          upload-by-blob-name returning the public URI, plus idempotent delete. Default is an
           unconfigured Null implementation whose uploads fail with a clear error. Three adapters bind the
           same <code>FileStorage</code> section, each keyed on a field of its own, so a shared section switches on only
           the adapter whose key it carries:</p>
           <ul>
           <li><code>AddAzureBlobFileStorage(configuration)</code> (MMCA.Common.Azure) when <code>ContainerName</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/Storage/AzureBlobFileStorageSettings.cs:22</code>) is
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/Storage/AzureBlobFileStorageSettings.cs</code>) is
           present with either <code>ServiceUri</code> for DefaultAzureCredential/managed-identity auth, the
           production path, or <code>ConnectionString</code> for local Azurite.</li>
           <li><code>AddS3FileStorage(configuration)</code> (MMCA.Common.Aws) when <code>Bucket</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Storage/S3FileStorageSettings.cs:19</code>) is present
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/AwsServiceCollectionExtensions.cs:59</code>), for Amazon
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Storage/S3FileStorageSettings.cs</code>) is present
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/AwsServiceCollectionExtensions.cs</code>), for Amazon
           S3, Cloudflare R2, MinIO and the GCS XML API.</li>
-          <li><code>AddGoogleCloudStorage(configuration)</code> (MMCA.Common.Gcp,
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/GcpServiceCollectionExtensions.cs:50</code>) when <code>GcsBucket</code>
-          (<code>.../MMCA.Common.Gcp/Storage/GcsFileStorageSettings.cs:18</code>) is present (<code>:58</code>), over
-          Application Default Credentials with no HMAC keys (<code>:38-39</code>). The <code>StorageClient</code> is built and
-          validated when the host starts (<code>:63-70</code>), so a host with no usable credentials fails its boot
+          <li><code>AddGoogleCloudStorage(configuration)</code> (MMCA.Common.Gcp, <code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/GcpServiceCollectionExtensions.cs</code>) when <code>GcsBucket</code>
+          (<code>.../MMCA.Common.Gcp/Storage/GcsFileStorageSettings.cs</code>) is present, over
+          Application Default Credentials with no HMAC keys. The <code>StorageClient</code> is built and
+          validated when the host starts, so a host with no usable credentials fails its boot
           rather than every upload. A section carrying only the S3
-          <code>Bucket</code> or the Azure <code>ContainerName</code> leaves it a no-op (<code>:40-41</code>). Its delete answers success
-          for any HTTP 404 (<code>.../Storage/GcsFileStorageService.cs:87-92</code>); the filter does not tell a
+          <code>Bucket</code> or the Azure <code>ContainerName</code> leaves it a no-op. Its delete answers success
+          for any HTTP 404 (<code>.../Storage/GcsFileStorageService.cs</code>); the filter does not tell a
           missing object from a missing bucket, so a delete against a missing bucket also reads as success.</li>
           </ul>
           <p>All three adapters answer a service failure, and a transport failure that never produced a service
           response (<code>HttpRequestException</code>, <code>IOException</code>, or a timeout the caller did not request), with a
           <code>FileStorage.UploadFailed</code> / <code>FileStorage.DeleteFailed</code> Result rather than an exception; the
           caller&#39;s own cancellation still propagates
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Diagnostics/TransportFailure.cs:23</code>; one catch
-          per operation at <code>.../MMCA.Common.Gcp/Storage/GcsFileStorageService.cs:69</code>, <code>:93</code>,
-          <code>.../MMCA.Common.Azure/Storage/AzureBlobFileStorageService.cs:59</code>, <code>:78</code> and
-          <code>.../MMCA.Common.Aws/Storage/S3FileStorageService.cs:79</code>, <code>:101</code>). A credential that cannot produce
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Diagnostics/TransportFailure.cs</code>; one catch
+          per operation at <code>.../MMCA.Common.Gcp/Storage/GcsFileStorageService.cs</code>, <code>.../MMCA.Common.Azure/Storage/AzureBlobFileStorageService.cs</code>, <code>.../MMCA.Common.Aws/Storage/S3FileStorageService.cs</code>). A credential that cannot produce
           a token is a failed Result too: Blob storage reports <code>AuthenticationFailedException</code> (and
           <code>CredentialUnavailableException</code>, which derives from it) and S3 reports <code>AmazonClientException</code>,
           the credential-chain failure that never reaches the service
-          (<code>AzureBlobFileStorageService.cs:95-98</code>;
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/AwsCallFailure.cs:23-25</code>), while GCS fails at start-up
-          instead, so a misconfigured host is not hidden behind per-call failures (MMCA.Common v1.335.0,
-          <code>MMCA.Common/CHANGELOG.md:263</code>).</p>
+          (<code>AzureBlobFileStorageService.cs</code>; <code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/AwsCallFailure.cs</code>), while GCS fails at start-up
+          instead, so a misconfigured host is not hidden behind per-call failures (MMCA.Common v1.335.0, <code>MMCA.Common/CHANGELOG.md</code>).</p>
           <p>The container or bucket is provisioned by infrastructure, never created by the app (the GCS
-          identity needs only object create and delete, <code>GcpServiceCollectionExtensions.cs:44-46</code>).</p>
+          identity needs only object create and delete, <code>GcpServiceCollectionExtensions.cs</code>).</p>
           </li>
           <li><p><strong><code>IImageProcessor</code></strong> is ADC&#39;s, not the framework&#39;s: the interface is declared in the Identity
           application layer
-          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/IImageProcessor.cs:11</code>,
-          <code>NormalizeToSquareJpegAsync</code> at <code>:18</code>) and implemented by <code>SkiaSharpImageProcessor</code>
-          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Infrastructure/Services/Users/SkiaSharpImageProcessor.cs:16</code>),
+          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/IImageProcessor.cs</code>, <code>NormalizeToSquareJpegAsync</code>) and implemented by <code>SkiaSharpImageProcessor</code>
+          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Infrastructure/Services/Users/SkiaSharpImageProcessor.cs</code>),
           registered as a singleton by <code>AddModuleIdentityInfrastructure</code>
-          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Infrastructure/DependencyInjection.cs:25</code>).
+          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Infrastructure/DependencyInjection.cs</code>).
           It reads the header and refuses an oversize image before any frame is allocated
-          (<code>SkiaSharpImageProcessor.cs:81-91</code>); accepts JPEG, PNG and WebP only, checked first by magic
-          bytes before any decoder parses the upload and then on the codec Skia picked (<code>:146-150</code>,
-          <code>OpenAllowedCodec</code> at <code>:157</code> with the checks at <code>:159</code> and <code>:170</code>, <code>HasAllowedSignature</code> at
-          <code>:273-274</code>, <code>IsAllowedFormat</code> at <code>:279-280</code>); decodes the first frame only
-          (<code>SkiaSharpImageProcessor.Decoding.cs:94-112</code>, <code>SKCodecOptions(0)</code> at <code>:99</code>), at the smallest size
+          (<code>SkiaSharpImageProcessor.cs</code>); accepts JPEG, PNG and WebP only, checked first by magic
+          bytes before any decoder parses the upload and then on the codec Skia picked (<code>OpenAllowedCodec</code> with the checks and <code>HasAllowedSignature</code>, <code>IsAllowedFormat</code>); decodes the first frame only
+          (<code>SkiaSharpImageProcessor.Decoding.cs</code>, <code>SKCodecOptions(0)</code>), at the smallest size
           the codec can produce natively whose shorter edge still covers the output square, never larger
-          than the checked header (<code>ChooseDecodeSize</code>, <code>SkiaSharpImageProcessor.Decoding.cs:32-58</code>: JPEG
+          than the checked header (<code>ChooseDecodeSize</code>, <code>SkiaSharpImageProcessor.Decoding.cs</code>: JPEG
           scales by eighths, WebP to the exact cover scale, and PNG always decodes at full size); applies
           the EXIF orientation before a centered cover crop to an exact square
-          (<code>SkiaSharpImageProcessor.cs:196-201</code>, transform at <code>:217-221</code>); and encodes a quality-85 JPEG
-          (<code>:46</code>, <code>:106</code>) from the fresh pixel buffer alone, which carries no color space and no metadata
-          (<code>:104-105</code>), so EXIF GPS, XMP, IPTC, the ICC profile and any polyglot payload in the original
-          file are discarded (<code>:11-14</code>). Full re-encode is the security boundary. Undecodable content,
-          including any format outside the allowlist (Skia also decodes BMP, ICO, WBMP, HEIF, AVIF and RAW,
-          <code>:147-148</code>), is the <code>Image.Undecodable</code> validation failure (<code>:302-306</code>), not an exception. SkiaSharp
-          is MIT-licensed and an ADC dependency (<code>MMCA.ADC/Directory.Packages.props:85-87</code>), not a framework
+          (<code>SkiaSharpImageProcessor.cs</code>, transform); and encodes a quality-85 JPEG from the fresh pixel buffer alone, which carries no color space and no metadata, so EXIF GPS, XMP, IPTC, the ICC profile and any polyglot payload in the original
+          file are discarded. Full re-encode is the security boundary. Undecodable content,
+          including any format outside the allowlist (Skia also decodes BMP, ICO, WBMP, HEIF, AVIF and RAW), is the <code>Image.Undecodable</code> validation failure, not an exception. SkiaSharp
+          is MIT-licensed and an ADC dependency (<code>MMCA.ADC/Directory.Packages.props</code>), not a framework
           one.</p>
           </li>
           <li><p><strong>Dependency-free upload guards</strong> (MMCA.Common): <code>ImageContentSniffer</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Storage/ImageContentSniffer.cs:9</code>),
-          a magic-byte allowlist (<code>IsAllowedImage</code>, <code>:14</code>, over <code>IsJpeg</code>, <code>IsPng</code> and <code>IsWebP</code> at <code>:20</code>,
-          <code>:26</code>, <code>:32</code>), stays in the framework beside <code>IFileStorageService</code> and takes no image library.
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Storage/ImageContentSniffer.cs</code>),
+          a magic-byte allowlist (<code>IsAllowedImage</code>, over <code>IsJpeg</code>, <code>IsPng</code> and <code>IsWebP</code>), stays in the framework beside <code>IFileStorageService</code> and takes no image library.
           ADC&#39;s avatar validator and handler call it
-          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/SetUserAvatar/SetUserAvatarCommandValidator.cs:36</code>,
-          <code>.../SetUserAvatar/SetUserAvatarHandler.cs:63</code>). Store reaches it through
+          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/SetUserAvatar/SetUserAvatarCommandValidator.cs</code>, <code>.../SetUserAvatar/SetUserAvatarHandler.cs</code>). Store reaches it through
           <code>ProductImageContent.SniffContentType</code>
-          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Products/Validation/ProductImageContent.cs:19-31</code>),
-          which calls <code>IsJpeg</code>, <code>IsPng</code> and <code>IsWebP</code> (<code>:21</code>, <code>:24</code>, <code>:27</code>) and also accepts GIF by its own
-          signature check (<code>:30</code>, <code>:36-38</code>), so Store&#39;s product-image allowlist is wider than the sniffer&#39;s
+          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Products/Validation/ProductImageContent.cs</code>),
+          which calls <code>IsJpeg</code>, <code>IsPng</code> and <code>IsWebP</code> and also accepts GIF by its own
+          signature check, so Store&#39;s product-image allowlist is wider than the sniffer&#39;s
           three formats; the product-image validator calls it
-          (<code>.../Products/UseCases/UploadImage/UploadProductImageCommandValidator.cs:71</code>).</p>
+          (<code>.../Products/UseCases/UploadImage/UploadProductImageCommandValidator.cs</code>).</p>
           </li>
           <li><p><strong><code>IMediaPickerService</code></strong> (UI capability, ADR-042 pattern): native photo pick/capture with the
           permission flow encapsulated; cancelled/denied returns null. Web heads keep the Null default
@@ -407,14 +393,14 @@
           (Storage Blob Data Contributor) for the app identity - a bicep-level grant, not a secret.</li>
           <li>Image decoding is an application dependency, not a framework one: <code>AddInfrastructure</code> registers
           no image processor and MMCA.Common.Infrastructure takes no image library
-          (<code>MMCA.Common/CHANGELOG.md:1818</code>), and the framework accepts no advisory risk: it carries no
-          <code>NuGetAuditSuppress</code> entry (<code>MMCA.Common/Directory.Build.props:65-69</code>). ADC confines SkiaSharp&#39;s native libraries to the
+          (<code>MMCA.Common/CHANGELOG.md</code>), and the framework accepts no advisory risk: it carries no
+          <code>NuGetAuditSuppress</code> entry (<code>MMCA.Common/Directory.Build.props</code>). ADC confines SkiaSharp&#39;s native libraries to the
           projects that run it: <code>MMCA.ADC.Identity.Infrastructure</code> takes the managed assembly only
-          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Infrastructure/MMCA.ADC.Identity.Infrastructure.csproj:10</code>),
+          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Infrastructure/MMCA.ADC.Identity.Infrastructure.csproj</code>),
           and the native packages are referenced by the Identity host
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/MMCA.ADC.Identity.Service.csproj:27-28</code>) and
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/MMCA.ADC.Identity.Service.csproj</code>) and
           the processor&#39;s tests
-          (<code>MMCA.ADC/Tests/Modules/Identity/MMCA.ADC.Identity.Infrastructure.Tests/MMCA.ADC.Identity.Infrastructure.Tests.csproj:13-14</code>).</li>
+          (<code>MMCA.ADC/Tests/Modules/Identity/MMCA.ADC.Identity.Infrastructure.Tests/MMCA.ADC.Identity.Infrastructure.Tests.csproj</code>).</li>
           </ul>
           <h2 id="revision-2026-09-07">Revision (2026-09-07)</h2>
           <p>The 2 MB compressed upload cap bounds the bytes on the wire; it does not bound what those bytes
@@ -422,12 +408,11 @@
           read and expands to a frame buffer of width times height times bytes-per-pixel, which is how a small
           upload becomes a multi-gigabyte allocation (SEC-Common-28).</p>
           <p><code>ImageSharpImageProcessor</code> now reads the header first with <code>Image.IdentifyAsync</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Storage/ImageSharpImageProcessor.cs:47</code>) and
-          refuses anything past <code>MaxDecodedPixels</code> (50,000,000, <code>:26</code>) or <code>MaxDecodedDimension</code> (20,000, <code>:33</code>)
-          as <code>Image.TooLarge</code>, using the predicate at <code>:112-114</code>. The dimension ceiling exists beside the pixel
-          one because a long thin image can stay under the area limit and still be pathological for the
-          resampler (<code>:30</code>). The decoded frame is re-checked after decoding, so a header that under-reports
-          does not get through.</p>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Storage/ImageSharpImageProcessor.cs</code>) and refuses
+          anything past <code>MaxDecodedPixels</code> (50,000,000) or <code>MaxDecodedDimension</code> (20,000) as <code>Image.TooLarge</code>. The
+          dimension ceiling exists beside the pixel one because a long thin image can stay under the area limit and
+          still be pathological for the resampler. The decoded frame is re-checked after decoding, so a header that
+          under-reports does not get through.</p>
           <h2 id="revision-2026-09-12">Revision (2026-09-12)</h2>
           <p>This record scoped managed uploads to avatars and said so: &quot;no other managed uploads exist&quot;. That
           statement is superseded by <a href="123-speaker-session-assets.html">ADR-123</a>, which publishes speaker session
@@ -436,26 +421,25 @@
           than avatar-shaped:</p>
           <ul>
           <li><strong><code>DocumentContentSniffer</code></strong>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Storage/DocumentContentSniffer.cs:49</code>),
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Storage/DocumentContentSniffer.cs</code>),
           the sibling of <code>ImageContentSniffer</code>. It accepts pdf, pptx, docx, xlsx, zip, txt and md, and only
-          when the real bytes and the file-name extension agree (<code>Detect</code>, <code>:91</code>); the client-declared
+          when the real bytes and the file-name extension agree (<code>Detect</code>); the client-declared
           content type is never consulted. It exists because the avatar boundary does NOT transfer: an image
           is safe because it is re-encoded pixel by pixel, and a document is stored exactly as uploaded, so
           the defence has to be a gate at the door. Office Open XML is decided by opening the package and
           looking for a <code>[Content_Types].xml</code> entry BY NAME, never by reading an entry stream, with a
-          4096-entry bail-out for zip bombs (<code>:153-188</code>).</li>
+          4096-entry bail-out for zip bombs.</li>
           <li><strong><code>BlobNames.SanitizeFileName</code></strong>
-          (<code>.../Storage/BlobNames.cs:33</code>), because a user-supplied file name reaches a blob name and
+          (<code>.../Storage/BlobNames.cs</code>), because a user-supplied file name reaches a blob name and
           therefore a URL. Avatars never needed it: their blob name is composed entirely of a user id and a
           random suffix.</li>
-          <li><strong><code>FileUploadOptions</code></strong> (<code>.../Storage/FileUploadOptions.cs:13</code>) with <code>Attachment</code> (<code>:48</code>) and
-          <code>Inline</code> (<code>:59</code>), carrying the <code>Content-Disposition</code> and <code>Cache-Control</code> headers stored on the
+          <li><strong><code>FileUploadOptions</code></strong> (<code>.../Storage/FileUploadOptions.cs</code>) with <code>Attachment</code> and
+          <code>Inline</code>, carrying the <code>Content-Disposition</code> and <code>Cache-Control</code> headers stored on the
           blob. The options-carrying <code>UploadAsync</code> overload shipped as a default interface member so
           adding it broke no existing implementation, and became <strong>abstract</strong> in v1.210.0
-          (<code>.../Storage/IFileStorageService.cs:36</code>) once no implementation relied on the fallback;
+          (<code>.../Storage/IFileStorageService.cs</code>) once no implementation relied on the fallback;
           <code>AzureBlobFileStorageService</code> implements it and writes both headers
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Storage/AzureBlobFileStorageService.cs:27</code>,
-          <code>:38-43</code>).</li>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Storage/AzureBlobFileStorageService.cs</code>).</li>
           </ul>
           <p>The public-read container trade-off recorded above for avatars is taken again for documents, on the
           same terms and for the same reason, with unguessability supplied by a server-minted GUID inside the
@@ -464,45 +448,40 @@
           <h2 id="revision-2026-10-01">Revision (2026-10-01)</h2>
           <p>Avatar blob deletion no longer happens as an inline storage call. Every path that retires an avatar
           schedules a <code>DeleteAvatarBlobInternalCommand</code>
-          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/DeleteAvatarBlob/DeleteAvatarBlobInternalCommand.cs:17</code>,
-          named <code>Identity.DeleteAvatarBlob.v1</code> at <code>:16</code>) through the internal-command queue of
+          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/DeleteAvatarBlob/DeleteAvatarBlobInternalCommand.cs</code>, named <code>Identity.DeleteAvatarBlob.v1</code>) through the internal-command queue of
           <a href="114-internal-commands-durable-job-queue.html">ADR-114</a>. Replacing an avatar schedules the previous
           blob post-commit
-          (<code>.../Users/UseCases/SetUserAvatar/SetUserAvatarHandler.cs:156-160</code>), removing one does the same
-          (<code>.../Users/UseCases/RemoveUserAvatar/RemoveUserAvatarHandler.cs:74-76</code>), and deleting the user
+          (<code>.../Users/UseCases/SetUserAvatar/SetUserAvatarHandler.cs</code>), removing one does the same
+          (<code>.../Users/UseCases/RemoveUserAvatar/RemoveUserAvatarHandler.cs</code>), and deleting the user
           schedules it inside the erasure transaction so the row commits or rolls back with the anonymized
-          aggregate (<code>.../Users/UseCases/DeleteUser/DeleteUserHandler.cs:61-71</code>). The reason is durability: a
+          aggregate (<code>.../Users/UseCases/DeleteUser/DeleteUserHandler.cs</code>). The reason is durability: a
           best-effort call lost the instruction whenever storage was unreachable, while a queued row is
-          retried up to <code>InternalCommands:MaxAttempts</code> (default 5,
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Administration/InternalCommandsSettings.cs:39</code>)
+          retried up to <code>InternalCommands:MaxAttempts</code> (default 5, <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Administration/InternalCommandsSettings.cs</code>)
           and then dead-lettered for operator action
-          (<code>.../Persistence/InternalCommands/Processing/InternalCommandProcessor.cs:461-467</code>), so an outage longer
+          (<code>.../Persistence/InternalCommands/Processing/InternalCommandProcessor.cs</code>), so an outage longer
           than the retry budget still needs a manual replay. Only the erasure path is fully transactional:
           replace and remove schedule after <code>SaveChangesAsync</code> has committed
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Crud/MutateEntityHandlerBase.cs:316-319</code>),
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Crud/MutateEntityHandlerBase.cs</code>),
           so a host death between commit and scheduling, or a failed schedule, leaves an orphaned blob that
-          is only logged for manual removal (<code>.../Users/UseCases/SetUserAvatar/SetUserAvatarHandler.cs:162-165</code>,
-          <code>.../Users/UseCases/RemoveUserAvatar/RemoveUserAvatarHandler.cs:78-81</code>). Deletion is therefore eventual
+          is only logged for manual removal (<code>.../Users/UseCases/SetUserAvatar/SetUserAvatarHandler.cs</code>, <code>.../Users/UseCases/RemoveUserAvatar/RemoveUserAvatarHandler.cs</code>). Deletion is therefore eventual
           and at-least-once once scheduled, not synchronous; the Decision and Consequences bullets above are corrected to say so. The public-read
           container, the random suffix and the cache-TTL bound on staleness are unchanged.</p>
           <h2 id="revision-2026-10-06">Revision (2026-10-06)</h2>
-          <p>No behavior changed; the dated sections above keep the anchors recorded on their dates, and the
-          load-bearing ones have moved to:</p>
+          <p>No behavior changed; the load-bearing code references are:</p>
           <ul>
-          <li>Decoded-size guard: the <code>Image.IdentifyAsync</code> header read is now at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Storage/ImageSharpImageProcessor.cs:48</code>,
-          <code>MaxDecodedPixels</code> (50,000,000) at <code>:27</code>, <code>MaxDecodedDimension</code> (20,000) at <code>:34</code> (the long-thin
-          rationale is still at <code>:30</code>), and the <code>TooLargeToDecode</code> predicate at <code>:115</code>; the post-decode
-          re-check is at <code>:70</code>.</li>
+          <li>Decoded-size guard: the <code>Image.IdentifyAsync</code> header read is in
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Storage/ImageSharpImageProcessor.cs</code>, with
+          <code>MaxDecodedPixels</code> (50,000,000), <code>MaxDecodedDimension</code> (20,000), the <code>TooLargeToDecode</code> predicate and the
+          post-decode re-check.</li>
           <li>The abstract options-carrying <code>UploadAsync</code> is at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Storage/IFileStorageService.cs:37</code>;
+          <code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Storage/IFileStorageService.cs</code>;
           <code>AzureBlobFileStorageService</code> implements it at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Storage/AzureBlobFileStorageService.cs:28</code> and
-          writes <code>ContentDisposition</code> and <code>CacheControl</code> at <code>:42-43</code>.</li>
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Storage/AzureBlobFileStorageService.cs</code> and
+          writes <code>ContentDisposition</code> and <code>CacheControl</code>.</li>
           <li>The <code>attempts_exhausted</code> dead-letter is at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandProcessor.cs:451-457</code>.</li>
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandProcessor.cs</code>.</li>
           <li>The post-commit hook that replace and remove schedule from runs after <code>SaveChangesAsync</code> at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Crud/MutateEntityHandlerBase.cs:322-325</code>.</li>
+          <code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Crud/MutateEntityHandlerBase.cs</code>.</li>
           </ul>
           <p>Anchors were re-verified against current source on this date.</p>
           <h2 id="revision-2026-10-21">Revision (2026-10-21)</h2>
@@ -511,39 +490,37 @@
           handling and the ImageSharp audit posture are corrected in the Decision and Consequences above.</p>
           <ol>
           <li><strong>Decoder allowlist.</strong> <code>CreateDecoderOptions</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Storage/ImageSharpImageProcessor.cs:127-138</code>)
-          builds a configuration holding only the JPEG, PNG, WebP and GIF modules (<code>:129-133</code>), so every
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Storage/ImageSharpImageProcessor.cs</code>)
+          builds a configuration holding only the JPEG, PNG, WebP and GIF modules, so every
           other format ImageSharp ships, TIFF and BMP among them, fails as <code>UnknownImageFormatException</code>
           before any of its decoder code runs, and that exception becomes the <code>Image.Undecodable</code>
-          validation failure (<code>:103-108</code>). The header read takes <code>maxFrames: uint.MaxValue</code> (<code>:52</code>); the
-          decode takes <code>maxFrames: 1</code> (<code>:70</code>), so only the first frame of an animated file is decoded.</li>
-          <li><strong>Metadata handling.</strong> After auto-orient and the square crop (<code>:84-90</code>) the processor nulls
-          <code>ExifProfile</code>, <code>XmpProfile</code> and <code>IptcProfile</code> (<code>:92-94</code>) and re-encodes with
-          <code>JpegEncoder { Quality = 85 }</code> (<code>:99</code>). Nothing in MMCA.Common source clears the ICC profile, and
+          validation failure. The header read takes <code>maxFrames: uint.MaxValue</code>; the
+          decode takes <code>maxFrames: 1</code>, so only the first frame of an animated file is decoded.</li>
+          <li><strong>Metadata handling.</strong> After auto-orient and the square crop the processor nulls
+          <code>ExifProfile</code>, <code>XmpProfile</code> and <code>IptcProfile</code> and re-encodes with
+          <code>JpegEncoder { Quality = 85 }</code>. Nothing in MMCA.Common source clears the ICC profile, and
           the ImageSharp 3.1.12 JPEG encoder writes the image&#39;s metadata profiles, ICC included
           (<code>JpegEncoderCore.WriteProfiles</code> and <code>WriteIccProfile</code>), so &quot;strip ALL metadata&quot; and &quot;only pixels
           survive&quot; overstated what the code does; the Decision now names the three profiles and scopes the
           polyglot claim to payloads outside the metadata profiles.</li>
           <li><strong>Audit posture.</strong> Five ImageSharp 3.1.12 advisories are accepted as <code>NuGetAuditSuppress</code>
-          entries in <code>MMCA.Common/Directory.Build.props:48-52</code>, each with its reachability argument in the
-          comment at <code>:33-46</code>: the two TIFF encoder advisories and the HistogramEqualization one are
+          entries in <code>MMCA.Common/Directory.Build.props</code>, each with its reachability argument in the
+          comment: the two TIFF encoder advisories and the HistogramEqualization one are
           unreachable because nothing encodes TIFF or calls that processor, the BigTIFF decoder one
           because the TIFF decoder is not registered, and the ICC CLUT parsing one is recorded as reachable
           in principle through an avatar upload carrying an ICC profile and accepted as a bounded
           denial-of-service risk. The CI audit step re-applies the same list. Each consumer carries its
-          own copy of the same five entries (<code>MMCA.ADC/Directory.Build.props:55-59</code>,
-          <code>MMCA.Store/Directory.Build.props:55-59</code>, <code>MMCA.Helpdesk/Directory.Build.props:30-34</code>), so the
+          own copy of the same five entries (<code>MMCA.ADC/Directory.Build.props</code>, <code>MMCA.Store/Directory.Build.props</code>, <code>MMCA.Helpdesk/Directory.Build.props</code>), so the
           audit posture is four lists that must change together.</li>
           <li>Anchors re-verified against current source:<ul>
           <li>Decoded-size guard: the <code>Image.IdentifyAsync</code> header read is at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Storage/ImageSharpImageProcessor.cs:52</code>,
-          <code>MaxDecodedPixels</code> (50,000,000) at <code>:31</code>, <code>MaxDecodedDimension</code> (20,000) at <code>:38</code> with the
-          long-thin rationale in its doc comment at <code>:33-37</code>, the header check at <code>:54</code>, the post-decode
-          re-check at <code>:74</code>, and the <code>TooLargeToDecode</code> predicate at <code>:147-150</code>.</li>
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Storage/ImageSharpImageProcessor.cs</code>,
+          <code>MaxDecodedPixels</code> (50,000,000), <code>MaxDecodedDimension</code> (20,000) with the
+          long-thin rationale in its doc comment, the header check, the post-decode
+          re-check, and the <code>TooLargeToDecode</code> predicate.</li>
           <li>The erasure path schedules the blob delete inside the transaction at
-          <code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/DeleteUser/DeleteUserHandler.cs:64-74</code>,
-          through <code>ScheduleAvatarBlobDeletionAsync</code> (<code>:79-89</code>), and a failed schedule fails the erasure
-          (<code>:88</code>).</li>
+          <code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/DeleteUser/DeleteUserHandler.cs</code>,
+          through <code>ScheduleAvatarBlobDeletionAsync</code>, and a failed schedule fails the erasure.</li>
           </ul>
           </li>
           </ol>
@@ -554,55 +531,51 @@
           <ol>
           <li><strong>Azure Blob moved to the adapter.</strong> <code>AddAzureBlobFileStorage(configuration)</code> keeps its name and now
           lives in <code>MMCA.Common.Azure</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/AzureServiceCollectionExtensions.cs:41</code>). It still
-          registers only for a <code>ContainerName</code> plus an absolute <code>ServiceUri</code> or a <code>ConnectionString</code>
-          (<code>:49</code>-<code>:59</code>), using <code>DefaultAzureCredential</code> with a <code>ServiceUri</code> (<code>:63</code>-<code>:65</code>).
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/AzureServiceCollectionExtensions.cs</code>). It still
+          registers only for a <code>ContainerName</code> plus an absolute <code>ServiceUri</code> or a <code>ConnectionString</code>, using <code>DefaultAzureCredential</code> with a <code>ServiceUri</code>.
           <code>AzureBlobFileStorageService</code> is at
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/Storage/AzureBlobFileStorageService.cs:15</code>, and
-          <code>FileStorageSettings</code> is now <code>AzureBlobFileStorageSettings</code> (<code>Storage/AzureBlobFileStorageSettings.cs:10</code>).</li>
+          <code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/Storage/AzureBlobFileStorageService.cs</code>, and
+          <code>FileStorageSettings</code> is now <code>AzureBlobFileStorageSettings</code> (<code>Storage/AzureBlobFileStorageSettings.cs</code>).</li>
           <li><strong>An S3-compatible implementation.</strong> <code>AddS3FileStorage(configuration)</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/AwsServiceCollectionExtensions.cs:44</code>) registers
-          <code>S3FileStorageService</code> (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Storage/S3FileStorageService.cs:21</code>)
-          bound from the same <code>FileStorage</code> section (<code>Storage/S3StorageClientFactory.cs:14</code>) through
-          <code>S3FileStorageSettings</code> (<code>Storage/S3FileStorageSettings.cs:13</code>), for Amazon S3, Cloudflare R2, MinIO
-          and the GCS XML API (<code>MMCA.Common/CHANGELOG.md:12</code>). Request and response checksums default to
-          <code>WHEN_REQUIRED</code> (<code>S3FileStorageSettings.cs:65</code>, <code>:72</code>). The <code>aws-integration</code> CI job exercises it
-          against LocalStack (<code>MMCA.Common/.github/workflows/ci.yml:846</code>).</li>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/AwsServiceCollectionExtensions.cs</code>) registers
+          <code>S3FileStorageService</code> (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Storage/S3FileStorageService.cs</code>)
+          bound from the same <code>FileStorage</code> section (<code>Storage/S3StorageClientFactory.cs</code>) through
+          <code>S3FileStorageSettings</code> (<code>Storage/S3FileStorageSettings.cs</code>), for Amazon S3, Cloudflare R2, MinIO
+          and the GCS XML API (<code>MMCA.Common/CHANGELOG.md</code>). Request and response checksums default to
+          <code>WHEN_REQUIRED</code> (<code>S3FileStorageSettings.cs</code>). The <code>aws-integration</code> CI job exercises it
+          against LocalStack (<code>MMCA.Common/.github/workflows/ci.yml</code>).</li>
           <li><strong>A lost call fails the upload, not startup.</strong> File storage has no startup tripwire: a
           <code>FileStorage</code> section is routinely shared configuration (one user-secrets id across every service
           of a solution), so its presence does not declare that a host stores files
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/CloudAdapterTripwire.cs:21-26</code>).
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/CloudAdapterTripwire.cs</code>).
           A host that stores files and lost its adapter call fails each upload with
           <code>FileStorage.NotConfigured</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Storage/NullFileStorageService.cs:31-35</code>).
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Storage/NullFileStorageService.cs</code>).
           v1.255.0 shipped a check on any non-blank <code>FileStorage</code> value; v1.256.0 removed it because it
-          failed services that never store files (<code>MMCA.Common/CHANGELOG.md:11</code>).</li>
-          <li>The anchors into <code>MMCA.Common.Infrastructure/Storage/AzureBlobFileStorageService.cs</code> inside the
-          2026-09-12 and 2026-10-06 revisions are left as recorded; that file now lives at the adapter path
-          above.</li>
+          failed services that never store files (<code>MMCA.Common/CHANGELOG.md</code>).</li>
+          <li><code>MMCA.Common.Infrastructure/Storage/AzureBlobFileStorageService.cs</code>, named in the 2026-09-12 and 2026-10-06
+          revisions, now lives at the adapter path above.</li>
           </ol>
           <h2 id="revision-2026-10-25">Revision (2026-10-25)</h2>
           <p>MMCA.Common v1.257.0 adds a third implementation, Google Cloud Storage in the new <code>MMCA.Common.Gcp</code>
-          adapter (<code>MMCA.Common/CHANGELOG.md:16-17</code>). <code>IFileStorageService</code>, its Null default and the shared
+          adapter (<code>MMCA.Common/CHANGELOG.md</code>). <code>IFileStorageService</code>, its Null default and the shared
           <code>FileStorage</code> section are unchanged; the Decision now lists the three adapters and the field each
           keys on.</p>
           <ol>
           <li><strong>Three keys in one section.</strong> Azure reads <code>ContainerName</code>, S3 reads <code>Bucket</code> and Google reads
           <code>GcsBucket</code>, all from <code>FileStorage</code> (<code>SectionName</code> at
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/Storage/AzureBlobFileStorageSettings.cs:13</code>,
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Storage/S3FileStorageSettings.cs:16</code> and
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/Storage/GcsFileStorageSettings.cs:15</code>). The <code>Gcs</code>
-          prefix keeps the shared section unambiguous (<code>MMCA.Common/CHANGELOG.md:17</code>).</li>
+          <code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/Storage/AzureBlobFileStorageSettings.cs</code>, <code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Storage/S3FileStorageSettings.cs</code> and <code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/Storage/GcsFileStorageSettings.cs</code>). The <code>Gcs</code>
+          prefix keeps the shared section unambiguous (<code>MMCA.Common/CHANGELOG.md</code>).</li>
           <li><strong>Google Cloud Storage.</strong> <code>AddGoogleCloudStorage(configuration)</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/GcpServiceCollectionExtensions.cs:48</code>) registers
-          <code>GcsFileStorageService</code> (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/Storage/GcsFileStorageService.cs:22</code>)
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/GcpServiceCollectionExtensions.cs</code>) registers
+          <code>GcsFileStorageService</code> (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/Storage/GcsFileStorageService.cs</code>)
           over Application Default Credentials, with optional <code>GcsPublicBaseUrl</code>, <code>GcsServiceUrl</code> and
-          <code>GcsProjectId</code> (<code>GcpServiceCollectionExtensions.cs:34-37</code>). A <code>StorageClient</code> the host registered
-          first is used as is (<code>:40-42</code>).</li>
+          <code>GcsProjectId</code> (<code>GcpServiceCollectionExtensions.cs</code>). A <code>StorageClient</code> the host registered
+          first is used as is.</li>
           <li><strong>Delete posture.</strong> A 404 from Cloud Storage, including a missing bucket, reads as success
-          (<code>GcsFileStorageService.cs:83-87</code>), matching the delete-if-exists contract of the Blob store.</li>
+          (<code>GcsFileStorageService.cs</code>), matching the delete-if-exists contract of the Blob store.</li>
           <li><strong>CI.</strong> The <code>gcp-integration</code> job runs the adapter against fake-gcs-server and is not a required
-          check (<code>MMCA.Common/CHANGELOG.md:23</code>).</li>
+          check (<code>MMCA.Common/CHANGELOG.md</code>).</li>
           </ol>
           <h2 id="revision-2026-10-25-image-processing-moves-to-adc">Revision (2026-10-25, image processing moves to ADC)</h2>
           <p>Image normalization left the framework in two releases on the same day, and ADC&#39;s Identity module,
@@ -614,92 +587,61 @@
           <code>SkiaSharpImageProcessor</code> with the same <code>IImageProcessor</code> behavior and the same
           <code>MaxDecodedPixels</code> / <code>MaxDecodedDimension</code> constants, and MMCA.Common.Infrastructure took
           <code>SkiaSharp</code> and <code>SkiaSharp.NativeAssets.Linux.NoDependencies</code> 4.153.1 in place of
-          <code>SixLabors.ImageSharp</code> (<code>MMCA.Common/CHANGELOG.md:23</code>). The five ImageSharp 3.1.12 advisories
-          accepted in 1.234.0 no longer applied, so their <code>NuGetAuditSuppress</code> entries went with it (<code>:23</code>),
+          <code>SixLabors.ImageSharp</code> (<code>MMCA.Common/CHANGELOG.md</code>). The five ImageSharp 3.1.12 advisories
+          accepted in 1.234.0 no longer applied, so their <code>NuGetAuditSuppress</code> entries went with it,
           as did <code>DependencyVersionTestsBase.ImageSharp_MustNotExceed_MajorVersion3</code> and
-          <code>ImageSharpPackageIds</code> (<code>MMCA.Common/UPGRADING.md:66-68</code>). The framework&#39;s accepted-advisory list
-          now reads none (<code>MMCA.Common/Directory.Build.props:33</code>).</li>
+          <code>ImageSharpPackageIds</code> (<code>MMCA.Common/UPGRADING.md</code>). The framework&#39;s accepted-advisory list
+          now reads none (<code>MMCA.Common/Directory.Build.props</code>).</li>
           <li><strong>v1.259.0: the processor leaves the framework.</strong> <code>IImageProcessor</code> (MMCA.Common.Application) and
           <code>SkiaSharpImageProcessor</code> (MMCA.Common.Infrastructure) were removed, <code>AddInfrastructure</code> stopped
           registering an image processor, and MMCA.Common.Infrastructure dropped SkiaSharp
-          (<code>MMCA.Common/CHANGELOG.md:17</code>, <code>MMCA.Common/UPGRADING.md:40-44</code>). The reason is cost:
+          (<code>MMCA.Common/CHANGELOG.md</code>, <code>MMCA.Common/UPGRADING.md</code>). The reason is cost:
           SkiaSharp&#39;s native libraries, about 490 MB per project (322 MB for the three Windows builds,
           149 MB for 13 Linux builds, 16 MB for macOS), were copied into every project that referenced
           MMCA.Common.Infrastructure, which ran consumer CI runners out of disk, while only one consumer use
-          case ever called the processor (<code>MMCA.Common/CHANGELOG.md:17</code>). UPGRADING gives the mechanical
+          case ever called the processor (<code>MMCA.Common/CHANGELOG.md</code>). UPGRADING gives the mechanical
           fix for an application that resolves the interface: declare it in the module&#39;s application layer,
           copy the implementation and its tests into that module&#39;s infrastructure layer, reference
           <code>SkiaSharp</code> there with <code>ExcludeAssets=&quot;native&quot;</code> and the native packages only from the host that
           processes images and from the processor&#39;s tests, and register it in the module
-          (<code>MMCA.Common/UPGRADING.md:46-54</code>).</li>
+          (<code>MMCA.Common/UPGRADING.md</code>).</li>
           <li><strong>ADC owns it.</strong> The interface is at
-          <code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/IImageProcessor.cs:11</code>; the
+          <code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/IImageProcessor.cs</code>; the
           implementation is at
-          <code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Infrastructure/Services/Users/SkiaSharpImageProcessor.cs:16</code>,
-          keeping <code>MaxDecodedPixels</code> (50,000,000, <code>:27</code>), <code>MaxDecodedDimension</code> (20,000, <code>:35</code>) and the
-          <code>TooLargeToDecode</code> predicate (<code>:323-327</code>). It is registered by <code>AddModuleIdentityInfrastructure</code>
-          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Infrastructure/DependencyInjection.cs:22-24</code>)
+          <code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Infrastructure/Services/Users/SkiaSharpImageProcessor.cs</code>,
+          keeping <code>MaxDecodedPixels</code> (50,000,000), <code>MaxDecodedDimension</code> (20,000) and the
+          <code>TooLargeToDecode</code> predicate. It is registered by <code>AddModuleIdentityInfrastructure</code>
+          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Infrastructure/DependencyInjection.cs</code>)
           and tested by <code>SkiaSharpImageProcessorTests</code>
-          (<code>MMCA.ADC/Tests/Modules/Identity/MMCA.ADC.Identity.Infrastructure.Tests/Services/Users/SkiaSharpImageProcessorTests.cs:14</code>).
+          (<code>MMCA.ADC/Tests/Modules/Identity/MMCA.ADC.Identity.Infrastructure.Tests/Services/Users/SkiaSharpImageProcessorTests.cs</code>).
           The infrastructure project references <code>SkiaSharp</code> with <code>ExcludeAssets=&quot;native&quot;</code>
-          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Infrastructure/MMCA.ADC.Identity.Infrastructure.csproj:10</code>),
+          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Infrastructure/MMCA.ADC.Identity.Infrastructure.csproj</code>),
           and the native packages sit only in the Identity host
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/MMCA.ADC.Identity.Service.csproj:28-29</code>) and
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/MMCA.ADC.Identity.Service.csproj</code>) and
           the processor&#39;s tests
-          (<code>MMCA.ADC/Tests/Modules/Identity/MMCA.ADC.Identity.Infrastructure.Tests/MMCA.ADC.Identity.Infrastructure.Tests.csproj:13-14</code>).
+          (<code>MMCA.ADC/Tests/Modules/Identity/MMCA.ADC.Identity.Infrastructure.Tests/MMCA.ADC.Identity.Infrastructure.Tests.csproj</code>).
           The <code>Image.Undecodable</code> message, English and Spanish, lives in the Identity error resources
-          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.API/Resources/IdentityErrorResources.resx:22</code>,
-          <code>IdentityErrorResources.es.resx:22</code>).</li>
+          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.API/Resources/IdentityErrorResources.resx</code>, <code>IdentityErrorResources.es.resx</code>).</li>
           <li><strong><code>ImageContentSniffer</code> stays.</strong> It is dependency-free and validates uploads in more than one
-          consumer (<code>MMCA.Common/CHANGELOG.md:17</code>, <code>MMCA.Common/UPGRADING.md:56</code>), at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Storage/ImageContentSniffer.cs:9</code>.</li>
-          <li>The anchors into <code>MMCA.Common.Infrastructure/Storage/ImageSharpImageProcessor.cs</code> inside the
-          2026-09-07, 2026-10-06 and 2026-10-21 revisions, and the ImageSharp audit posture recorded on
-          2026-10-21, are left as recorded; that file and those suppressions no longer exist in MMCA.Common.</li>
+          consumer (<code>MMCA.Common/CHANGELOG.md</code>, <code>MMCA.Common/UPGRADING.md</code>), at
+          <code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Storage/ImageContentSniffer.cs</code>.</li>
+          <li><code>MMCA.Common.Infrastructure/Storage/ImageSharpImageProcessor.cs</code>, named in the 2026-09-07, 2026-10-06 and
+          2026-10-21 revisions, and the ImageSharp audit posture recorded on 2026-10-21 are left as recorded; that
+          file and those suppressions no longer exist in MMCA.Common.</li>
           </ol>
           <h2 id="revision-2026-10-26">Revision (2026-10-26)</h2>
-          <p>Re-verified against current source. The storage abstraction, the three adapters and the keys they
-          read, the avatar contract, the GCS delete posture and the durable blob deletion are unchanged; the
-          MMCA.Common v1.261.0 release moved the anchors, and a new 1.261.0 section at the top of CHANGELOG
-          and UPGRADING shifted every release cite below it. The Decision&#39;s GCS delete anchor and the
-          Consequences CHANGELOG cite are re-pointed in place; the dated sections above keep their anchors.</p>
+          <p>Re-verified against current source. The storage abstraction, the three adapters and the keys they read, the
+          avatar contract, the GCS delete posture and the durable blob deletion are unchanged.</p>
           <ol>
-          <li>Anchors re-verified against current source:<ul>
-          <li>The GCS delete answers success for a 404 in the <code>GoogleApiException</code> filter at
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/Storage/GcsFileStorageService.cs:94-99</code>
-          (<code>DeleteAsync</code> at <code>:87</code>), so a missing bucket still reads as success. The service classes are
-          <code>GcsFileStorageService</code> (<code>:25</code>), <code>AzureBlobFileStorageService</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/Storage/AzureBlobFileStorageService.cs:20</code>) and
-          <code>S3FileStorageService</code> (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Storage/S3FileStorageService.cs:23</code>).</li>
-          <li><code>AddS3FileStorage</code> is at
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/AwsServiceCollectionExtensions.cs:50</code>, with its
-          <code>Bucket</code> gate at <code>:58</code>.</li>
-          <li>The <code>aws-integration</code> job is at <code>MMCA.Common/.github/workflows/ci.yml:902</code> (LocalStack) and the
-          <code>gcp-integration</code> job at <code>:942</code> (fake-gcs-server and the Firestore emulator); neither is a
-          required check.</li>
-          <li>The abstract options-carrying <code>UploadAsync</code> is at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Storage/IFileStorageService.cs:41</code>;
-          the interface (<code>:15</code>) and <code>DeleteAsync</code> (<code>:47</code>) are where the Decision cites them.</li>
-          <li><code>FileStorage.NotConfigured</code> is raised by the <code>NotConfigured()</code> helper at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Storage/NullFileStorageService.cs:32-36</code>
-          (code at <code>:34</code>); the no-tripwire rationale is still at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/CloudAdapterTripwire.cs:21-26</code>.</li>
-          <li>The erasure path schedules the blob delete inside the transaction at
-          <code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/DeleteUser/DeleteUserHandler.cs:65-75</code>
-          (call at <code>:74</code>), through <code>ScheduleAvatarBlobDeletionAsync</code> (<code>:80-90</code>), and a failed schedule
-          fails the erasure (<code>:89</code>).</li>
-          <li>Replace and remove schedule after <code>SaveChangesAsync</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Crud/MutateEntityHandlerBase.cs:322</code>)
-          from the <code>OnMutatedAsync</code> hook (<code>:325</code>).</li>
-          <li>Release cites in <code>MMCA.Common/CHANGELOG.md</code>: the S3 adapter entry at <code>:116</code>, the Gcp adapter
-          and its <code>GcsBucket</code> gate at <code>:78-79</code>, <code>gcp-integration</code> not required at <code>:85</code>, the v1.258.0
-          SkiaSharp swap and suppression removal at <code>:55</code>, the v1.259.0 removal (490 MB cost,
-          <code>ImageContentSniffer</code> stays) at <code>:49</code>, and the v1.256.0 removal of the <code>FileStorage</code> startup
-          check at <code>:101</code>. In <code>MMCA.Common/UPGRADING.md</code>: the v1.259.0 section at <code>:46</code>,
-          <code>ImageContentSniffer</code> unchanged at <code>:67</code>, and the <code>ImageSharpPackageIds</code> removal at <code>:78</code> and
-          <code>:85</code>.</li>
-          </ul>
-          </li>
+          <li>The code references in this ADR were re-checked against the source. The GCS delete answers success for a 404 in
+          the <code>GoogleApiException</code> filter of <code>GcsFileStorageService</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/Storage/GcsFileStorageService.cs</code>, <code>DeleteAsync</code>), so a
+          missing bucket still reads as success. The other service classes are <code>AzureBlobFileStorageService</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/Storage/AzureBlobFileStorageService.cs</code>) and
+          <code>S3FileStorageService</code> (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Storage/S3FileStorageService.cs</code>).
+          Neither the <code>aws-integration</code> job nor the <code>gcp-integration</code> job is a required check. The erasure path
+          schedules the blob delete inside the transaction, and a failed schedule fails the erasure. Replace and
+          remove schedule after <code>SaveChangesAsync</code>, from the <code>OnMutatedAsync</code> hook of <code>MutateEntityHandlerBase</code>.</li>
           </ol>
           <h2 id="revision-2026-10-28">Revision (2026-10-28)</h2>
           <p>Re-verified against current source. The storage abstraction, the three adapters and the keys they
@@ -707,227 +649,124 @@
           adapter behavior the 2026-10-26 revision missed is added to the Decision, and the 1.262.0 to
           1.265.1 sections at the top of CHANGELOG shifted every release cite below them.</p>
           <ol>
-          <li><strong>Transport failures are Results.</strong> MMCA.Common v1.261.0 (M261, <code>MMCA.Common/CHANGELOG.md:68</code>)
+          <li><strong>Transport failures are Results.</strong> MMCA.Common v1.261.0 (M261, <code>MMCA.Common/CHANGELOG.md</code>)
           made the S3, Cloud Storage and Blob file stores answer a transport failure that never produced a
           service response (<code>HttpRequestException</code>, <code>IOException</code>, or a timeout the caller did not request)
           with the <code>FileStorage.UploadFailed</code> / <code>FileStorage.DeleteFailed</code> Result instead of letting the
           exception escape as a 500, while the caller&#39;s own cancellation still propagates. Each service
           carries the same <code>IsTransportFailure</code> predicate
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/Storage/GcsFileStorageService.cs:124-126</code>, upload
-          and delete filters at <code>:76</code> and <code>:108</code>, codes at <code>:72</code>, <code>:80</code>, <code>:104</code>, <code>:112</code>;
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/Storage/AzureBlobFileStorageService.cs:107-109</code>;
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Storage/S3FileStorageService.cs:147-149</code>). The
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/Storage/GcsFileStorageService.cs</code>, upload
+          and delete filters and codes; <code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/Storage/AzureBlobFileStorageService.cs</code>; <code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Storage/S3FileStorageService.cs</code>). The
           2026-10-26 Status sentence and revision lead, which say no behavior changed after v1.261.0, are
           left as recorded and are corrected by this item.</li>
-          <li>Anchors re-verified against current source:<ul>
-          <li>The GCS delete still answers success for a 404 in the <code>GoogleApiException</code> filter at
-          <code>GcsFileStorageService.cs:94-99</code> (<code>DeleteAsync</code> at <code>:87</code>, class at <code>:25</code>), where the Decision
-          cites it.</li>
-          <li>The erasure path schedules the blob delete inside the transaction at
-          <code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/DeleteUser/DeleteUserHandler.cs:66-76</code>
-          (call at <code>:75</code>), through <code>ScheduleAvatarBlobDeletionAsync</code> (<code>:81-91</code>, <code>ScheduleAsync</code> at
-          <code>:83-85</code>), and a failed schedule fails the erasure (<code>:90</code>).</li>
-          <li>The <code>aws-integration</code> job is at <code>MMCA.Common/.github/workflows/ci.yml:934</code> and the
-          <code>gcp-integration</code> job at <code>:974</code>; each says it is not a required check (<code>:945-946</code>, <code>:993</code>).</li>
-          <li>Release cites in <code>MMCA.Common/CHANGELOG.md</code>: the v1.259.0 removal at <code>:92</code> (heading <code>:88</code>;
-          the Consequences cite is re-pointed in place), the v1.258.0 SkiaSharp swap at <code>:98</code> (heading
-          <code>:94</code>), the Gcp adapter and its <code>GcsBucket</code> gate at <code>:121-122</code>, <code>gcp-integration</code> not required
-          at <code>:128</code>, the v1.256.0 removal of the <code>FileStorage</code> startup check at <code>:144-150</code>, the S3
-          adapter entry at <code>:159</code> and <code>aws-integration</code> at <code>:164</code>. The <code>MMCA.Common/UPGRADING.md</code> cites of
-          2026-10-26 (<code>:46</code>, <code>:67</code>, <code>:78</code>, <code>:85</code>) still hold.</li>
-          </ul>
-          </li>
+          <li>The code references in this ADR were re-checked against the source. The GCS delete still answers success for a
+          404 in the <code>GoogleApiException</code> filter at <code>GcsFileStorageService.cs</code> (<code>DeleteAsync</code>). The erasure path
+          schedules the blob delete inside the transaction through <code>ScheduleAvatarBlobDeletionAsync</code>
+          (<code>ScheduleAsync</code>), and a failed schedule fails the erasure. The <code>aws-integration</code> and <code>gcp-integration</code>
+          jobs each say they are not a required check. The v1.259.0 removal cite in the Consequences is re-pointed in
+          place, and the <code>MMCA.Common/UPGRADING.md</code> cites of 2026-10-26 still hold.</li>
           </ol>
           <h2 id="revision-2026-11-23">Revision (2026-11-23)</h2>
-          <p>Re-verified against current source. The storage abstraction, the three adapters and the keys they
-          read, the GCS delete posture, the transport-failure Results, the image processor&#39;s ownership and
-          the durable blob deletion are unchanged; one avatar path the earlier revisions missed is added to
-          the Decision, the Consequences audit-posture sentence is corrected, and the releases up to
-          MMCA.Common v1.315.0 moved the anchors. The dated sections above keep their anchors.</p>
+          <p>Re-verified against current source. The storage abstraction, the three adapters and the keys they read, the
+          GCS delete posture, the transport-failure Results, the image processor&#39;s ownership and the durable blob
+          deletion are unchanged; one avatar path the earlier revisions missed is added to the Decision, the
+          Consequences audit-posture sentence is corrected.</p>
           <ol>
           <li><strong>The orphaned new upload is a fourth delete path.</strong> <code>SetUserAvatarHandler</code> uploads the new blob
           before the row is saved, so a save that fails or throws after the upload leaves a blob with no
           row pointing at it
-          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/SetUserAvatar/SetUserAvatarHandler.cs:71-89</code>).
+          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/SetUserAvatar/SetUserAvatarHandler.cs</code>).
           The handler then schedules <code>DeleteAvatarBlobInternalCommand</code> for that new blob from a fresh DI
           scope with <code>CancellationToken.None</code>, so neither the failed request context nor a cancelled
           request token blocks the cleanup, and a failed or throwing schedule is logged without replacing
-          the original outcome (<code>:180-200</code>). <code>OnMutatedAsync</code> clears the candidate once the row points at
-          the new blob (<code>:148</code>). Replace (<code>:156-165</code>) and remove
-          (<code>.../Users/UseCases/RemoveUserAvatar/RemoveUserAvatarHandler.cs:75</code>, logged at <code>:80</code>) are
+          the original outcome. <code>OnMutatedAsync</code> clears the candidate once the row points at
+          the new blob. Replace and remove
+          (<code>.../Users/UseCases/RemoveUserAvatar/RemoveUserAvatarHandler.cs</code>) are
           unchanged. The 2026-10-01 statement &quot;Every path that retires an avatar&quot; is left as recorded and
           is completed by this item.</li>
-          <li><strong>The framework audit list is not empty.</strong> <code>MMCA.Common/Directory.Build.props:85-86</code> carries two
+          <li><strong>The framework audit list is not empty.</strong> <code>MMCA.Common/Directory.Build.props</code> carries two
           <code>NuGetAuditSuppress</code> entries (GHSA-846f-f764-76mx and GHSA-2fmv-rv2c-59x7), both
           System.Security.Cryptography.Pkcs advisories that are net11.0 false positives &quot;rather than an
-          accepted risk&quot; (<code>:71</code>), and the header says they are the only entries (<code>:68-69</code>). None concerns
+          accepted risk&quot;, and the header says they are the only entries. None concerns
           an image library, so the point the Consequences make (image decoding is not a framework
           dependency) holds; the sentence now says what the list holds instead of calling it empty. The
           2026-10-25 &quot;reads none&quot; statement is left as recorded.</li>
-          <li>Anchors re-verified against current source:<ul>
-          <li><code>AddAzureBlobFileStorage</code> is at
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/AzureServiceCollectionExtensions.cs:44</code>, with the
-          <code>ContainerName</code> gate at <code>:52-55</code>, the absolute <code>ServiceUri</code> or <code>ConnectionString</code> gate at
-          <code>:58-62</code>, and <code>DefaultAzureCredential</code> at <code>:67</code> inside the <code>TryAddSingleton</code> at <code>:64-70</code>.</li>
-          <li><code>AddS3FileStorage</code> is at
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/AwsServiceCollectionExtensions.cs:51</code>, with its
-          <code>Bucket</code> gate at <code>:59</code> (re-pointed in the Decision).</li>
-          <li><code>AddGoogleCloudStorage</code> is at
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/GcpServiceCollectionExtensions.cs:49</code>, its
-          <code>GcsBucket</code> gate at <code>:57</code>, Application Default Credentials with no HMAC keys at <code>:38-39</code>, the
-          no-op rule at <code>:39-41</code> and the IAM needs at <code>:43-45</code> (these five re-pointed in the Decision).
-          The pre-registered <code>StorageClient</code> is at <code>:41-43</code> and the optional keys at <code>:35-37</code>.</li>
-          <li><code>IImageProcessor</code> is registered with
-          <code>TryAddSingleton&lt;IImageProcessor, SkiaSharpImageProcessor&gt;()</code> at
-          <code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Infrastructure/DependencyInjection.cs:25</code>.
-          <code>SkiaSharp</code>, <code>SkiaSharp.NativeAssets.Linux.NoDependencies</code> and <code>SkiaSharp.NativeAssets.Win32</code>
-          are pinned at <code>MMCA.ADC/Directory.Packages.props:88-90</code>. The Identity host references the
-          native packages at
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/MMCA.ADC.Identity.Service.csproj:27-28</code>;
-          the tests csproj (<code>:13-14</code>) and the Infrastructure csproj <code>ExcludeAssets=&quot;native&quot;</code> (<code>:10</code>)
-          are unchanged.</li>
-          <li>The erasure path schedules the blob delete inside the transaction through
-          <code>ScheduleAvatarBlobDeletionAsync</code>
-          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/DeleteUser/DeleteUserHandler.cs:87</code>,
-          called at <code>:81</code>, <code>ScheduleAsync</code> at <code>:90</code>), and a failed schedule fails the erasure (<code>:96</code>).</li>
-          <li>The <code>attempts_exhausted</code> dead-letter is at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandProcessor.cs:515</code>
-          (the <code>MaxAttempts</code> check at <code>:513</code>).</li>
-          <li>The no-tripwire rationale is at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/CloudAdapterTripwire.cs:24-28</code>.</li>
-          <li>The <code>aws-integration</code> job is at <code>MMCA.Common/.github/workflows/ci.yml:1197</code> and the
-          <code>gcp-integration</code> job at <code>:1257</code>; each says it is not a required check (<code>:1208</code>, <code>:1276</code>).</li>
-          <li>Release cites: the v1.259.0 removal is at <code>MMCA.Common/CHANGELOG.md:1029</code> (heading <code>:1025</code>;
-          the Consequences cite is re-pointed in place) and the v1.258.0 SkiaSharp swap at <code>:1035</code>
-          (heading <code>:1031</code>). In <code>MMCA.Common/UPGRADING.md</code> the v1.259.0 section is at <code>:824</code>
-          (<code>ImageContentSniffer</code> unchanged at <code>:845</code>) and the v1.258.0 section at <code>:848</code>
-          (<code>ImageSharpPackageIds</code> at <code>:856</code> and <code>:863</code>); the 2026-10-28 statement that the 2026-10-26
-          UPGRADING cites still hold no longer does.</li>
-          </ul>
-          </li>
+          <li>The code references in this ADR were re-checked against the source. <code>IImageProcessor</code> is registered with
+          <code>TryAddSingleton&lt;IImageProcessor, SkiaSharpImageProcessor&gt;()</code>. The Identity host references the native
+          SkiaSharp packages, and the tests csproj and the Infrastructure csproj <code>ExcludeAssets=&quot;native&quot;</code> are
+          unchanged. A failed avatar delete schedule fails the erasure. The <code>aws-integration</code> and
+          <code>gcp-integration</code> jobs each say they are not a required check. The v1.259.0 removal cite in the
+          Consequences is re-pointed in place; the 2026-10-28 statement that the 2026-10-26 UPGRADING cites still
+          hold no longer does.</li>
           </ol>
           <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
-          <p>Re-verified against current source. The storage abstraction, the three adapters and the keys they
-          read, the credential-failure Results, the image processor&#39;s ownership and allowlist, the avatar
-          contract and the four paths that schedule a durable blob delete are unchanged; Store&#39;s use of the
-          sniffer is corrected in the Decision, and the releases up to MMCA.Common v1.338.0 moved the
-          anchors. The dated sections above keep their anchors.</p>
+          <p>Re-verified against current source. The storage abstraction, the three adapters and the keys they read, the
+          credential-failure Results, the image processor&#39;s ownership and allowlist, the avatar contract and the four
+          paths that schedule a durable blob delete are unchanged; Store&#39;s use of the sniffer is corrected in the
+          Decision.</p>
           <ol>
           <li><strong>Store reaches the sniffer through its own helper.</strong> Store&#39;s product-image validator does not
           call <code>ImageContentSniffer</code> itself: it calls <code>ProductImageContent.SniffContentType</code>
-          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Products/UseCases/UploadImage/UploadProductImageCommandValidator.cs:71</code>),
+          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Products/UseCases/UploadImage/UploadProductImageCommandValidator.cs</code>),
           which calls <code>IsJpeg</code>, <code>IsPng</code> and <code>IsWebP</code>
-          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Products/Validation/ProductImageContent.cs:21</code>,
-          <code>:24</code>, <code>:27</code>) and accepts GIF through its own signature check (<code>:30</code>, <code>:36-38</code>). Store&#39;s
+          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Products/Validation/ProductImageContent.cs</code>) and accepts GIF through its own signature check. Store&#39;s
           product-image allowlist is therefore four formats, wider than the sniffer&#39;s three; the Decision
           says so in place.</li>
           <li><strong>The processor&#39;s comment lists WBMP.</strong> The formats Skia decodes beyond the allowlist are BMP,
           ICO, WBMP, HEIF, AVIF and RAW
-          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Infrastructure/Services/Users/SkiaSharpImageProcessor.cs:146-148</code>);
+          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Infrastructure/Services/Users/SkiaSharpImageProcessor.cs</code>);
           the Decision now names WBMP too.</li>
-          <li>Anchors re-verified against current source:<ul>
-          <li>The v1.335.0 cloud-adapter entry (credential failures as Results, GCS validated at start-up)
-          is at <code>MMCA.Common/CHANGELOG.md:86</code> (heading <code>:63</code>), and the v1.259.0 Breaking entry
-          (<code>AddInfrastructure</code> registers no image processor, no SkiaSharp dependency) at <code>:1641</code>
-          (heading <code>:1637</code>); both re-pointed in place. The <code>NuGetAuditSuppress</code> header at
-          <code>MMCA.Common/Directory.Build.props:65-69</code> still holds.</li>
-          <li>In <code>SkiaSharpImageProcessor.cs</code>, <code>OpenAllowedCodec</code> is at <code>:156</code> (doc comment <code>:144-149</code>) with
-          the signature check at <code>:158</code> and the codec-format check at <code>:169</code>; <code>HasAllowedSignature</code>
-          (<code>:301</code>) and <code>IsAllowedFormat</code> (<code>:307-308</code>) hold; <code>Undecodable()</code> is at <code>:330</code> with the
-          <code>Image.Undecodable</code> code at <code>:332</code> (re-pointed in the Decision).</li>
-          <li><code>SkiaSharp</code>, <code>SkiaSharp.NativeAssets.Linux.NoDependencies</code> and <code>SkiaSharp.NativeAssets.Win32</code>
-          are pinned at <code>MMCA.ADC/Directory.Packages.props:85-87</code>, all 4.158.0.</li>
-          <li>The avatar validator calls <code>ImageContentSniffer.IsAllowedImage</code> at
-          <code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/SetUserAvatar/SetUserAvatarCommandValidator.cs:36</code>
-          (rule opens at <code>:35</code>); the handler&#39;s call at <code>SetUserAvatarHandler.cs:63</code> holds.</li>
-          <li><code>DeleteAvatarBlobInternalCommand</code> is at
-          <code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/DeleteAvatarBlob/DeleteAvatarBlobInternalCommand.cs:18</code>,
-          named <code>Identity.DeleteAvatarBlob.v1</code> at <code>:17</code>.</li>
-          <li>The erasure path captures the avatar blob name at
-          <code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/DeleteUser/DeleteUserHandler.cs:65</code>
-          and schedules its deletion at <code>:82-85</code> through <code>ScheduleAvatarBlobDeletionAsync</code> (<code>:90</code>,
-          called at <code>:84</code>, <code>ScheduleAsync</code> at <code>:93</code>); a failed schedule fails the erasure (<code>:99</code>).
-          The <code>SetUserAvatarHandler</code> anchors of 2026-11-23 (<code>:71-89</code>, <code>:148</code>, <code>:156-165</code>, <code>:180-200</code>)
-          and the <code>RemoveUserAvatarHandler</code> anchors (<code>:74-76</code>, <code>:75</code>, <code>:78-81</code>, <code>:80</code>) still hold.</li>
-          </ul>
-          </li>
+          <li>The code references in this ADR were re-checked against the source. The cites of the v1.335.0 cloud-adapter entry
+          (credential failures as Results, GCS validated at start-up) and the v1.259.0 Breaking entry
+          (<code>AddInfrastructure</code> registers no image processor, no SkiaSharp dependency) are re-pointed in place. The
+          <code>NuGetAuditSuppress</code> header at <code>MMCA.Common/Directory.Build.props</code> still holds. The SkiaSharp packages
+          are pinned at <code>MMCA.ADC/Directory.Packages.props</code>, all 4.158.0. <code>DeleteAvatarBlobInternalCommand</code> is
+          named <code>Identity.DeleteAvatarBlob.v1</code>. The erasure path captures the avatar blob name and schedules its
+          deletion through <code>ScheduleAvatarBlobDeletionAsync</code> (<code>ScheduleAsync</code>); a failed schedule fails the
+          erasure.</li>
           </ol>
           <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
-          <p>Re-verified against current source. The storage abstraction, the three adapters and the keys they
-          read, the credential-failure Results, the image processor&#39;s ownership and allowlist, the avatar
-          contract and the durable blob deletion are unchanged; one client-side step of the native photo pick
-          is recorded, and the CHANGELOG sections through MMCA.Common v1.341.0 moved the release cites. The
-          dated sections above keep their anchors.</p>
+          <p>Re-verified against current source. The storage abstraction, the three adapters and the keys they read, the
+          credential-failure Results, the image processor&#39;s ownership and allowlist, the avatar contract and the durable
+          blob deletion are unchanged; one client-side step of the native photo pick is recorded.</p>
           <ol>
           <li><strong>The Android photo pick re-encodes only when it must.</strong> <code>MauiMediaPickerService</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/Capabilities/Media/MauiMediaPickerService.cs:19</code>)
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/Capabilities/Media/MauiMediaPickerService.cs</code>)
           reads a photo picked on Android as its original bytes and re-encodes it on the device only when
-          it is larger than the 2 MB avatar cap (<code>DownscaleAboveBytes</code>, <code>:29</code>) or carries an EXIF rotation,
-          fitting it within 1024 px (<code>:21</code>) at JPEG quality 85 (<code>:22</code>) with the rotation applied and no
+          it is larger than the 2 MB avatar cap (<code>DownscaleAboveBytes</code>) or carries an EXIF rotation,
+          fitting it within 1024 px at JPEG quality 85 with the rotation applied and no
           metadata; otherwise it uploads the file as picked, so a corrupt file reaches the server and is
           refused as <code>Image.Undecodable</code> rather than being re-encoded into a valid image. Capture, and pick
-          on the other platforms, keep the platform resize (MMCA.Common v1.339.0,
-          <code>MMCA.Common/CHANGELOG.md:65</code>). The client step is a size and orientation convenience; the
+          on the other platforms, keep the platform resize (MMCA.Common v1.339.0, <code>MMCA.Common/CHANGELOG.md</code>). The client step is a size and orientation convenience; the
           server re-encode through <code>IImageProcessor</code> stays the security boundary.</li>
-          <li>Anchors re-verified against current source:<ul>
-          <li>The v1.335.0 cloud-adapter entry (credential failures as Results, GCS validated at start-up)
-          is at <code>MMCA.Common/CHANGELOG.md:155</code> (heading <code>:132</code>), and the v1.259.0 Breaking entry
-          (<code>AddInfrastructure</code> registers no image processor, no SkiaSharp dependency) at <code>:1710</code>
-          (heading <code>:1706</code>); both re-pointed in place.</li>
-          <li><code>InternalCommands:MaxAttempts</code> (still default 5) is at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Administration/InternalCommandsSettings.cs:41</code>
-          (<code>[Range(1, 20)]</code> at <code>:40</code>), and the <code>attempts_exhausted</code> dead-letter is at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandProcessor.cs:502</code>
-          (the <code>MaxAttempts</code> check at <code>:500</code>).</li>
-          <li><code>SkiaSharp</code>, <code>SkiaSharp.NativeAssets.Linux.NoDependencies</code> and <code>SkiaSharp.NativeAssets.Win32</code>
-          are still pinned at <code>MMCA.ADC/Directory.Packages.props:85-87</code>, now all 4.159.0.</li>
-          </ul>
-          </li>
+          <li>The code references in this ADR were re-checked against the source. The cites of the v1.335.0 cloud-adapter entry
+          (credential failures as Results, GCS validated at start-up) and the v1.259.0 Breaking entry
+          (<code>AddInfrastructure</code> registers no image processor, no SkiaSharp dependency) are re-pointed in place.
+          <code>InternalCommands:MaxAttempts</code> is still default 5 (<code>[Range(1, 20)]</code>). The SkiaSharp packages are still
+          pinned at <code>MMCA.ADC/Directory.Packages.props</code>, now all 4.159.0.</li>
           </ol>
           <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
-          <p>Re-verified against current source. The storage abstraction, the three adapters and the keys they
-          read, the credential-failure Results, the image processor&#39;s ownership, allowlist and header
-          ceilings, the avatar contract and the durable blob deletion are unchanged; the processor&#39;s decode
-          size is corrected in the Decision, and the CHANGELOG sections through MMCA.Common v1.346.0 moved the
-          release cites. The dated sections above keep their anchors.</p>
+          <p>Re-verified against current source. The storage abstraction, the three adapters and the keys they read, the
+          credential-failure Results, the image processor&#39;s ownership, allowlist and header ceilings, the avatar
+          contract and the durable blob deletion are unchanged; the processor&#39;s decode size is corrected in the
+          Decision.</p>
           <ol>
           <li><strong>The avatar decode is scaled.</strong> <code>SkiaSharpImageProcessor</code> is a partial class whose decoding
           lives in
           <code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Infrastructure/Services/Users/SkiaSharpImageProcessor.Decoding.cs</code>.
-          <code>ChooseDecodeSize</code> (<code>:32-58</code>) asks the codec for its native sizes and takes the smallest whose
+          <code>ChooseDecodeSize</code> asks the codec for its native sizes and takes the smallest whose
           shorter edge still covers the output square: JPEG decodes at eighths of the frame, WebP at the
           exact cover scale, and PNG reports its full size for every scale. A 4000x3000 JPEG therefore
-          decodes at 500x375 for a 256-pixel avatar (<code>:17</code>). An image whose shorter edge is already no
-          larger than the square decodes at its header size (<code>:35-38</code>). <code>Decode</code> (<code>:74-86</code>) falls back to
-          the header size when the codec refuses the scale (<code>InvalidScale</code>, <code>:80</code>), and anything short of a
+          decodes at 500x375 for a 256-pixel avatar. An image whose shorter edge is already no
+          larger than the square decodes at its header size. <code>Decode</code> falls back to
+          the header size when the codec refuses the scale (<code>InvalidScale</code>), and anything short of a
           complete decode is still <code>Image.Undecodable</code>. The ceilings apply to the header dimensions, before
-          the scaled size is chosen (<code>SkiaSharpImageProcessor.cs:86-94</code>), and the scaled size never exceeds
+          the scaled size is chosen (<code>SkiaSharpImageProcessor.cs</code>), and the scaled size never exceeds
           them, so the decoded-size guard is as strict as before.</li>
-          <li>Anchors re-verified against current source:<ul>
-          <li>In <code>SkiaSharpImageProcessor.cs</code> (re-pointed in the Decision): the header refusal is at
-          <code>:81-91</code> (call at <code>:88</code>, <code>TooLargeToDecode</code> at <code>:289-294</code>), the allowlist comment at
-          <code>:146-150</code>, <code>OpenAllowedCodec</code> at <code>:157</code> with the checks at <code>:159</code> and <code>:170</code>,
-          <code>HasAllowedSignature</code> at <code>:273-274</code>, <code>IsAllowedFormat</code> at <code>:279-280</code>, the orientation transform
-          at <code>:217-221</code> (<code>OrientationMatrix</code> at <code>:237</code>), the JPEG encode at <code>:106</code> and <code>Undecodable()</code> at
-          <code>:302-306</code>. The class (<code>:16</code>), <code>MaxDecodedPixels</code> (<code>:27</code>), <code>MaxDecodedDimension</code> (<code>:35</code>) and
-          <code>JpegQuality</code> (<code>:46</code>) hold.</li>
-          <li>Release cites in <code>MMCA.Common/CHANGELOG.md</code>: the v1.335.0 cloud-adapter entry is at <code>:263</code>
-          (heading <code>:240</code>) and the v1.259.0 Breaking entry at <code>:1818</code> (heading <code>:1814</code>), both re-pointed
-          in place; the v1.339.0 Android photo-pick entry is at <code>:173</code> (heading <code>:133</code>).
-          <code>MauiMediaPickerService.cs:19</code> and <code>:29</code> hold.</li>
-          <li>The <code>attempts_exhausted</code> dead-letter is at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandProcessor.cs:503</code>
-          (the <code>MaxAttempts</code> check at <code>:501</code>); the default of 5 at <code>InternalCommandsSettings.cs:41</code> holds.</li>
-          <li>Replace and remove schedule after <code>SaveChangesAsync</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Crud/MutateEntityHandlerBase.cs:330</code>)
-          from the <code>OnMutatedAsync</code> hook (<code>:333</code>).</li>
-          <li><code>DocumentContentSniffer</code> is at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Storage/DocumentContentSniffer.cs:51</code>,
-          <code>Detect</code> at <code>:93</code> (span) and <code>:121</code> (memory), and the Office Open XML package check at
-          <code>:155-190</code> (the 4096-entry constant at <code>:63</code>, the bail-out at <code>:172</code>). <code>BlobNames.cs:33</code> and
-          <code>FileUploadOptions.cs:13</code>, <code>:48</code> and <code>:59</code> hold.</li>
-          </ul>
-          </li>
+          <li>The code references in this ADR were re-checked against the source. <code>MaxDecodedPixels</code>,
+          <code>MaxDecodedDimension</code> and <code>JpegQuality</code> hold, the default of 5 attempts at
+          <code>InternalCommandsSettings.cs</code> holds, and replace and remove schedule after <code>SaveChangesAsync</code> from the
+          <code>OnMutatedAsync</code> hook.</li>
           </ol>
           
         <div class="doc-foot btn-row">

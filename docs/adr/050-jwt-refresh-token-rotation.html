@@ -259,66 +259,7 @@
           <p class="eyebrow doc-kicker">Architecture Decision Record</p>
           <h1 id="adr-050-jwt-access-tokens-with-a-single-rotating-refresh-token-and-reuse-detection">ADR-050: JWT Access Tokens with a Single Rotating Refresh Token and Reuse Detection</h1>
           <h2 id="status">Status</h2>
-          <p><strong>Superseded by <a href="097-multi-device-refresh-sessions.html">ADR-097</a> (2026-09-01).</strong> Originally Accepted
-          (2026-07-21, storage model recorded as superseded 2026-08-26). Revised 2026-10-01: three statements corrected
-          against source. Revised 2026-10-06: the body&#39;s &quot;Today&quot; citations now point at <code>AuthSessionIssuer</code>, where
-          the refresh workflow&#39;s rotation, reuse revocation and lifetime guard live. Revised 2026-10-07: the
-          body&#39;s &quot;Today&quot; parentheticals now record the rotation grace window, under which a token rotated moments
-          ago is answered 409 with nothing revoked instead of revoking the user&#39;s sessions, and the
-          <code>AuthSessionIssuer</code> anchors are refreshed. The
-          body below is retained as the historical record (its present-tense citations re-verified against
-          current source on 2026-10-07) of the rotation, reuse-detection
-          and sliding-expiry policy this record decided, which ADR-097 keeps and generalizes to a per-user family
-          of per-device sessions hashed at rest; read ADR-097 for what ships today. Its storage, revocation,
-          claim and single-session details no longer describe the code: refresh tokens are gone from <code>IAuthUser</code>
-          (<code>Source/Core/MMCA.Common.Domain/Auth/IAuthUser.cs:9-14</code>), <code>UpdateRefreshToken</code> and
-          <code>RevokeRefreshToken</code> are gone from that interface and from both app <code>User</code> aggregates, so no production
-          type declares them; neither Domain analyzer ledger mentions them any more (the unshipped ledger holds
-          only <code>#nullable enable</code>, <code>Source/Core/MMCA.Common.Domain/PublicAPI.Unshipped.txt:1</code>, and the shipped
-          <code>IAuthUser</code> entries list only the type, <code>IsServiceAccount</code>, <code>PasswordHash</code> and <code>PasswordSalt</code>,
-          <code>PublicAPI.Shipped.txt:20-23</code>), so the
-          removal record survives only in Common&#39;s changelog (<code>MMCA.Common/CHANGELOG.md:5349</code>). The only callable copies left are on a
-          Common test double
-          (<code>MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Users/UserUseCaseTestDoubles.cs:88,94</code>), which is
-          not dead code: <code>DeleteUserHandlerBaseTests.cs:85</code> still calls <code>UpdateRefreshToken</code> on it. Beyond that,
-          the user id rides the standard <code>sub</code> claim rather than a <code>user_id</code> claim
-          (<code>Source/Core/MMCA.Common.Infrastructure/Auth/TokenService.cs:151</code>), the one-token-per-user model
-          is replaced by a per-user family of per-device sessions
-          (<code>Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:44-47</code>), and revocation on an
-          account-state change moved out of the aggregates into the shared user-administration base. Locking an
-          account revokes every live refresh session
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/UserAdministrationServiceBase.cs:139-147</code>,
-          saved at <code>:139</code>, revoked at <code>:146</code>),
-          and Store&#39;s lock is its <code>IsActive</code> deactivation
-          (<code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/Administration/UserAdministrationService.cs:40</code>,
-          <code>IsLocked</code> at <code>:55</code>). Changing a role revokes nothing: <code>SetRolesAsync</code> saves and logs only
-          (<code>UserAdministrationServiceBase.cs:230-234</code>), the new role reaches the next refresh because the refresh
-          path mints from the stored role (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/RefreshSessionRevocation.cs:20-21</code>),
-          and an access token already issued keeps its claims until it expires. The aggregate transitions
-          themselves carry no refresh state (ADC&#39;s aggregate overrides no <code>Delete()</code>, inheriting the base soft
-          delete at <code>MMCA.Common/Source/Core/MMCA.Common.Domain/Entities/AuditableBaseEntity.cs:69</code>, and its
-          <code>Anonymize()</code> is at
-          <code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs:632</code>; Store
-          <code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Domain/Users/User.cs:258</code>, <code>:464</code>).
-          Revised 2026-10-21: anchors refreshed after the <code>AuthSessionIssuer</code>, <code>JwtSettings</code>, changelog and
-          user-administration code moved; behavior and defaults are unchanged. Revised 2026-10-26: a token
-          presented on a row already revoked as <code>ReuseDetected</code> now fails that request alone instead of
-          revoking the user&#39;s live sessions again (Common #612, v1.261.0); anchors refreshed. Revised
-          2026-10-28: a zero or negative <code>RefreshTokenExpirationDays</code> now fails host startup instead of
-          silently reverting to the seven-day default (Common v1.247.0), so the Trade-offs bullet and the
-          Decision&#39;s sliding-expiry bullet are corrected; the changelog removal anchor is refreshed. Revised
-          2026-11-02: opt-in lost-response recovery (Common v1.273.0) can rotate a never-presented successor
-          instead of revoking the family; see Revision below. Revised 2026-11-23: anchors refreshed after
-          later Common releases moved the changelog removal record. Revised 2026-12-06: the body now
-          records that login and registration issue through a private core path while the protected
-          <code>IssueTokensAsync</code> (ADC&#39;s external login) runs a second-factor challenge first, that
-          <code>ITokenService.RefreshTokenLifetime</code> has no interface default, that a recovery attempt whose
-          successor was itself just rotated answers 409 with nothing revoked, and that ADC&#39;s <code>User</code> no longer
-          overrides <code>Delete()</code> (it inherits the base soft delete); anchors refreshed. Revised 2026-12-08:
-          anchors refreshed after <code>AuthenticationServiceBase</code> was split into partial files, and the rotation
-          bullet&#39;s false pointer to <code>RevokeTokenAsync</code> at a historical line is removed. Revised 2026-12-18:
-          anchors refreshed after later Common releases moved the changelog removal record and the
-          <code>AddTwoFactorAuthentication</code> declaration.</p>
+          <p><strong>Superseded by <a href="097-multi-device-refresh-sessions.html">ADR-097</a> (2026-09-01).</strong> Originally Accepted (2026-07-21, storage model recorded as superseded 2026-08-26). Revised 2026-10-01: three statements corrected against source. Revised 2026-10-06: the body&#39;s &quot;Today&quot; citations now point at <code>AuthSessionIssuer</code>, where the refresh workflow&#39;s rotation, reuse revocation and lifetime guard live. Revised 2026-10-07: the body&#39;s &quot;Today&quot; parentheticals now record the rotation grace window, under which a token rotated moments ago is answered 409 with nothing revoked instead of revoking the user&#39;s sessions. The body below is retained as the historical record (its present-tense citations re-verified against current source on 2026-10-07) of the rotation, reuse-detection and sliding-expiry policy this record decided, which ADR-097 keeps and generalizes to a per-user family of per-device sessions hashed at rest; read ADR-097 for what ships today. Its storage, revocation, claim and single-session details no longer describe the code: refresh tokens are gone from <code>IAuthUser</code> (<code>Source/Core/MMCA.Common.Domain/Auth/IAuthUser.cs</code>), <code>UpdateRefreshToken</code> and <code>RevokeRefreshToken</code> are gone from that interface and from both app <code>User</code> aggregates, so no production type declares them; neither Domain analyzer ledger mentions them any more (the unshipped ledger holds only <code>#nullable enable</code>, <code>Source/Core/MMCA.Common.Domain/PublicAPI.Unshipped.txt</code>, and the shipped <code>IAuthUser</code> entries list only the type, <code>IsServiceAccount</code>, <code>PasswordHash</code> and <code>PasswordSalt</code>, <code>PublicAPI.Shipped.txt</code>), so the removal record survives only in Common&#39;s changelog (<code>MMCA.Common/CHANGELOG.md</code>). The only callable copies left are on a Common test double (<code>MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Users/UserUseCaseTestDoubles.cs</code>), which is not dead code: <code>DeleteUserHandlerBaseTests.cs</code> still calls <code>UpdateRefreshToken</code> on it. Beyond that, the user id rides the standard <code>sub</code> claim rather than a <code>user_id</code> claim (<code>Source/Core/MMCA.Common.Infrastructure/Auth/TokenService.cs</code>), the one-token-per-user model is replaced by a per-user family of per-device sessions (<code>Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs</code>), and revocation on an account-state change moved out of the aggregates into the shared user-administration base. Locking an account revokes every live refresh session (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/UserAdministrationServiceBase.cs</code>), and Store&#39;s lock is its <code>IsActive</code> deactivation (<code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/Administration/UserAdministrationService.cs</code>, <code>IsLocked</code>). Changing a role revokes nothing: <code>SetRolesAsync</code> saves and logs only (<code>UserAdministrationServiceBase.cs</code>), the new role reaches the next refresh because the refresh path mints from the stored role (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/RefreshSessionRevocation.cs</code>), and an access token already issued keeps its claims until it expires. The aggregate transitions themselves carry no refresh state (ADC&#39;s aggregate overrides no <code>Delete()</code>, inheriting the base soft delete at <code>MMCA.Common/Source/Core/MMCA.Common.Domain/Entities/AuditableBaseEntity.cs</code>, and its <code>Anonymize()</code> is at <code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs</code>; Store <code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Domain/Users/User.cs</code>). Revised 2026-10-21: behavior and defaults are unchanged. Revised 2026-10-26: a token presented on a row already revoked as <code>ReuseDetected</code> now fails that request alone instead of revoking the user&#39;s live sessions again (Common #612, v1.261.0). Revised 2026-10-28: a zero or negative <code>RefreshTokenExpirationDays</code> now fails host startup instead of silently reverting to the seven-day default (Common v1.247.0), so the Trade-offs bullet and the Decision&#39;s sliding-expiry bullet are corrected. Revised 2026-11-02: opt-in lost-response recovery (Common v1.273.0) can rotate a never-presented successor instead of revoking the family; see Revision below. Revised 2026-12-06: the body now records that login and registration issue through a private core path while the protected <code>IssueTokensAsync</code> (ADC&#39;s external login) runs a second-factor challenge first, that <code>ITokenService.RefreshTokenLifetime</code> has no interface default, that a recovery attempt whose successor was itself just rotated answers 409 with nothing revoked, and that ADC&#39;s <code>User</code> no longer overrides <code>Delete()</code> (it inherits the base soft delete). Revised 2026-12-08: <code>AuthenticationServiceBase</code> was split into partial files, and the rotation bullet&#39;s false pointer to <code>RevokeTokenAsync</code> is removed.</p>
           <p>Note (2026-09-03): the body bullet on account deactivation and erasure described shipped code when this
           record was written (ADC revoked in <code>Delete()</code> and <code>Anonymize()</code>, Store in <code>Deactivate()</code> and
           <code>Anonymize()</code>), and stopped describing it on 2026-08-26, when the refresh-sessions sweep removed the
@@ -331,17 +272,7 @@
           double; <code>RefreshTokenAsync</code> no longer routes through <code>IssueTokensAsync</code>, which within the base now has only
           login and registration as callers (ADC&#39;s external-login path also calls it, see the Decision); and the constructor wiring of each app&#39;s subclass was re-read (its current
           shape is recorded in the 2026-09-25 note below).</p>
-          <p>Note (2026-09-25): four corrections re-verified against current source. Both apps&#39; subclass
-          constructors then took <code>IOptions&lt;RefreshSessionSettings&gt;</code> directly and forwarded it unchanged to the base
-          (ADC <code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.cs:57</code>,
-          forwarded at <code>:67</code>; Store
-          <code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/AuthenticationService.cs:33</code>,
-          forwarded at <code>:43</code>). An account lock revokes live refresh sessions in both apps and a role change does not (Status
-          paragraph above). The refresh workflow was then not identical across the two apps in one respect: Store
-          alone overrode <code>CreateRefreshUserMissingError</code> to answer a vanished user with 404, where ADC kept the
-          base&#39;s 401. That difference is gone: see Revision (2026-10-06) at the end.
-          The Common anchors for the class, the lifetime guard, the sliding expiry, the atomic rotation and
-          the reuse revocation are refreshed in the body.</p>
+          <p>Note (2026-09-25): four corrections re-verified against current source. Both apps&#39; subclass constructors then took <code>IOptions&lt;RefreshSessionSettings&gt;</code> directly and forwarded it unchanged to the base (ADC <code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.cs</code>; Store <code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/AuthenticationService.cs</code>). An account lock revokes live refresh sessions in both apps and a role change does not (Status paragraph above). The refresh workflow was then not identical across the two apps in one respect: Store alone overrode <code>CreateRefreshUserMissingError</code> to answer a vanished user with 404, where ADC kept the base&#39;s 401. That difference is gone: see Revision (2026-10-06) at the end.</p>
           <p>Revised 2026-12-24 (MMCA.Common v1.354.0): <code>IssueTokensAsync</code> takes a second-factor code and runs the challenge
           under the sign-in lockout; see Revision (2026-12-24).</p>
           <h2 id="context">Context</h2>
@@ -355,7 +286,7 @@
           lifetime must stay short to bound exposure, which in turn makes a refresh token necessary for a usable
           session. And a refresh token is a bearer credential with a long life: if it is captured, replay must be
           detectable and answerable. The workflow lives once in <code>AuthenticationServiceBase&lt;TUser&gt;</code>
-          (<code>Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:71</code>, a partial class whose
+          (<code>Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs</code>, a partial class whose
           sign-in, registration and session members sit in sibling <code>AuthenticationServiceBase.*.cs</code> files);
           the app-specific claim set and account gates stay in each app&#39;s sealed subclass (ADR-004 dual-fetch, ADR-032 hashing).</p>
           <h2 id="decision">Decision</h2>
@@ -364,61 +295,34 @@
           <ul>
           <li><strong>Access token is stateless; refresh token is one column on the user row.</strong> The access token is a
           signed JWT carrying the user claims and an <code>exp</code> set from
-          <code>JwtSettings.AccessTokenExpirationMinutes</code> (default 15 minutes,
-          <code>Source/Core/MMCA.Common.Infrastructure/Auth/JwtSettings.cs:97</code>), written by
-          <code>TokenService.GenerateAccessToken</code> (<code>Source/Core/MMCA.Common.Infrastructure/Auth/TokenService.cs:113</code>).
+          <code>JwtSettings.AccessTokenExpirationMinutes</code> (default 15 minutes, <code>Source/Core/MMCA.Common.Infrastructure/Auth/JwtSettings.cs</code>), written by
+          <code>TokenService.GenerateAccessToken</code> (<code>Source/Core/MMCA.Common.Infrastructure/Auth/TokenService.cs</code>).
           The refresh token is a single nullable <code>RefreshToken</code> string plus its <code>RefreshTokenExpiry</code> on
-          <code>IAuthUser</code> (both members since removed,
-          <code>Source/Core/MMCA.Common.Domain/Auth/IAuthUser.cs:9-14</code>), persisted on the app&#39;s <code>User</code> aggregate.
+          <code>IAuthUser</code> (both members since removed, <code>Source/Core/MMCA.Common.Domain/Auth/IAuthUser.cs</code>), persisted on the app&#39;s <code>User</code> aggregate.
           There is exactly one stored refresh token per user, not a per-device or per-session set.</li>
           <li><strong>The refresh token is 64 random bytes, base64-encoded, opaque.</strong> <code>TokenService.GenerateRefreshToken</code>
           draws 64 bytes from <code>RandomNumberGenerator.GetBytes</code> and base64-encodes them
-          (<code>TokenService.cs:190-194</code>). It carries no claims and is meaningful only by exact match against the
+          (<code>TokenService.cs</code>). It carries no claims and is meaningful only by exact match against the
           stored value.</li>
-          <li><strong>Rotation on every issuance.</strong> When this record was written, both login
-          (<code>AuthenticationServiceBase.cs:183</code>) and refresh (<code>AuthenticationServiceBase.cs:267</code>) routed through
-          <code>IssueTokensAsync</code> (<code>AuthenticationServiceBase.cs:474</code>), which minted a new access token, generated a
-          new refresh token, and overwrote the stored one via <code>user.UpdateRefreshToken(...)</code> before
-          <code>SaveChangesAsync</code>. Registration seeded the first refresh token the same way
-          (<code>AuthenticationServiceBase.cs:263</code>). These four anchors record the pre-2026-08-26 code shape and
-          no longer point at that code (the class is now split across partial files and
-          <code>AuthenticationServiceBase.cs</code> itself ends before line 474). <code>UpdateRefreshToken</code> set the token and
-          its expiry on each app&#39;s <code>User</code> aggregate; neither aggregate declares it today (Status). The previous
-          refresh token was therefore invalid the moment a new one was issued. Today no shared entry point
-          serves both paths: login (<code>AuthenticationServiceBase.Login.cs:147</code>) and registration
-          (<code>AuthenticationServiceBase.Registration.cs:116</code>) call the private <code>IssueTokensCoreAsync</code>
-          (<code>AuthenticationServiceBase.Sessions.cs:222</code>, which delegates to <code>sessionIssuer.IssueAsync</code> at
-          <code>:237</code>), as do the sign-in link (<code>AuthenticationServiceBase.AlternateSignIn.cs:75</code>) and passkey
-          (<code>AuthenticationServiceBase.AlternateSignIn.cs:114</code>) paths. The protected <code>IssueTokensAsync</code>
-          (<code>AuthenticationServiceBase.Sessions.cs:187</code>) takes the second-factor code the caller
-          brought, if any, and runs the challenge (<code>:202-204</code>) before calling that core (<code>:208</code>); it has no caller inside
-          the base. <code>RefreshTokenAsync</code>
-          (<code>AuthenticationServiceBase.Sessions.cs:20</code>) calls neither, delegating instead to
-          <code>sessionIssuer.RotateAsync</code> (<code>AuthenticationServiceBase.Sessions.cs:79</code>). That method
-          (<code>Source/Core/MMCA.Common.Application/Auth/Sessions/AuthSessionIssuer.cs:100</code>) runs
-          <code>ResolveRotatableSessionAsync</code> (called at <code>AuthSessionIssuer.cs:111</code>, body at <code>:326</code>) and then
-          <code>RotateSessionAsync</code> (called at <code>AuthSessionIssuer.cs:119</code>, body at <code>:438</code>). (Today that overwrite is a successor session row
-          claimed atomically through <code>IRefreshSessionStore.TryRotateAsync</code>, called at <code>AuthSessionIssuer.cs:462</code>.)</li>
+          <li><strong>Rotation on every issuance.</strong> When this record was written, both login (<code>AuthenticationServiceBase.cs</code>) and refresh (<code>AuthenticationServiceBase.cs</code>) routed through <code>IssueTokensAsync</code> (<code>AuthenticationServiceBase.cs</code>), which minted a new access token, generated a new refresh token, and overwrote the stored one via <code>user.UpdateRefreshToken(...)</code> before <code>SaveChangesAsync</code>. Registration seeded the first refresh token the same way (<code>AuthenticationServiceBase.cs</code>). These four references record the pre-2026-08-26 code shape (the class is now split across partial files). <code>UpdateRefreshToken</code> set the token and its expiry on each app&#39;s <code>User</code> aggregate; neither aggregate declares it today (Status). The previous refresh token was therefore invalid the moment a new one was issued. Today no shared entry point serves both paths: login (<code>AuthenticationServiceBase.Login.cs</code>) and registration (<code>AuthenticationServiceBase.Registration.cs</code>) call the private <code>IssueTokensCoreAsync</code> (<code>AuthenticationServiceBase.Sessions.cs</code>, which delegates to <code>sessionIssuer.IssueAsync</code>), as do the sign-in link (<code>AuthenticationServiceBase.AlternateSignIn.cs</code>) and passkey (<code>AuthenticationServiceBase.AlternateSignIn.cs</code>) paths. The protected <code>IssueTokensAsync</code> (<code>AuthenticationServiceBase.Sessions.cs</code>) takes the second-factor code the caller brought, if any, and runs the challenge before calling that core; it has no caller inside the base. <code>RefreshTokenAsync</code> (<code>AuthenticationServiceBase.Sessions.cs</code>) calls neither, delegating instead to <code>sessionIssuer.RotateAsync</code> (<code>AuthenticationServiceBase.Sessions.cs</code>). That method (<code>Source/Core/MMCA.Common.Application/Auth/Sessions/AuthSessionIssuer.cs</code>) runs <code>ResolveRotatableSessionAsync</code> (called in <code>AuthSessionIssuer.cs</code>) and then <code>RotateSessionAsync</code> (called in <code>AuthSessionIssuer.cs</code>). (Today that overwrite is a successor session row claimed atomically through <code>IRefreshSessionStore.TryRotateAsync</code>, called at <code>AuthSessionIssuer.cs</code>.)</li>
           <li><strong>Refresh binds to the same principal via the expired access token.</strong> <code>RefreshTokenAsync</code> requires the
           client to present the expired access token alongside the refresh token and calls
-          <code>TokenService.GetPrincipalFromExpiredToken</code> (<code>AuthenticationServiceBase.Sessions.cs:34</code>). That method
+          <code>TokenService.GetPrincipalFromExpiredToken</code> (<code>AuthenticationServiceBase.Sessions.cs</code>). That method
           validates issuer, audience, signing key, and the pinned algorithm but skips only the lifetime check
-          (<code>TokenService.cs:214-216,218,224,233-237</code>), so an unsigned, wrong-audience, or algorithm-swapped token
-          yields no principal and the refresh fails (<code>AuthenticationServiceBase.Sessions.cs:35-39</code>). The user id
-          claim from that principal (<code>principal.GetUserId()</code>, <code>AuthenticationServiceBase.Sessions.cs:44</code>) selects the user
+          (<code>TokenService.cs</code>), so an unsigned, wrong-audience, or algorithm-swapped token
+          yields no principal and the refresh fails (<code>AuthenticationServiceBase.Sessions.cs</code>). The user id
+          claim from that principal (<code>principal.GetUserId()</code>, <code>AuthenticationServiceBase.Sessions.cs</code>) selects the user
           whose stored refresh credential is then compared. (Today that compare is a lookup by token hash plus
-          a user-id match, <code>AuthSessionIssuer.cs:337-344</code>.)</li>
+          a user-id match, <code>AuthSessionIssuer.cs</code>.)</li>
           <li><strong>Sliding per-rotation expiry, from a bound setting.</strong> Every issuance (login, refresh, and the first
           token seeded at registration) stamps the stored refresh token&#39;s expiry as now plus the
-          <code>RefreshTokenLifetime</code> property (today private to the session issuer, <code>AuthSessionIssuer.cs:66</code>;
-          stamped at <code>:409</code> when a session opens and <code>:452</code> on the rotation successor), so the window restarts
+          <code>RefreshTokenLifetime</code> property (today private to the session issuer, <code>AuthSessionIssuer.cs</code>; stamped when a session opens and on the rotation successor), so the window restarts
           from the moment of each successful rotation rather than staying pinned to the opening login. That
           property reads the value the token service derives from <code>JwtSettings.RefreshTokenExpirationDays</code>
-          (<code>JwtSettings.cs:104</code>, default 7 days) via <code>TokenService.RefreshTokenLifetime</code> (<code>TokenService.cs:200</code>).
-          A zero or negative configured value fails host startup (<code>[Range(1, int.MaxValue)]</code>,
-          <code>JwtSettings.cs:103</code>), and the issuer still falls back to the BR-205 default of 7 days for a token
-          service that reports a non-positive lifetime (<code>AuthSessionIssuer.cs:66-67</code>; the interface declares
-          the member with no default, <code>ITokenService.cs:64</code>). A client that refreshes
+          (<code>JwtSettings.cs</code>, default 7 days) via <code>TokenService.RefreshTokenLifetime</code> (<code>TokenService.cs</code>).
+          A zero or negative configured value fails host startup (<code>[Range(1, int.MaxValue)]</code>, <code>JwtSettings.cs</code>), and the issuer still falls back to the BR-205 default of 7 days for a token
+          service that reports a non-positive lifetime (<code>AuthSessionIssuer.cs</code>; the interface declares
+          the member with no default, <code>ITokenService.cs</code>). A client that refreshes
           at least once inside each window therefore stays signed in indefinitely; re-login is required only after
           a full lifetime elapses with no successful refresh, or after the token is revoked.</li>
           <li><strong>Mismatch or expiry revokes the stored token.</strong> On refresh, if the presented token does not equal the
@@ -428,68 +332,55 @@
           rotated away (the signature of reuse or theft) invalidates the current stored token as well, forcing a
           fresh password login rather than silently reissuing. (Today the equivalent rule runs against session
           rows: a presented token that lands on a row revoked as a reuse signal (guard <code>IsReuseSignal</code> at
-          <code>AuthSessionIssuer.cs:348</code>, defined at <code>:507</code>) revokes every live session the user holds
-          (<code>AuthSessionIssuer.cs:382</code>, through <code>RevokeFamilyOnReuseAsync</code> at <code>:595</code>, which calls
-          <code>RevokeLiveSessionsAsync</code> with <code>ReasonReuseDetected</code> at <code>:597</code>), unless the row was
-          rotated within the rotation grace window (<code>IsWithinRotationGrace</code>, called at <code>:357</code>, defined at
-          <code>:527</code>; <code>RefreshSessionSettings.ReuseGraceSeconds</code>, default 10,
-          <code>Source/Core/MMCA.Common.Application/Auth/RefreshSessionSettings.cs:99</code>), which answers a
-          <code>409 Conflict</code> <code>Auth.RefreshSuperseded</code> (<code>AuthSessionIssuer.cs:304-308</code>) with nothing revoked. With
-          the opt-in lost-response recovery (<code>RefreshSessionSettings.LostResponseRecoveryMinutes</code>, default 0,
-          <code>RefreshSessionSettings.cs:122-123</code>) a row past the grace also escapes the family revoke when its
-          never-presented successor is rotated in its place (<code>AuthSessionIssuer.cs:364-373</code>), or when that
+          <code>AuthSessionIssuer.cs</code>, defined) revokes every live session the user holds
+          (<code>AuthSessionIssuer.cs</code>, through <code>RevokeFamilyOnReuseAsync</code>, which calls
+          <code>RevokeLiveSessionsAsync</code> with <code>ReasonReuseDetected</code>), unless the row was
+          rotated within the rotation grace window (<code>IsWithinRotationGrace</code>, called, defined; <code>RefreshSessionSettings.ReuseGraceSeconds</code>, default 10, <code>Source/Core/MMCA.Common.Application/Auth/RefreshSessionSettings.cs</code>), which answers a
+          <code>409 Conflict</code> <code>Auth.RefreshSuperseded</code> (<code>AuthSessionIssuer.cs</code>) with nothing revoked. With
+          the opt-in lost-response recovery (<code>RefreshSessionSettings.LostResponseRecoveryMinutes</code>, default 0, <code>RefreshSessionSettings.cs</code>) a row past the grace also escapes the family revoke when its
+          never-presented successor is rotated in its place (<code>AuthSessionIssuer.cs</code>), or when that
           successor was itself rotated within the grace, which answers the same 409 with nothing revoked
-          (<code>:375-380</code>; conditions in <code>FindRecoverableSuccessorAsync</code>, <code>:547-571</code>). A
+          (conditions in <code>FindRecoverableSuccessorAsync</code>). A
           token that loses the atomic rotation claim branches the same three ways on a re-read of its row: lost
           to a sign-out, a cap eviction or a reuse sweep of that same row, only that request fails
-          (<code>AuthSessionIssuer.cs:474-480</code>); rotated inside the grace, the 409 with nothing revoked
-          (<code>:482-485</code>); otherwise the whole live family is revoked (<code>:490</code>). A row revoked by sign-out,
-          sign-out-everywhere, a password change, eviction by the session cap, or already swept by an earlier
-          reuse event (<code>ReasonReuseDetected</code>, excluded from <code>IsReuseSignal</code> at <code>AuthSessionIssuer.cs:514-516</code>)
-          fails only that request and leaves the user&#39;s other sessions live, <code>AuthSessionIssuer.cs:348-355</code>;
-          a row carrying a successor hash (<code>:509-512</code>), or revoked for any reason other than <code>SignedOut</code>,
-          <code>SessionCapExceeded</code> or <code>ReuseDetected</code> (<code>Rotated</code>, <code>AccountDeleted</code> at
-          <code>Source/Core/MMCA.Common.Domain/Auth/RefreshSession.cs:81</code>, an unrecognized reason, or none), is a
+          (<code>AuthSessionIssuer.cs</code>); rotated inside the grace, the 409 with nothing revoked; otherwise the whole live family is revoked. A row revoked by sign-out, sign-out-everywhere, a password change, eviction by the session cap, or already swept by an earlier
+          reuse event (<code>ReasonReuseDetected</code>, excluded from <code>IsReuseSignal</code> at <code>AuthSessionIssuer.cs</code>)
+          fails only that request and leaves the user&#39;s other sessions live, <code>AuthSessionIssuer.cs</code>; a row carrying a successor hash, or revoked for any reason other than <code>SignedOut</code>, <code>SessionCapExceeded</code> or <code>ReuseDetected</code> (<code>Rotated</code>, <code>AccountDeleted</code> at
+          <code>Source/Core/MMCA.Common.Domain/Auth/RefreshSession.cs</code>, an unrecognized reason, or none), is a
           reuse signal.)</li>
           <li><strong>Explicit revocation and account-state changes clear the same slot.</strong> <code>RevokeTokenAsync</code> loads the
-          user and revokes the stored token on demand (today <code>AuthenticationServiceBase.Sessions.cs:89</code>,
-          delegating to <code>sessionIssuer.SignOutAsync</code> at <code>:100</code>). Both apps also
+          user and revokes the stored token on demand (today <code>AuthenticationServiceBase.Sessions.cs</code>, delegating to <code>sessionIssuer.SignOutAsync</code>). Both apps also
           revoked on account deactivation and erasure, so those transitions immediately ended the refresh chain:
           ADC in <code>Delete()</code> and <code>Anonymize()</code>, Store in <code>Deactivate()</code> and <code>Anonymize()</code>. That half stopped
           applying on 2026-08-26 (see the Status note): the remaining transitions leave refresh state untouched
-          today (ADC&#39;s aggregate no longer overrides <code>Delete()</code>, so it inherits the base soft delete,
-          <code>MMCA.Common/Source/Core/MMCA.Common.Domain/Entities/AuditableBaseEntity.cs:69</code>, which carries no
+          today (ADC&#39;s aggregate no longer overrides <code>Delete()</code>, so it inherits the base soft delete, <code>MMCA.Common/Source/Core/MMCA.Common.Domain/Entities/AuditableBaseEntity.cs</code>, which carries no
           refresh state; its <code>Anonymize()</code> is at
-          <code>MMCA.ADC/.../Identity.Domain/Users/User.cs:632</code>, Store
-          <code>MMCA.Store/.../Identity.Domain/Users/User.cs:258,464</code>), and the revocation on an account lock now runs in
-          the shared <code>UserAdministrationServiceBase.SetLockedAsync</code> instead (<code>UserAdministrationServiceBase.cs:139-147</code>);
-          a role change revokes nothing (<code>:230-234</code>).</li>
+          <code>MMCA.ADC/.../Identity.Domain/Users/User.cs</code>, Store
+          <code>MMCA.Store/.../Identity.Domain/Users/User.cs</code>), and the revocation on an account lock now runs in
+          the shared <code>UserAdministrationServiceBase.SetLockedAsync</code> instead (<code>UserAdministrationServiceBase.cs</code>);
+          a role change revokes nothing.</li>
           <li><strong>Both apps inherit the workflow through a sealed subclass.</strong> ADC&#39;s <code>AuthenticationService</code>
-          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.cs:54</code>,
-          <code>IAuthSessionIssuer</code> taken at <code>:59</code> and forwarded to the base at <code>:68</code>) and Store&#39;s
-          (<code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/AuthenticationService.cs:27</code>,
-          taken at <code>:32</code>, forwarded at <code>:39</code>) both pass <code>IAuthSessionIssuer</code> into the base constructor and
+          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.cs</code>, <code>IAuthSessionIssuer</code> taken and forwarded to the base) and Store&#39;s
+          (<code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/AuthenticationService.cs</code>, taken, forwarded) both pass <code>IAuthSessionIssuer</code> into the base constructor and
           supply only app-specific hooks (the claim set, deactivated-account gates, the registration side-effect);
-          both constructors also take <code>IOptions&lt;EmailConfirmationSettings&gt;</code> (ADC <code>AuthenticationService.cs:60</code>,
-          Store <code>AuthenticationService.cs:33</code>) and forward it to the base unchanged (ADC <code>:70</code>, Store <code>:41</code>).
+          both constructors also take <code>IOptions&lt;EmailConfirmationSettings&gt;</code> (ADC <code>AuthenticationService.cs</code>, Store <code>AuthenticationService.cs</code>) and forward it to the base unchanged (ADC, Store).
           Neither takes <code>IRefreshSessionStore</code> or <code>IOptions&lt;RefreshSessionSettings&gt;</code>: session issuing and the
           refresh settings sit behind the framework&#39;s <code>IAuthSessionIssuer</code>.
           The rotation, reuse-detection, and lifetime logic is identical across both apps because it lives once in
           the base, with no app-level difference at the edge: neither app overrides <code>CreateRefreshUserMissingError</code>,
           so a refresh for a vanished user answers the base&#39;s 401 in both
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:148-149</code>,
-          called at <code>AuthenticationServiceBase.Sessions.cs:54</code>). ADC&#39;s
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs</code>, called at <code>AuthenticationServiceBase.Sessions.cs</code>). ADC&#39;s
           external OAuth path (ADR-036) issues the same refresh credential when it exchanges an
           external identity for the local token pair, by routing into the protected <code>IssueTokensAsync</code>
-          (<code>AuthenticationService.cs:402</code>), which runs the base&#39;s second-factor challenge before issuing
-          (<code>AuthenticationServiceBase.Sessions.cs:202-204</code>). That challenge answers not-enrolled in ADC because no
-          authenticator reaches it: ADC&#39;s constructor passes <code>twoFactor: null</code> (<code>AuthenticationService.cs:69</code>),
+          (<code>AuthenticationService.cs</code>), which runs the base&#39;s second-factor challenge before issuing
+          (<code>AuthenticationServiceBase.Sessions.cs</code>). That challenge answers not-enrolled in ADC because no
+          authenticator reaches it: ADC&#39;s constructor passes <code>twoFactor: null</code> (<code>AuthenticationService.cs</code>),
           the virtual <code>ChallengeSecondFactorAsync</code> then falls back to <code>validators.TwoFactor</code>
-          (<code>AuthenticationServiceBase.SignInGates.cs:49-55</code>, fallback at <code>:53-55</code>), which is set only when a host calls
+          (<code>AuthenticationServiceBase.SignInGates.cs</code>, fallback), which is set only when a host calls
           <code>AddTwoFactorAuthentication</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:49</code>), and ADC
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs</code>), and ADC
           neither calls it nor overrides the challenge. The core then issues for any account that is not a
-          service account (it refuses one, <code>AuthenticationServiceBase.Sessions.cs:229-233</code>).</li>
+          service account (it refuses one, <code>AuthenticationServiceBase.Sessions.cs</code>).</li>
           </ul>
           <h2 id="rationale">Rationale</h2>
           <ul>
@@ -501,14 +392,14 @@
           token that no longer matches, which surfaces the compromise instead of letting two parties refresh
           indefinitely from the same secret. (Today that detection has a blind spot: a replay of a stolen
           token that arrives within the rotation grace window of a legitimate rotation is answered 409 with
-          nothing revoked, <code>RefreshSessionSettings.cs:90-92</code>; see the Trade-offs.)</li>
+          nothing revoked, <code>RefreshSessionSettings.cs</code>; see the Trade-offs.)</li>
           <li><strong>Revoke-on-mismatch turns a silent replay into a forced re-login.</strong> Treating any mismatch as reuse and
           clearing the stored token means a captured-and-replayed refresh cannot quietly mint tokens; it ends the
           session for everyone holding that token and requires a password to reopen it. (Today a token
           re-presented within the rotation grace window is treated as a race rather than reuse: it is answered
-          409 with nothing revoked, <code>AuthSessionIssuer.cs:357-361</code>; see the Trade-offs.)</li>
+          409 with nothing revoked, <code>AuthSessionIssuer.cs</code>; see the Trade-offs.)</li>
           <li><strong>Rotation plus a sliding inactivity window, not an absolute cap.</strong> Because the expiry is re-stamped on
-          every rotation (<code>AuthSessionIssuer.cs:409,452</code>), an actively refreshing client is never forced onto
+          every rotation (<code>AuthSessionIssuer.cs</code>), an actively refreshing client is never forced onto
           a fixed re-authentication schedule; the window bounds inactivity instead, lapsing a chain that goes a
           full lifetime with no successful refresh. There is deliberately no absolute session cap: rotation (each
           refresh invalidates its predecessor) and reuse-detection revocation are the backstops that make a
@@ -528,20 +419,19 @@
           the second presenting the just-rotated-away token) is indistinguishable from theft, so it revokes the
           stored token and forces a re-login. The safety of failing closed is chosen over the convenience of a
           short reuse grace window. (Today the session issuer does apply such a window: a token rotated less
-          than <code>RefreshSessionSettings.ReuseGraceSeconds</code> ago (default 10,
-          <code>Source/Core/MMCA.Common.Application/Auth/RefreshSessionSettings.cs:99</code>) is answered <code>409 Conflict</code>
+          than <code>RefreshSessionSettings.ReuseGraceSeconds</code> ago (default 10, <code>Source/Core/MMCA.Common.Application/Auth/RefreshSessionSettings.cs</code>) is answered <code>409 Conflict</code>
           <code>Auth.RefreshSuperseded</code> with nothing revoked, on both the lookup path and the lost-claim path
-          (<code>AuthSessionIssuer.cs:357</code>, <code>:482</code>, defined at <code>:527</code>), so a sibling-tab race inside the window fails
+          (<code>AuthSessionIssuer.cs</code>, defined), so a sibling-tab race inside the window fails
           only that request. The cost is the converse: a replay of a stolen token that arrives inside the window
           of a legitimate rotation gets the same 409 and revokes nothing, a trade-off the setting itself
-          documents (<code>RefreshSessionSettings.cs:90-92</code>; set it to <code>0</code> to treat every returning rotated token as
-          reuse, <code>:95</code>). A re-presentation after the window still revokes the whole live family unless the
+          documents (<code>RefreshSessionSettings.cs</code>; set it to <code>0</code> to treat every returning rotated token as
+          reuse). A re-presentation after the window still revokes the whole live family unless the
           opt-in lost-response recovery described in the Decision applies.)</li>
           <li><strong>The refresh token is server-side state.</strong> Unlike the fully stateless access token, the refresh token
           is a column that must be written on every login and every refresh, so the refresh path always incurs
           a write to the Identity database; it is not a stateless operation.</li>
           <li><strong>No absolute session cap.</strong> Because the refresh lifetime is re-stamped on every rotation
-          (<code>AuthSessionIssuer.cs:409,452</code>), the configured window (seven days by default) bounds inactivity,
+          (<code>AuthSessionIssuer.cs</code>), the configured window (seven days by default) bounds inactivity,
           not total session age: a continuously active client that refreshes at least once per window stays signed
           in indefinitely without re-entering a password. The flip side is exposure: a captured refresh-token
           chain that keeps refreshing never lapses on its own, so rotation (each refresh invalidates its
@@ -549,266 +439,142 @@
           to the opening login would bound that exposure but is deliberately not imposed here.</li>
           <li><strong>A non-positive configured lifetime fails startup; the issuer&#39;s fallback only covers a token
           service.</strong> The refresh lifetime is honored from configuration: <code>RefreshTokenLifetime</code>
-          (<code>AuthSessionIssuer.cs:66-67</code>) applies the value <code>TokenService</code> derives from
-          <code>JwtSettings.RefreshTokenExpirationDays</code> (<code>TokenService.cs:200</code>; <code>JwtSettings.cs:104</code>). That setting
-          carries <code>[Range(1, int.MaxValue)]</code> (<code>JwtSettings.cs:103</code>) and the options are bound with
+          (<code>AuthSessionIssuer.cs</code>) applies the value <code>TokenService</code> derives from
+          <code>JwtSettings.RefreshTokenExpirationDays</code> (<code>TokenService.cs</code>; <code>JwtSettings.cs</code>). That setting
+          carries <code>[Range(1, int.MaxValue)]</code> (<code>JwtSettings.cs</code>) and the options are bound with
           <code>ValidateDataAnnotations().ValidateOnStart()</code>
-          (<code>Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.Authentication.cs:144-147</code>),
+          (<code>Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.Authentication.cs</code>),
           so a zero or negative <code>RefreshTokenExpirationDays</code> fails host startup rather than reverting to a
           default. The issuer&#39;s guard still treats a non-positive reported lifetime as absent and falls back
           to the BR-205 seven-day default, which now matters only for a test double or custom
           <code>ITokenService</code> that reports a non-positive lifetime (<code>TimeSpan.Zero</code> or negative). The interface
-          declares <code>RefreshTokenLifetime</code> with no default (<code>ITokenService.cs:64</code>), so every implementation
+          declares <code>RefreshTokenLifetime</code> with no default (<code>ITokenService.cs</code>), so every implementation
           supplies its own value.</li>
           </ul>
           <h2 id="revision-2026-10-01">Revision (2026-10-01)</h2>
           <p>No decision or rationale changed. Three statements were corrected against current source. The removed
           <code>UpdateRefreshToken</code> and <code>RevokeRefreshToken</code> no longer appear in either Domain analyzer ledger
-          (<code>Source/Core/MMCA.Common.Domain/PublicAPI.Unshipped.txt:1</code>, <code>PublicAPI.Shipped.txt:14-16</code>); their
-          removal is recorded only in <code>MMCA.Common/CHANGELOG.md:2680</code> (Status). <code>IssueTokensAsync</code> has login and
-          registration as its only callers inside the base (<code>AuthenticationServiceBase.cs:245,330</code>), and ADC&#39;s
-          external-login path also calls it (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.cs:320</code>)
-          (2026-09-19 note). The interface default for <code>RefreshTokenLifetime</code> is seven days
-          (<code>Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Auth/ITokenService.cs:40</code>), so only a
-          double that overrides the member can report <code>TimeSpan.Zero</code> (Trade-offs). Line anchors were refreshed
-          for <code>TokenService</code> (<code>:101</code>, <code>:116</code>, <code>:155-159</code>, <code>:165</code>, <code>:178-197</code>), <code>AuthenticationServiceBase</code>
-          (<code>:40-52</code>, <code>:735-736</code>, <code>:748</code>, <code>:770</code>, <code>:799</code>, <code>:826</code>, <code>:839</code>, <code>:850</code>, <code>:858</code>), Store&#39;s
-          <code>AuthenticationService</code> (<code>:25</code>, <code>:32-33</code>, <code>:37</code>, <code>:42-43</code>, <code>:136-137</code>) and ADC&#39;s external-login call. The
-          login, refresh, registration and <code>IssueTokensAsync</code> anchors in the &quot;Rotation on every issuance&quot; bullet
-          (<code>AuthenticationServiceBase.cs:183</code>, <code>:263</code>, <code>:267</code>, <code>:474</code>) record the pre-2026-08-26 code shape and do not
-          point at that code today.</p>
+          (<code>Source/Core/MMCA.Common.Domain/PublicAPI.Unshipped.txt</code>, <code>PublicAPI.Shipped.txt</code>); their removal is recorded
+          only in <code>MMCA.Common/CHANGELOG.md</code> (Status). <code>IssueTokensAsync</code> has login and registration as its only callers
+          inside the base (<code>AuthenticationServiceBase.cs</code>), and ADC&#39;s external-login path also calls it
+          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.cs</code>) (2026-09-19
+          note). The interface default for <code>RefreshTokenLifetime</code> is seven days
+          (<code>Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Auth/ITokenService.cs</code>), so only a double that
+          overrides the member can report <code>TimeSpan.Zero</code> (Trade-offs). The login, refresh, registration and
+          <code>IssueTokensAsync</code> references in the &quot;Rotation on every issuance&quot; bullet (<code>AuthenticationServiceBase.cs</code>)
+          record the pre-2026-08-26 code shape.</p>
           <h2 id="revision-2026-10-06">Revision (2026-10-06)</h2>
-          <p><strong>Both apps answer a vanished refresh user with 401, and neither constructor takes the refresh-session
-          types.</strong> Store no longer overrides <code>CreateRefreshUserMissingError</code>, so both apps inherit the
-          framework&#39;s 401 (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:600-601</code>,
-          called at <code>:343</code>). Both subclass constructors take <code>IAuthSessionIssuer</code> (ADC
-          <code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.cs:56</code>,
-          Store <code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/AuthenticationService.cs:31</code>)
-          and <code>IOptions&lt;EmailConfirmationSettings&gt;</code> (ADC <code>:57</code>, Store <code>:32</code>) in place of <code>IRefreshSessionStore</code>
-          and <code>IOptions&lt;RefreshSessionSettings&gt;</code>; the Decision body is corrected to match. The 2026-09-25 note
-          keeps the anchors it recorded.</p>
+          <p><strong>Both apps answer a vanished refresh user with 401, and neither constructor takes the refresh-session types.</strong> Store no longer overrides <code>CreateRefreshUserMissingError</code>, so both apps inherit the framework&#39;s 401 (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs</code>). Both subclass constructors take <code>IAuthSessionIssuer</code> (ADC <code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.cs</code>, Store <code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/AuthenticationService.cs</code>) and <code>IOptions&lt;EmailConfirmationSettings&gt;</code> in place of <code>IRefreshSessionStore</code> and <code>IOptions&lt;RefreshSessionSettings&gt;</code>; the Decision body is corrected to match.</p>
           <ul>
-          <li><strong>The refresh mechanics moved out of the base into <code>AuthSessionIssuer</code>.</strong> <code>RefreshTokenAsync</code>
-          (<code>AuthenticationServiceBase.cs:309</code>) delegates to <code>sessionIssuer.RotateAsync</code> (<code>:363</code>), and
-          <code>RevokeTokenAsync</code> (<code>:378</code>) to <code>sessionIssuer.SignOutAsync</code> (<code>:389</code>). Rotation
-          (<code>Source/Core/MMCA.Common.Application/Auth/Sessions/AuthSessionIssuer.cs:90</code>, <code>:101</code>, <code>:281</code>, <code>:367</code>,
-          <code>:391</code>), reuse revocation (<code>:311</code>, <code>:399</code>; a revoked row triggers it only when <code>IsReuseSignal</code> holds,
-          <code>:303</code>, so a signed-out or cap-evicted row fails just that request), the private <code>RefreshTokenLifetime</code> guard (<code>:58-59</code>) and the
-          sliding expiry stamps (<code>:340</code>, <code>:380</code>) are cited there; the base has no <code>RefreshTokenLifetime</code> member.
-          The refresh credential compare is a token-hash lookup plus a user-id match (<code>AuthSessionIssuer.cs:292-299</code>),
-          not a compare in the base. The 2026-10-01 anchor list for <code>AuthenticationServiceBase</code> (<code>:735-858</code>)
-          pointed past the end of that file.</li>
+          <li><strong>The refresh mechanics moved out of the base into <code>AuthSessionIssuer</code>.</strong> <code>RefreshTokenAsync</code> (<code>AuthenticationServiceBase.cs</code>) delegates to <code>sessionIssuer.RotateAsync</code>, and <code>RevokeTokenAsync</code> to <code>sessionIssuer.SignOutAsync</code>. Rotation (<code>Source/Core/MMCA.Common.Application/Auth/Sessions/AuthSessionIssuer.cs</code>), reuse revocation (a revoked row triggers it only when <code>IsReuseSignal</code> holds, so a signed-out or cap-evicted row fails just that request), the private <code>RefreshTokenLifetime</code> guard and the sliding expiry stamps are cited there; the base has no <code>RefreshTokenLifetime</code> member. The refresh credential compare is a token-hash lookup plus a user-id match (<code>AuthSessionIssuer.cs</code>), not a compare in the base.</li>
           <li><strong>Related no longer describes the single-slot model in the present tense:</strong> ADR-036&#39;s path issues a
           per-device session (ADR-097), and the revocation runs against session rows, not the user row.</li>
-          <li>Current locations of facts recorded only in the 2026-10-01 revision: the removal record is at
-          <code>MMCA.Common/CHANGELOG.md:3021</code> (not <code>:2680</code>); <code>IssueTokensAsync</code> is called at login
-          (<code>AuthenticationServiceBase.cs:212</code>) and registration (<code>:305</code>), body <code>:443</code>; ADC&#39;s external-login call
-          is <code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.cs:338</code>
-          (not <code>:320</code>).</li>
-          <li>Line anchors in Status, Context, Decision, Rationale and Trade-offs were re-verified against current
-          source (<code>AuthenticationServiceBase.cs:64</code>, <code>:212</code>, <code>:305</code>, <code>:309</code>, <code>:323-333</code>, <code>:363</code>, <code>:378</code>, <code>:443</code>;
-          ADC <code>User.cs:485</code>, <code>:507</code>).</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ul>
           <h2 id="revision-2026-10-07">Revision (2026-10-07)</h2>
-          <p>Re-verified against current source. The decision, the superseded status and the
-          <code>AuthenticationServiceBase</code> delegation are unchanged (<code>AuthenticationServiceBase.cs:212</code>, <code>:305</code>,
-          <code>:309</code>, <code>:323</code>, <code>:343</code>, <code>:363</code>, <code>:378</code>, <code>:389</code>, <code>:443</code>, <code>:451</code>, <code>:600</code>); what moved is the session
-          issuer, which now applies a rotation grace window and whose anchors all shifted.</p>
+          <p>Re-verified against current source. The decision, the superseded status and the <code>AuthenticationServiceBase</code>
+          delegation are unchanged (<code>AuthenticationServiceBase.cs</code>); what moved is the session issuer, which now applies
+          a rotation grace window.</p>
           <ol>
           <li><strong>A token re-presented within the rotation grace is a race, not reuse.</strong> A revoked row whose reason
           is <code>Rotated</code> and whose revocation is younger than <code>RefreshSessionSettings.ReuseGraceSeconds</code>
-          (default 10, <code>Source/Core/MMCA.Common.Application/Auth/RefreshSessionSettings.cs:98</code>;
-          <code>IsWithinRotationGrace</code>, <code>Source/Core/MMCA.Common.Application/Auth/Sessions/AuthSessionIssuer.cs:477</code>)
-          is answered <code>409 Conflict</code> <code>Auth.RefreshSuperseded</code> (<code>AuthSessionIssuer.cs:276-280</code>) with nothing
-          revoked, on the lookup path (<code>:326-331</code>) and on the lost-claim path (<code>:436-439</code>). The Decision&#39;s
+          (default 10, <code>Source/Core/MMCA.Common.Application/Auth/RefreshSessionSettings.cs</code>; <code>IsWithinRotationGrace</code>, <code>Source/Core/MMCA.Common.Application/Auth/Sessions/AuthSessionIssuer.cs</code>)
+          is answered <code>409 Conflict</code> <code>Auth.RefreshSuperseded</code> (<code>AuthSessionIssuer.cs</code>) with nothing
+          revoked, on the lookup path and on the lost-claim path. The Decision&#39;s
           reuse-revocation parenthetical, the Rationale&#39;s theft and revoke-on-mismatch bullets and the
           Trade-offs&#39; aggressive-reuse bullet now say so, including the cost: a stolen-token replay inside
-          the window is also answered 409 with nothing revoked (<code>RefreshSessionSettings.cs:90-93</code>).</li>
+          the window is also answered 409 with nothing revoked (<code>RefreshSessionSettings.cs</code>).</li>
           <li><strong>Losing the atomic rotation claim no longer always revokes the family.</strong> The loser re-reads its row
           and branches three ways: lost to a sign-out or a cap eviction, only that request fails
-          (<code>AuthSessionIssuer.cs:428-434</code>); rotated inside the grace, the 409 above (<code>:436-439</code>); otherwise the
-          whole live family is revoked with <code>ReasonReuseDetected</code> (<code>:444</code>). The Decision parenthetical that
+          (<code>AuthSessionIssuer.cs</code>); rotated inside the grace, the 409 above; otherwise the
+          whole live family is revoked with <code>ReasonReuseDetected</code>. The Decision parenthetical that
           stated an unconditional revoke is corrected.</li>
-          <li>Anchors re-verified against current source: <code>AuthSessionIssuer.cs</code> <code>RotateAsync</code> <code>:92</code>,
-          <code>ResolveRotatableSessionAsync</code> called <code>:103</code> with body <code>:296</code>, <code>RotateSessionAsync</code> called <code>:111</code>
-          with body <code>:392</code>, <code>TryRotateAsync</code> called <code>:416</code>, the token-hash lookup plus user-id match
-          <code>:307-314</code>, the <code>IsRevoked</code> block <code>:316</code> with the non-reuse branch <code>:318-324</code>, <code>IsReuseSignal</code>
-          defined <code>:460</code>, the reuse revoke <code>:333</code>, the private <code>RefreshTokenLifetime</code> guard <code>:60-61</code> (<code>:57-58</code>
-          is now <code>AccessTokenLifetime</code>), and the sliding-expiry stamps <code>:362</code> (open) and <code>:405</code> (rotation
-          successor); the removal record in Status is at <code>MMCA.Common/CHANGELOG.md:3046</code>. The 2026-10-06
-          revision and the 2026-09-25 note keep the anchors they recorded.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-21">Revision (2026-10-21)</h2>
-          <p>Re-verified against current source. The decision, the superseded status, the rotation grace window,
-          the lifetime defaults (<code>JwtSettings.AccessTokenExpirationMinutes</code> 15, <code>RefreshTokenExpirationDays</code> 7)
-          and the <code>AuthenticationServiceBase</code> delegation (<code>:212</code>, <code>:305</code>, <code>:309</code>, <code>:323</code>, <code>:333</code>, <code>:343</code>,
-          <code>:363</code>, <code>:378</code>, <code>:389</code>, <code>:443</code>, <code>:451</code>, <code>:600</code>) are unchanged; only line anchors moved.</p>
+          <p>Re-verified against current source. The decision, the superseded status, the rotation grace window, the
+          lifetime defaults (<code>JwtSettings.AccessTokenExpirationMinutes</code> 15, <code>RefreshTokenExpirationDays</code> 7) and the
+          <code>AuthenticationServiceBase</code> delegation are unchanged.</p>
           <ol>
-          <li>Anchors re-verified against current source: <code>AuthSessionIssuer.cs</code> <code>ResolveRotatableSessionAsync</code>
-          body <code>:298</code>, the token-hash lookup plus user-id match <code>:309-316</code>, the <code>IsRevoked</code> block <code>:318</code> with
-          the non-reuse branch <code>:320-326</code>, the grace check on the lookup path <code>:328-333</code>, the reuse revoke
-          <code>:335</code>, <code>RefreshSupersededError</code> <code>:278-282</code>, the sliding-expiry stamps <code>:364</code> (open) and <code>:407</code>
-          (rotation successor), <code>RotateSessionAsync</code> body <code>:394</code>, <code>TryRotateAsync</code> called <code>:418</code>, the
-          lost-claim branches <code>:430-436</code> (sign-out or eviction), <code>:438-441</code> (grace) and <code>:446</code> (family
-          revoke), <code>IsReuseSignal</code> defined <code>:462</code>, <code>IsWithinRotationGrace</code> defined <code>:479</code> (<code>RotateAsync</code>
-          <code>:92</code>, the calls at <code>:103</code> and <code>:111</code>, and the <code>RefreshTokenLifetime</code> guard <code>:60-61</code> hold);
-          <code>JwtSettings.cs:66</code> and <code>:73</code>; the shipped <code>IAuthUser</code> ledger entries
-          <code>Source/Core/MMCA.Common.Domain/PublicAPI.Shipped.txt:16-18</code>; the removal record
-          <code>MMCA.Common/CHANGELOG.md:3364</code>; the test caller <code>DeleteUserHandlerBaseTests.cs:81</code> (the double&#39;s
-          members stay at <code>UserUseCaseTestDoubles.cs:83,89</code>); the lock and role-change revocations ADC
-          <code>UserAdministrationService.cs:85</code> and <code>:139</code>, Store <code>:82</code> and <code>:134</code>; and ADC <code>User.cs</code> <code>Delete()</code>
-          <code>:497</code> and <code>Anonymize()</code> <code>:519</code> (Store <code>:204</code>, <code>:303</code> hold). The 2026-10-07 and earlier revisions
-          keep the anchors they recorded.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-26">Revision (2026-10-26)</h2>
           <p>Re-verified against current source. The decision, the superseded status, the rotation grace window
-          (<code>ReuseGraceSeconds</code> default 10, <code>RefreshSessionSettings.cs:98</code>) and the <code>AuthenticationServiceBase</code>
-          delegation are unchanged; what moved is which revoked rows count as a reuse signal, plus line anchors.</p>
+          (<code>ReuseGraceSeconds</code> default 10, <code>RefreshSessionSettings.cs</code>) and the <code>AuthenticationServiceBase</code> delegation
+          are unchanged; what changed is which revoked rows count as a reuse signal.</p>
           <ol>
           <li><strong>A row already swept by a reuse event is no longer a reuse signal.</strong> <code>IsReuseSignal</code> now treats
           <code>ReasonReuseDetected</code> like <code>ReasonSignedOut</code> and <code>ReasonSessionCap</code>
-          (<code>Source/Core/MMCA.Common.Application/Auth/Sessions/AuthSessionIssuer.cs:473-475</code>), so presenting
+          (<code>Source/Core/MMCA.Common.Application/Auth/Sessions/AuthSessionIssuer.cs</code>), so presenting
           a token whose row an earlier reuse event already revoked fails that request alone, on the lookup
-          path (<code>:322-329</code>) and on the lost-claim path (<code>:431-437</code>), instead of revoking the user&#39;s newer
-          sessions a second time. A row carrying a successor hash (<code>:468-471</code>), or revoked for any other
-          reason (<code>Rotated</code>, <code>AccountDeleted</code> at <code>Source/Core/MMCA.Common.Domain/Auth/RefreshSession.cs:70</code>,
-          an unrecognized reason, or none), still triggers the family revoke (<code>:338</code>, <code>:447</code>). This is the Common #612 change
+          path and on the lost-claim path, instead of revoking the user&#39;s newer
+          sessions a second time. A row carrying a successor hash, or revoked for any other
+          reason (<code>Rotated</code>, <code>AccountDeleted</code> at <code>Source/Core/MMCA.Common.Domain/Auth/RefreshSession.cs</code>, an unrecognized reason, or none), still triggers the family revoke. This is the Common #612 change
           (v1.261.0). The Decision&#39;s list of non-reuse revocations and its lost-claim branch now include it.</li>
-          <li><strong>The setting&#39;s trade-off citation narrows to <code>RefreshSessionSettings.cs:90-92</code>.</strong> Lines <code>:90-92</code>
-          still document the in-window stolen-token trade-off; the clause at <code>:92-93</code> saying a row already
-          flagged as reuse still revokes the family no longer matches the code above, so the Rationale and
-          Trade-offs no longer cite it.</li>
-          <li>Anchors re-verified against current source: <code>AuthenticationServiceBase.cs</code> class <code>:67</code>, login and
-          registration <code>IssueTokensAsync</code> calls <code>:230</code> and <code>:325</code>, body <code>:463</code> delegating to
-          <code>sessionIssuer.IssueAsync</code> at <code>:471</code>, <code>RefreshTokenAsync</code> <code>:329</code>, <code>GetPrincipalFromExpiredToken</code>
-          <code>:343</code>, the null-principal failure <code>:344-348</code>, <code>GetUserId</code> <code>:353</code>, the missing-user call <code>:363</code>
-          with <code>CreateRefreshUserMissingError</code> defined <code>:620-621</code> (neither app overrides it), <code>RotateAsync</code>
-          delegation <code>:383</code>, <code>RevokeTokenAsync</code> <code>:398</code> delegating to <code>SignOutAsync</code> at <code>:409</code>;
-          <code>AuthSessionIssuer.cs</code> <code>ResolveRotatableSessionAsync</code> body <code>:300</code>, the token-hash lookup plus
-          user-id match <code>:311-317</code>, the <code>IsRevoked</code> block <code>:320</code>, the grace check on the lookup path
-          <code>:331-336</code>, the reuse revoke <code>:338</code>, the sliding-expiry stamps <code>:367</code> (open) and <code>:409</code> (rotation
-          successor), <code>RotateSessionAsync</code> body <code>:396</code>, <code>TryRotateAsync</code> called <code>:419</code>, the lost-claim
-          grace <code>:439-442</code> and family revoke <code>:447</code>, <code>IsReuseSignal</code> defined <code>:466</code>,
-          <code>IsWithinRotationGrace</code> defined <code>:486</code> (<code>RotateAsync</code> <code>:92</code>, the calls at <code>:103</code> and <code>:111</code>,
-          <code>RefreshSupersededError</code> <code>:278-282</code> and the <code>RefreshTokenLifetime</code> guard <code>:60-61</code> hold); the
-          removal record <code>MMCA.Common/CHANGELOG.md:3580</code>; ADC&#39;s external-login <code>IssueTokensAsync</code> call
-          <code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.cs:336</code>
-          (its constructor anchors <code>:50</code>, <code>:56</code>, <code>:57</code>, <code>:64</code>, <code>:66</code> and Store&#39;s <code>:26</code>, <code>:31</code>, <code>:32</code>, <code>:38</code>,
-          <code>:40</code> hold); ADC <code>User.cs</code> <code>Delete()</code> <code>:523</code> and <code>Anonymize()</code> <code>:545</code>, Store <code>User.cs</code>
-          <code>Deactivate()</code> <code>:229</code> and <code>Anonymize()</code> <code>:328</code>. The 2026-10-21 and earlier revisions keep the
-          anchors they recorded.</li>
+          <li><strong>The setting&#39;s trade-off citation narrows.</strong> <code>RefreshSessionSettings.cs</code> still documents the in-window
+          stolen-token trade-off; the clause saying a row already flagged as reuse still revokes the family no longer
+          matches the code above, so the Rationale and Trade-offs no longer cite it.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-10-28">Revision (2026-10-28)</h2>
-          <p>Re-verified against current source. The decision, the superseded status, the rotation grace window,
-          the lifetime defaults (<code>JwtSettings.AccessTokenExpirationMinutes</code> 15, <code>RefreshTokenExpirationDays</code> 7)
-          and the issuer&#39;s fallback expression are unchanged; what moved is how a non-positive configured
-          refresh lifetime is handled, plus one changelog anchor.</p>
+          <p>Re-verified against current source. The decision, the superseded status, the rotation grace window, the
+          lifetime defaults (<code>JwtSettings.AccessTokenExpirationMinutes</code> 15, <code>RefreshTokenExpirationDays</code> 7) and the
+          issuer&#39;s fallback expression are unchanged; what changed is how a non-positive configured refresh lifetime is
+          handled.</p>
           <ol>
           <li><strong>A non-positive configured refresh lifetime fails startup.</strong> <code>RefreshTokenExpirationDays</code> carries
-          <code>[Range(1, int.MaxValue)]</code> (<code>Source/Core/MMCA.Common.Infrastructure/Auth/JwtSettings.cs:72</code>,
-          default <code>7</code> at <code>:73</code>), and <code>JwtSettings</code> is bound with <code>ValidateDataAnnotations().ValidateOnStart()</code>
-          (<code>Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.Authentication.cs:135-138</code>);
-          the change is recorded at <code>MMCA.Common/CHANGELOG.md:342</code> (v1.247.0). The fallback to seven days in
-          <code>AuthSessionIssuer.cs:60-61</code> remains, but now covers only a token service (a test double or custom
+          <code>[Range(1, int.MaxValue)]</code> (<code>Source/Core/MMCA.Common.Infrastructure/Auth/JwtSettings.cs</code>, default <code>7</code>), and <code>JwtSettings</code> is bound with <code>ValidateDataAnnotations().ValidateOnStart()</code>
+          (<code>Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.Authentication.cs</code>);
+          the change is recorded at <code>MMCA.Common/CHANGELOG.md</code> (v1.247.0). The fallback to seven days in
+          <code>AuthSessionIssuer.cs</code> remains, but now covers only a token service (a test double or custom
           <code>ITokenService</code>) that reports a non-positive lifetime (<code>TimeSpan.Zero</code> or negative). The Trade-offs bullet that said a misconfiguration
           silently reverts to the baseline, and the matching clause in the Decision&#39;s sliding-expiry bullet,
           are corrected.</li>
-          <li>Anchors re-verified against current source: the removal record in Status is
-          <code>MMCA.Common/CHANGELOG.md:3623</code> (the BREAKING multi-device refresh sessions entry, which opens at
-          <code>:3622</code>; <code>:3580</code> is now unrelated text); <code>TokenService.cs:165</code> and <code>ITokenService.cs:40</code> hold. The
-          2026-10-26 and earlier revisions keep the anchors they recorded.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-11-02">Revision (2026-11-02)</h2>
           <p>The Decision&#39;s &quot;Today&quot; parenthetical says a rotated token presented past the grace revokes the
           user&#39;s whole live family. That still holds by default, with one opt-in exception (MMCA.Common
-          v1.273.0, <code>MMCA.Common/CHANGELOG.md:17</code>).</p>
+          v1.273.0, <code>MMCA.Common/CHANGELOG.md</code>).</p>
           <ol>
-          <li><strong>Lost-response recovery.</strong> <code>RefreshSessionSettings.LostResponseRecoveryMinutes</code>
-          (<code>Source/Core/MMCA.Common.Application/Auth/RefreshSessionSettings.cs:122-123</code>) defaults to <code>0</code>
-          (off). When it is set, a token presented past the grace is recovered instead of revoking the
-          family, but only if all three conditions hold: its row was revoked as <code>Rotated</code>, that revocation
-          is no more than that many minutes old, and the row&#39;s successor is still live, which means it was
-          never presented. The issuer
-          then rotates the successor in place of the presented token (<code>AuthSessionIssuer.cs:345-354</code>,
-          conditions in <code>FindRecoverableSuccessorAsync</code> at <code>:531-555</code>). A successor that is used or expired,
-          or a presentation past the window, still revokes the family (<code>:363</code>). ADR-097 carries the full
-          rule. The body above is not re-anchored by this revision.</li>
+          <li><strong>Lost-response recovery.</strong> <code>RefreshSessionSettings.LostResponseRecoveryMinutes</code> (<code>Source/Core/MMCA.Common.Application/Auth/RefreshSessionSettings.cs</code>) defaults to <code>0</code> (off). When it is set, a token presented past the grace is recovered instead of revoking the family, but only if all three conditions hold: its row was revoked as <code>Rotated</code>, that revocation is no more than that many minutes old, and the row&#39;s successor is still live, which means it was never presented. The issuer then rotates the successor in place of the presented token (<code>AuthSessionIssuer.cs</code>, conditions in <code>FindRecoverableSuccessorAsync</code>). A successor that is used or expired, or a presentation past the window, still revokes the family. ADR-097 carries the full rule.</li>
           </ol>
           <h2 id="revision-2026-11-23">Revision (2026-11-23)</h2>
-          <p>Re-verified against current source. The decision, the superseded status and the removal of the
-          refresh-token members from <code>IAuthUser</code> are unchanged; only the changelog anchor in Status moved, as
-          later releases were prepended to <code>MMCA.Common/CHANGELOG.md</code>.</p>
+          <p>Re-verified against current source. The decision, the superseded status and the removal of the refresh-token
+          members from <code>IAuthUser</code> are unchanged.</p>
           <ol>
-          <li>Anchors re-verified against current source: the removal record in Status is
-          <code>MMCA.Common/CHANGELOG.md:4559</code> (the BREAKING multi-device refresh sessions entry; <code>:3623</code> is now
-          unrelated text). For reference, the v1.273.0 heading is now <code>MMCA.Common/CHANGELOG.md:834</code> and
-          the v1.247.0 <code>[Range(1, int.MaxValue)]</code> lifetime entry is <code>:1279</code>. The 2026-11-02 and earlier
-          revisions keep the anchors they recorded.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
           <p>Re-verified against current source. The decision, the superseded status, the lifetime defaults
           (<code>JwtSettings.AccessTokenExpirationMinutes</code> 15, <code>RefreshTokenExpirationDays</code> 7), the rotation grace
-          (<code>ReuseGraceSeconds</code> default 10) and the refresh path&#39;s delegation to <code>AuthSessionIssuer</code> are
-          unchanged; what moved is the issuance entry points, four statements of fact, and line anchors.</p>
+          (<code>ReuseGraceSeconds</code> default 10) and the refresh path&#39;s delegation to <code>AuthSessionIssuer</code> are unchanged; what
+          changed is the issuance entry points and four statements of fact.</p>
           <ol>
-          <li><strong>Login and registration no longer call <code>IssueTokensAsync</code>.</strong> They call the private
-          <code>IssueTokensCoreAsync</code> (<code>Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:279</code>,
-          <code>:395</code>, body <code>:740</code> delegating to <code>sessionIssuer.IssueAsync</code> at <code>:752</code>), as do the sign-in link
-          (<code>:597</code>) and passkey (<code>:639</code>) paths. The protected <code>IssueTokensAsync</code> (<code>:706</code>) runs the
-          second-factor challenge (<code>:713-725</code>) before calling that core (<code>:727</code>) and has no caller inside the
-          base; its caller is ADC&#39;s external login
-          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.cs:399</code>),
-          whose constructor passes <code>twoFactor: null</code> (<code>:69</code>). The challenge answers not-enrolled there
-          only because the base falls back to <code>validators.TwoFactor</code> (<code>AuthenticationServiceBase.cs:863-869</code>),
-          which ADC leaves unset by never calling <code>AddTwoFactorAuthentication</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:48</code>), and ADC does
-          not override the challenge; the core still refuses a service account (<code>:746-750</code>). The Decision&#39;s
-          rotation and subclass bullets now say so, and the rotation bullet&#39;s pre-2026-08-26 sentences are
-          put in the past tense with their anchors labeled historical.</li>
+          <li><strong>Login and registration no longer call <code>IssueTokensAsync</code>.</strong> They call the private <code>IssueTokensCoreAsync</code> (<code>Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs</code>, delegating to <code>sessionIssuer.IssueAsync</code>), as do the sign-in link and passkey paths. The protected <code>IssueTokensAsync</code> runs the second-factor challenge before calling that core and has no caller inside the base; its caller is ADC&#39;s external login (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.cs</code>), whose constructor passes <code>twoFactor: null</code>. The challenge answers not-enrolled there only because the base falls back to <code>validators.TwoFactor</code> (<code>AuthenticationServiceBase.cs</code>), which ADC leaves unset by never calling <code>AddTwoFactorAuthentication</code> (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs</code>), and ADC does not override the challenge; the core still refuses a service account. The Decision&#39;s rotation and subclass bullets now say so, and the rotation bullet&#39;s pre-2026-08-26 sentences are put in the past tense and labeled historical.</li>
           <li><strong><code>ITokenService.RefreshTokenLifetime</code> has no interface default.</strong> It is declared abstract
-          (<code>Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Auth/ITokenService.cs:64</code>), so every
+          (<code>Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Auth/ITokenService.cs</code>), so every
           implementation supplies the value; the issuer&#39;s seven-day fallback
-          (<code>Source/Core/MMCA.Common.Application/Auth/Sessions/AuthSessionIssuer.cs:82-83</code>) still covers one
+          (<code>Source/Core/MMCA.Common.Application/Auth/Sessions/AuthSessionIssuer.cs</code>) still covers one
           that reports a non-positive lifetime. The Decision&#39;s sliding-expiry bullet and the Trade-offs&#39;
           fallback bullet are corrected.</li>
           <li><strong>A recovery attempt whose successor was itself just rotated is a race, not reuse.</strong> With
-          lost-response recovery on (<code>RefreshSessionSettings.LostResponseRecoveryMinutes</code>,
-          <code>Source/Core/MMCA.Common.Application/Auth/RefreshSessionSettings.cs:122-123</code>, default 0), a used
-          successor rotated within <code>ReuseGraceSeconds</code> reports superseded (<code>AuthSessionIssuer.cs:665-667</code>), and
-          the lookup path answers 409 <code>Auth.RefreshSuperseded</code> with nothing revoked (<code>:472-477</code>); only the
-          remaining cases reach the family revoke (<code>:479</code>). The 2026-11-02 revision&#39;s statement that a used
+          lost-response recovery on (<code>RefreshSessionSettings.LostResponseRecoveryMinutes</code>, <code>Source/Core/MMCA.Common.Application/Auth/RefreshSessionSettings.cs</code>, default 0), a used
+          successor rotated within <code>ReuseGraceSeconds</code> reports superseded (<code>AuthSessionIssuer.cs</code>), and
+          the lookup path answers 409 <code>Auth.RefreshSuperseded</code> with nothing revoked; only the
+          remaining cases reach the family revoke. The 2026-11-02 revision&#39;s statement that a used
           successor still revokes the family is narrowed by this; the Decision&#39;s reuse parenthetical now
           records recovery and this branch.</li>
           <li><strong>The shipped Domain ledger lists <code>IsServiceAccount</code> too, and ADC&#39;s <code>User</code> overrides no
           <code>Delete()</code>.</strong> The shipped <code>IAuthUser</code> entries are the type, <code>IsServiceAccount</code>, <code>PasswordHash</code> and
-          <code>PasswordSalt</code> (<code>Source/Core/MMCA.Common.Domain/PublicAPI.Shipped.txt:20-23</code>), still with no refresh
+          <code>PasswordSalt</code> (<code>Source/Core/MMCA.Common.Domain/PublicAPI.Shipped.txt</code>), still with no refresh
           member. ADC&#39;s aggregate keeps <code>Anonymize()</code>
-          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs:671</code>) and inherits the
+          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs</code>) and inherits the
           base soft delete
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Entities/AuditableBaseEntity.cs:69</code>) without
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Entities/AuditableBaseEntity.cs</code>) without
           overriding it; neither touches refresh state.
           Status and the Decision&#39;s revocation bullet are corrected.</li>
-          <li>Anchors re-verified against current source: the removal record <code>MMCA.Common/CHANGELOG.md:5171</code>;
-          the test double <code>UserUseCaseTestDoubles.cs:88,94</code> and its caller <code>DeleteUserHandlerBaseTests.cs:85</code>;
-          <code>JwtSettings.cs</code> <code>:96-97</code> and <code>:103-104</code>; <code>TokenService.cs</code> <code>GenerateAccessToken</code> <code>:113</code>, <code>sub</code>
-          <code>:151</code>, <code>GenerateRefreshToken</code> <code>:190-194</code>, <code>RefreshTokenLifetime</code> <code>:200</code>, the expired-token
-          validation <code>:214-216</code>, <code>:218</code>, <code>:224</code>, <code>:233-237</code>; <code>AuthenticationServiceBase.cs</code> class <code>:78</code>, the
-          session-family doc <code>:51-54</code>, <code>RefreshTokenAsync</code> <code>:399</code>, <code>GetPrincipalFromExpiredToken</code> <code>:413</code>, the
-          null principal <code>:414-418</code>, <code>GetUserId</code> <code>:423</code>, the missing-user call <code>:433</code> with
-          <code>CreateRefreshUserMissingError</code> <code>:933-934</code> (neither app overrides it), <code>RotateAsync</code> <code>:458</code>,
-          <code>RevokeTokenAsync</code> <code>:474</code> and <code>SignOutAsync</code> <code>:485</code>; <code>AuthSessionIssuer.cs</code> <code>RotateAsync</code> <code>:124</code>
-          (calls <code>:135</code>, <code>:143</code>), <code>ResolveRotatableSessionAsync</code> <code>:423</code>, the lookup <code>:434-441</code>, the non-reuse
-          branch <code>:445-452</code>, the grace <code>:454-458</code>, recovery <code>:461-470</code>, the family revoke <code>:479</code> through
-          <code>RevokeFamilyOnReuseAsync</code> <code>:692</code> (<code>ReasonReuseDetected</code> at <code>:694</code>), <code>RotateSessionAsync</code> <code>:535</code>,
-          <code>TryRotateAsync</code> <code>:559</code>, the lost-claim branches <code>:571-577</code>, <code>:579-582</code>, <code>:587</code>, the stamps <code>:506</code>
-          and <code>:549</code>, <code>IsReuseSignal</code> <code>:604</code> (<code>:606-609</code>, <code>:611-613</code>), <code>IsWithinRotationGrace</code> <code>:624</code>,
-          <code>RefreshSupersededError</code> <code>:401-405</code>, <code>FindRecoverableSuccessorAsync</code> <code>:644-668</code>;
-          <code>RefreshSessionSettings.cs</code> <code>:98-99</code> and <code>:95</code>; <code>RefreshSession.cs:81</code> (<code>AccountDeleted</code>);
-          <code>UserAdministrationServiceBase.cs:136-144</code> and <code>:209-213</code>; <code>RefreshSessionRevocation.cs:20-21</code>;
-          <code>WebApplicationBuilderExtensions.Authentication.cs:144-147</code>; ADC <code>AuthenticationService.cs</code> <code>:54</code>,
-          <code>:59</code>, <code>:60</code>, <code>:68</code>, <code>:70</code>; Store <code>AuthenticationService.cs</code> <code>:27</code>, <code>:32</code>, <code>:33</code>, <code>:39</code>, <code>:41</code>;
-          Store <code>User.cs</code> <code>Deactivate()</code> <code>:258</code> and <code>Anonymize()</code> <code>:464</code>. The 2026-11-23 and earlier
-          revisions keep the anchors they recorded.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
           <p>Re-verified against current source. The decision, the superseded status, the issuance entry points
@@ -817,35 +583,17 @@
           refresh path&#39;s delegation to <code>AuthSessionIssuer</code> are unchanged; what moved is where
           <code>AuthenticationServiceBase&lt;TUser&gt;</code> keeps its members, now a partial class over six files.</p>
           <ol>
-          <li><strong>The rotation bullet no longer points <code>:474</code> at <code>RevokeTokenAsync</code>.</strong>
-          <code>Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs</code> now ends before line 474;
-          <code>RevokeTokenAsync</code> is at <code>AuthenticationServiceBase.Sessions.cs:94</code>. The bullet now says only that
-          the pre-2026-08-26 anchors no longer point at that code.</li>
-          <li>Anchors re-verified against current source: <code>AuthenticationServiceBase.cs</code> class <code>:70</code>, the
-          session-family doc <code>:43-46</code>, <code>CreateRefreshUserMissingError</code> <code>:165-166</code>;
-          <code>AuthenticationServiceBase.Login.cs:151</code> (login) and <code>AuthenticationServiceBase.Registration.cs:116</code>
-          (registration) calling <code>IssueTokensCoreAsync</code>; <code>AuthenticationServiceBase.AlternateSignIn.cs:69</code>
-          (sign-in link) and <code>:111</code> (passkey); <code>AuthenticationServiceBase.Sessions.cs</code> <code>RefreshTokenAsync</code>
-          <code>:19</code>, <code>GetPrincipalFromExpiredToken</code> <code>:33</code>, the null principal <code>:34-38</code>, <code>GetUserId</code> <code>:43</code>, the
-          missing-user call <code>:53</code>, <code>RotateAsync</code> <code>:78</code>, <code>RevokeTokenAsync</code> <code>:94</code>, <code>SignOutAsync</code> <code>:105</code>,
-          <code>IssueTokensAsync</code> <code>:189</code> (challenge <code>:196-208</code>, core call <code>:210</code>), <code>IssueTokensCoreAsync</code> <code>:223</code>
-          (service-account refusal <code>:229-233</code>, <code>sessionIssuer.IssueAsync</code> <code>:235</code>);
-          <code>AuthenticationServiceBase.SignInGates.cs</code> <code>ChallengeSecondFactorAsync</code> <code>:50</code> with the
-          <code>validators.TwoFactor</code> fallback <code>:54-56</code>; the removal record in Status
-          <code>MMCA.Common/CHANGELOG.md:5240</code> (<code>:5171</code> is now unrelated). The 2026-12-06 and earlier revisions
-          keep the anchors they recorded.</li>
+          <li><strong>The rotation bullet no longer points at <code>RevokeTokenAsync</code>.</strong> <code>RevokeTokenAsync</code> is in
+          <code>AuthenticationServiceBase.Sessions.cs</code>. The bullet now says only that the references record the
+          pre-2026-08-26 code shape.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
           <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
-          <p>Re-verified against current source. The decision, the superseded status, the lifetime defaults, the
-          rotation grace window, the issuance entry points and the refresh path&#39;s delegation to
-          <code>AuthSessionIssuer</code> are unchanged; only two line anchors moved.</p>
+          <p>Re-verified against current source. The decision, the superseded status, the lifetime defaults, the rotation
+          grace window, the issuance entry points and the refresh path&#39;s delegation to <code>AuthSessionIssuer</code> are
+          unchanged.</p>
           <ol>
-          <li>Anchors re-verified against current source: the removal record in Status is
-          <code>MMCA.Common/CHANGELOG.md:5349</code> (the BREAKING multi-device refresh sessions entry, which opens at
-          <code>:5348</code>; <code>:5240</code> is now unrelated), and <code>AddTwoFactorAuthentication</code> in the Decision&#39;s subclass
-          bullet is declared at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:49</code> (was <code>:48</code>);
-          ADC still does not call it. The 2026-12-08 and earlier revisions keep the anchors they recorded.</li>
+          <li>The code references in this ADR were re-checked against the source. ADC still does not call <code>AddTwoFactorAuthentication</code>.</li>
           </ol>
           <h2 id="revision-2026-12-24">Revision (2026-12-24)</h2>
           <p>MMCA.Common v1.354.0. The rotation is unchanged. The issuance an app-level sign-in ends in,
@@ -853,7 +601,7 @@
           account with an enrolled factor is refused with <code>Authentication.TwoFactorRequired</code> and no session is opened. With
           one, a locked account is refused before the code is looked at, a wrong code counts like a wrong password, and the
           new session&#39;s token carries the <code>mfa</code> claim for the factor that verified
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.SignInGates.cs:94-137</code>). The flow
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.SignInGates.cs</code>). The flow
           that brings the code is <a href="036-external-oauth-login.html">ADR-036</a>&#39;s.</p>
           <h2 id="related">Related</h2>
           <p>ADR-004 (the stateless RS256/JWKS access token this refresh flow reissues, and the algorithm pinning

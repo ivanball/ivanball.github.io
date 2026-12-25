@@ -1258,10 +1258,9 @@ app.UseCommonMiddlewarePipeline();
           <code>AddPermissions(...)</code> call, the <a href="../adr/020-permission-based-authorization.html">ADR-020</a> model.
           <code>RequiredPermission</code> is matched against the
           caller&#39;s <code>permission</code> claims
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/NavItem.cs:20</code>,
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Layout/NavMenu.razor.cs:125</code>), which the access token
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/NavItem.cs</code>, <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Layout/NavMenu.razor.cs</code>), which the access token
           carries, one per permission your registry grants the token&#39;s role
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TokenService.cs:171-183</code>). The framework
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TokenService.cs</code>). The framework
           declares no role vocabulary, so <code>RequiredRole</code> would name one of your own <code>RoleNames</code> constants and
           would then have to change every time you re-cut the grants; <code>RequiredPermission</code> states what the entry
           needs and leaves who gets it to the <code>AddPermissions(...)</code> call in your module registration.</p>
