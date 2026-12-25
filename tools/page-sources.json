@@ -1,0 +1,99 @@
+{
+  "articlesReviewed": "2026-12-24",
+  "knownNames": {
+    "architecture-fitness-functions": ["ArchitectureTestHelper", "E2E"],
+    "build-your-first-module": ["CouponIdentifierType", "PercentOff", "CouponErrors", "PercentOutOfRange", "AlreadyInactive", "CouponDeactivated", "CreateCouponCommand", "CreateCouponHandler", "CreateCouponCommandValidator", "PromotionsModule", "AddModulePromotionsApplication", "AddModulePromotionsInfrastructure", "OrdersModule", "OrdersErrorResources", "PromotionsErrorResources", "BillingErrorResources"],
+    "cqrs-decorator-pipeline": ["PlaceOrderCommand", "UpdateProductCommand", "GetProductQuery", "DeleteProductCommand", "GetSalesReportQuery", "ModuleAClassRef", "ModuleBClassRef"],
+    "database-per-service": ["OriginService", "ConferenceDbContext", "EngagementDbContext"],
+    "durable-internal-commands": ["SendEmailAsync", "JobContext"],
+    "event-schema-versioning": ["UserRegisteredV2"],
+    "extract-module-to-grpc-service": ["MMCA.App.Engagement.Contracts.csproj", "GetCount", "GetCountRequest", "GetCountResponse", "BookmarkCountGrpcService", "BookmarkAdded"],
+    "generic-entity-controllers": ["CreateProductRequest", "FormattableStringFactory"],
+    "kill-anemic-domain-model": ["BulkOrderService", "ShipAll", "EnsureTotalIsNonNegative"],
+    "manual-dto-mapping": ["AddAutoMapper"],
+    "navigation-populators": ["ThenInclude"],
+    "notifications-vertical-slice": ["NullEmailSender"],
+    "permission-based-authorization": ["RequireOrganizer", "RequireAttendee", "RequireAdmin"],
+    "polyglot-persistence": ["IsCancelled"],
+    "problem-details-http-grpc": ["CanView", "UseStatusCodePages"],
+    "result-railway-csharp": ["OrderNotFoundException", "DbUpdate", "OneOf", "ErrorOr"],
+    "self-invalidating-cache": ["LoadProduct", "GetProductQuery", "UpdateProductCommand", "RemoveByPrefix"],
+    "self-ordering-modules": ["ModuleBClassRef"],
+    "specification-pattern": ["PublishedEvent"],
+    "test-pyramid": ["E2E", "CatalogTests", "CatalogFixture", "MyAppHostFixture", "StackSmokeTests", "FooTests"],
+    "two-real-apps-case-study": ["E2E"],
+    "write-your-first-fitness-test": ["MyAppArchitectureMap"]
+  },
+  "pages": [
+    {
+      "claim": "platform.html card 003 (outbox)",
+      "reviewed": "2026-12-24",
+      "sources": ["MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs", "MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs", "MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs"]
+    },
+    {
+      "claim": "platform.html card 004 (JWKS)",
+      "reviewed": "2026-12-24",
+      "sources": ["MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Endpoints/JwksEndpointExtensions.cs"]
+    },
+    {
+      "claim": "platform.html card 006 (database per service)",
+      "reviewed": "2026-12-24",
+      "sources": ["MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs"]
+    },
+    {
+      "claim": "platform.html card 008 (gateway)",
+      "reviewed": "2026-12-24",
+      "sources": ["MMCA.Common/Source/Hosting/MMCA.Common.Gateway"]
+    },
+    {
+      "claim": "platform.html card 014 (decorator pipeline)",
+      "reviewed": "2026-12-24",
+      "sources": ["MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs", "MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators"]
+    },
+    {
+      "claim": "platform.html card 015 (fitness functions)",
+      "reviewed": "2026-12-24",
+      "sources": ["MMCA.Common/Source/Build/MMCA.Common.LayerEnforcement.targets"]
+    },
+    {
+      "claim": "platform.html card 017 (idempotency)",
+      "reviewed": "2026-12-24",
+      "sources": ["MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyFilter.cs"]
+    },
+    {
+      "claim": "platform.html card 035 (concurrency)",
+      "reviewed": "2026-12-24",
+      "sources": ["MMCA.Common/Source/Presentation/MMCA.Common.API/Concurrency"]
+    },
+    {
+      "claim": "platform.html card 073 (multi-tenancy)",
+      "reviewed": "2026-12-24",
+      "sources": ["MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy", "MMCA.Common/Source/Core/MMCA.Common.Domain/Interfaces/ITenantEntity.cs"]
+    },
+    {
+      "claim": "platform.html card 080 (rollback)",
+      "reviewed": "2026-12-24",
+      "sources": ["MMCA.ADC/.github/workflows/deploy.yml", "MMCA.Store/.github/workflows/deploy.yml"]
+    },
+    {
+      "claim": "platform.html card 120 (AI boundary)",
+      "reviewed": "2026-12-24",
+      "sources": ["MMCA.Common/Source/Core/MMCA.Common.AI"]
+    },
+    {
+      "claim": "platform.html card 138 (MCP endpoint)",
+      "reviewed": "2026-12-24",
+      "sources": ["MMCA.Common/Source/Presentation/MMCA.Common.Mcp"]
+    },
+    {
+      "claim": "ai.html (hooks, hook tests, workflow counts and excerpts)",
+      "reviewed": "2026-12-24",
+      "sources": ["harness/.claude/hooks", "harness/.claude/workflows", "harness/.claude/settings.local.json"]
+    },
+    {
+      "claim": "cleavestack.com and the Common claims on index.html and platform.html",
+      "reviewed": "2026-12-24",
+      "sources": ["MMCA.Common/README.md"]
+    }
+  ]
+}

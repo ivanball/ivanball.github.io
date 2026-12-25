@@ -299,7 +299,7 @@
           <p>Each concrete value object (<code>Email</code>, <code>Money</code>, <code>Address</code>) uses the same private-constructor
           plus static <code>Create</code> returning <code>Result&lt;T&gt;</code> idiom, so an invalid <code>Email</code> simply cannot be constructed.
           The validation lives in static <em>invariants</em> classes (<code>EmailInvariants</code>, <code>AddressInvariants</code>), and
-          their <code>MaxLength</code> fields are read rather than restated. Inside MMCA.Common, <code>AddressValidationRules</code>
+          their <code>MaxLength</code> fields are read rather than restated. Inside MMCA.Common, <code>AddressValidationRules.cs</code>
           reads the six <code>AddressInvariants</code> fields for FluentValidation, and the <code>OwnsAddress</code> mapping extension
           reads the same six for <code>HasMaxLength</code> on the owned <code>Address</code> columns, so a consuming app (Store&#39;s
           <code>CustomerConfiguration</code>) gets the field-length rule from one source of truth through a single

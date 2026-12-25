@@ -170,7 +170,7 @@ match, not because they are the same row.
 Each concrete value object (`Email`, `Money`, `Address`) uses the same private-constructor
 plus static `Create` returning `Result<T>` idiom, so an invalid `Email` simply cannot be constructed.
 The validation lives in static *invariants* classes (`EmailInvariants`, `AddressInvariants`), and
-their `MaxLength` fields are read rather than restated. Inside MMCA.Common, `AddressValidationRules`
+their `MaxLength` fields are read rather than restated. Inside MMCA.Common, `AddressValidationRules.cs`
 reads the six `AddressInvariants` fields for FluentValidation, and the `OwnsAddress` mapping extension
 reads the same six for `HasMaxLength` on the owned `Address` columns, so a consuming app (Store's
 `CustomerConfiguration`) gets the field-length rule from one source of truth through a single

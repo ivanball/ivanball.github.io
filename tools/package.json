@@ -13,6 +13,9 @@
     "heroes": "node build-heroes.mjs",
     "og-image": "node build-og-image.mjs",
     "a11y": "node a11y-check.mjs",
+    "check-figures": "node check-figures.mjs",
+    "overflow": "node overflow-check.mjs",
+    "site-drift": "node site-drift.mjs",
     "resume-pdf": "node build-resume-pdf.mjs"
   },
   "dependencies": {
