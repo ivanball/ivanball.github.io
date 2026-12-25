@@ -6,21 +6,21 @@
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0e151f" media="(prefers-color-scheme: dark)">
   <title>Phase 1b - Functional Group Taxonomy · MMCA · Ivan Ball-llovera</title>
-  <meta name="description" content="This is the primary axis of the guide. Every one of the 8,885 distinct first-party type nodes from 00-inventory.md is assigned to exactly one…">
+  <meta name="description" content="This is the primary axis of the guide. Every one of the 9,406 distinct first-party type nodes from 00-inventory.md is assigned to exactly one…">
   <link rel="canonical" href="https://ivanball.github.io/docs/onboarding/00-group-taxonomy.html">
   <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
   <link rel="alternate" type="application/rss+xml" title="Ivan Ball-llovera: deep dives on enterprise .NET" href="https://ivanball.github.io/feed.xml">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="Ivan Ball-llovera">
   <meta property="og:title" content="Phase 1b - Functional Group Taxonomy">
-  <meta property="og:description" content="This is the primary axis of the guide. Every one of the 8,885 distinct first-party type nodes from 00-inventory.md is assigned to exactly one…">
+  <meta property="og:description" content="This is the primary axis of the guide. Every one of the 9,406 distinct first-party type nodes from 00-inventory.md is assigned to exactly one…">
   <meta property="og:url" content="https://ivanball.github.io/docs/onboarding/00-group-taxonomy.html">
   <meta property="og:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <meta property="og:image:alt" content="Ivan Ball-llovera, Principal Software Architect">
   <meta property="og:locale" content="en_US">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Phase 1b - Functional Group Taxonomy">
-  <meta name="twitter:description" content="This is the primary axis of the guide. Every one of the 8,885 distinct first-party type nodes from 00-inventory.md is assigned to exactly one…">
+  <meta name="twitter:description" content="This is the primary axis of the guide. Every one of the 9,406 distinct first-party type nodes from 00-inventory.md is assigned to exactly one…">
   <meta name="twitter:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Platform","item":"https://ivanball.github.io/platform.html"},{"@type":"ListItem","position":2,"name":"Reference","item":"https://ivanball.github.io/docs/index.html"},{"@type":"ListItem","position":3,"name":"Onboarding Guide","item":"https://ivanball.github.io/docs/onboarding/index.html"},{"@type":"ListItem","position":4,"name":"Phase 1b - Functional Group Taxonomy","item":"https://ivanball.github.io/docs/onboarding/00-group-taxonomy.html"}]}</script>
   <script>(function(){try{var t=localStorage.getItem('mmca-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);if(localStorage.getItem('mmca-rail')==='hidden')document.documentElement.setAttribute('data-rail','hidden');if(localStorage.getItem('mmca-cites')==='shown')document.documentElement.setAttribute('data-cites','shown');}catch(e){}})();</script>
@@ -147,16 +147,17 @@
         <article class="doc-content">
           <p class="eyebrow doc-kicker">Onboarding guide</p>
           <h1 id="phase-1b---functional-group-taxonomy">Phase 1b - Functional Group Taxonomy</h1>
-          <p>This is the <strong>primary axis</strong> of the guide. Every one of the <strong>8,885</strong> distinct first-party type
+          <p>This is the <strong>primary axis</strong> of the guide. Every one of the <strong>9,406</strong> distinct first-party type
           nodes from <a href="00-inventory.html"><code>00-inventory.md</code></a> is assigned to <strong>exactly one</strong> functional group -
           its primary <em>home</em>: the capability or cross-cutting concern it most exists to serve. A type used
           across many groups (e.g. <code>Result&lt;T&gt;</code>, the entity base) lives in the one foundational group that
           owns it and is cross-linked from everywhere else.</p>
           <p><strong>Two axes work together.</strong> The <em>top level</em> (these groups, and the order of <code>group-NN-*.md</code>
-          chapters) is <strong>functional</strong>. The <em>ordering inside</em> each group is by <strong>dependency Level</strong> (the
-          longest-path layering computed in <a href="00-dependency-manifest.html"><code>00-dependency-manifest.md</code></a>): within
-          a chapter you meet a type only after the first-party types it depends on. Membership tables below
-          are therefore sorted <strong>ascending by Level</strong>, then by name.</p>
+          chapters) is <strong>functional</strong>. The <em>ordering inside</em> each group follows <strong>dependency Level</strong> (the
+          longest-path layering computed in <a href="00-dependency-manifest.html"><code>00-dependency-manifest.md</code></a>): a chapter
+          takes the types namespace by namespace, lower levels first, and keeps sibling types together, so a
+          type can still appear before one it depends on, and the text links to it. The membership tables below
+          are sorted strictly: <strong>ascending by Level</strong>, then by name.</p>
           <p><strong>Group ordering</strong> runs roughly topologically over groups: foundational, widely-depended-on
           concerns first (Result -&gt; domain blocks -&gt; querying -&gt; events -&gt; CQRS -&gt; ...), then the ASP.NET/UI/
           Aspire edges, then the <code>MMCA.ADC</code> business modules that build on all of it, and finally the test
@@ -166,12 +167,12 @@
           disclosure) and is cross-linked in the chapter.</p>
           <h2 id="design-notes-boundary-decisions-worth-stating-up-front">Design notes (boundary decisions worth stating up front)</h2>
           <ul>
-          <li><strong>Cycles are kept whole.</strong> The 13 dependency cycles (SCCs) from the manifest are never split
-          across groups. Notably the <code>ApplicationDbContext</code> &lt;-&gt; <code>AuditSaveChangesInterceptor</code> &lt;-&gt;
-          <code>DomainEventSaveChangesInterceptor</code> &lt;-&gt; <code>DataSourceModelCacheKeyFactory</code> cycle lives wholly in
-          <strong>G07 Persistence</strong>, even though the domain-event interceptor conceptually belongs to events
-          (G04) - it is cross-linked. The DDD aggregate nav-cycles (Event/Session/Speaker/Category) live in
-          <strong>G17 Conference Domain</strong>.</li>
+          <li><strong>Cycles stay together where they can.</strong> The manifest lists 91 dependency cycles (SCCs), and 3 of
+          them cross a group boundary. The <code>ApplicationDbContext</code> cycle (the contexts, the save interceptors,
+          the data-source engines) lives in <strong>G07 Persistence</strong>, including the domain-event interceptor, which
+          conceptually belongs to events; its two outbox helpers, <code>InProcessDispatch</code> and <code>OutboxFinalizer</code>,
+          live in <strong>G04</strong> and are cross-linked. The DDD aggregate cycles (Event/Session/Speaker/Category)
+          live in <strong>G17 Conference Domain</strong>.</li>
           <li><strong>Soft-delete / audit / privacy is taught, not isolated.</strong> Rather than a thin group that would
           fragment the entity bases and the DbContext cycle, the data-lifecycle concern is taught where its
           machinery lives: the markers + audit fields + <code>PiiAttribute</code> + <code>IAnonymizable</code> in <strong>G02</strong>, the
@@ -179,8 +180,9 @@
           use cases in <strong>G23 Identity</strong>. (<code>[Rubric S8, S30]</code>)</li>
           <li><strong>ADC is grouped by bounded context (vertical slice), not by layer.</strong> Each ADC module spans
           Domain-&gt;Application-&gt;Infrastructure-&gt;API-&gt;UI; the large Conference module is split into five
-          chapters (G17-G21) by layer for size, smaller modules (Engagement, Identity) are one chapter each.
-          ADC implementations of Common patterns (a specific navigation populator, validator, mapper) stay
+          chapters (G17-G21) by layer for size, Engagement is split into two (G22, and G26 for the live layer),
+          and Identity is one chapter (G23).
+          ADC implementations of Common patterns (a validator, a mapper, a specification) stay
           in their module group and cross-link back to the Common pattern group.</li>
           <li><strong>The Common UI framework is kept cohesive (G15).</strong> Auth/navigation/notification <em>UI</em> services
           under <code>MMCA.Common.UI.*</code> stay together as reusable UI building blocks and cross-link to the
@@ -235,9 +237,9 @@
           <tr>
           <td>G05</td>
           <td><strong>CQRS: Commands, Queries &amp; the Decorator Pipeline</strong><br/>group-05-cqrs-pipeline.md</td>
-          <td>75</td>
+          <td>84</td>
           <td>L0-L12</td>
-          <td>The command/query handler abstraction and the cross-cutting decorator pipeline (logging, transaction, caching, feature-gate, idempotency) wrapping it.</td>
+          <td>The command/query handler abstraction and the cross-cutting decorator pipeline (view-as, feature gate, authorization, logging, caching, validation, timeout, transaction) wrapping it.</td>
           </tr>
           <tr>
           <td>G06</td>
@@ -249,16 +251,16 @@
           <tr>
           <td>G07</td>
           <td><strong>Persistence &amp; EF Core</strong><br/>group-07-persistence-ef-core.md</td>
-          <td>207</td>
+          <td>214</td>
           <td>L0-L15</td>
-          <td>The single SQLServerDbContext over the abstract ApplicationDbContext, interceptors, repositories, specifications evaluation, data-source routing (database-per-service), conventions, value generators, encryption, factories and design-time.</td>
+          <td>One sealed context per engine (SQL Server, PostgreSQL, SQLite, Cosmos) over the abstract ApplicationDbContext, interceptors, repositories, specifications evaluation, data-source routing (database-per-service), conventions, value generators, encryption, factories and design-time.</td>
           </tr>
           <tr>
           <td>G08</td>
           <td><strong>Authentication &amp; Authorization</strong><br/>group-08-auth.md</td>
-          <td>286</td>
+          <td>289</td>
           <td>L0-L12</td>
-          <td>JWT/JWKS dual-fetch token validation, current-user/claims, password hashing, cookie sessions, and policy/authorization plumbing.</td>
+          <td>JWT validation through JWKS and OIDC discovery, current-user/claims, password hashing, cookie sessions, and policy/authorization plumbing.</td>
           </tr>
           <tr>
           <td>G09</td>
@@ -270,56 +272,56 @@
           <tr>
           <td>G10</td>
           <td><strong>Notifications (Push + In-App Inbox + Email)</strong><br/>group-10-notifications.md</td>
-          <td>63</td>
+          <td>64</td>
           <td>L0-L10</td>
           <td>The notification subsystem: push (SignalR), the in-app inbox, email sending, recipient providers, and the thin ADC Notification module host.</td>
           </tr>
           <tr>
           <td>G11</td>
           <td><strong>Navigation Metadata &amp; Populators (EF-decoupled eager loading)</strong><br/>group-11-navigation-populators.md</td>
-          <td>15</td>
+          <td>14</td>
           <td>L0-L9</td>
           <td>INavigationMetadata/INavigationPopulator and the loader that hydrate cross-container/cross-source relationships without EF Include coupling (<a href="https://ivanball.github.io/docs/adr/002-navigation-populators.html" target="_blank" rel="noopener">ADR-002</a>).</td>
           </tr>
           <tr>
           <td>G12</td>
           <td><strong>API Hosting, Middleware, Idempotency &amp; DTO/Contract Mapping</strong><br/>group-12-api-hosting-mapping.md</td>
-          <td>165</td>
+          <td>173</td>
           <td>L0-L14</td>
           <td>The ASP.NET Core edge: controller bases, middleware, startup, model binders, JSON converters, feature management, idempotency, correlation, and manual DTO/request mapping.</td>
           </tr>
           <tr>
           <td>G13</td>
           <td><strong>gRPC &amp; Inter-Service Contracts</strong><br/>group-13-grpc-contracts.md</td>
-          <td>20</td>
+          <td>21</td>
           <td>L0-L4</td>
           <td>Typed gRPC clients/servers, interceptors, Result-over-the-wire, and the ServiceContract marker for synchronous inter-service calls (<a href="https://ivanball.github.io/docs/adr/007-grpc-extraction.html" target="_blank" rel="noopener">ADR-007</a>).</td>
           </tr>
           <tr>
           <td>G14</td>
           <td><strong>Module System, Composition &amp; Configuration</strong><br/>group-14-module-system-composition.md</td>
-          <td>170</td>
+          <td>174</td>
           <td>L0-L17</td>
-          <td>IModule discovery + Kahn-ordered ModuleLoader, the DI composition roots, assembly markers, data-source/database attributes, and options/settings binding.</td>
+          <td>IModule discovery + Kahn-ordered ModuleLoader, the DI composition roots, assembly markers, data-source/database attributes, options/settings binding, and the infrastructure the composition roots wire up (broker transports, internal commands, scheduling, shared user use cases).</td>
           </tr>
           <tr>
           <td>G15</td>
           <td><strong>Common UI Framework (MudBlazor components, theme, base pages)</strong><br/>group-15-common-ui-framework.md</td>
-          <td>331</td>
-          <td>L0-L11</td>
+          <td>346</td>
+          <td>L0-L15</td>
           <td>Reusable Blazor building blocks: the data-grid list page base, theme, common pages/services, and UI extensions shared by every consumer app.</td>
           </tr>
           <tr>
           <td>G16</td>
           <td><strong>Aspire Orchestration &amp; Service Defaults</strong><br/>group-16-aspire-orchestration.md</td>
           <td>92</td>
-          <td>L0-L5</td>
-          <td>The Aspire AppHost wiring, ServiceDefaults, warmup, telemetry and security helpers that compose and run the distributed app locally and in Azure.</td>
+          <td>L0-L14</td>
+          <td>The Aspire AppHost wiring, ServiceDefaults, warmup, telemetry and security helpers that compose the distributed app locally and equip each host in Azure.</td>
           </tr>
           <tr>
           <td>G17</td>
           <td><strong>ADC Conference - Domain Model &amp; Module Contracts</strong><br/>group-17-conference-domain.md</td>
-          <td>118</td>
+          <td>121</td>
           <td>L0-L9</td>
           <td>The Conference bounded context: Event/Session/Speaker/Category/Question aggregates, their domain events and invariants, plus the Shared identifiers/DTOs/integration-event contracts.</td>
           </tr>
@@ -340,23 +342,23 @@
           <tr>
           <td>G20</td>
           <td><strong>ADC Conference - API, gRPC Contracts &amp; Service Host</strong><br/>group-20-conference-api-grpc.md</td>
-          <td>72</td>
-          <td>L0-L12</td>
+          <td>74</td>
+          <td>L0-L15</td>
           <td>Conference REST controllers, the .Contracts gRPC surface, the extractable service host, and the gRPC adapter.</td>
           </tr>
           <tr>
           <td>G21</td>
           <td><strong>ADC Conference - UI</strong><br/>group-21-conference-ui.md</td>
-          <td>171</td>
+          <td>172</td>
           <td>L0-L11</td>
-          <td>The Conference Blazor pages (events, sessions, speakers, categories, questions, rooms, feedback, public, session-selection) and their UI services.</td>
+          <td>The Conference Blazor pages (home, events, sessions, session assets, speakers, categories, questions, rooms, activities, sponsors, partners, feedback, public, session-selection) and their UI services.</td>
           </tr>
           <tr>
           <td>G22</td>
           <td><strong>ADC Engagement Module (Session Bookmarks)</strong><br/>group-22-engagement-module.md</td>
           <td>372</td>
-          <td>L0-L13</td>
-          <td>The Engagement bounded context end-to-end: bookmark aggregate, use cases, persistence, API/contracts/service, and feedback UI.</td>
+          <td>L0-L15</td>
+          <td>The attendee-activity side of the Engagement bounded context end-to-end: session bookmarks, check-ins, points and leaderboard, tickets, and feedback, from aggregates and use cases to persistence, API/contracts/service and UI.</td>
           </tr>
           <tr>
           <td>G26</td>
@@ -370,45 +372,45 @@
           <td><strong>ADC Identity Module (Users, Profiles, GDPR Export/Erasure)</strong><br/>group-24-identity-module.md</td>
           <td>145</td>
           <td>L0-L15</td>
-          <td>The Identity bounded context end-to-end: the User aggregate, change-password/delete/export use cases, persistence, API/contracts/service, and profile/user UI.</td>
+          <td>The Identity bounded context end-to-end: the User aggregate, account, role and delete/export use cases, persistence, API/contracts/service, and profile/user UI.</td>
           </tr>
           <tr>
           <td>G24</td>
           <td><strong>ADC Application Host, UI Shell &amp; Cross-Module Composition</strong><br/>group-25-adc-host-composition.md</td>
-          <td>18</td>
+          <td>17</td>
           <td>L0-L13</td>
-          <td>The ADC host: the Blazor Web/WASM/WinUI shells, host pages/services, security, and the cross-module application composition.</td>
+          <td>The ADC app heads: the Blazor Web, WebAssembly and MAUI shells and how they compose the modules; the individually sectioned types are the MAUI head.</td>
           </tr>
           <tr>
           <td>G27</td>
           <td><strong>Device Capability Abstraction Layer (Native Contracts, MAUI, Browser &amp; Fallback Adapters)</strong><br/>group-26-device-capability-layer.md</td>
-          <td>128</td>
+          <td>133</td>
           <td>L0-L6</td>
           <td>Per-capability interface contracts (biometric, geocoding/geolocation, speech, push registration, media/clipboard/screenshot, haptics, share, external auth/links, local cache/notifications, connectivity/battery/accessibility, deep links) plus their MAUI-native, browser-JS-interop, and inert fallback implementations, selected per host at DI composition time (<a href="https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html" target="_blank" rel="noopener">ADR-042</a>/043/044/045).</td>
           </tr>
           <tr>
           <td>G28</td>
           <td><strong>Common AI Integration</strong><br/>group-27-common-ai-integration.md</td>
-          <td>56</td>
+          <td>57</td>
           <td>L0-L10</td>
-          <td>The AI provider settings, bounded/metered chat client wrapper, and prompt contract types used to integrate LLM calls into Common-based apps.</td>
+          <td>The AI provider settings and adapters, the bounded and metered chat client, prompt contracts, guardrails, the AI testing package and the MCP server package used to integrate LLM calls into Common-based apps.</td>
           </tr>
           <tr>
           <td>G29</td>
           <td><strong>Common Cloud Provider Adapters (AWS, Azure, GCP)</strong><br/>group-28-common-cloud-provider-adapters.md</td>
           <td>123</td>
-          <td>L0-L8</td>
+          <td>L0-L16</td>
           <td>Vendor-specific cloud adapters in MMCA.Common.Aws, .Azure and .Gcp (messaging transports, native push, file storage, secrets, database IAM auth, data protection, telemetry) that implement the provider-neutral Common abstractions.</td>
           </tr>
           <tr>
           <td>G25</td>
           <td><strong>Testing &amp; Quality Infrastructure</strong><br/>group-29-testing-infrastructure.md</td>
-          <td>5550</td>
+          <td>6013</td>
           <td>L0-L19</td>
           <td>All test projects + the reusable Testing/Testing.E2E/Testing.UI bases, architecture-fitness tests, and the component Gallery harness; individual [Fact]s are rolled up by project (logged exception).</td>
           </tr>
           </tbody></table></div>
-          <p><strong>Reconciliation:</strong> 3335 production types across 28 groups + 5550 test/testing types in G25 = <strong>8885</strong> (matches the inventory&#39;s distinct-node count). No type appears twice; none dropped.</p>
+          <p><strong>Reconciliation:</strong> 3393 production types across 28 groups + 6013 test/testing types in G25 = <strong>9406</strong> (matches the inventory&#39;s distinct-node count). No type appears twice; none dropped.</p>
           <hr>
           <h2 id="group-membership">Group membership</h2>
           <h3 id="g01---result--error-handling">G01 - Result &amp; Error Handling</h3>
@@ -874,6 +876,12 @@
           </tr>
           <tr>
           <td>1</td>
+          <td><code>EnumFilterStrategy&lt;TEnum&gt;</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Application.Services.Filtering</td>
+          </tr>
+          <tr>
+          <td>1</td>
           <td><code>GuidFilterStrategy</code></td>
           <td>class</td>
           <td>MMCA.Common.Application.Services.Filtering</td>
@@ -967,12 +975,6 @@
           <td><code>SpecificationComposer</code></td>
           <td>class</td>
           <td>MMCA.Common.Domain.Specifications</td>
-          </tr>
-          <tr>
-          <td>4</td>
-          <td><code>TrackedView</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Application.Services.Query</td>
           </tr>
           <tr>
           <td>5</td>
@@ -1578,12 +1580,6 @@
           </tr>
           <tr>
           <td>11</td>
-          <td><code>BrokerEventBus</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Infrastructure.Messaging</td>
-          </tr>
-          <tr>
-          <td>11</td>
           <td><code>EfInboxRecorder</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.Persistence.Inbox</td>
@@ -1593,12 +1589,6 @@
           <td><code>EfInboxStore</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.Persistence.Inbox</td>
-          </tr>
-          <tr>
-          <td>11</td>
-          <td><code>InProcessEventBus</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Infrastructure.Messaging</td>
           </tr>
           <tr>
           <td>12</td>
@@ -1620,9 +1610,21 @@
           </tr>
           <tr>
           <td>14</td>
+          <td><code>BrokerEventBus</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Messaging</td>
+          </tr>
+          <tr>
+          <td>14</td>
           <td><code>EFWebhookSubscriptionStore</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.Persistence.Webhooks</td>
+          </tr>
+          <tr>
+          <td>14</td>
+          <td><code>InProcessEventBus</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Messaging</td>
           </tr>
           <tr>
           <td>14</td>
@@ -1657,7 +1659,7 @@
           </tbody></table></div>
           <h3 id="g05---cqrs-commands-queries--the-decorator-pipeline">G05 - CQRS: Commands, Queries &amp; the Decorator Pipeline</h3>
           <blockquote>
-          <p><code>group-05-cqrs-pipeline.md</code> | 75 types | The command/query handler abstraction and the cross-cutting decorator pipeline (logging, transaction, caching, feature-gate, idempotency) wrapping it.</p>
+          <p><code>group-05-cqrs-pipeline.md</code> | 84 types | The command/query handler abstraction and the cross-cutting decorator pipeline (view-as, feature gate, authorization, logging, caching, validation, timeout, transaction) wrapping it.</p>
           </blockquote>
           <div class="table-wrap"><table>
           <thead>
@@ -1737,6 +1739,12 @@
           <tr>
           <td>0</td>
           <td><code>IDistributedLock</code></td>
+          <td>interface</td>
+          <td>MMCA.Common.Application.Interfaces</td>
+          </tr>
+          <tr>
+          <td>0</td>
+          <td><code>IEntityCacheInvalidator</code></td>
           <td>interface</td>
           <td>MMCA.Common.Application.Interfaces</td>
           </tr>
@@ -1874,6 +1882,12 @@
           </tr>
           <tr>
           <td>2</td>
+          <td><code>EntityCacheInvalidator</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Application.UseCases.Decorators</td>
+          </tr>
+          <tr>
+          <td>2</td>
           <td><code>FeatureFlagGate</code></td>
           <td>class</td>
           <td>MMCA.Common.Application.UseCases.Decorators</td>
@@ -1895,6 +1909,12 @@
           <td><code>INavigationPopulatorCoverage</code></td>
           <td>interface</td>
           <td>MMCA.Common.Application.Interfaces.Navigation</td>
+          </tr>
+          <tr>
+          <td>2</td>
+          <td><code>RestoreEntityCommand&lt;TEntity, TIdentifierType&gt;</code></td>
+          <td>record</td>
+          <td>MMCA.Common.Application.UseCases.Crud.Restore</td>
           </tr>
           <tr>
           <td>3</td>
@@ -1940,6 +1960,18 @@
           </tr>
           <tr>
           <td>4</td>
+          <td><code>EntityByIdRequest&lt;TEntity, TIdentifierType&gt;</code></td>
+          <td>record</td>
+          <td>MMCA.Common.Application.Interfaces.Mapping</td>
+          </tr>
+          <tr>
+          <td>4</td>
+          <td><code>EntityListRequest&lt;TEntity, TIdentifierType&gt;</code></td>
+          <td>record</td>
+          <td>MMCA.Common.Application.Interfaces.Mapping</td>
+          </tr>
+          <tr>
+          <td>4</td>
           <td><code>IEntityDTOProjector&lt;TEntity, TEntityDTO, TIdentifierType&gt;</code></td>
           <td>interface</td>
           <td>MMCA.Common.Application.Interfaces.Mapping</td>
@@ -1964,6 +1996,12 @@
           </tr>
           <tr>
           <td>4</td>
+          <td><code>RemovedPage</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Application.UseCases.Crud.Restore</td>
+          </tr>
+          <tr>
+          <td>4</td>
           <td><code>ResultFailure&lt;TResult&gt;</code></td>
           <td>class</td>
           <td>MMCA.Common.Application.UseCases.Decorators</td>
@@ -1979,6 +2017,12 @@
           <td><code>FeatureGateQueryDecorator&lt;TQuery, TResult&gt;</code></td>
           <td>class</td>
           <td>MMCA.Common.Application.UseCases.Decorators</td>
+          </tr>
+          <tr>
+          <td>5</td>
+          <td><code>GetRemovedEntitiesQuery&lt;TEntity, TEntityDTO, TIdentifierType&gt;</code></td>
+          <td>record</td>
+          <td>MMCA.Common.Application.UseCases.Crud.Restore</td>
           </tr>
           <tr>
           <td>5</td>
@@ -2072,9 +2116,21 @@
           </tr>
           <tr>
           <td>9</td>
+          <td><code>GetRemovedEntitiesHandler&lt;TEntity, TEntityDTO, TIdentifierType&gt;</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Application.UseCases.Crud.Restore</td>
+          </tr>
+          <tr>
+          <td>9</td>
           <td><code>MutateEntityHandlerBase&lt;TCommand, TEntity, TIdentifierType&gt;</code></td>
           <td>class</td>
           <td>MMCA.Common.Application.UseCases.Crud</td>
+          </tr>
+          <tr>
+          <td>9</td>
+          <td><code>RestoreEntityHandler&lt;TEntity, TIdentifierType&gt;</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Application.UseCases.Crud.Restore</td>
           </tr>
           <tr>
           <td>9</td>
@@ -2273,7 +2329,7 @@
           </tbody></table></div>
           <h3 id="g07---persistence--ef-core">G07 - Persistence &amp; EF Core</h3>
           <blockquote>
-          <p><code>group-07-persistence-ef-core.md</code> | 207 types | The single SQLServerDbContext over the abstract ApplicationDbContext, interceptors, repositories, specifications evaluation, data-source routing (database-per-service), conventions, value generators, encryption, factories and design-time.</p>
+          <p><code>group-07-persistence-ef-core.md</code> | 214 types | One sealed context per engine (SQL Server, PostgreSQL, SQLite, Cosmos) over the abstract ApplicationDbContext, interceptors, repositories, specifications evaluation, data-source routing (database-per-service), conventions, value generators, encryption, factories and design-time.</p>
           </blockquote>
           <div class="table-wrap"><table>
           <thead>
@@ -2946,6 +3002,12 @@
           </tr>
           <tr>
           <td>5</td>
+          <td><code>DueRows</code></td>
+          <td>record</td>
+          <td>MMCA.Common.Infrastructure.Persistence.InternalCommands.Processing</td>
+          </tr>
+          <tr>
+          <td>5</td>
           <td><code>EmailValueConverter</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.Persistence.Conversions</td>
@@ -3027,12 +3089,6 @@
           <td><code>NullableEmailValueConverter</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.Persistence.Conversions</td>
-          </tr>
-          <tr>
-          <td>5</td>
-          <td><code>PermissionGrantCache</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Infrastructure.Persistence.Auth</td>
           </tr>
           <tr>
           <td>5</td>
@@ -3168,6 +3224,12 @@
           </tr>
           <tr>
           <td>9</td>
+          <td><code>PermissionGrantCache</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Persistence.Auth</td>
+          </tr>
+          <tr>
+          <td>9</td>
           <td><code>PhysicalDataSource</code></td>
           <td>record</td>
           <td>MMCA.Common.Infrastructure.Persistence.DataSources</td>
@@ -3231,6 +3293,12 @@
           <td><code>TenantSaveChangesInterceptor</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.Persistence.Interceptors</td>
+          </tr>
+          <tr>
+          <td>9</td>
+          <td><code>TenantStampingTokenService</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Persistence.Tenancy</td>
           </tr>
           <tr>
           <td>10</td>
@@ -3318,19 +3386,19 @@
           </tr>
           <tr>
           <td>10</td>
+          <td><code>ScopedContextSet</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Persistence.DbContexts.Factory</td>
+          </tr>
+          <tr>
+          <td>10</td>
           <td><code>ViewAsGrantModelContributor</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.Persistence.Auth</td>
           </tr>
           <tr>
           <td>11</td>
-          <td><code>AuditTrailReader</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Infrastructure.Persistence.AuditTrail</td>
-          </tr>
-          <tr>
-          <td>11</td>
-          <td><code>AuditTrailWriter</code></td>
+          <td><code>AuditTrailSource</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.Persistence.AuditTrail</td>
           </tr>
@@ -3384,12 +3452,6 @@
           </tr>
           <tr>
           <td>11</td>
-          <td><code>InternalCommandScheduler</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Infrastructure.Persistence.InternalCommands</td>
-          </tr>
-          <tr>
-          <td>11</td>
           <td><code>PhysicalDbContextFactory</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.Persistence.DbContexts.Factory</td>
@@ -3405,6 +3467,24 @@
           <td><code>UnitOfWork</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.Persistence</td>
+          </tr>
+          <tr>
+          <td>11</td>
+          <td><code>UnitOfWorkSaver</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Persistence.DbContexts.Factory</td>
+          </tr>
+          <tr>
+          <td>12</td>
+          <td><code>AuditTrailReader</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Persistence.AuditTrail</td>
+          </tr>
+          <tr>
+          <td>12</td>
+          <td><code>AuditTrailWriter</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Persistence.AuditTrail</td>
           </tr>
           <tr>
           <td>12</td>
@@ -3450,6 +3530,12 @@
           </tr>
           <tr>
           <td>12</td>
+          <td><code>TransactionRunner</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Persistence.DbContexts.Factory</td>
+          </tr>
+          <tr>
+          <td>12</td>
           <td><code>UserNotificationConfiguration</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.Persistence.Configuration.EntityTypeConfiguration.Notifications</td>
@@ -3459,12 +3545,6 @@
           <td><code>FrameworkTableTargets</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.Persistence.DataSources</td>
-          </tr>
-          <tr>
-          <td>14</td>
-          <td><code>AuditTrailCleanupJob</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Infrastructure.Persistence.AuditTrail</td>
           </tr>
           <tr>
           <td>14</td>
@@ -3516,9 +3596,27 @@
           </tr>
           <tr>
           <td>14</td>
+          <td><code>InternalCommandScheduler</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Persistence.InternalCommands</td>
+          </tr>
+          <tr>
+          <td>14</td>
           <td><code>RefreshSessionCleanupService</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.Persistence.Auth</td>
+          </tr>
+          <tr>
+          <td>14</td>
+          <td><code>ViewAsGrantRetention</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Persistence.AuditTrail</td>
+          </tr>
+          <tr>
+          <td>15</td>
+          <td><code>AuditTrailCleanupJob</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Persistence.AuditTrail</td>
           </tr>
           <tr>
           <td>15</td>
@@ -3529,7 +3627,7 @@
           </tbody></table></div>
           <h3 id="g08---authentication--authorization">G08 - Authentication &amp; Authorization</h3>
           <blockquote>
-          <p><code>group-08-auth.md</code> | 286 types | JWT/JWKS dual-fetch token validation, current-user/claims, password hashing, cookie sessions, and policy/authorization plumbing.</p>
+          <p><code>group-08-auth.md</code> | 289 types | JWT validation through JWKS and OIDC discovery, current-user/claims, password hashing, cookie sessions, and policy/authorization plumbing.</p>
           </blockquote>
           <div class="table-wrap"><table>
           <thead>
@@ -3562,6 +3660,12 @@
           <td>0</td>
           <td><code>AuditHistoryEntryDTO</code></td>
           <td>record</td>
+          <td>MMCA.Common.Shared.Auditing</td>
+          </tr>
+          <tr>
+          <td>0</td>
+          <td><code>AuditHistoryOrder</code></td>
+          <td>enum</td>
           <td>MMCA.Common.Shared.Auditing</td>
           </tr>
           <tr>
@@ -3868,7 +3972,7 @@
           <td>0</td>
           <td><code>MultiFactorAuthorizationSettings</code></td>
           <td>class</td>
-          <td>MMCA.Common.API.Authorization.MultiFactor</td>
+          <td>MMCA.Common.Application.Auth.TwoFactor</td>
           </tr>
           <tr>
           <td>0</td>
@@ -4244,6 +4348,12 @@
           </tr>
           <tr>
           <td>1</td>
+          <td><code>AccessTokenContext</code></td>
+          <td>record</td>
+          <td>MMCA.Common.Application.Auth.Sessions</td>
+          </tr>
+          <tr>
+          <td>1</td>
           <td><code>ClaimsPrincipalExtensions</code></td>
           <td>class</td>
           <td>MMCA.Common.Shared.Auth</td>
@@ -4427,12 +4537,6 @@
           <td><code>SessionRefreshOutcome</code></td>
           <td>class</td>
           <td>MMCA.Common.API.SessionCookies</td>
-          </tr>
-          <tr>
-          <td>1</td>
-          <td><code>SessionStampingTokenService</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Application.Auth.Sessions</td>
           </tr>
           <tr>
           <td>1</td>
@@ -4637,6 +4741,12 @@
           <td><code>IAuthSessionIssuer</code></td>
           <td>interface</td>
           <td>MMCA.Common.Application.Auth.Sessions</td>
+          </tr>
+          <tr>
+          <td>3</td>
+          <td><code>IdempotentRequestInFlight</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Shared.Http</td>
           </tr>
           <tr>
           <td>3</td>
@@ -4856,6 +4966,12 @@
           </tr>
           <tr>
           <td>4</td>
+          <td><code>CookieSessionEnder</code></td>
+          <td>class</td>
+          <td>MMCA.Common.API.SessionCookies</td>
+          </tr>
+          <tr>
+          <td>4</td>
           <td><code>CookieSessionRefreshMiddlewareExtensions</code></td>
           <td>class</td>
           <td>MMCA.Common.API.SessionCookies</td>
@@ -4976,6 +5092,12 @@
           </tr>
           <tr>
           <td>4</td>
+          <td><code>UserAdministrationRules</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Application.Auth.Administration</td>
+          </tr>
+          <tr>
+          <td>4</td>
           <td><code>ViewAsGrantLogQuery</code></td>
           <td>class</td>
           <td>MMCA.Common.Application.Auth.ViewAs</td>
@@ -5063,12 +5185,6 @@
           <td><code>AuthorizationExtensions</code></td>
           <td>class</td>
           <td>MMCA.Common.API.Authorization</td>
-          </tr>
-          <tr>
-          <td>6</td>
-          <td><code>CookieSessionEnder</code></td>
-          <td>class</td>
-          <td>MMCA.Common.API.SessionCookies</td>
           </tr>
           <tr>
           <td>6</td>
@@ -5369,7 +5485,7 @@
           </tbody></table></div>
           <h3 id="g10---notifications-push--in-app-inbox--email">G10 - Notifications (Push + In-App Inbox + Email)</h3>
           <blockquote>
-          <p><code>group-10-notifications.md</code> | 63 types | The notification subsystem: push (SignalR), the in-app inbox, email sending, recipient providers, and the thin ADC Notification module host.</p>
+          <p><code>group-10-notifications.md</code> | 64 types | The notification subsystem: push (SignalR), the in-app inbox, email sending, recipient providers, and the thin ADC Notification module host.</p>
           </blockquote>
           <div class="table-wrap"><table>
           <thead>
@@ -5574,12 +5690,6 @@
           </tr>
           <tr>
           <td>3</td>
-          <td><code>NotificationHub</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Infrastructure.Notifications</td>
-          </tr>
-          <tr>
-          <td>3</td>
           <td><code>NotificationPermissionGrants</code></td>
           <td>class</td>
           <td>MMCA.ADC.Notification.Shared.Authorization</td>
@@ -5604,12 +5714,18 @@
           </tr>
           <tr>
           <td>4</td>
+          <td><code>NotificationHub</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Notifications</td>
+          </tr>
+          <tr>
+          <td>5</td>
           <td><code>SignalRLiveChannelPublisher</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.Notifications.Live</td>
           </tr>
           <tr>
-          <td>4</td>
+          <td>5</td>
           <td><code>SignalRPushNotificationSender</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.Notifications.Push</td>
@@ -5758,10 +5874,16 @@
           <td>class</td>
           <td>MMCA.Common.Application.Notifications</td>
           </tr>
+          <tr>
+          <td>10</td>
+          <td><code>NotificationControllerFeatureProvider</code></td>
+          <td>class</td>
+          <td>MMCA.Common.API.Notifications</td>
+          </tr>
           </tbody></table></div>
           <h3 id="g11---navigation-metadata--populators-ef-decoupled-eager-loading">G11 - Navigation Metadata &amp; Populators (EF-decoupled eager loading)</h3>
           <blockquote>
-          <p><code>group-11-navigation-populators.md</code> | 15 types | INavigationMetadata/INavigationPopulator and the loader that hydrate cross-container/cross-source relationships without EF Include coupling (<a href="https://ivanball.github.io/docs/adr/002-navigation-populators.html" target="_blank" rel="noopener">ADR-002</a>).</p>
+          <p><code>group-11-navigation-populators.md</code> | 14 types | INavigationMetadata/INavigationPopulator and the loader that hydrate cross-container/cross-source relationships without EF Include coupling (<a href="https://ivanball.github.io/docs/adr/002-navigation-populators.html" target="_blank" rel="noopener">ADR-002</a>).</p>
           </blockquote>
           <div class="table-wrap"><table>
           <thead>
@@ -5792,14 +5914,20 @@
           </tr>
           <tr>
           <td>2</td>
-          <td><code>INavigationMetadata</code></td>
-          <td>interface</td>
+          <td><code>NavigationMetadata</code></td>
+          <td>class</td>
           <td>MMCA.Common.Application.Interfaces.Navigation</td>
           </tr>
           <tr>
           <td>3</td>
-          <td><code>NavigationMetadata</code></td>
-          <td>class</td>
+          <td><code>INavigationMetadataProvider</code></td>
+          <td>interface</td>
+          <td>MMCA.Common.Application.Services.Navigation</td>
+          </tr>
+          <tr>
+          <td>3</td>
+          <td><code>INavigationPopulator&lt;in TEntity&gt;</code></td>
+          <td>interface</td>
           <td>MMCA.Common.Application.Interfaces.Navigation</td>
           </tr>
           <tr>
@@ -5810,24 +5938,12 @@
           </tr>
           <tr>
           <td>4</td>
-          <td><code>INavigationMetadataProvider</code></td>
-          <td>interface</td>
-          <td>MMCA.Common.Application.Services.Navigation</td>
-          </tr>
-          <tr>
-          <td>4</td>
-          <td><code>INavigationPopulator&lt;in TEntity&gt;</code></td>
-          <td>interface</td>
-          <td>MMCA.Common.Application.Interfaces.Navigation</td>
-          </tr>
-          <tr>
-          <td>5</td>
           <td><code>NavigationMetadataProvider</code></td>
           <td>class</td>
           <td>MMCA.Common.Application.Services.Navigation</td>
           </tr>
           <tr>
-          <td>5</td>
+          <td>4</td>
           <td><code>NullNavigationPopulator&lt;TEntity&gt;</code></td>
           <td>class</td>
           <td>MMCA.Common.Application.Services.Navigation</td>
@@ -5865,7 +5981,7 @@
           </tbody></table></div>
           <h3 id="g12---api-hosting-middleware-idempotency--dtocontract-mapping">G12 - API Hosting, Middleware, Idempotency &amp; DTO/Contract Mapping</h3>
           <blockquote>
-          <p><code>group-12-api-hosting-mapping.md</code> | 165 types | The ASP.NET Core edge: controller bases, middleware, startup, model binders, JSON converters, feature management, idempotency, correlation, and manual DTO/request mapping.</p>
+          <p><code>group-12-api-hosting-mapping.md</code> | 173 types | The ASP.NET Core edge: controller bases, middleware, startup, model binders, JSON converters, feature management, idempotency, correlation, and manual DTO/request mapping.</p>
           </blockquote>
           <div class="table-wrap"><table>
           <thead>
@@ -6076,6 +6192,12 @@
           </tr>
           <tr>
           <td>0</td>
+          <td><code>OAuthProofKey</code></td>
+          <td>class</td>
+          <td>MMCA.Common.API.Authentication</td>
+          </tr>
+          <tr>
+          <td>0</td>
           <td><code>OidcClaimNormalizer</code></td>
           <td>class</td>
           <td>MMCA.Common.API.Authentication</td>
@@ -6142,9 +6264,27 @@
           </tr>
           <tr>
           <td>0</td>
+          <td><code>RedisTimeoutDefaults</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Redis</td>
+          </tr>
+          <tr>
+          <td>0</td>
+          <td><code>RegisteredSchemeChallengeResult</code></td>
+          <td>class</td>
+          <td>MMCA.Common.API.Authentication</td>
+          </tr>
+          <tr>
+          <td>0</td>
           <td><code>RejectedLease</code></td>
           <td>class</td>
           <td>MMCA.Common.RateLimiting</td>
+          </tr>
+          <tr>
+          <td>0</td>
+          <td><code>RemovedEntityDTO&lt;TEntityDTO&gt;</code></td>
+          <td>record</td>
+          <td>MMCA.Common.Shared.DTOs</td>
           </tr>
           <tr>
           <td>0</td>
@@ -6259,6 +6399,12 @@
           <td><code>ErrorLocalizer</code></td>
           <td>class</td>
           <td>MMCA.Common.API.Localization</td>
+          </tr>
+          <tr>
+          <td>1</td>
+          <td><code>ExternalIdentity</code></td>
+          <td>record</td>
+          <td>MMCA.Common.API.Authentication</td>
           </tr>
           <tr>
           <td>1</td>
@@ -6405,6 +6551,12 @@
           <td>MMCA.Common.API.Startup</td>
           </tr>
           <tr>
+          <td>2</td>
+          <td><code>WaitingExternalSignIn</code></td>
+          <td>record</td>
+          <td>MMCA.Common.API.Authentication</td>
+          </tr>
+          <tr>
           <td>3</td>
           <td><code>ErrorHttpMapping</code></td>
           <td>class</td>
@@ -6415,12 +6567,6 @@
           <td><code>FeatureFlagCatalog</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.FeatureFlags</td>
-          </tr>
-          <tr>
-          <td>3</td>
-          <td><code>IdempotencyFilter</code></td>
-          <td>class</td>
-          <td>MMCA.Common.API.Idempotency</td>
           </tr>
           <tr>
           <td>3</td>
@@ -6465,6 +6611,12 @@
           <td>MMCA.Common.API.Middleware</td>
           </tr>
           <tr>
+          <td>3</td>
+          <td><code>WaitingExternalSignIns</code></td>
+          <td>class</td>
+          <td>MMCA.Common.API.Authentication</td>
+          </tr>
+          <tr>
           <td>4</td>
           <td><code>FeatureFlagAdministrationService</code></td>
           <td>class</td>
@@ -6475,12 +6627,6 @@
           <td><code>FeatureFlagOverride</code></td>
           <td>class</td>
           <td>MMCA.Common.Domain.FeatureFlags</td>
-          </tr>
-          <tr>
-          <td>4</td>
-          <td><code>FeatureFlagOverrideSnapshot</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Infrastructure.FeatureFlags</td>
           </tr>
           <tr>
           <td>4</td>
@@ -6496,7 +6642,7 @@
           </tr>
           <tr>
           <td>4</td>
-          <td><code>IdempotentAttribute</code></td>
+          <td><code>IdempotencyFilter</code></td>
           <td>class</td>
           <td>MMCA.Common.API.Idempotency</td>
           </tr>
@@ -6535,12 +6681,6 @@
           <td><code>OutputCacheEvictionHandler</code></td>
           <td>class</td>
           <td>MMCA.Common.API.Caching</td>
-          </tr>
-          <tr>
-          <td>4</td>
-          <td><code>SignalRExtensions</code></td>
-          <td>class</td>
-          <td>MMCA.Common.API.Startup</td>
           </tr>
           <tr>
           <td>4</td>
@@ -6586,6 +6726,12 @@
           </tr>
           <tr>
           <td>5</td>
+          <td><code>IdempotentAttribute</code></td>
+          <td>class</td>
+          <td>MMCA.Common.API.Idempotency</td>
+          </tr>
+          <tr>
+          <td>5</td>
           <td><code>OutputCacheEvictionExtensions</code></td>
           <td>class</td>
           <td>MMCA.Common.API.Caching</td>
@@ -6595,6 +6741,12 @@
           <td><code>ServiceHostBuilderExtensions</code></td>
           <td>class</td>
           <td>MMCA.Common.ServiceHost</td>
+          </tr>
+          <tr>
+          <td>5</td>
+          <td><code>SignalRExtensions</code></td>
+          <td>class</td>
+          <td>MMCA.Common.API.Startup</td>
           </tr>
           <tr>
           <td>5</td>
@@ -6625,6 +6777,12 @@
           <td><code>JwksKeyStrengthValidator</code></td>
           <td>class</td>
           <td>MMCA.Common.API.Startup.Auth</td>
+          </tr>
+          <tr>
+          <td>6</td>
+          <td><code>RemovedEntityControllerBase&lt;TEntity, TEntityDTO, TIdentifierType&gt;</code></td>
+          <td>class</td>
+          <td>MMCA.Common.API.Controllers.Restore</td>
           </tr>
           <tr>
           <td>6</td>
@@ -6739,6 +6897,12 @@
           <td><code>EntityControllerBase&lt;TEntity, TEntityDTO, TIdentifierType&gt;</code></td>
           <td>class</td>
           <td>MMCA.Common.API.Controllers</td>
+          </tr>
+          <tr>
+          <td>9</td>
+          <td><code>FeatureFlagOverrideSnapshot</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.FeatureFlags</td>
           </tr>
           <tr>
           <td>9</td>
@@ -6869,7 +7033,7 @@
           </tbody></table></div>
           <h3 id="g13---grpc--inter-service-contracts">G13 - gRPC &amp; Inter-Service Contracts</h3>
           <blockquote>
-          <p><code>group-13-grpc-contracts.md</code> | 20 types | Typed gRPC clients/servers, interceptors, Result-over-the-wire, and the ServiceContract marker for synchronous inter-service calls (<a href="https://ivanball.github.io/docs/adr/007-grpc-extraction.html" target="_blank" rel="noopener">ADR-007</a>).</p>
+          <p><code>group-13-grpc-contracts.md</code> | 21 types | Typed gRPC clients/servers, interceptors, Result-over-the-wire, and the ServiceContract marker for synchronous inter-service calls (<a href="https://ivanball.github.io/docs/adr/007-grpc-extraction.html" target="_blank" rel="noopener">ADR-007</a>).</p>
           </blockquote>
           <div class="table-wrap"><table>
           <thead>
@@ -6930,9 +7094,9 @@
           </tr>
           <tr>
           <td>0</td>
-          <td><code>ServiceTokenSettings</code></td>
+          <td><code>UnavailableDependencyExceptionHandler</code></td>
           <td>class</td>
-          <td>MMCA.Common.Grpc.Authentication</td>
+          <td>MMCA.Common.Grpc.Middleware</td>
           </tr>
           <tr>
           <td>1</td>
@@ -6960,7 +7124,7 @@
           </tr>
           <tr>
           <td>1</td>
-          <td><code>ServiceTokenProvider</code></td>
+          <td><code>ServiceTokenSettings</code></td>
           <td>class</td>
           <td>MMCA.Common.Grpc.Authentication</td>
           </tr>
@@ -6978,7 +7142,7 @@
           </tr>
           <tr>
           <td>2</td>
-          <td><code>ServiceTokenServiceCollectionExtensions</code></td>
+          <td><code>ServiceTokenProvider</code></td>
           <td>class</td>
           <td>MMCA.Common.Grpc.Authentication</td>
           </tr>
@@ -6995,6 +7159,12 @@
           <td>MMCA.Common.Grpc</td>
           </tr>
           <tr>
+          <td>3</td>
+          <td><code>ServiceTokenServiceCollectionExtensions</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Grpc.Authentication</td>
+          </tr>
+          <tr>
           <td>4</td>
           <td><code>DependencyInjection</code></td>
           <td>class</td>
@@ -7003,7 +7173,7 @@
           </tbody></table></div>
           <h3 id="g14---module-system-composition--configuration">G14 - Module System, Composition &amp; Configuration</h3>
           <blockquote>
-          <p><code>group-14-module-system-composition.md</code> | 170 types | IModule discovery + Kahn-ordered ModuleLoader, the DI composition roots, assembly markers, data-source/database attributes, and options/settings binding.</p>
+          <p><code>group-14-module-system-composition.md</code> | 174 types | IModule discovery + Kahn-ordered ModuleLoader, the DI composition roots, assembly markers, data-source/database attributes, options/settings binding, and the infrastructure the composition roots wire up (broker transports, internal commands, scheduling, shared user use cases).</p>
           </blockquote>
           <div class="table-wrap"><table>
           <thead>
@@ -7072,13 +7242,13 @@
           <td>0</td>
           <td><code>ClassReference</code></td>
           <td>class</td>
-          <td>MMCA.Common.Application</td>
+          <td>MMCA.Common.Infrastructure</td>
           </tr>
           <tr>
           <td>0</td>
           <td><code>ClassReference</code></td>
           <td>class</td>
-          <td>MMCA.Common.Infrastructure</td>
+          <td>MMCA.Common.Application</td>
           </tr>
           <tr>
           <td>0</td>
@@ -7253,12 +7423,6 @@
           <td><code>RabbitMqHeaders</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.Messaging.Transports.RabbitMq</td>
-          </tr>
-          <tr>
-          <td>0</td>
-          <td><code>RedisLockHandle</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Infrastructure.Concurrency</td>
           </tr>
           <tr>
           <td>0</td>
@@ -7466,6 +7630,12 @@
           </tr>
           <tr>
           <td>1</td>
+          <td><code>RedisOutageGuard</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Redis</td>
+          </tr>
+          <tr>
+          <td>1</td>
           <td><code>SchedulerSettings</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.Scheduling</td>
@@ -7505,6 +7675,12 @@
           <td><code>BrokerTransportPolicies</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.Messaging.Transports</td>
+          </tr>
+          <tr>
+          <td>2</td>
+          <td><code>Buffered</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Redis</td>
           </tr>
           <tr>
           <td>2</td>
@@ -7556,6 +7732,12 @@
           </tr>
           <tr>
           <td>2</td>
+          <td><code>OutageAwareDistributedCache</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Redis</td>
+          </tr>
+          <tr>
+          <td>2</td>
           <td><code>PostgreSqlDeadLetterCleanupService</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.Messaging.Transports.PostgreSql</td>
@@ -7586,7 +7768,7 @@
           </tr>
           <tr>
           <td>2</td>
-          <td><code>RedisDistributedLock</code></td>
+          <td><code>RedisLockHandle</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.Concurrency</td>
           </tr>
@@ -7643,6 +7825,18 @@
           <td><code>RabbitMqNames</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.Messaging.Transports.RabbitMq</td>
+          </tr>
+          <tr>
+          <td>3</td>
+          <td><code>RedisDistributedLock</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Concurrency</td>
+          </tr>
+          <tr>
+          <td>3</td>
+          <td><code>TenantDeliveryAddress</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Notifications</td>
           </tr>
           <tr>
           <td>3</td>
@@ -7988,12 +8182,6 @@
           </tr>
           <tr>
           <td>11</td>
-          <td><code>NotificationCleanupService</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Infrastructure.Notifications</td>
-          </tr>
-          <tr>
-          <td>11</td>
           <td><code>ScheduledJobRunner</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.Scheduling</td>
@@ -8009,6 +8197,12 @@
           <td><code>StartupConfigurationSummaryService</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.Configuration</td>
+          </tr>
+          <tr>
+          <td>13</td>
+          <td><code>NotificationCleanupService</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Notifications</td>
           </tr>
           <tr>
           <td>14</td>
@@ -8037,7 +8231,7 @@
           </tbody></table></div>
           <h3 id="g15---common-ui-framework-mudblazor-components-theme-base-pages">G15 - Common UI Framework (MudBlazor components, theme, base pages)</h3>
           <blockquote>
-          <p><code>group-15-common-ui-framework.md</code> | 331 types | Reusable Blazor building blocks: the data-grid list page base, theme, common pages/services, and UI extensions shared by every consumer app.</p>
+          <p><code>group-15-common-ui-framework.md</code> | 346 types | Reusable Blazor building blocks: the data-grid list page base, theme, common pages/services, and UI extensions shared by every consumer app.</p>
           </blockquote>
           <div class="table-wrap"><table>
           <thead>
@@ -8128,6 +8322,12 @@
           </tr>
           <tr>
           <td>0</td>
+          <td><code>BrowserHostTenantEntry</code></td>
+          <td>class</td>
+          <td>MMCA.Common.UI.Web.Services</td>
+          </tr>
+          <tr>
+          <td>0</td>
           <td><code>BrowserOriginHandler</code></td>
           <td>class</td>
           <td>MMCA.Common.UI.Web.Services</td>
@@ -8197,6 +8397,18 @@
           <td><code>DetailLoadState</code></td>
           <td>enum</td>
           <td>MMCA.Common.UI.Components.PageState</td>
+          </tr>
+          <tr>
+          <td>0</td>
+          <td><code>DevelopmentCertificatePolicy</code></td>
+          <td>class</td>
+          <td>MMCA.Common.UI.Services.Connectivity</td>
+          </tr>
+          <tr>
+          <td>0</td>
+          <td><code>DownloadMyDataButton</code></td>
+          <td>class</td>
+          <td>MMCA.Common.UI.Components.Account</td>
           </tr>
           <tr>
           <td>0</td>
@@ -8620,6 +8832,12 @@
           </tr>
           <tr>
           <td>0</td>
+          <td><code>SecondFactorCode</code></td>
+          <td>class</td>
+          <td>MMCA.Common.UI.Pages.Auth</td>
+          </tr>
+          <tr>
+          <td>0</td>
           <td><code>ServiceWorkerEndpointExtensions</code></td>
           <td>class</td>
           <td>MMCA.Common.UI.Web.Pwa</td>
@@ -8734,6 +8952,12 @@
           </tr>
           <tr>
           <td>0</td>
+          <td><code>UserClaimsChangedEventArgs</code></td>
+          <td>class</td>
+          <td>MMCA.Common.UI.Services.Auth.Tokens.Renewal</td>
+          </tr>
+          <tr>
+          <td>0</td>
           <td><code>UserPreferences</code></td>
           <td>record</td>
           <td>MMCA.Common.UI.Services.Preferences</td>
@@ -8779,6 +9003,12 @@
           <td><code>BoundedCircuitHandler</code></td>
           <td>class</td>
           <td>MMCA.Common.UI.Web.Hardening</td>
+          </tr>
+          <tr>
+          <td>1</td>
+          <td><code>BrowserHostTenantSettings</code></td>
+          <td>class</td>
+          <td>MMCA.Common.UI.Web.Services</td>
           </tr>
           <tr>
           <td>1</td>
@@ -9256,6 +9486,12 @@
           </tr>
           <tr>
           <td>2</td>
+          <td><code>PostSignInNavigator</code></td>
+          <td>class</td>
+          <td>MMCA.Common.UI.Pages.Auth.Completion</td>
+          </tr>
+          <tr>
+          <td>2</td>
           <td><code>PseudoStringLocalizerFactory</code></td>
           <td>class</td>
           <td>MMCA.Common.UI.Globalization</td>
@@ -9346,6 +9582,12 @@
           </tr>
           <tr>
           <td>3</td>
+          <td><code>CommittedWriteReload</code></td>
+          <td>class</td>
+          <td>MMCA.Common.UI.Pages.Common</td>
+          </tr>
+          <tr>
+          <td>3</td>
           <td><code>CreatePageBase</code></td>
           <td>class</td>
           <td>MMCA.Common.UI.Pages.Common</td>
@@ -9379,6 +9621,12 @@
           <td><code>HttpResultExecutor</code></td>
           <td>class</td>
           <td>MMCA.Common.UI.Services.Api</td>
+          </tr>
+          <tr>
+          <td>3</td>
+          <td><code>IAccountUIService</code></td>
+          <td>interface</td>
+          <td>MMCA.Common.UI.Services.Account</td>
           </tr>
           <tr>
           <td>3</td>
@@ -9568,6 +9816,12 @@
           </tr>
           <tr>
           <td>4</td>
+          <td><code>EditableDetailPageBase&lt;TRecord, TIdentifierType&gt;</code></td>
+          <td>class</td>
+          <td>MMCA.Common.UI.Pages.Common</td>
+          </tr>
+          <tr>
+          <td>4</td>
           <td><code>FeatureFlagAdmin</code></td>
           <td>class</td>
           <td>MMCA.Common.UI.Pages.Administration</td>
@@ -9709,6 +9963,12 @@
           <td><code>UserAdminList&lt;TUser&gt;</code></td>
           <td>class</td>
           <td>MMCA.Common.UI.Pages.Administration</td>
+          </tr>
+          <tr>
+          <td>5</td>
+          <td><code>AccountUIService</code></td>
+          <td>class</td>
+          <td>MMCA.Common.UI.Services.Account</td>
           </tr>
           <tr>
           <td>5</td>
@@ -9940,9 +10200,9 @@
           </tr>
           <tr>
           <td>7</td>
-          <td><code>DependencyInjection</code></td>
+          <td><code>DeleteMyAccountButton</code></td>
           <td>class</td>
-          <td>MMCA.Common.UI.Web</td>
+          <td>MMCA.Common.UI.Components.Account</td>
           </tr>
           <tr>
           <td>7</td>
@@ -10000,6 +10260,12 @@
           </tr>
           <tr>
           <td>8</td>
+          <td><code>OAuthComplete</code></td>
+          <td>class</td>
+          <td>MMCA.Common.UI.Pages.Auth</td>
+          </tr>
+          <tr>
+          <td>8</td>
           <td><code>TwoFactorPageGate</code></td>
           <td>class</td>
           <td>MMCA.Common.UI.TwoFactor</td>
@@ -10034,10 +10300,28 @@
           <td>class</td>
           <td>MMCA.Common.UI</td>
           </tr>
+          <tr>
+          <td>14</td>
+          <td><code>BrowserHostTenantHandler</code></td>
+          <td>class</td>
+          <td>MMCA.Common.UI.Web.Services</td>
+          </tr>
+          <tr>
+          <td>14</td>
+          <td><code>BrowserHostTenantSettingsValidator</code></td>
+          <td>class</td>
+          <td>MMCA.Common.UI.Web.Services</td>
+          </tr>
+          <tr>
+          <td>15</td>
+          <td><code>DependencyInjection</code></td>
+          <td>class</td>
+          <td>MMCA.Common.UI.Web</td>
+          </tr>
           </tbody></table></div>
           <h3 id="g16---aspire-orchestration--service-defaults">G16 - Aspire Orchestration &amp; Service Defaults</h3>
           <blockquote>
-          <p><code>group-16-aspire-orchestration.md</code> | 92 types | The Aspire AppHost wiring, ServiceDefaults, warmup, telemetry and security helpers that compose and run the distributed app locally and in Azure.</p>
+          <p><code>group-16-aspire-orchestration.md</code> | 92 types | The Aspire AppHost wiring, ServiceDefaults, warmup, telemetry and security helpers that compose the distributed app locally and equip each host in Azure.</p>
           </blockquote>
           <div class="table-wrap"><table>
           <thead>
@@ -10053,12 +10337,6 @@
           <td><code>AccessTokenQueryRedactionProcessor</code></td>
           <td>class</td>
           <td>MMCA.Common.Aspire.Telemetry</td>
-          </tr>
-          <tr>
-          <td>0</td>
-          <td><code>BackgroundHopSettings</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.AppHost</td>
           </tr>
           <tr>
           <td>0</td>
@@ -10278,18 +10556,6 @@
           </tr>
           <tr>
           <td>0</td>
-          <td><code>RedisCachingExtensions</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Aspire.Caching</td>
-          </tr>
-          <tr>
-          <td>0</td>
-          <td><code>RedisConfigurationOptionsPipeline</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Aspire.Caching</td>
-          </tr>
-          <tr>
-          <td>0</td>
           <td><code>SecurityHeadersSettings</code></td>
           <td>class</td>
           <td>MMCA.Common.Aspire.Security</td>
@@ -10392,18 +10658,6 @@
           </tr>
           <tr>
           <td>1</td>
-          <td><code>H2cEndpointHealthCheck</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Aspire.Hosting</td>
-          </tr>
-          <tr>
-          <td>1</td>
-          <td><code>H2cHealthCheckExtensions</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Aspire.Hosting</td>
-          </tr>
-          <tr>
-          <td>1</td>
           <td><code>HostIntegrationTripwire</code></td>
           <td>class</td>
           <td>MMCA.Common.Aspire.Integrations</td>
@@ -10428,6 +10682,12 @@
           </tr>
           <tr>
           <td>1</td>
+          <td><code>OriginSigningExtensions</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Aspire.Hosting</td>
+          </tr>
+          <tr>
+          <td>1</td>
           <td><code>ProbeTelemetryFilter</code></td>
           <td>class</td>
           <td>MMCA.Common.Aspire.Telemetry</td>
@@ -10440,21 +10700,21 @@
           </tr>
           <tr>
           <td>1</td>
-          <td><code>RedisPingHealthCheck</code></td>
+          <td><code>RedisCachingExtensions</code></td>
           <td>class</td>
-          <td>MMCA.Common.Aspire.Health</td>
+          <td>MMCA.Common.Aspire.Caching</td>
+          </tr>
+          <tr>
+          <td>1</td>
+          <td><code>RedisConfigurationOptionsPipeline</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Aspire.Caching</td>
           </tr>
           <tr>
           <td>1</td>
           <td><code>RetryAfterHeader</code></td>
           <td>class</td>
           <td>MMCA.Common.Shared.Resilience</td>
-          </tr>
-          <tr>
-          <td>1</td>
-          <td><code>SelfHttpWarmupTaskBase</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Aspire.Warmup</td>
           </tr>
           <tr>
           <td>1</td>
@@ -10488,27 +10748,21 @@
           </tr>
           <tr>
           <td>2</td>
-          <td><code>GatewayUiExtensions</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Aspire.Hosting</td>
-          </tr>
-          <tr>
-          <td>2</td>
           <td><code>ProbeTelemetryFilterProcessor</code></td>
           <td>class</td>
           <td>MMCA.Common.Aspire.Telemetry</td>
           </tr>
           <tr>
           <td>2</td>
-          <td><code>SecurityHeadersMiddleware</code></td>
+          <td><code>RedisPingHealthCheck</code></td>
           <td>class</td>
-          <td>MMCA.Common.Aspire.Security</td>
+          <td>MMCA.Common.Aspire.Health</td>
           </tr>
           <tr>
           <td>2</td>
-          <td><code>ServiceInfrastructureExtensions</code></td>
+          <td><code>SecurityHeadersMiddleware</code></td>
           <td>class</td>
-          <td>MMCA.Common.Aspire.Hosting</td>
+          <td>MMCA.Common.Aspire.Security</td>
           </tr>
           <tr>
           <td>2</td>
@@ -10560,6 +10814,18 @@
           </tr>
           <tr>
           <td>3</td>
+          <td><code>H2cEndpointHealthCheck</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Aspire.Hosting</td>
+          </tr>
+          <tr>
+          <td>3</td>
+          <td><code>H2cHealthCheckExtensions</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Aspire.Hosting</td>
+          </tr>
+          <tr>
+          <td>3</td>
           <td><code>SecurityHeadersExtensions</code></td>
           <td>class</td>
           <td>MMCA.Common.Aspire.Security</td>
@@ -10583,10 +10849,16 @@
           <td>MMCA.Common.Gateway</td>
           </tr>
           <tr>
-          <td>5</td>
-          <td><code>AdcDependencyOutageTests</code></td>
+          <td>4</td>
+          <td><code>GatewayUiExtensions</code></td>
           <td>class</td>
-          <td>MMCA.ADC.AppHost.OutageTests</td>
+          <td>MMCA.Common.Aspire.Hosting</td>
+          </tr>
+          <tr>
+          <td>4</td>
+          <td><code>ServiceInfrastructureExtensions</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Aspire.Hosting</td>
           </tr>
           <tr>
           <td>5</td>
@@ -10600,10 +10872,22 @@
           <td>class</td>
           <td>MMCA.Common.Aspire.Hosting</td>
           </tr>
+          <tr>
+          <td>6</td>
+          <td><code>AdcDependencyOutageTests</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.AppHost.OutageTests</td>
+          </tr>
+          <tr>
+          <td>14</td>
+          <td><code>SelfHttpWarmupTaskBase</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Aspire.Warmup</td>
+          </tr>
           </tbody></table></div>
           <h3 id="g17---adc-conference---domain-model--module-contracts">G17 - ADC Conference - Domain Model &amp; Module Contracts</h3>
           <blockquote>
-          <p><code>group-17-conference-domain.md</code> | 118 types | The Conference bounded context: Event/Session/Speaker/Category/Question aggregates, their domain events and invariants, plus the Shared identifiers/DTOs/integration-event contracts.</p>
+          <p><code>group-17-conference-domain.md</code> | 121 types | The Conference bounded context: Event/Session/Speaker/Category/Question aggregates, their domain events and invariants, plus the Shared identifiers/DTOs/integration-event contracts.</p>
           </blockquote>
           <div class="table-wrap"><table>
           <thead>
@@ -10736,9 +11020,21 @@
           </tr>
           <tr>
           <td>0</td>
+          <td><code>SessionDetails</code></td>
+          <td>record</td>
+          <td>MMCA.ADC.Conference.Domain.Sessions</td>
+          </tr>
+          <tr>
+          <td>0</td>
           <td><code>SessionizeCodeFormat</code></td>
           <td>class</td>
           <td>MMCA.ADC.Conference.Shared.Events</td>
+          </tr>
+          <tr>
+          <td>0</td>
+          <td><code>SessionizeSessionFields</code></td>
+          <td>record</td>
+          <td>MMCA.ADC.Conference.Domain.Sessions</td>
           </tr>
           <tr>
           <td>0</td>
@@ -10829,6 +11125,12 @@
           <td><code>ConferenceReadAudience</code></td>
           <td>class</td>
           <td>MMCA.ADC.Conference.Shared.Authorization</td>
+          </tr>
+          <tr>
+          <td>1</td>
+          <td><code>EventDetails</code></td>
+          <td>record</td>
+          <td>MMCA.ADC.Conference.Domain.Events</td>
           </tr>
           <tr>
           <td>1</td>
@@ -12124,12 +12426,6 @@
           </tr>
           <tr>
           <td>3</td>
-          <td><code>SessionizeSyncWarnings</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Conference.Application.Events.UseCases.RefreshFromSessionize</td>
-          </tr>
-          <tr>
-          <td>3</td>
           <td><code>UpdateEventResult</code></td>
           <td>record</td>
           <td>MMCA.ADC.Conference.Application.Events.UseCases.Update</td>
@@ -13204,6 +13500,12 @@
           </tr>
           <tr>
           <td>10</td>
+          <td><code>SessionizeSyncWarnings</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Conference.Application.Events.UseCases.RefreshFromSessionize</td>
+          </tr>
+          <tr>
+          <td>10</td>
           <td><code>SpeakerEntityQueryService</code></td>
           <td>class</td>
           <td>MMCA.ADC.Conference.Application.Speakers</td>
@@ -13681,7 +13983,7 @@
           </tbody></table></div>
           <h3 id="g20---adc-conference---api-grpc-contracts--service-host">G20 - ADC Conference - API, gRPC Contracts &amp; Service Host</h3>
           <blockquote>
-          <p><code>group-20-conference-api-grpc.md</code> | 72 types | Conference REST controllers, the .Contracts gRPC surface, the extractable service host, and the gRPC adapter.</p>
+          <p><code>group-20-conference-api-grpc.md</code> | 74 types | Conference REST controllers, the .Contracts gRPC surface, the extractable service host, and the gRPC adapter.</p>
           </blockquote>
           <div class="table-wrap"><table>
           <thead>
@@ -13805,12 +14107,6 @@
           <td><code>ConferenceModule</code></td>
           <td>class</td>
           <td>MMCA.ADC.Conference.API</td>
-          </tr>
-          <tr>
-          <td>2</td>
-          <td><code>SelfHttpOutputCacheWarmupTask</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Conference.Service</td>
           </tr>
           <tr>
           <td>2</td>
@@ -13946,6 +14242,12 @@
           </tr>
           <tr>
           <td>9</td>
+          <td><code>PublicReadSpecifications</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Conference.API.Authorization</td>
+          </tr>
+          <tr>
+          <td>9</td>
           <td><code>SessionAssetsController</code></td>
           <td>class</td>
           <td>MMCA.ADC.Conference.API.Controllers.SessionAssets</td>
@@ -13976,15 +14278,15 @@
           </tr>
           <tr>
           <td>10</td>
-          <td><code>EventQuestionAnswersController</code></td>
+          <td><code>EventSpeakersController</code></td>
           <td>class</td>
           <td>MMCA.ADC.Conference.API.Controllers.Events</td>
           </tr>
           <tr>
           <td>10</td>
-          <td><code>EventSpeakersController</code></td>
+          <td><code>QuestionAnswersControllerBase&lt;TAnswer, TAnswerDTO, TIdentifierType, TBatchAddCommand, TUpdateCommand, TRemoveCommand&gt;</code></td>
           <td>class</td>
-          <td>MMCA.ADC.Conference.API.Controllers.Events</td>
+          <td>MMCA.ADC.Conference.API.Controllers.Questions</td>
           </tr>
           <tr>
           <td>10</td>
@@ -14007,12 +14309,6 @@
           <tr>
           <td>10</td>
           <td><code>SessionCategoryItemsController</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Conference.API.Controllers.Sessions</td>
-          </tr>
-          <tr>
-          <td>10</td>
-          <td><code>SessionQuestionAnswersController</code></td>
           <td>class</td>
           <td>MMCA.ADC.Conference.API.Controllers.Sessions</td>
           </tr>
@@ -14078,6 +14374,12 @@
           </tr>
           <tr>
           <td>11</td>
+          <td><code>EventQuestionAnswersController</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Conference.API.Controllers.Events</td>
+          </tr>
+          <tr>
+          <td>11</td>
           <td><code>EventsController</code></td>
           <td>class</td>
           <td>MMCA.ADC.Conference.API.Controllers.Events</td>
@@ -14093,6 +14395,12 @@
           <td><code>QuestionsController</code></td>
           <td>class</td>
           <td>MMCA.ADC.Conference.API.Controllers.Questions</td>
+          </tr>
+          <tr>
+          <td>11</td>
+          <td><code>SessionQuestionAnswersController</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Conference.API.Controllers.Sessions</td>
           </tr>
           <tr>
           <td>11</td>
@@ -14124,10 +14432,16 @@
           <td>class</td>
           <td>MMCA.ADC.Conference.Contracts</td>
           </tr>
+          <tr>
+          <td>15</td>
+          <td><code>SelfHttpOutputCacheWarmupTask</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Conference.Service</td>
+          </tr>
           </tbody></table></div>
           <h3 id="g21---adc-conference---ui">G21 - ADC Conference - UI</h3>
           <blockquote>
-          <p><code>group-21-conference-ui.md</code> | 171 types | The Conference Blazor pages (events, sessions, speakers, categories, questions, rooms, feedback, public, session-selection) and their UI services.</p>
+          <p><code>group-21-conference-ui.md</code> | 172 types | The Conference Blazor pages (home, events, sessions, session assets, speakers, categories, questions, rooms, activities, sponsors, partners, feedback, public, session-selection) and their UI services.</p>
           </blockquote>
           <div class="table-wrap"><table>
           <thead>
@@ -14214,6 +14528,12 @@
           <td>0</td>
           <td><code>ScorePollSignal</code></td>
           <td>enum</td>
+          <td>MMCA.ADC.Conference.UI.Pages.Sessions.Selection</td>
+          </tr>
+          <tr>
+          <td>0</td>
+          <td><code>ScoringRun</code></td>
+          <td>class</td>
           <td>MMCA.ADC.Conference.UI.Pages.Sessions.Selection</td>
           </tr>
           <tr>
@@ -14347,12 +14667,6 @@
           <td><code>ActivityEditModel</code></td>
           <td>class</td>
           <td>MMCA.ADC.Conference.UI.Pages.Activities</td>
-          </tr>
-          <tr>
-          <td>3</td>
-          <td><code>CommittedWriteReload</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Conference.UI.Pages.Common</td>
           </tr>
           <tr>
           <td>3</td>
@@ -14644,6 +14958,12 @@
           </tr>
           <tr>
           <td>4</td>
+          <td><code>ScoringRuns</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Conference.UI.Pages.Sessions.Selection</td>
+          </tr>
+          <tr>
+          <td>4</td>
           <td><code>SessionBookmarkButton</code></td>
           <td>class</td>
           <td>MMCA.ADC.Conference.UI.Pages.Public.Sessions</td>
@@ -14908,6 +15228,12 @@
           </tr>
           <tr>
           <td>7</td>
+          <td><code>EventDetail</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Conference.UI.Pages.Events</td>
+          </tr>
+          <tr>
+          <td>7</td>
           <td><code>EventList</code></td>
           <td>class</td>
           <td>MMCA.ADC.Conference.UI.Pages.Events</td>
@@ -14926,7 +15252,19 @@
           </tr>
           <tr>
           <td>7</td>
+          <td><code>PartnerDetail</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Conference.UI.Pages.Partners</td>
+          </tr>
+          <tr>
+          <td>7</td>
           <td><code>QuestionCreate</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Conference.UI.Pages.Questions</td>
+          </tr>
+          <tr>
+          <td>7</td>
+          <td><code>QuestionDetail</code></td>
           <td>class</td>
           <td>MMCA.ADC.Conference.UI.Pages.Questions</td>
           </tr>
@@ -14935,6 +15273,12 @@
           <td><code>QuestionList</code></td>
           <td>class</td>
           <td>MMCA.ADC.Conference.UI.Pages.Questions</td>
+          </tr>
+          <tr>
+          <td>7</td>
+          <td><code>RoomDetail</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Conference.UI.Pages.Rooms</td>
           </tr>
           <tr>
           <td>7</td>
@@ -14956,15 +15300,21 @@
           </tr>
           <tr>
           <td>7</td>
+          <td><code>SpeakerDetail</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Conference.UI.Pages.Speakers</td>
+          </tr>
+          <tr>
+          <td>7</td>
           <td><code>SpeakerQr</code></td>
           <td>class</td>
           <td>MMCA.ADC.Conference.UI.Pages.Speakers</td>
           </tr>
           <tr>
-          <td>8</td>
-          <td><code>EventDetail</code></td>
+          <td>7</td>
+          <td><code>SponsorDetail</code></td>
           <td>class</td>
-          <td>MMCA.ADC.Conference.UI.Pages.Events</td>
+          <td>MMCA.ADC.Conference.UI.Pages.Sponsors</td>
           </tr>
           <tr>
           <td>8</td>
@@ -14974,27 +15324,9 @@
           </tr>
           <tr>
           <td>8</td>
-          <td><code>QuestionDetail</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Conference.UI.Pages.Questions</td>
-          </tr>
-          <tr>
-          <td>8</td>
-          <td><code>RoomDetail</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Conference.UI.Pages.Rooms</td>
-          </tr>
-          <tr>
-          <td>8</td>
           <td><code>SessionSelectionSpeakerOverlap</code></td>
           <td>class</td>
           <td>MMCA.ADC.Conference.UI.Pages.Sessions.Selection</td>
-          </tr>
-          <tr>
-          <td>8</td>
-          <td><code>SpeakerDetail</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Conference.UI.Pages.Speakers</td>
           </tr>
           <tr>
           <td>9</td>
@@ -15013,12 +15345,6 @@
           <td><code>EventInfoDefaults</code></td>
           <td>class</td>
           <td>MMCA.ADC.Conference.UI.Services.Events</td>
-          </tr>
-          <tr>
-          <td>9</td>
-          <td><code>PartnerDetail</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Conference.UI.Pages.Partners</td>
           </tr>
           <tr>
           <td>9</td>
@@ -15055,12 +15381,6 @@
           <td><code>SpeakerDashboard</code></td>
           <td>class</td>
           <td>MMCA.ADC.Conference.UI.Pages.Speakers</td>
-          </tr>
-          <tr>
-          <td>9</td>
-          <td><code>SponsorDetail</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Conference.UI.Pages.Sponsors</td>
           </tr>
           <tr>
           <td>10</td>
@@ -15167,7 +15487,7 @@
           </tbody></table></div>
           <h3 id="g22---adc-engagement-module-session-bookmarks">G22 - ADC Engagement Module (Session Bookmarks)</h3>
           <blockquote>
-          <p><code>group-22-engagement-module.md</code> | 372 types | The Engagement bounded context end-to-end: bookmark aggregate, use cases, persistence, API/contracts/service, and feedback UI.</p>
+          <p><code>group-22-engagement-module.md</code> | 372 types | The attendee-activity side of the Engagement bounded context end-to-end: session bookmarks, check-ins, points and leaderboard, tickets, and feedback, from aggregates and use cases to persistence, API/contracts/service and UI.</p>
           </blockquote>
           <div class="table-wrap"><table>
           <thead>
@@ -15194,7 +15514,7 @@
           <td>0</td>
           <td><code>AssemblyReference</code></td>
           <td>class</td>
-          <td>MMCA.ADC.Engagement.Infrastructure</td>
+          <td>MMCA.ADC.Engagement.Domain</td>
           </tr>
           <tr>
           <td>0</td>
@@ -15212,7 +15532,7 @@
           <td>0</td>
           <td><code>AssemblyReference</code></td>
           <td>class</td>
-          <td>MMCA.ADC.Engagement.Domain</td>
+          <td>MMCA.ADC.Engagement.Infrastructure</td>
           </tr>
           <tr>
           <td>0</td>
@@ -15296,25 +15616,25 @@
           <td>0</td>
           <td><code>ClassReference</code></td>
           <td>class</td>
-          <td>MMCA.ADC.Engagement.Infrastructure</td>
-          </tr>
-          <tr>
-          <td>0</td>
-          <td><code>ClassReference</code></td>
-          <td>class</td>
           <td>MMCA.ADC.Engagement.Application</td>
           </tr>
           <tr>
           <td>0</td>
           <td><code>ClassReference</code></td>
           <td>class</td>
-          <td>MMCA.ADC.Engagement.API</td>
+          <td>MMCA.ADC.Engagement.Domain</td>
           </tr>
           <tr>
           <td>0</td>
           <td><code>ClassReference</code></td>
           <td>class</td>
-          <td>MMCA.ADC.Engagement.Domain</td>
+          <td>MMCA.ADC.Engagement.Infrastructure</td>
+          </tr>
+          <tr>
+          <td>0</td>
+          <td><code>ClassReference</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Engagement.API</td>
           </tr>
           <tr>
           <td>0</td>
@@ -16167,12 +16487,6 @@
           <td><code>RegenerateAttendeeBadgeCommandValidator</code></td>
           <td>class</td>
           <td>MMCA.ADC.Engagement.Application.CheckIns.UseCases.RegenerateBadge</td>
-          </tr>
-          <tr>
-          <td>2</td>
-          <td><code>SelfHttpWarmupTask</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Engagement.Service</td>
           </tr>
           <tr>
           <td>2</td>
@@ -17300,13 +17614,13 @@
           <td>12</td>
           <td><code>DependencyInjection</code></td>
           <td>class</td>
-          <td>MMCA.ADC.Engagement.Application</td>
+          <td>MMCA.ADC.Engagement.UI</td>
           </tr>
           <tr>
           <td>12</td>
           <td><code>DependencyInjection</code></td>
           <td>class</td>
-          <td>MMCA.ADC.Engagement.UI</td>
+          <td>MMCA.ADC.Engagement.Application</td>
           </tr>
           <tr>
           <td>12</td>
@@ -17409,6 +17723,12 @@
           <td><code>DependencyInjection</code></td>
           <td>class</td>
           <td>MMCA.ADC.Engagement.Contracts</td>
+          </tr>
+          <tr>
+          <td>15</td>
+          <td><code>SelfHttpWarmupTask</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Engagement.Service</td>
           </tr>
           </tbody></table></div>
           <h3 id="g26---adc-engagement-live-layer-real-time-polls--session-qa">G26 - ADC Engagement Live Layer (Real-Time Polls &amp; Session Q&amp;A)</h3>
@@ -17925,7 +18245,7 @@
           </tbody></table></div>
           <h3 id="g23---adc-identity-module-users-profiles-gdpr-exporterasure">G23 - ADC Identity Module (Users, Profiles, GDPR Export/Erasure)</h3>
           <blockquote>
-          <p><code>group-24-identity-module.md</code> | 145 types | The Identity bounded context end-to-end: the User aggregate, change-password/delete/export use cases, persistence, API/contracts/service, and profile/user UI.</p>
+          <p><code>group-24-identity-module.md</code> | 145 types | The Identity bounded context end-to-end: the User aggregate, account, role and delete/export use cases, persistence, API/contracts/service, and profile/user UI.</p>
           </blockquote>
           <div class="table-wrap"><table>
           <thead>
@@ -17940,13 +18260,13 @@
           <td>0</td>
           <td><code>AssemblyReference</code></td>
           <td>class</td>
-          <td>MMCA.ADC.Identity.Application</td>
+          <td>MMCA.ADC.Identity.API</td>
           </tr>
           <tr>
           <td>0</td>
           <td><code>AssemblyReference</code></td>
           <td>class</td>
-          <td>MMCA.ADC.Identity.Infrastructure</td>
+          <td>MMCA.ADC.Identity.Application</td>
           </tr>
           <tr>
           <td>0</td>
@@ -17958,7 +18278,7 @@
           <td>0</td>
           <td><code>AssemblyReference</code></td>
           <td>class</td>
-          <td>MMCA.ADC.Identity.API</td>
+          <td>MMCA.ADC.Identity.Infrastructure</td>
           </tr>
           <tr>
           <td>0</td>
@@ -17988,13 +18308,13 @@
           <td>0</td>
           <td><code>ClassReference</code></td>
           <td>class</td>
-          <td>MMCA.ADC.Identity.Domain</td>
+          <td>MMCA.ADC.Identity.Infrastructure</td>
           </tr>
           <tr>
           <td>0</td>
           <td><code>ClassReference</code></td>
           <td>class</td>
-          <td>MMCA.ADC.Identity.Infrastructure</td>
+          <td>MMCA.ADC.Identity.Domain</td>
           </tr>
           <tr>
           <td>0</td>
@@ -18244,12 +18564,6 @@
           </tr>
           <tr>
           <td>2</td>
-          <td><code>SelfHttpWarmupTask</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Identity.Service</td>
-          </tr>
-          <tr>
-          <td>2</td>
           <td><code>SetUserAvatarCommandValidator</code></td>
           <td>class</td>
           <td>MMCA.ADC.Identity.Application.Users.UseCases.SetUserAvatar</td>
@@ -18340,6 +18654,12 @@
           </tr>
           <tr>
           <td>4</td>
+          <td><code>LegalAndDataCard</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Identity.UI.Pages.Users.Profile</td>
+          </tr>
+          <tr>
+          <td>4</td>
           <td><code>SendEmailConfirmationCommand</code></td>
           <td>record</td>
           <td>MMCA.ADC.Identity.Application.Users.UseCases.SendEmailConfirmation</td>
@@ -18411,6 +18731,12 @@
           <td>MMCA.ADC.Identity.UI.Pages.Users</td>
           </tr>
           <tr>
+          <td>5</td>
+          <td><code>UserService</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Identity.UI.Services</td>
+          </tr>
+          <tr>
           <td>6</td>
           <td><code>DeleteAvatarBlobInternalCommandHandler</code></td>
           <td>class</td>
@@ -18421,6 +18747,12 @@
           <td><code>DeleteAvatarBlobInternalCommandValidator</code></td>
           <td>class</td>
           <td>MMCA.ADC.Identity.Application.Users.UseCases.DeleteAvatarBlob</td>
+          </tr>
+          <tr>
+          <td>6</td>
+          <td><code>Profile</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Identity.UI.Pages.Users.Profile</td>
           </tr>
           <tr>
           <td>6</td>
@@ -18477,12 +18809,6 @@
           <td>MMCA.ADC.Identity.Domain.Users</td>
           </tr>
           <tr>
-          <td>7</td>
-          <td><code>UserService</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Identity.UI.Services</td>
-          </tr>
-          <tr>
           <td>8</td>
           <td><code>AttendeeKeysetSpecification</code></td>
           <td>class</td>
@@ -18511,18 +18837,6 @@
           <td><code>LegalAcceptanceService</code></td>
           <td>class</td>
           <td>MMCA.ADC.Identity.Application.Users</td>
-          </tr>
-          <tr>
-          <td>8</td>
-          <td><code>LegalAndDataCard</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Identity.UI.Pages.Users.Profile</td>
-          </tr>
-          <tr>
-          <td>8</td>
-          <td><code>Profile</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Identity.UI.Pages.Users.Profile</td>
           </tr>
           <tr>
           <td>8</td>
@@ -18806,10 +19120,16 @@
           <td>class</td>
           <td>MMCA.ADC.Identity.API.Controllers</td>
           </tr>
+          <tr>
+          <td>15</td>
+          <td><code>SelfHttpWarmupTask</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Identity.Service</td>
+          </tr>
           </tbody></table></div>
           <h3 id="g24---adc-application-host-ui-shell--cross-module-composition">G24 - ADC Application Host, UI Shell &amp; Cross-Module Composition</h3>
           <blockquote>
-          <p><code>group-25-adc-host-composition.md</code> | 18 types | The ADC host: the Blazor Web/WASM/WinUI shells, host pages/services, security, and the cross-module application composition.</p>
+          <p><code>group-25-adc-host-composition.md</code> | 17 types | The ADC app heads: the Blazor Web, WebAssembly and MAUI shells and how they compose the modules; the individually sectioned types are the MAUI head.</p>
           </blockquote>
           <div class="table-wrap"><table>
           <thead>
@@ -18822,21 +19142,15 @@
           </thead>
           <tbody><tr>
           <td>0</td>
-          <td><code>DevelopmentCertificatePolicy</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.UI.Services</td>
-          </tr>
-          <tr>
-          <td>0</td>
           <td><code>MainActivity</code></td>
           <td>class</td>
           <td>MMCA.ADC.UI</td>
           </tr>
           <tr>
           <td>0</td>
-          <td><code>NowNextSession</code></td>
+          <td><code>NowNextWidgetSession</code></td>
           <td>record</td>
-          <td>MMCA.ADC.UI</td>
+          <td>MMCA.ADC.UI.Services</td>
           </tr>
           <tr>
           <td>0</td>
@@ -18852,9 +19166,9 @@
           </tr>
           <tr>
           <td>1</td>
-          <td><code>NowNextSnapshot</code></td>
+          <td><code>NowNextWidgetContent</code></td>
           <td>record</td>
-          <td>MMCA.ADC.UI</td>
+          <td>MMCA.ADC.UI.Services</td>
           </tr>
           <tr>
           <td>2</td>
@@ -18931,7 +19245,7 @@
           </tbody></table></div>
           <h3 id="g27---device-capability-abstraction-layer-native-contracts-maui-browser--fallback-adapters">G27 - Device Capability Abstraction Layer (Native Contracts, MAUI, Browser &amp; Fallback Adapters)</h3>
           <blockquote>
-          <p><code>group-26-device-capability-layer.md</code> | 128 types | Per-capability interface contracts (biometric, geocoding/geolocation, speech, push registration, media/clipboard/screenshot, haptics, share, external auth/links, local cache/notifications, connectivity/battery/accessibility, deep links) plus their MAUI-native, browser-JS-interop, and inert fallback implementations, selected per host at DI composition time (<a href="https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html" target="_blank" rel="noopener">ADR-042</a>/043/044/045).</p>
+          <p><code>group-26-device-capability-layer.md</code> | 133 types | Per-capability interface contracts (biometric, geocoding/geolocation, speech, push registration, media/clipboard/screenshot, haptics, share, external auth/links, local cache/notifications, connectivity/battery/accessibility, deep links) plus their MAUI-native, browser-JS-interop, and inert fallback implementations, selected per host at DI composition time (<a href="https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html" target="_blank" rel="noopener">ADR-042</a>/043/044/045).</p>
           </blockquote>
           <div class="table-wrap"><table>
           <thead>
@@ -19106,6 +19420,12 @@
           </tr>
           <tr>
           <td>0</td>
+          <td><code>LocationGrant</code></td>
+          <td>enum</td>
+          <td>MMCA.Common.UI.Maui.Capabilities.Geo</td>
+          </tr>
+          <tr>
+          <td>0</td>
           <td><code>MapLaunchUris</code></td>
           <td>class</td>
           <td>MMCA.Common.UI.Services.Capabilities.Geo</td>
@@ -19253,6 +19573,12 @@
           <td><code>LinkLocationSubscription</code></td>
           <td>class</td>
           <td>MMCA.Common.UI.Services.Capabilities.Navigation</td>
+          </tr>
+          <tr>
+          <td>1</td>
+          <td><code>LocationFix</code></td>
+          <td>record</td>
+          <td>MMCA.Common.UI.Maui.Capabilities.Geo</td>
           </tr>
           <tr>
           <td>1</td>
@@ -19532,6 +19858,12 @@
           </tr>
           <tr>
           <td>2</td>
+          <td><code>ILocationPlatform</code></td>
+          <td>interface</td>
+          <td>MMCA.Common.UI.Maui.Capabilities.Geo</td>
+          </tr>
+          <tr>
+          <td>2</td>
           <td><code>LocalCacheLocation</code></td>
           <td>class</td>
           <td>MMCA.Common.UI.Maui.Capabilities.DeviceStorage</td>
@@ -19575,12 +19907,6 @@
           <tr>
           <td>2</td>
           <td><code>MauiGeocodingService</code></td>
-          <td>class</td>
-          <td>MMCA.Common.UI.Maui.Capabilities.Geo</td>
-          </tr>
-          <tr>
-          <td>2</td>
-          <td><code>MauiGeolocationService</code></td>
           <td>class</td>
           <td>MMCA.Common.UI.Maui.Capabilities.Geo</td>
           </tr>
@@ -19670,15 +19996,33 @@
           </tr>
           <tr>
           <td>3</td>
+          <td><code>LocationReader</code></td>
+          <td>class</td>
+          <td>MMCA.Common.UI.Maui.Capabilities.Geo</td>
+          </tr>
+          <tr>
+          <td>3</td>
           <td><code>MauiExternalAuthBroker</code></td>
           <td>class</td>
           <td>MMCA.Common.UI.Maui.Capabilities.Auth</td>
+          </tr>
+          <tr>
+          <td>3</td>
+          <td><code>MauiLocationPlatform</code></td>
+          <td>class</td>
+          <td>MMCA.Common.UI.Maui.Capabilities.Geo</td>
           </tr>
           <tr>
           <td>4</td>
           <td><code>DependencyInjection</code></td>
           <td>class</td>
           <td>MMCA.Common.UI.Services.Capabilities</td>
+          </tr>
+          <tr>
+          <td>4</td>
+          <td><code>MauiGeolocationService</code></td>
+          <td>class</td>
+          <td>MMCA.Common.UI.Maui.Capabilities.Geo</td>
           </tr>
           <tr>
           <td>4</td>
@@ -19713,7 +20057,7 @@
           </tbody></table></div>
           <h3 id="g28---common-ai-integration">G28 - Common AI Integration</h3>
           <blockquote>
-          <p><code>group-27-common-ai-integration.md</code> | 56 types | The AI provider settings, bounded/metered chat client wrapper, and prompt contract types used to integrate LLM calls into Common-based apps.</p>
+          <p><code>group-27-common-ai-integration.md</code> | 57 types | The AI provider settings and adapters, the bounded and metered chat client, prompt contracts, guardrails, the AI testing package and the MCP server package used to integrate LLM calls into Common-based apps.</p>
           </blockquote>
           <div class="table-wrap"><table>
           <thead>
@@ -19752,7 +20096,7 @@
           <td>0</td>
           <td><code>ContentMetadata</code></td>
           <td>class</td>
-          <td>MMCA.Common.AI.Guardrails</td>
+          <td>MMCA.Common.AI.Guardrails.Rewriting</td>
           </tr>
           <tr>
           <td>0</td>
@@ -19786,6 +20130,12 @@
           </tr>
           <tr>
           <td>0</td>
+          <td><code>IPiiRedactor</code></td>
+          <td>interface</td>
+          <td>MMCA.Common.AI.Guardrails</td>
+          </tr>
+          <tr>
+          <td>0</td>
           <td><code>IPromptInjectionGuardrail</code></td>
           <td>interface</td>
           <td>MMCA.Common.AI.Guardrails</td>
@@ -19794,7 +20144,7 @@
           <td>0</td>
           <td><code>JsonStringValues</code></td>
           <td>class</td>
-          <td>MMCA.Common.AI.Guardrails</td>
+          <td>MMCA.Common.AI.Guardrails.Rewriting</td>
           </tr>
           <tr>
           <td>0</td>
@@ -20478,12 +20828,6 @@
           </tr>
           <tr>
           <td>1</td>
-          <td><code>S3ObjectUrl</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Aws.Storage</td>
-          </tr>
-          <tr>
-          <td>1</td>
           <td><code>S3StorageClientFactory</code></td>
           <td>class</td>
           <td>MMCA.Common.Aws.Storage</td>
@@ -20706,12 +21050,6 @@
           </tr>
           <tr>
           <td>4</td>
-          <td><code>S3FileStorageService</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Aws.Storage</td>
-          </tr>
-          <tr>
-          <td>4</td>
           <td><code>SnsNativePushSender</code></td>
           <td>class</td>
           <td>MMCA.Common.Aws.Notifications</td>
@@ -20790,12 +21128,6 @@
           </tr>
           <tr>
           <td>7</td>
-          <td><code>AwsServiceCollectionExtensions</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Aws</td>
-          </tr>
-          <tr>
-          <td>7</td>
           <td><code>AzureServiceCollectionExtensions</code></td>
           <td>class</td>
           <td>MMCA.Common.Azure</td>
@@ -20812,10 +21144,28 @@
           <td>class</td>
           <td>MMCA.Common.Gcp</td>
           </tr>
+          <tr>
+          <td>14</td>
+          <td><code>S3ObjectUrl</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Aws.Storage</td>
+          </tr>
+          <tr>
+          <td>15</td>
+          <td><code>S3FileStorageService</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Aws.Storage</td>
+          </tr>
+          <tr>
+          <td>16</td>
+          <td><code>AwsServiceCollectionExtensions</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Aws</td>
+          </tr>
           </tbody></table></div>
           <h3 id="g25---testing--quality-infrastructure">G25 - Testing &amp; Quality Infrastructure</h3>
           <blockquote>
-          <p><code>group-29-testing-infrastructure.md</code> | 5550 types | All test projects + the reusable Testing/Testing.E2E/Testing.UI bases, architecture-fitness tests, and the component Gallery harness; individual [Fact]s are rolled up by project (logged exception).</p>
+          <p><code>group-29-testing-infrastructure.md</code> | 6013 types | All test projects + the reusable Testing/Testing.E2E/Testing.UI bases, architecture-fitness tests, and the component Gallery harness; individual [Fact]s are rolled up by project (logged exception).</p>
           </blockquote>
           <p>Rolled up by project (individual <code>[Fact]</code>s not sectioned - logged exception). Reusable test
           infrastructure assemblies (sectioned in full in the chapter) are marked <strong>(infra)</strong>.</p>
@@ -20830,7 +21180,7 @@
           </thead>
           <tbody><tr>
           <td><code>MMCA.ADC.Architecture.Tests</code> <strong>(infra)</strong></td>
-          <td>101</td>
+          <td>102</td>
           <td>L0-L14</td>
           <td></td>
           </tr>
@@ -20842,14 +21192,14 @@
           </tr>
           <tr>
           <td><code>MMCA.ADC.Conference.Application.Tests</code></td>
-          <td>187</td>
+          <td>189</td>
           <td>L0-L14</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.ADC.Conference.Domain.Tests</code></td>
-          <td>38</td>
-          <td>L6-L10</td>
+          <td>42</td>
+          <td>L2-L10</td>
           <td></td>
           </tr>
           <tr>
@@ -20878,7 +21228,7 @@
           </tr>
           <tr>
           <td><code>MMCA.ADC.Conference.UI.Tests</code></td>
-          <td>181</td>
+          <td>191</td>
           <td>L0-L12</td>
           <td></td>
           </tr>
@@ -20932,7 +21282,7 @@
           </tr>
           <tr>
           <td><code>MMCA.ADC.Engagement.UI.Tests</code></td>
-          <td>90</td>
+          <td>92</td>
           <td>L0-L12</td>
           <td></td>
           </tr>
@@ -20956,7 +21306,7 @@
           </tr>
           <tr>
           <td><code>MMCA.ADC.Identity.Domain.Tests</code></td>
-          <td>11</td>
+          <td>12</td>
           <td>L1-L9</td>
           <td></td>
           </tr>
@@ -20980,8 +21330,8 @@
           </tr>
           <tr>
           <td><code>MMCA.ADC.Identity.UI.Tests</code></td>
-          <td>30</td>
-          <td>L0-L9</td>
+          <td>34</td>
+          <td>L0-L10</td>
           <td></td>
           </tr>
           <tr>
@@ -21005,13 +21355,13 @@
           <tr>
           <td><code>MMCA.ADC.ServiceBusEmulator.IntegrationTests</code></td>
           <td>3</td>
-          <td>L5-L7</td>
+          <td>L15-L17</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.ADC.Services.Tests</code></td>
           <td>37</td>
-          <td>L0-L13</td>
+          <td>L0-L16</td>
           <td></td>
           </tr>
           <tr>
@@ -21022,68 +21372,68 @@
           </tr>
           <tr>
           <td><code>MMCA.Common.AI.Tests</code></td>
-          <td>54</td>
-          <td>L0-L4</td>
+          <td>57</td>
+          <td>L0-L14</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.Common.API.Tests</code></td>
-          <td>429</td>
+          <td>478</td>
           <td>L0-L18</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Application.Tests</code></td>
-          <td>624</td>
+          <td>668</td>
           <td>L0-L15</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Architecture.Tests</code> <strong>(infra)</strong></td>
-          <td>663</td>
-          <td>L0-L15</td>
+          <td>736</td>
+          <td>L0-L16</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Aspire.Hosting.Tests</code></td>
-          <td>17</td>
+          <td>18</td>
           <td>L0-L9</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Aspire.Tests</code></td>
           <td>72</td>
-          <td>L0-L6</td>
+          <td>L0-L16</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Aws.LocalStack.Tests</code></td>
           <td>19</td>
-          <td>L0-L11</td>
+          <td>L0-L14</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Aws.Tests</code></td>
           <td>40</td>
-          <td>L0-L8</td>
+          <td>L0-L16</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Azure.ServiceBusEmulator.Tests</code></td>
           <td>10</td>
-          <td>L3-L7</td>
+          <td>L3-L17</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Azure.Startup.Tests</code></td>
           <td>9</td>
-          <td>L0-L2</td>
+          <td>L0-L14</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Azure.Tests</code></td>
-          <td>34</td>
-          <td>L0-L8</td>
+          <td>36</td>
+          <td>L0-L14</td>
           <td></td>
           </tr>
           <tr>
@@ -21107,48 +21457,48 @@
           <tr>
           <td><code>MMCA.Common.Gcp.Emulator.Tests</code></td>
           <td>7</td>
-          <td>L0-L4</td>
+          <td>L0-L14</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Gcp.Tests</code></td>
           <td>33</td>
-          <td>L0-L8</td>
+          <td>L0-L15</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Grpc.Tests</code></td>
-          <td>39</td>
+          <td>41</td>
           <td>L0-L5</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Infrastructure.PostgreSQL.Tests</code></td>
-          <td>21</td>
+          <td>24</td>
           <td>L0-L17</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Infrastructure.RabbitMq.Tests</code></td>
-          <td>2</td>
-          <td>L0-L8</td>
+          <td>10</td>
+          <td>L0-L14</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Infrastructure.Redis.Tests</code></td>
-          <td>5</td>
-          <td>L0-L4</td>
+          <td>9</td>
+          <td>L0-L7</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Infrastructure.SQLServer.Tests</code></td>
-          <td>16</td>
+          <td>35</td>
           <td>L0-L17</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Infrastructure.Tests</code></td>
-          <td>887</td>
+          <td>1015</td>
           <td>L0-L19</td>
           <td></td>
           </tr>
@@ -21172,38 +21522,38 @@
           </tr>
           <tr>
           <td><code>MMCA.Common.ServiceHost.Tests</code></td>
-          <td>10</td>
-          <td>L0-L12</td>
+          <td>18</td>
+          <td>L0-L14</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Shared.Tests</code></td>
-          <td>74</td>
+          <td>75</td>
           <td>L0-L7</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Testing</code> <strong>(infra)</strong></td>
-          <td>46</td>
+          <td>50</td>
           <td>L0-L12</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Testing.Architecture</code> <strong>(infra)</strong></td>
-          <td>129</td>
+          <td>134</td>
           <td>L0-L8</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Testing.Aspire</code></td>
           <td>16</td>
-          <td>L0-L4</td>
+          <td>L0-L5</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Testing.Aspire.AppHostTests</code></td>
           <td>6</td>
-          <td>L3-L5</td>
+          <td>L3-L6</td>
           <td></td>
           </tr>
           <tr>
@@ -21221,13 +21571,13 @@
           <tr>
           <td><code>MMCA.Common.Testing.Azure</code></td>
           <td>2</td>
-          <td>L3-L4</td>
+          <td>L3-L14</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Testing.Azure.Tests</code></td>
           <td>6</td>
-          <td>L3-L8</td>
+          <td>L3-L17</td>
           <td></td>
           </tr>
           <tr>
@@ -21244,7 +21594,7 @@
           </tr>
           <tr>
           <td><code>MMCA.Common.Testing.Tests</code></td>
-          <td>62</td>
+          <td>96</td>
           <td>L0-L13</td>
           <td></td>
           </tr>
@@ -21256,13 +21606,13 @@
           </tr>
           <tr>
           <td><code>MMCA.Common.Tests.Shared</code> <strong>(infra)</strong></td>
-          <td>23</td>
-          <td>L0-L10</td>
+          <td>31</td>
+          <td>L0-L14</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.Common.UI.E2E.Tests</code></td>
-          <td>45</td>
+          <td>49</td>
           <td>L0-L14</td>
           <td></td>
           </tr>
@@ -21274,14 +21624,14 @@
           </tr>
           <tr>
           <td><code>MMCA.Common.UI.Tests</code></td>
-          <td>484</td>
+          <td>518</td>
           <td>L0-L10</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.Common.UI.Web.Tests</code></td>
-          <td>65</td>
-          <td>L0-L8</td>
+          <td>70</td>
+          <td>L0-L17</td>
           <td></td>
           </tr>
           </tbody></table></div>

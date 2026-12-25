@@ -15,9 +15,9 @@ Diagrams are grounded in:
 
 `MMCA.Common` is a framework published as thirty NuGet packages in lockstep, to nuget.org **and**
 GitHub Packages from one tag ([ADR-053](https://ivanball.github.io/docs/adr/053-dual-registry-package-publishing.html));
-`MMCA.ADC` and `MMCA.Store` consume them. `MMCA.Common/FACTS.md` owns the count and the list (link
-there, do not recount). The framework depends on neither consumer (that one-way arrow is why the
-Common groups come first in the guide). Two packages are not layers: `MMCA.Common` itself is a
+`MMCA.ADC`, `MMCA.Store` and `MMCA.Helpdesk` consume them. `MMCA.Common/FACTS.md` owns the count and
+the list (link there, do not recount). The framework depends on none of its consumers (that one-way
+arrow is why the Common groups come first in the guide). Two packages are not layers: `MMCA.Common` itself is a
 **metapackage** that ships no assembly and bundles the six a standard host always takes (Shared,
 Domain, Application, Infrastructure, API, Aspire)
 ([ADR-101](https://ivanball.github.io/docs/adr/101-common-metapackage.html)), and
@@ -33,18 +33,20 @@ opt-in packages sit on the layer chain without being layers of their own: `MMCA.
 `MMCA.Common.Mcp` (the MCP endpoint over `API`) and `MMCA.Common.ServiceHost` (the composed
 service-host start-up over `API`, `Grpc` and `Aspire`). Three more families stand apart from the
 layer chain. The three cloud adapter packages, `MMCA.Common.Aws`, `MMCA.Common.Azure` and
-`MMCA.Common.Gcp`, carry every vendor SDK so the core packages reference none; each references
-`MMCA.Common.Infrastructure` and `MMCA.Common.Aspire`, `MMCA.Common.Azure.Startup` is the Azure
-adapter's start-up slice (Key Vault, the Azure Monitor exporter and the DataProtection key ring,
-referencing only `Aspire`, which `MMCA.Common.Azure` references and type-forwards), and
-`MMCA.Common.Testing.Azure` is their test-side companion
-([ADR-134](https://ivanball.github.io/docs/adr/134-cloud-neutral-core-vendor-adapters.html), taught as
-its own chapter group). The four AI packages form the governed language-model
+`MMCA.Common.Gcp`, carry the vendor SDKs so the core packages stay cloud-neutral (the two exemptions
+are both for the Cosmos database engine: the EF Core provider in `Infrastructure` and the emulator
+resource in `Aspire.Hosting`); each references `MMCA.Common.Infrastructure` and `MMCA.Common.Aspire`.
+`MMCA.Common.Azure.Startup` is the Azure adapter's start-up slice (Key Vault, the Azure Monitor
+exporter and the DataProtection key ring): it references only `Aspire`, and `MMCA.Common.Azure`
+references it. `MMCA.Common.Testing.Azure` is the test-side companion of the Azure adapter
+([ADR-134](https://ivanball.github.io/docs/adr/134-cloud-neutral-core-vendor-adapters.html)). The three
+adapters are taught as their own chapter group (G28), this companion in the testing chapter (G29). The four AI packages form the governed language-model
 boundary ([ADR-120](https://ivanball.github.io/docs/adr/120-governed-chat-client-boundary.html), taught
 as its own chapter group): `MMCA.Common.AI` is the governed client, `MMCA.Common.AI.Anthropic` and
 `MMCA.Common.AI.OpenAI` are provider adapters (one `IAiProviderFactory` each), and
-`MMCA.Common.AI.Testing` is the prompt-contract and golden-replay harness; none of them takes an
-MMCA.Common project reference. `MMCA.Common.Testing.Aspire` ships the AppHost integration-test base
+`MMCA.Common.AI.Testing` is the prompt-contract and golden-replay harness. The other three reference
+`MMCA.Common.AI`, and none of the four references a layer package. `MMCA.Common.Testing.Aspire` ships
+the AppHost integration-test base
 ([ADR-117](https://ivanball.github.io/docs/adr/117-apphost-integration-test-base.html)).
 
 ```mermaid
@@ -98,13 +100,16 @@ flowchart TD
     ADC["MMCA.ADC: Atlanta Developers Conference app<br/>(Conference · Engagement · Identity · Notification)"]
     STORE["MMCA.Store: e-commerce app<br/>(out of scope in the guide)"]
 
+    HELP["MMCA.Helpdesk: reference app<br/>(out of scope in the guide)"]
+
     COMMON -->|"consumed by"| ADC
     COMMON -->|"consumed by"| STORE
+    COMMON -->|"consumed by"| HELP
 
     classDef fw fill:#e8f0fe,stroke:#4285f4,color:#111
     classDef con fill:#e6f4ea,stroke:#34a853,color:#111
     class SH,DOM,APP,INF,PK,API,GRPC,MCP,UI,UIW,UIM,ASPIRE,ASPH,GWPK,SHOST,T1,T2,T3,T4,T5,T6,AWS,AZ,AZS,GCP,AIPK,AIA,AIO,AIT,META fw
-    class ADC,STORE con
+    class ADC,STORE,HELP con
 ```
 
 ---
@@ -116,16 +121,21 @@ Deliberate exceptions: `UI` and `Grpc` depend on `Shared` **only** (UI for Blazo
 Grpc because it is pure transport, and `Aspire` in fact references only `Shared` too); `UI.Maui`
 references `UI` (and `Shared` through it) only; and `UI.Web`, the Blazor Web host bridge, sits above
 `UI`, `API` and `Aspire`, with transitive project references disabled so the guard can tell a
-deliberate direct reference from an inherited one. `Gateway` sits outside the rule set entirely: it
-carries no guard target and no first-party project reference at all (YARP only). The cloud adapter
-packages (`Aws`, `Azure`, `Gcp`) sit above `Infrastructure` and `Aspire` and are the only place a
-vendor SDK may appear
+deliberate direct reference from an inherited one. `ServiceHost` sits above `API`, `Grpc` and
+`Aspire`; it leaves transitive references on, and its guard judges only the references it declares. `Gateway` sits outside the layer flow: it has no first-party project reference
+at all (YARP only), and only the two guards that cover every package (cloud vendor and passkeys)
+apply to it. The cloud adapter packages (`Aws`, `Azure`, `Gcp`) sit above `Infrastructure` and
+`Aspire`. They, `Azure.Startup` and `Testing.Azure` are the only projects that may reference a cloud
+vendor SDK, apart from the two Cosmos engine exemptions named in section 1
 ([ADR-134](https://ivanball.github.io/docs/adr/134-cloud-neutral-core-vendor-adapters.html)). Enforced twice: the
 compile-time MSBuild layer guard in
 `Source/Build/MMCA.Common.LayerEnforcement.targets`, which carries a target per guarded project
-(Shared, Domain, Application, Infrastructure, UI, UI.Maui, UI.Web) and fails the build on a
-forbidden `ProjectReference`, **and** architecture fitness tests (the framework's own metadata-based rule engine) that re-assert the same rules against
-compiled assemblies ([ADR-015](https://ivanball.github.io/docs/adr/015-architecture-fitness-functions.html)).
+(Shared, Domain, Application, Infrastructure, the AI packages, UI, UI.Maui, UI.Web, Testing.Aspire,
+ServiceHost, Azure.Startup) plus three cross-cutting ones (message transport out of the core, cloud
+vendor SDKs, passkeys) and fails the build on a forbidden reference, **and** architecture fitness
+tests (the framework's own metadata-based rule engine) that check the layer flow again on compiled
+assemblies. `Grpc` has no layer target of its own: the fitness tests are what keep it off Domain,
+Application and Infrastructure ([ADR-015](https://ivanball.github.io/docs/adr/015-architecture-fitness-functions.html)).
 
 ```mermaid
 flowchart TD
@@ -140,27 +150,36 @@ flowchart TD
     UIMA["UI.Maui (MAUI heads, ADR-042)"]
     UIWB["UI.Web (Blazor Web host bridge)"]
     GWL["Gateway (YARP edge kit:<br/>no first-party reference, ADR-088)"]
-    CLDL["Cloud adapters: Aws / Azure / Gcp<br/>(the only vendor SDKs, ADR-134)"]
+    SHL["ServiceHost (composed service-host start-up)"]
+    PKL["Passkeys (opt-in WebAuthn, ADR-139)"]
+    MCPL["Mcp (opt-in MCP endpoint)"]
+    CLDL["Cloud adapters: Aws / Azure / Gcp<br/>(where vendor SDKs live, ADR-134)"]
 
     APIL --> INFL --> APPL --> DOML --> SHRL
     UIL -.->|"Shared only"| SHRL
     GRPCL -.->|"Shared only"| SHRL
     ASPL -.->|"Shared only"| SHRL
     UIMA -->|"UI + Shared only"| UIL
+    UIWB --> SHRL
     UIWB --> UIL
     UIWB --> APIL
     UIWB --> ASPL
+    SHL --> APIL
+    SHL --> GRPCL
+    SHL --> ASPL
+    PKL --> APPL
+    MCPL --> APIL
     CLDL --> INFL
     CLDL --> ASPL
 
     ENF["Enforced 2x: compile-time layer guard + architecture fitness tests (ADR-015)"]
-    ENF -.-> APIL
+    ENF -.-> DOML
 
     classDef layer fill:#fef7e0,stroke:#f9ab00,color:#111
     classDef exc fill:#fce8e6,stroke:#ea4335,color:#111
     classDef note fill:#f1f3f4,stroke:#9aa0a6,color:#333
     class APIL,INFL,APPL,DOML,SHRL layer
-    class UIL,GRPCL,ASPL,UIMA,UIWB,GWL,CLDL exc
+    class UIL,GRPCL,ASPL,UIMA,UIWB,GWL,SHL,PKL,MCPL,CLDL exc
     class ENF note
 ```
 
@@ -173,7 +192,8 @@ The primary axis of the guide: every type lives in exactly one of 29 chapter gro
 querying → events → CQRS → …), then the ASP.NET/UI/Aspire edges, then the ADC business modules, then
 the late-added Common device-capability layer, the Common AI integration, the Common cloud provider
 adapters and the test infrastructure.
-Arrows show the dominant "builds on" direction (charters + levels).
+An arrow points from a group to one that builds on it; only the dominant dependencies are drawn, and
+a two-headed arrow marks a pair whose types use each other.
 
 ```mermaid
 flowchart TD
@@ -201,14 +221,14 @@ flowchart TD
         G19["G19 Conference · Infrastructure"]
         G20["G20 Conference · API / gRPC"]
         G21["G21 Conference · UI"]
-        G22["G22 Engagement · bookmarks, check-in, points"]
+        G22["G22 Engagement · bookmarks, check-in, points, tickets"]
         G23["G23 Engagement · live layer (polls, Q&amp;A)"]
         G24["G24 Identity module"]
-        G25["G25 ADC Host / Shell / Composition"]
+        G25["G25 ADC Host / Shell / Composition<br/>(its types are the MAUI head)"]
     end
 
     G26["G26 Device Capability Layer<br/>(MMCA.Common, appended after the modules)"]
-    G27["G27 Common AI Integration<br/>(MMCA.Common, self-contained: no first-party group deps)"]
+    G27["G27 Common AI Integration<br/>(MMCA.Common: AI packages with no layer dependency,<br/>plus the MCP endpoint over the API layer)"]
     G28["G28 Common Cloud Provider Adapters<br/>(MMCA.Common.Aws / .Azure / .Gcp, ADR-134)"]
     G29["G29 Testing &amp; Quality Infrastructure"]
 
@@ -221,27 +241,27 @@ flowchart TD
     G06 --> G05
     G09 --> G05
     G03 --> G07
-    G04 --> G07
+    G04 <--> G07
     G02 --> G08
     G05 --> G12
-    G06 --> G12
     G08 --> G12
     G03 --> G11
     G07 --> G11
-    G04 --> G10
     G07 --> G10
+    G14 --> G10
     G01 --> G13
-    G14 --> G07
+    G07 <--> G14
     G12 --> G15
     G08 --> G15
-    G15 --> G26
+    G15 <--> G26
+    G08 --> G27
+    G12 --> G27
 
     %% edges into composition + orchestration
     G05 --> G14
-    G07 --> G14
-    G10 --> G14
-    G14 --> G16
-    G13 --> G16
+    G08 --> G14
+    G12 --> G16
+    G16 --> G13
 
     %% ADC builds on the framework
     G02 --> G17
@@ -249,19 +269,22 @@ flowchart TD
     G05 --> G18
     G18 --> G19
     G07 --> G19
+    G27 --> G19
     G18 --> G20
     G13 --> G20
-    G18 --> G21
+    G17 --> G21
     G15 --> G21
     G05 --> G22
-    G22 --> G23
+    G17 --> G22
+    G15 --> G22
+    G13 --> G22
+    G22 <--> G23
     G10 --> G23
-    G13 --> G23
     G08 --> G24
-    G14 --> G25
-    G16 --> G25
-    G20 --> G25
+    G15 --> G25
     G21 --> G25
+    G22 --> G25
+    G24 --> G25
     G26 --> G25
 
     %% vendor adapters implement the provider-neutral Common abstractions
@@ -290,9 +313,9 @@ flowchart TD
 ## 4. Core framework patterns, how the building blocks compose
 
 The pattern-level view of the same backbone: the ideas the primer commits to and how they feed each
-other. `Result` is the pervasive currency; DDD blocks produce domain events; events feed the outbox;
-commands/queries flow through the decorator pipeline; persistence writes both entity and outbox in
-one transaction.
+other. `Result` is the pervasive currency; DDD blocks produce domain events; events feed the outbox where
+one is enabled; commands and queries flow through the decorator pipeline; persistence writes the
+entity and its outbox rows in one transaction.
 
 ```mermaid
 flowchart LR
@@ -317,10 +340,10 @@ flowchart LR
     subgraph EVT["Events + Outbox (G04, ADR-003/100)"]
         OUTBOX["Transactional outbox<br/>(on unless the transport is in-process)"]
         BUS["IMessageBus<br/>(in-process / broker)"]
-        INBOX["Consumer inbox (ADR-021)"]
+        INBOX["Consumer inbox (ADR-021)<br/>(broker transports)"]
     end
 
-    PERSIST["Persistence / EF Core<br/>SQLServerDbContext (G07)"]
+    PERSIST["Persistence / EF Core<br/>one context class per engine (G07)"]
     CACHE["ICacheService (G09, ADR-026)"]
 
     FACT --> RESULT
@@ -329,7 +352,8 @@ flowchart LR
     CMD --> RESULT
     QRY --> RESULT
     VALID --> CMD
-    CACHE --> QRY
+    VALID --> QRY
+    CACHE -->|"opt-in query caching"| QRY
     CMD --> PIPE
     QRY --> PIPE
     PIPE --> PERSIST
@@ -348,59 +372,68 @@ flowchart LR
 
 ## 5. Request lifecycle, the CQRS decorator pipeline ([ADR-014](https://ivanball.github.io/docs/adr/014-cqrs-decorator-pipeline.html))
 
-Handlers are thin (one method); every cross-cutting concern is a decorator wrapping the next. Scrutor
-`TryDecorate` composes them **in reverse registration order** (last registered = outermost), so the
-registration list in `AddApplicationDecorators()` reads inside-out while the **execution order is
-load-bearing**: FeatureGate → Authorization → Logging → Caching → Validating → Timeout → Transactional →
-Handler for commands, and the same chain minus Transactional for queries (FeatureGate →
-Authorization → Logging → Caching → Validating → Timeout → Handler). A query is validated too, and
+Handlers are thin (one method); every cross-cutting concern is a decorator wrapping the next. The
+framework wraps each registered handler itself, and the two lists in `AddApplicationDecorators()` are
+written outermost first, so they read in **execution order, which is load-bearing**: ViewAs →
+FeatureGate → Authorization → Logging → Caching → Validating → Timeout → Transactional → Handler for
+commands, and the same chain minus ViewAs and Transactional for queries (FeatureGate →
+Authorization → Logging → Caching → Validating → Timeout → Handler). ViewAs refuses every command from
+a read-only view-as caller ([ADR-137](https://ivanball.github.io/docs/adr/137-read-only-view-as-support-access.html)).
+The Caching pair is in the chain only when the host calls `AddQueryCaching()`. A query is validated too, and
 deliberately **inside** caching: a cached entry can only exist because the same query already passed
 validation when that entry was produced. Authorization (keyed on
 `IRequiresPermission`, resolved through `IPermissionRegistry`) sits outside caching deliberately, so
 a denied request neither reads nor populates the cache; Timeout (keyed on `IHasTimeout`) links a
-per-request budget token to the caller's. Opt-in marker interfaces let a handler switch each concern
-on, and the shipped `DecoratorPipelineOrderTestsBase` pins the order rather than comments alone.
+per-request budget token to the caller's. Marker interfaces on the command or query switch most
+concerns on (`IFeatureGated`, `IRequiresPermission`, `IQueryCacheable`, `ICacheInvalidating`,
+`IHasTimeout`, `ITransactional`), and the shipped `DecoratorPipelineOrderTestsBase`, subclassed by
+ADC, Store and Helpdesk, pins the order rather than comments alone. A gRPC call does not pass the
+controller or the idempotency filter below: it enters through its service class, and gets the pipeline
+when that code calls a command or query handler.
 
 ```mermaid
 flowchart TD
-    HTTP["HTTP / gRPC request"]
-    EDGE["Edge: controller base / model binder<br/>maps request → command/query (G12)"]
-    IDEMP["Idempotent action filter: dedup client retries<br/>(ADR-017, 24h replay, IDistributedLock guard)"]
+    HTTP["HTTP request"]
+    BIND["Routing + model binding (G12)"]
+    IDEMP["Idempotent action filter: dedup client retries<br/>(ADR-017, 24h replay by default, IDistributedLock guard)"]
+    EDGE["Controller action<br/>maps request → command/query (G12)"]
 
     subgraph PIPELINE["Decorator pipeline (execution order, outermost→innermost)"]
         direction TB
-        FG["FeatureGate: 404 if flag off (ADR-031)"]
+        VAG["ViewAs: a read-only view-as caller is Forbidden<br/>(commands only, ADR-137)"]
+        FG["FeatureGate: not found (404) if flag off (ADR-031)"]
         AZ["Authorization: IRequiresPermission via IPermissionRegistry,<br/>outside the cache, denied = Forbidden (ADR-020)"]
         LOG["Logging + RED metrics"]
-        CA["Caching: query results in, command invalidation<br/>after commit (ADR-026)"]
+        CA["Caching: opt-in per host, query results in,<br/>command invalidation after the handler (ADR-026)"]
         VA["Validating: FluentValidation (G06, commands and queries)"]
         TO["Timeout: IHasTimeout execution budget"]
-        TX["Transactional: SaveChanges + outbox (commands only)"]
+        TX["Transactional: one DB transaction around the handler<br/>(ITransactional commands only)"]
         H["Concrete handler (one job)"]
     end
 
     DOMAIN["Domain: aggregate factory / behavior → Result&lt;T&gt;"]
     RESP["Result&lt;T&gt; → edge maps to HTTP/gRPC status (ADR-013)"]
-    EXC["Exceptional path: ordered IExceptionHandler chain<br/>OperationCanceled, Domain, DbUpdate, Validation, Global<br/>→ RFC 9457 ProblemDetails (ADR-013)"]
+    EXC["Exceptional path: ordered IExceptionHandler chain<br/>OperationCanceled, DbUpdate, Validation, Global<br/>→ RFC 9457 ProblemDetails (ADR-013)"]
 
-    HTTP --> IDEMP --> EDGE --> FG --> AZ --> LOG --> CA --> VA --> TO --> TX --> H --> DOMAIN
+    HTTP --> BIND --> IDEMP --> EDGE --> VAG --> FG --> AZ --> LOG --> CA --> VA --> TO --> TX --> H --> DOMAIN
     DOMAIN --> RESP
     H -.->|"thrown, not returned"| EXC
 
     classDef dec fill:#fef7e0,stroke:#f9ab00,color:#111
-    class FG,AZ,LOG,CA,VA,TO,TX,H dec
+    class VAG,FG,AZ,LOG,CA,VA,TO,TX,H dec
 ```
 
 ---
 
 ## 6. Event-driven integration, outbox dual-dispatch ([ADR-003](https://ivanball.github.io/docs/adr/003-outbox-dual-dispatch.html) / 010 / 021 / 100)
 
-Domain events are captured into an `OutboxMessage` row **in the same transaction** as the data
-(no dual-write bug). The two event kinds then part ways: **local domain events** are dispatched
-in-process by the interceptor right after the save (deferred until after commit inside a
-Transactional command) and their outbox rows marked processed, while **integration events** are
-never dispatched locally: their rows stay unprocessed until the background `OutboxProcessor`
-publishes them through `IMessageBus`, so the registered transport (in-process for a monolith, or
+With the outbox on, an event an aggregate raises is captured into an `OutboxMessage` row **in the same
+transaction** as the data (no dual-write bug). A local domain event that no handler in the host listens
+to gets no row and no dispatch. The two event kinds then part ways: **local domain events** are
+dispatched in-process by the interceptor right after the save (deferred until after the commit when a
+transaction is open) and their outbox rows marked processed, while **integration events** an aggregate
+raises are not dispatched by the interceptor: their rows stay unprocessed until the background
+`OutboxProcessor` publishes them through `IMessageBus`, so the registered transport (in-process for a monolith, or
 `BrokerMessageBus` over a framework-owned `IBrokerTransport` for extracted services: RabbitMQ and
 PostgreSQL built in, Azure Service Bus and Amazon SQS from the cloud adapters, selected by
 `MessageBus:Provider`,
@@ -408,12 +441,13 @@ PostgreSQL built in, Azure Service Bus and Amazon SQS from the cloud adapters, s
 [118](https://ivanball.github.io/docs/adr/118-message-transport-library-policy.html)) decides
 delivery. The processor is also the safety net
 for a local dispatch that failed. A handler that publishes an integration event itself calls
-`IEventBus.PublishAsync`, which writes outbox rows rather than sending inline (the removed
-`IIntegrationEventPublisher` is not a caller-facing option any more). Every integration event carries
-a `SchemaVersion`; consumers dedup by `MessageId` via the opt-in inbox. The outbox itself is not
-unconditional: `MessageBus:EnableOutbox` is a `bool?` that resolves an unset value as
-"the provider is not in-process", so a single-process host dispatches every event inside the process
-that raised it and runs neither `OutboxProcessor` nor `OutboxCleanupService`, while a broker
+`IEventBus`: `BrokerEventBus` writes outbox rows and wakes the processor, and `InProcessEventBus`
+dispatches in the same process, writing rows first only when the outbox is on. Every integration event
+carries a `SchemaVersion`; consumers dedup by `MessageId` and consumer through the inbox, which is on by
+default for a broker transport (`MessageBus:EnableInbox=false` turns it off) and never used in-process.
+The outbox itself is not unconditional: `MessageBus:EnableOutbox` is a `bool?` that resolves an unset
+value as "the provider is not in-process", so by default a single-process host dispatches every event
+inside the process that raised it and runs neither `OutboxProcessor` nor `OutboxCleanupService`, while a broker
 transport with the outbox explicitly disabled throws at registration
 ([ADR-100](https://ivanball.github.io/docs/adr/100-outbox-opt-in-resolved-from-messaging-mode.html)).
 The EF model is the same either way, so flipping the flag is a restart and never a migration.
@@ -422,16 +456,16 @@ The EF model is the same either way, so flipping the flag is a restart and never
 flowchart TD
     AGG["Aggregate raises IDomainEvent / IIntegrationEvent"]
     SAVE["SaveChangesAsync: DomainEventSaveChangesInterceptor"]
-    EBUS["Second entry point: IEventBus.PublishAsync from a handler<br/>InProcessEventBus writes the outbox then dispatches;<br/>BrokerEventBus writes the outbox and only signals the processor"]
+    EBUS["Second entry point: IEventBus from a handler<br/>InProcessEventBus dispatches, after writing rows if the outbox is on;<br/>BrokerEventBus writes the outbox and only signals the processor"]
     subgraph TXN["One DB transaction (per-service DB, ADR-006)"]
         ENTITY[("Entity rows")]
-        OBX[("OutboxMessage rows")]
+        OBX[("OutboxMessage rows<br/>(when the outbox is on)")]
     end
-    DISP["IDomainEventDispatcher: in-process handlers<br/>(deferred until after commit)"]
+    DISP["IDomainEventDispatcher: in-process handlers<br/>(deferred until after commit in a transaction)"]
     PROC["OutboxProcessor: background, smart-wait poll,<br/>leased rows for replica scale-out,<br/>opt-in per-key ordered delivery via IHasOrderingKey,<br/>broker publish behind a circuit breaker (ADR-087),<br/>dead-letter on retry exhaustion, with list/replay<br/>through IOutboxAdministration"]
     BUS["IMessageBus: InProcessMessageBus or BrokerMessageBus<br/>over a native IBrokerTransport: RabbitMQ / PostgreSQL built in,<br/>Azure Service Bus / Amazon SQS from the cloud adapters (ADR-066/118)"]
-    CONSUMER["IntegrationEventConsumer in another module/service"]
-    INBOX[("Opt-in inbox: dedup by MessageId (ADR-021)")]
+    CONSUMER["IntegrationEventConsumer in the consuming service"]
+    INBOX[("Inbox, on by default for a broker:<br/>dedup by MessageId + consumer (ADR-021)")]
     HANDLER["IIntegrationEventHandler"]
 
     AGG --> SAVE
@@ -439,11 +473,13 @@ flowchart TD
     SAVE -->|"same commit"| OBX
     SAVE -->|"local domain events"| DISP
     EBUS --> OBX
+    EBUS -->|"in-process transport"| DISP
     OBX -->|"unprocessed rows"| PROC
     PROC -->|"integration events"| BUS
     PROC -.->|"safety net for a failed local dispatch"| DISP
-    BUS --> CONSUMER --> INBOX --> HANDLER
-    SCHEMA["SchemaVersion + registered upcasters (ADR-010/090)"] -.-> BUS
+    BUS -->|"broker"| CONSUMER --> INBOX --> HANDLER
+    BUS -.->|"in-process transport"| DISP
+    SCHEMA["SchemaVersion + registered upcasters,<br/>applied on the consuming side (ADR-010/090)"] -.-> CONSUMER
 
     classDef evt fill:#e6f4ea,stroke:#34a853,color:#111
     class AGG,SAVE,EBUS,PROC,DISP,BUS,CONSUMER,HANDLER evt
@@ -456,16 +492,16 @@ flowchart TD
 Modules implement `IModule` and are discovered + Kahn-ordered by `ModuleLoader`
 ([ADR-059](https://ivanball.github.io/docs/adr/059-module-contract-and-composition.html)). The
 **same module code** runs as a single monolith host or as N service processes behind a YARP gateway,
-because application code talks to abstractions (`IMessageBus`, typed gRPC clients) and transport
-lives at the edges. MMCA.ADC has taken the second path all the way: its four modules each run as
-their own service host under `Source/Services/` behind the Gateway, and the former single
-`MMCA.ADC.WebAPI` host is gone. The Gateway's route-to-service map is YARP `ReverseProxy`
+because application code talks to abstractions (`IEventBus`, and the service interfaces of a module's
+Shared project, which a gRPC adapter can implement) and transport lives at the edges. MMCA.ADC has taken the second path all the way: its four modules each run as
+their own service host under `Source/Services/` behind the Gateway, and no single all-modules host
+exists. The Gateway's route-to-service map is YARP `ReverseProxy`
 configuration, not `MapForwarder` code ([ADR-089](https://ivanball.github.io/docs/adr/089-gateway-topology-owned-by-configuration.html)),
 and the Gateway also owns a small set of cross-cutting edge behaviors, composed from the dedicated
 `MMCA.Common.Gateway` package: `AddMmcaGateway` registers services and maps nothing, so
 `LoadFromConfig` and `MapReverseProxy` (and therefore the route table) stay with the host
 ([ADR-088](https://ivanball.github.io/docs/adr/088-gateway-edge-responsibilities.html)). Deploy A is
-not hypothetical: it is what MMCA.Helpdesk (its single Tickets module in one API host) runs.
+not hypothetical: it is what MMCA.Helpdesk (its Tickets and Identity modules in one API host) runs.
 
 ```mermaid
 flowchart TD
@@ -493,14 +529,14 @@ flowchart TD
     end
 
     SYNC["Sync calls: typed gRPC clients + .Contracts<br/>Result-over-the-wire (ADR-007)"]
-    ASYNC["Async: IMessageBus over broker (ADR-003/006)"]
+    ASYNC["Async: outbox + IMessageBus over the broker (ADR-003/006)"]
 
     SRC --> LOADER
     LOADER --> MONO
     LOADER --> SERVICES
-    SVC1 <-->|"gRPC"| SYNC
-    SVC1 <-->|"events"| ASYNC
-    NOTE["Transport choice is config, not a rewrite (ADR-008/012)"]
+    SERVICES <-->|"gRPC"| SYNC
+    SERVICES <-->|"events"| ASYNC
+    NOTE["Transport is chosen in the host, not a rewrite (ADR-008/012)"]
     NOTE -.-> LOADER
 
     classDef mod fill:#e8f0fe,stroke:#4285f4,color:#111
@@ -515,9 +551,9 @@ flowchart TD
 
 One sealed context class per engine (`SQLServerDbContext`, `PostgreSQLDbContext`, `SqliteDbContext`,
 `CosmosDbContext`) over the abstract `ApplicationDbContext`, **one instance per database**. Each
-entity is engine-agnostic; a single `[UseDataSource(engine)]` attribute on its config class picks
-SQL Server, PostgreSQL ([ADR-113](https://ivanball.github.io/docs/adr/113-postgresql-as-a-first-class-engine.html)), Cosmos, or SQLite. Cross-source relationships auto-degrade; the outbox
-is the cross-source consistency mechanism. Engine facts (relational or not, migrations, row-version
+entity is engine-agnostic; one `[UseDataSource(engine)]` attribute, on its config class or inherited
+from an engine shim base such as `EntityTypeConfigurationSQLServer`, picks SQL Server, PostgreSQL ([ADR-113](https://ivanball.github.io/docs/adr/113-postgresql-as-a-first-class-engine.html)), Cosmos, or SQLite. Cross-source relationships degrade automatically (no
+foreign key, no EF navigation); integration events through the outbox keep the sources consistent. Engine facts (relational or not, migrations, row-version
 strategy, explicit-key inserts) come from one internal `IDataSourceEngine` per engine, looked up
 through the static `DataSourceEngines.For(DataSource)` registry, so call sites read capabilities
 instead of branching on the engine
@@ -528,15 +564,15 @@ service self-applies its EF migrations at boot
 ```mermaid
 flowchart TD
     ENTITY["Domain entity (plain class, no persistence choice)"]
-    CFG["Per-entity Configuration : EntityTypeConfiguration&lt;TEntity,TId&gt;"]
-    ATTR["UseDataSource(engine) attribute"]
-    REG["EntityDataSourceRegistry: resolves engine up front"]
+    CFG["Per-entity configuration class, over EntityTypeConfiguration&lt;TEntity,TId&gt;"]
+    ATTR["UseDataSource(engine) attribute, inherited from the shim"]
+    REG["EntityDataSourceRegistry: maps each entity to its<br/>physical source, built on first access"]
 
     subgraph SHIMS["Engine shim base classes (one token = one engine)"]
-        SQL["…SQLServer&lt;T,Id&gt;<br/>(all prod configs today)"]
-        PG["...PostgreSQL&lt;T,Id&gt;<br/>(first-class engine, ADR-113, staged)"]
-        COS["…Cosmos&lt;T,Id&gt;<br/>(shipped + tested, staged)"]
-        LITE["…Sqlite&lt;T,Id&gt;<br/>(fast integration tests, staged)"]
+        SQL["…SQLServer&lt;T,Id&gt;<br/>(every ADC, Store and Helpdesk config)"]
+        PG["...PostgreSQL&lt;T,Id&gt;<br/>(first-class engine, ADR-113, no app config uses it)"]
+        COS["…Cosmos&lt;T,Id&gt;<br/>(shipped + tested, no app config uses it)"]
+        LITE["…Sqlite&lt;T,Id&gt;<br/>(shipped + tested, no app config uses it)"]
     end
 
     ENG["DataSourceEngines.For: one internal IDataSourceEngine<br/>per engine, capabilities not branches (ADR-130)"]
@@ -548,19 +584,21 @@ flowchart TD
         CTX4["SQLServerDbContext instance: Notification DB + outbox"]
     end
 
-    XSPEC["CrossSourceSpecification: translatable cross-source filter"]
+    LOAD["INavigationPopulator: batch loading across sources (ADR-002)"]
+    XSPEC["CrossSourceSpecification: resolves the principal keys first,<br/>then filters by foreign key"]
     MIG["Startup sole-migrator: DatabaseInitStrategy=Migrate (ADR-030)"]
 
-    ENTITY --> CFG --> ATTR --> REG
-    REG --> SQL & PG & COS & LITE
-    SQL --> DBS
-    DBS -->|"FK dropped across sources → batch loaders"| XSPEC
+    ENTITY --> CFG --> SQL & PG & COS & LITE
+    SQL & PG & COS & LITE --> ATTR --> REG
+    REG -->|"ADC: SQL Server"| DBS
+    DBS -->|"FK dropped across sources: navigations"| LOAD
+    DBS -->|"FK dropped across sources: filters"| XSPEC
     MIG -.-> DBS
-    ENG -.->|"engine facts"| REG
-    ENG -.-> MIG
+    ENG -.->|"creates the contexts"| DBS
+    ENG -.->|"migration policy"| MIG
 
     classDef p fill:#fef7e0,stroke:#f9ab00,color:#111
-    class ENTITY,CFG,ATTR,REG,XSPEC,MIG,ENG p
+    class ENTITY,CFG,ATTR,REG,LOAD,XSPEC,MIG,ENG p
 ```
 
 ---
@@ -575,37 +613,36 @@ vertical, and a layered authorization model: RBAC roles → opt-in permissions �
 flowchart TD
     subgraph AUTHN["Authentication"]
         JWT["JWT bearer validation"]
-        JWKS["JWKS discovery + fallback fetch (ADR-004)"]
+        JWKS["JWKS / OIDC discovery: services that do not<br/>issue tokens fetch the public keys (ADR-004)"]
         COOKIE["HttpOnly session cookie + non-validating SSR scheme (ADR-022);<br/>ISessionCookieStore writes them server-side for the proxy (ADR-131)"]
         HASH["PBKDF2-HMAC-SHA512, versioned hash carrying its own<br/>work factor: 210k iters for new hashes, outdated<br/>records rehashed after sign-in (ADR-133)"]
-        LOGIN["ILoginProtectionService: lockout + per-IP cap (ADR-029)"]
-        EXT["External OAuth: Google / GitHub behind a short-lived<br/>ExternalLogin cookie + single-use code (ADR-036/043)"]
+        LOGIN["ILoginProtectionService: lockout per account and network,<br/>registration cap per IP (ADR-029)"]
+        EXT["External sign-in: Google / GitHub / Apple or an<br/>OpenID Connect provider, behind a short-lived<br/>ExternalLogin cookie + single-use code (ADR-036/043)"]
         ROT["AuthenticationServiceBase decides who is signed in;<br/>IAuthSessionIssuer: 15-min access token +<br/>one refresh session per device, SHA-256 at rest,<br/>rotated with reuse detection (ADR-097);<br/>ITokenRefresher per head (ADR-051)"]
         RESET["Forgot/reset password: cache-backed single-use<br/>hashed token + email leg (ADR-091)"]
     end
 
-    CU["ICurrentUser / claims principal"]
-    REV["SoftDeletedUserMiddleware: 401 for a soft-deleted<br/>caller, 30s cached check (ADR-047)"]
+    CU["ICurrentUserService / claims principal"]
+    REV["SoftDeletedUserMiddleware: 401 for a soft-deleted caller,<br/>shared-cache marker first, then the database<br/>on the host that has Identity (ADR-047)"]
 
     subgraph AUTHZ["Authorization (layered)"]
         RBAC["RBAC roles (RoleValue base)"]
-        PERM["HasPermission(x) attribute → perm:x policy<br/>over IPermissionRegistry (ADR-020)"]
+        PERM["HasPermission(x) attribute → permission policy:<br/>a role IPermissionRegistry maps to x,<br/>or a permission claim (ADR-020)"]
         OWN["OwnerOrAdminFilter / OwnershipHelper<br/>row-scope a single resource (ADR-033)"]
     end
 
-    RL["Global rate limiter: authenticated-only,<br/>infra/anon exempt (ADR-019, taught in G12)"]
+    RL["Global rate limiter: per user, or per client address<br/>for anonymous callers; health, well-known and<br/>gRPC paths exempt (ADR-019, taught in G12)"]
 
     JWT --> CU
     JWKS --> JWT
     COOKIE --> CU
-    HASH --> LOGIN
+    LOGIN --> HASH
     RESET --> HASH
-    LOGIN --> ROT
+    HASH --> ROT
     EXT --> ROT
     ROT --> JWT
-    CU --> REV
+    CU --> RL --> REV
     REV --> RBAC --> PERM --> OWN
-    CU --> RL
 
     classDef a fill:#fce8e6,stroke:#ea4335,color:#111
     class JWT,JWKS,COOKIE,HASH,LOGIN,EXT,ROT,RESET,REV,RBAC,PERM,OWN,RL a
@@ -615,39 +652,45 @@ flowchart TD
 
 ## 10. Notifications, three channels behind one send pipeline ([ADR-024](https://ivanball.github.io/docs/adr/024-push-notifications.html) / [044](https://ivanball.github.io/docs/adr/044-native-push-delivery.html))
 
-One use case (`SendPushNotificationHandler`) writes a durable per-user inbox (optionally scoped to
-an event via `ScopeKey`), fires a transient SignalR push, and then an OS-level native push that
-reaches a backgrounded or killed app. The inbox
+One use case starts a send: `SendPushNotificationHandler` counts the recipients, saves one
+`PushNotification` audit row (optionally scoped to an event via `ScopeKey`) and schedules delivery as an
+internal command. `DeliverPushNotificationPageInternalCommandHandler` then works through the recipients
+page by page: it writes a durable per-user inbox row, fires a transient SignalR push, and then an
+OS-level native push that reaches a backgrounded or killed app. The inbox
 is the source of truth, so both push legs are non-fatal: a failed SignalR send marks the audit row
-failed, a failed native send is only logged. Recipient providers resolve who gets notified; the thin
-`MMCA.ADC.Notification` module hosts the hub. Email is a **separate** framework leg
-(`IEmailSender` / `SmtpEmailSender`) driven by its own handlers (Store order mail, the framework's
-password-reset mail), not something the push sender fans out to, and the same hub also carries [ADR-039](https://ivanball.github.io/docs/adr/039-live-channel-push.html)'s
+failed; a failed native send is logged, and per-platform counts are recorded on the row when the sender
+reports them. A recipient provider resolves who gets notified; the ADC Notification service maps the hub. Email is a **separate** framework leg
+(`IEmailSender` / `SmtpEmailSender`) driven by its own handlers (Store order mail, and the framework's
+password-reset, email-confirmation and sign-in-link mail), not something the push sender fans out to, and the same hub also carries [ADR-039](https://ivanball.github.io/docs/adr/039-live-channel-push.html)'s
 deliberately non-durable live-channel events.
 
 ```mermaid
 flowchart TD
-    SRC["Domain / integration event (e.g. new session, bookmark)"]
-    RP["INotificationRecipientProvider: resolve target users"]
-    UC["SendPushNotificationHandler: one use case, three legs"]
+    SRC["POST /Notifications by a holder of the<br/>notification-management permission"]
+    UC["SendPushNotificationHandler: saves the audit row,<br/>schedules the first delivery page"]
+    PAGE["DeliverPushNotificationPageInternalCommandHandler:<br/>one recipient page, three legs, then the next page"]
+    RP["INotificationRecipientProvider: count and page the target users"]
+    MAILSRC["Other use cases: order mail, password reset,<br/>email confirmation, sign-in link"]
     DURABLE[("UserNotification inbox: durable, persisted,<br/>source of truth, event-scoped via ScopeKey")]
     PUSH["IPushNotificationSender → SignalR<br/>transient, optional Redis backplane for scale-out"]
-    NATIVE["INativePushSender → Azure Notification Hubs<br/>FCM v1 / APNs, best-effort (ADR-044)"]
+    NATIVE["INativePushSender → Azure Notification Hubs,<br/>Amazon SNS or Firebase adapter,<br/>best-effort, no-op by default (ADR-044)"]
     LIVE["ILiveChannelPublisher: ephemeral channel events,<br/>same hub, never persisted (ADR-039)"]
     EMAIL["IEmailSender / SmtpEmailSender: separate leg"]
     UIBELL["UI: notification bell / in-app inbox (G15)"]
 
-    SRC --> RP --> UC
-    UC --> DURABLE
-    UC --> PUSH
-    UC --> NATIVE
-    SRC -.->|"own handlers"| EMAIL
+    SRC --> UC --> PAGE
+    RP -.-> UC
+    RP -.-> PAGE
+    PAGE --> DURABLE
+    PAGE --> PUSH
+    PAGE --> NATIVE
+    MAILSRC -.->|"own handlers"| EMAIL
     LIVE -.->|"same NotificationHub"| PUSH
     DURABLE --> UIBELL
     PUSH --> UIBELL
 
     classDef n fill:#e6f4ea,stroke:#34a853,color:#111
-    class SRC,RP,UC,DURABLE,PUSH,NATIVE,LIVE,EMAIL,UIBELL n
+    class SRC,RP,UC,PAGE,MAILSRC,DURABLE,PUSH,NATIVE,LIVE,EMAIL,UIBELL n
 ```
 
 ---
@@ -664,9 +707,9 @@ time ([ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstra
 G26). Culture cookie + `IStringLocalizer` drive i18n ([ADR-027](https://ivanball.github.io/docs/adr/027-multi-locale-i18n.html)); `ThemeService`
 drives day/dark ([ADR-028](https://ivanball.github.io/docs/adr/028-dark-theme-mode.html)). Each
 module's UI plugs into one shared shell by contributing navigation and routes through `IUIModule`
-([ADR-067](https://ivanball.github.io/docs/adr/067-ui-module-shell-composition.html)). A Blazor
-Web host can opt in to the same-origin API proxy in `MMCA.Common.UI.Web`, which serves `/api/**` on
-the UI host's own origin and forwards to the gateway through YARP with the bearer read from the
+([ADR-067](https://ivanball.github.io/docs/adr/067-ui-module-shell-composition.html)). Every
+Blazor Web host built with `AddMmcaBlazorWebHost` (ADC and Store) also runs the same-origin API proxy of
+`MMCA.Common.UI.Web`, which serves `/api/**` (the default prefix) on the UI host's own origin and forwards to the gateway through YARP with the bearer read from the
 HttpOnly session cookie
 ([ADR-131](https://ivanball.github.io/docs/adr/131-same-origin-api-proxy.html)).
 
@@ -689,12 +732,12 @@ flowchart TD
         WIN["Windows"]
     end
 
-    I18N["i18n: culture cookie (source of truth) →<br/>IStringLocalizer + .resx; edge errors localized by Error.Code (ADR-027)"]
-    THEME["ThemeService binds MudThemeProvider IsDarkMode;<br/>cookie/localStorage/PreferredTheme (ADR-028)"]
+    I18N["i18n: culture cookie, then the browser languages →<br/>IStringLocalizer + .resx; edge errors localized by Error.Code (ADR-027)"]
+    THEME["ThemeService binds MudThemeProvider IsDarkMode;<br/>cookie, localStorage, native store on MAUI,<br/>PreferredTheme on the profile (ADR-028)"]
     CSP["Security headers + pluggable CSP (ADR-023)"]
     RM["Render mode: InteractiveAuto on the root router,<br/>prerender on (ADR-056)"]
     CAP["Device capability contracts in MMCA.Common.UI:<br/>browser-JS, inert fallback and MAUI-native adapters<br/>chosen per host at DI time (ADR-042, G26)"]
-    BFF["Opt-in same-origin API proxy, MMCA.Common.UI.Web:<br/>/api/** forwarded to the gateway via YARP,<br/>bearer from the HttpOnly cookie (ADR-131, G15)"]
+    BFF["Same-origin API proxy, MMCA.Common.UI.Web:<br/>/api/** forwarded to the gateway via YARP,<br/>bearer from the HttpOnly cookie (ADR-131, G15)"]
 
     PAGE --> COMMONUI
     COMMONUI --> WEB
@@ -709,7 +752,7 @@ flowchart TD
     COMMONUI --> CAP
     CAP -.->|"browser + fallback adapters"| WEB
     CAP -.->|"MMCA.Common.UI.Maui adapters"| MAUI
-    BFF -.->|"browser API calls"| WEB
+    WEB -.->|"browser API calls"| BFF
 
     classDef u fill:#f3e8fd,stroke:#a142f4,color:#111
     class PAGE,COMMONUI,SHELL,WEB,MAUI,CAP,BFF u
@@ -719,34 +762,37 @@ flowchart TD
 
 ## 12. ADC business modules, bounded contexts end-to-end
 
-Each ADC module is a vertical slice through all layers. Conference is large enough to split across
-five chapters (G17-G21); Engagement takes two (G22 the bookmark, QR badge check-in and points
-slices, [ADR-072](https://ivanball.github.io/docs/adr/072-qr-badge-check-in-and-points.html); G23 the
-conference-day live layer); Identity is one (G24); Notification is the thin host over the Common
-notifications capability, taught in G10.
+Conference, Engagement and Identity are vertical slices through all layers. Conference is large enough to split across
+five chapters (G17-G21); Engagement takes two (G22 the bookmark, ticket, QR badge
+check-in and points slices, [ADR-072](https://ivanball.github.io/docs/adr/072-qr-badge-check-in-and-points.html); G23 the
+conference-day live layer); Identity is one (G24); Notification has only Application,
+API and Shared projects, a thin host over the Common notifications capability, taught in G10. Dotted
+arrows are run-time calls: an integration event points at its consumer, a REST or gRPC arrow at the
+service called.
 
 ```mermaid
 flowchart LR
     subgraph CONF["Conference (G17-G21)"]
         direction TB
-        C_D["Domain: Event/Session/Speaker/Category/Question/<br/>Sponsor/Activity/Partner aggregates"]
+        C_D["Domain: Event/Session/Speaker/Category/Question/<br/>Sponsor/Activity/Partner aggregates,<br/>SessionAsset and SessionAiScore"]
         C_A["Application: CQRS handlers, validators, DTOs, Sessionize import, analytics"]
-        C_I["Infrastructure: DbContext reg, EF configs, seeding"]
+        C_I["Infrastructure: EF configs, seeding,<br/>Sessionize client, AI session scoring"]
         C_P["API + .Contracts gRPC + extractable service host"]
         C_U["UI: Blazor pages + services"]
-        C_D --> C_A --> C_I --> C_P --> C_U
+        C_D --> C_A --> C_I --> C_P
+        C_U -.->|"REST through the Gateway"| C_P
     end
 
     subgraph ENG["Engagement (G22-G23)"]
         direction TB
-        E["G22: UserSessionBookmark, CheckIn/AttendeeBadge and<br/>PointsEntry/LeaderboardOptIn aggregates → use cases →<br/>persistence → API/contracts/service → feedback,<br/>check-in and leaderboard UI"]
+        E["G22: UserSessionBookmark, Ticket, CheckIn/AttendeeBadge<br/>and PointsEntry/LeaderboardOptIn aggregates → use cases →<br/>persistence → API/contracts/service → feedback, ticket,<br/>check-in and leaderboard UI"]
         EL["G23 live layer: LivePoll + SessionQuestion aggregates,<br/>voting, moderated Q&amp;A, Happening Now / presenter UI"]
         E --> EL
     end
 
     subgraph IDN["Identity (G24)"]
         direction TB
-        I["User aggregate → change-password/delete/export →<br/>persistence → API/contracts/service → profile UI"]
+        I["User aggregate → sign-in, password, delete, export →<br/>persistence → API/contracts/service →<br/>profile and administration UI"]
     end
 
     subgraph NOT["Notification (G10 host)"]
@@ -761,11 +807,21 @@ flowchart LR
     IDN --> HOST
     NOT --> HOST
 
-    IDN -.->|"UserRegistered integration event"| CONF
-    CONF -.->|"SpeakerLinkedToUser / SpeakerUnlinkedFromUser"| IDN
-    ENG -.->|"bookmark + event-live validation over gRPC"| CONF
-    CONF -.->|"bookmark counts over gRPC"| ENG
-    ENG -.->|"live-channel push over gRPC"| NOT
+    IDN -.->|"events: UserRegistered, UserDeleted"| CONF
+    IDN -.->|"events: UserRegistered, UserEmailVerified, UserDeleted"| ENG
+    CONF -.->|"events: SpeakerLinkedToUser, SpeakerUnlinkedFromUser"| IDN
+    CONF -.->|"events: SessionFeedbackSubmitted, EventFeedbackSubmitted"| ENG
+    ENG -.->|"event: TicketHolderInvited"| IDN
+    ENG -.->|"event: OutputCacheEvictionRequested"| CONF
+    ENG -.->|"gRPC: bookmark + event-live validation"| CONF
+    CONF -.->|"gRPC: bookmark counts, verified participants"| ENG
+    ENG -.->|"gRPC: live-channel push"| NOT
+    ENG -.->|"gRPC: verified user lookup"| IDN
+    NOT -.->|"gRPC: attendee recipients"| IDN
+    NOT -.->|"gRPC: event-live validation"| CONF
+    IDN -.->|"gRPC: data export"| CONF
+    IDN -.->|"gRPC: data export, ticket invitations"| ENG
+    IDN -.->|"gRPC: data export"| NOT
 
     classDef adc fill:#e6f4ea,stroke:#34a853,color:#111
     class C_D,C_A,C_I,C_P,C_U,E,EL,I,N,HOST adc
@@ -775,11 +831,11 @@ flowchart LR
 
 ## 13. The ADRs, grouped by theme
 
-Every accepted ADR in `Website/docs-src/adr/`, clustered by the concern it governs. That directory's
+Every ADR in `Website/docs-src/adr/`, clustered by the concern it governs. That directory's
 [`README.md`](https://ivanball.github.io/docs/adr/) is the canonical index and owns the count and
 range; this map only regroups it. (Five are struck through there: 011 superseded by 027, 032 by
-102, 050 by 097, 052 by 121, and 102 by 133. They stay on this map because the records they replaced still
-explain the shape of the code that followed.)
+102, 050 by 097, 052 by 121, and 102 by 133. They stay on this map because they still explain how the
+record that replaced each of them came about.)
 
 ```mermaid
 mindmap
@@ -792,6 +848,9 @@ mindmap
       085 Identifier aliases revisited
       068 Value objects as validated primitives
       104 Plain enums by default, smart enum opt-in
+      115 Strongly typed identifiers opt-in
+      128 Time as an input
+      129 Tactical aggregate contract
     CQRS and events
       014 CQRS decorator pipeline
       003 Outbox dual-dispatch
@@ -806,6 +865,14 @@ mindmap
       086 Orchestrated process manager deferred, 143 covers one-aggregate flows
       052 Background job execution superseded by 121
       074 Recurring job scheduler
+      107 Transaction execution contract
+      114 Internal commands as a durable job queue
+      118 Message transport library policy
+      121 Ephemeral in-process work queue
+      126 Event sourcing not adopted
+      127 Actor model not adopted
+      142 Outbound webhooks
+      143 Process-manager primitive
     Notifications and real time
       024 Two-channel notifications
       039 Live channel push
@@ -824,6 +891,11 @@ mindmap
       073 Multi-tenancy model
       075 Audit trail
       076 Data-subject export
+      113 PostgreSQL as a first-class engine
+      119 Restrict delete by default
+      125 Parameterized SQL only
+      130 Per-engine data source strategy
+      148 Model contributors for optional tables
     Services and transport
       007 gRPC extraction
       008 Service-extraction topology
@@ -832,8 +904,10 @@ mindmap
       012 gRPC host transport
       009 Resilience and RTO/RPO
       059 IModule contract and composition
+      134 Cloud-neutral core with vendor adapters
+      135 Application namespace for shared keyspaces
     Security and auth
-      004 JWKS dual-fetch
+      004 JWKS token validation
       020 Permission-based authz
       022 Session-cookie auth
       029 Brute-force protection
@@ -852,6 +926,13 @@ mindmap
       069 Shared data-protection key ring
       082 Two-tier CORS posture
       061 Runtime secret management
+      116 Identity completions as opt-in bases
+      122 Dev-only relaxations fail closed
+      137 Read-only view-as support access
+      139 Passkeys opt-in sign-in
+      140 Machine clients via client credentials
+      149 Crypto agility for token signing
+      150 Authenticated origin on background hops
     API edge
       017 Request idempotency
       031 Feature-flag management
@@ -862,6 +943,14 @@ mindmap
       046 HTTP API versioning
       078 CSV export endpoint
       084 Stripe webhook ingress
+      145 Opt-in cursor paging
+    AI and model clients
+      111 AI session scoring governance
+      120 Governed chat client boundary
+      138 MCP endpoint over module queries
+    App features
+      112 Catalog-owned effective pricing
+      123 Speaker session materials
     Runtime and operations
       025 Startup warm-up and readiness
       070 Fail-fast configuration contract
@@ -875,6 +964,7 @@ mindmap
       081 Cost baseline deploy gate
       093 Container image posture
       096 Best-effort side-effect contract
+      108 Distributed lock primitive
     Front-end
       027 Multi-locale i18n
       028 Day and Dark theme
@@ -884,6 +974,11 @@ mindmap
       063 Accessibility conformance gate
       092 Web vitals budget gate
       011 en-US-only i18n superseded by 027
+      124 Server-rendered UI host as a hardened edge
+      131 Same-origin API proxy
+      136 Installable web app and service worker
+      144 Offline writes and delta reads
+      146 UI page bases and list shell
     Mobile and device
       042 Device capability abstraction
       043 Mobile deep links and native OAuth callback
@@ -902,6 +997,12 @@ mindmap
       060 Performance-regression gate
       105 Data residency as a build gate
       106 Extension members as the public DI surface
+      109 Feature-by-folder layout
+      110 Rubric v2 at 34 categories
+      117 AppHost integration-test base
+      132 Build strictness and analyzer policy
+      141 Two framework lines from one tree
+      147 Risk ratchets and traceability gates
 ```
 
 ---
@@ -976,7 +1077,7 @@ flowchart TD
 
     AXIS2["Secondary axis: dependency Level within each group<br/>(meet a type only after its first-party deps)"]
 
-    LENS["Rubric §1-§34 tags woven inline + ADR-00N cross-refs"]
+    LENS["Rubric §1-§34 tags woven inline + ADR-NNN cross-refs"]
     DEVOPS["DevOps chapters: CI/CD · IaC · Aspire · runbooks · testing"]
 
     PRIMER --> AXIS1
@@ -1004,7 +1105,8 @@ flowchart TD
   its id.
 - Pattern diagrams (§4-§12) reflect the mechanisms as taught in the corresponding `group-NN-*.md`
   chapters and the ADRs named in [`00-primer.md`](00-primer.md).
-- The 36 dependency cycles (SCCs) listed in the manifest are kept whole inside a single group
-  (e.g. the eight-member `ApplicationDbContext` ↔ interceptors ↔ `OutboxFinalizer` cycle in G07, the
-  Conference aggregate nav-cycles in G17, the `LivePoll` ↔ `LivePollOption` cycle in the live-layer
+- The manifest lists 91 dependency cycles (SCCs). The largest, the 24-member cycle around
+  `ApplicationDbContext`, its interceptors and conventions and the data-source engines, has 22 members
+  in G07 and two, `InProcessDispatch` and `OutboxFinalizer`, in G04. Many others sit inside a single
+  group (e.g. the `Event` aggregate cycle in G17, the `LivePoll` ↔ `LivePollOption` cycle in the live-layer
   chapter); they are not drawn as separate nodes here.
