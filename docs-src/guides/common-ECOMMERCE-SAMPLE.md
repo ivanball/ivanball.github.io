@@ -1,6 +1,6 @@
 # Build MMCA.ECommerce: a Two-Module Store from the Templates
 
-_As of: 2026-12-24 (MMCA.Templates 1.105.0, framework v1.354.0)._
+_As of: 2026-12-25 (MMCA.Templates 1.106.0, framework v1.355.0)._
 
 MMCA.ECommerce is the simplest e-commerce application on the
 [MMCA.Common](https://www.nuget.org/packages?q=MMCA.Common) framework: a **Products** catalog
@@ -32,7 +32,7 @@ solution root of the tree you generate.
   outputs sit about 170 characters below the solution root, and a path past 260 characters fails the
   build with `MSB3030 Could not copy the file` unless long paths are enabled.
 
-This guide follows the current `MMCA.Templates` (**1.105.0**): `--title`, `--event-verb`,
+This guide follows the current `MMCA.Templates` (**1.106.0**): `--title`, `--event-verb`,
 `--no-owner`, `--no-description`, the shipped `build/add-module.ps1`, the `mmca-page` page template, the
 framework's generic update slice, and the shipped wire-contract test all appear below as that pack
 generates them.

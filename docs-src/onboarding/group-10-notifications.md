@@ -1413,8 +1413,10 @@ later in this group; both keep the raw type name as their heading.)*
   registration instead of failing every send.
   `[Rubric §3, Clean Architecture]` assesses whether wiring stays out of the domain: all of it is one
   static class in the Application layer, and nothing below Application knows these types exist.
-- **Walkthrough**: `AddNotificationApplicationServices()` (line 46), inside
-  `extension(IServiceCollection services)` (line 31), registers in reading order:
+- **Walkthrough**: `AddNotificationApplicationServices()` (line 51), inside
+  `extension(IServiceCollection services)`, first refuses a call made after the decorator pipeline is
+  closed (`ThrowIfPipelineSealed`, line 53), because its handlers would run undecorated. It then
+  registers in reading order:
   - The [PushNotification](#pushnotification) aggregate's
     [`EntityQueryService<TEntity, TEntityDTO, TIdentifierType>`](group-03-querying-specifications.md#entityqueryservicetentity-tentitydto-tidentifiertype)
     closed over `PushNotification` / `PushNotificationDTO` / `PushNotificationIdentifierType`

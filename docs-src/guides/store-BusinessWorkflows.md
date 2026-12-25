@@ -382,7 +382,7 @@ settings, so `IsEmailConfirmed` is recorded and does not gate sign-in. A deploym
 | Get user | `GET /admin/users/{userId}` | `users:manage` | |
 | List a user's sessions | `GET /admin/users/{userId}/sessions` | `users:manage` | |
 | List a user's sign-ins | `GET /admin/users/{userId}/sign-ins` | `users:manage` | Latest sign-ins, ended ones included, at most 50 |
-| Lock user | `POST /admin/users/{userId}/lock` | `users:manage` | `User.Deactivate()` (raises `UserDeactivated`) and revokes every live refresh session; `[NonIdempotent]` so a replay re-evaluates state; 409 when the account is already locked |
+| Lock user | `POST /admin/users/{userId}/lock` | `users:manage` | `User.Deactivate()` (raises `UserDeactivated`) and revokes every live refresh session; `[NonIdempotent]` so a replay re-evaluates state; locking a locked account succeeds and repeats the revocation |
 | Unlock user | `POST /admin/users/{userId}/unlock` | `users:manage` | `User.Reactivate()` (raises `UserReactivated`); `[NonIdempotent]`; 409 when the account is not locked |
 | Change role | `PUT /admin/users/{userId}/roles` | `users:manage` | Exactly one role (400 `User.Role.ExactlyOne` otherwise); `User.ChangeRole()` raises `UserRoleChanged`; live sessions stay, and the next token refresh carries the new role; assigning the role the account already holds is a no-op success |
 | List roles | `GET /admin/roles` | `roles:manage` | Compiled plus stored grants per role |
@@ -397,12 +397,12 @@ The user surface is the framework's `UsersAdminControllerBase` and the role surf
 [ADR-020](../adr/020-permission-based-authorization.md)). "Locked" maps onto the existing
 `User.IsActive` flag (`UserAdministrationService.cs:55-59`), so it takes effect through the sign-in and
 refresh gates in 1.2 and 1.3. The framework's `UserAdministrationServiceBase` makes it bite immediately:
-it writes the soft-deleted user marker and revokes the sessions (`UserAdministrationServiceBase.cs:145-147`).
+it writes the soft-deleted user marker and revokes the sessions (`UserAdministrationServiceBase.cs:153-155`).
 It also refuses, with 403, a lock, unlock or role change on the caller's own account or beyond the
 permissions the caller holds (`UserAdministrationRules.cs:32-53`). If the marker cannot be written, the
 lock and the session revocation stand and the call answers 503
-(`UserAdministration.LockMarkerNotWritten`). Locking again answers 409 `User.AlreadyDeactivated` without writing
-the marker, so the administrator unlocks the account and then locks it again.
+(`UserAdministration.LockMarkerNotWritten`). Locking again succeeds without saving
+anything, and writes the marker and revokes the sessions once more, so the retry repairs it.
 
 The base also maps `POST /admin/users/{userId}/view-as` (read-only support access,
 [ADR-137](../adr/137-read-only-view-as-support-access.md)). Store does not use it: no role is granted
@@ -1708,7 +1708,7 @@ same button serves a signed-out shopper and a customer (`SalesUIModule.cs:37`).
 | Forgot / Reset Password | `/forgot-password`, `/reset-password` | Ask for the reset email, then choose a new password (framework pages, 1.10) |
 | Confirm Email | `/confirm-email` | Lands from the confirmation email (framework page, 1.10) |
 | Register | `/register` | Name, email, password, optional address (framework page) |
-| Profile | `/profile` | "My orders" link, edit name and address (the state is a picker over the US postal regions by USPS code, the same list checkout uses, `Profile.razor:74-80`), change password, "Manage devices" link to the session list, and the "Your data" card (data-subject rights, 1.9) |
+| Profile | `/profile` | "My orders" link, edit name and address (the state is a picker over the US postal regions by USPS code, the same list checkout uses, `Profile.razor:74-80`), change password, "Manage devices" link to the session list, and the "Your data" card (data-subject rights, 1.9). An account with no customer profile sees a notice in place of the name and address, and keeps the password card |
 | Two-factor | `/profile/two-factor` | Turn two-factor authentication on or off and manage recovery codes (framework page, 1.12) |
 | Signed-in devices | `/profile/sessions` | The account's sessions, each of which can be ended (framework page, 1.4) |
 

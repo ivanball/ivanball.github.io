@@ -1,6 +1,6 @@
 # Templates: scaffolding an MMCA app
 
-_As of: 2026-12-24 (MMCA.Templates 1.105.0, framework v1.354.0)._
+_As of: 2026-12-25 (MMCA.Templates 1.106.0, framework v1.355.0)._
 
 `MMCA.Templates` is a `dotnet new` pack that scaffolds solutions, modules, and vertical slices on the
 [MMCA.Common](https://www.nuget.org/packages?q=MMCA.Common) framework. It exists because standing up
@@ -185,12 +185,6 @@ other and with all seven module options, within three limits:
   `--notifications` need `--database sqlserver` and the AppHost. On any other shape the option is
   ignored: `dotnet new` prints a note and generates the rest.
 - `--notifications` implies `--sign-in`, so there is no need to pass both.
-- **Known fault: `--notifications` with a `--title` other than `Title` does not build** when the
-  module keeps its status and its owner. The rename reaches the parameter names of
-  `RecordingPushSender`, a test class that implements `IPushNotificationSender`, and analyzer S927
-  refuses a parameter named differently from the interface's. The repair is in
-  `Tests/Modules/<Module>/<App>.<Module>.Application.Tests/Notifications/RecordingPushSender.cs`: name
-  the renamed parameter `title` again in its three methods, and use `title` in their bodies.
 
 `--database sqlite --no-aspire` together are the small-app floor that
 [Small Apps](common-SMALL-APPS.md) is written about.
@@ -223,9 +217,7 @@ Three properties are worth knowing before you pick:
   `SQLServerDbContext`. Run `dotnet ef migrations add InitialCreate` against the generated
   `.Migrations.Sqlite.<Module>` project with `--context SqliteDbContext` (or the
   `.Migrations.PostgreSQL.<Module>` project with `--context PostgreSQLDbContext`), and run it
-  **before the first run of the API host**. On SQLite, unless you passed `--flat`, first add `.UseAutoincrement()` to the
-  child entity's key, as [Small Apps](common-SMALL-APPS.md) shows; without it the host stops at startup
-  with `PendingModelChangesWarning`. The generated settings name a `SqliteMigrationsAssembly`
+  **before the first run of the API host**. The generated settings name a `SqliteMigrationsAssembly`
   (or a `PostgreSQLMigrationsAssembly`), and a source that names one is migrated at startup rather than
   created outright, so an empty migrations assembly leaves the host with an empty database and a first
   request that fails on a missing table. The generated README says the same thing in its own "Before the first run" section.
@@ -462,8 +454,7 @@ dotnet ef migrations add InitialCreate `
 ```
 
 Every path and context name above carries the engine, so on a `--database sqlite` module the project
-is `Contoso.Support.Migrations.Sqlite.Billing` and the context is `SqliteDbContext`, and a module with a
-child entity needs the `.UseAutoincrement()` edit from [Small Apps](common-SMALL-APPS.md) first. On every engine,
+is `Contoso.Support.Migrations.Sqlite.Billing` and the context is `SqliteDbContext`. On every engine,
 create the migration before the next run of the API host: the host migrates the module's database at
 startup instead of creating it outright, so without one the module's tables do not exist and its
 requests fail.
@@ -595,10 +586,10 @@ need you:
 - **Keep the query's `CacheKey` inside your module's `*CacheKeys.Prefix`.** The caching decorator
   matches cacheable reads to invalidating commands **by string prefix**, so a key that drifts out of
   the prefix goes stale silently and nothing fails.
-- **Give the query a `CacheKey` of its own.** Whatever its name, the generated query loads one
-  aggregate by id and uses `<Aggregate>CacheKeys.ById`, the key the module's own by-id query uses. The
-  key alone selects the cache entry, so two queries that share one can be answered with each other's
-  result, for example the aggregate without its children.
+- **Keep the query's own name in its `CacheKey`.** The generated key is the prefix, the query's name
+  and the id. The key alone selects the cache entry, so two queries that share one can be answered with
+  each other's result, for example the aggregate without its children. When you add an input that
+  changes the result, add it to the key too.
 - **Decide who may run each slice.** Both records carry `[AuthorizationNotRequired]`, so every caller
   the endpoint admits may run them. Implement `IRequiresPermission` instead to narrow one to a
   permission.

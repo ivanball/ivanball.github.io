@@ -128,7 +128,7 @@
         <article class="doc-content">
           <p class="eyebrow doc-kicker">Guides &amp; specifications</p>
           <h1 id="small-apps-the-lowest-floor-mmcacommon-has">Small Apps: the lowest floor MMCA.Common has</h1>
-          <p><em>As of: 2026-12-24 (MMCA.Templates 1.105.0, framework v1.354.0).</em></p>
+          <p><em>As of: 2026-12-25 (MMCA.Templates 1.106.0, framework v1.355.0).</em></p>
           <p>Two <code>mmca-app</code> options decide the shape of the <strong>solution</strong> rather than the shape of the sample
           module, and together they are the smallest thing the framework generates:</p>
           <pre class="doc-pre" tabindex="0" data-lang="PowerShell"><code class="language-powershell hljs">dotnet new install MMCA.Templates
@@ -236,16 +236,7 @@ dotnet test  <span class="hljs-literal">--solution</span> Contoso.Notes.slnx</co
           <code>DataSources:Notes</code> entry names a <code>SqliteMigrationsAssembly</code>, and a SQLite source that names one is
           <strong>migrated</strong> at startup rather than created outright, so an empty migrations assembly leaves you with
           an empty file and a first request that fails on a missing table.</p>
-          <p><strong>First, one edit.</strong> The child entity&#39;s key is a strongly typed identifier (<code>NoteCommentId</code>), and on
-          SQLite the migration tooling records that key differently from the way the running model describes it.
-          Unless the configuration says the key is generated, the host stops at startup with
-          <code>PendingModelChangesWarning</code>: &quot;The model for context &#39;SqliteDbContext&#39; has pending changes&quot;. In
-          <code>Source/Modules/Notes/Contoso.Notes.Notes.Infrastructure/Persistence/EntityConfiguration/NoteCommentConfiguration.cs</code>,
-          add the <code>using</code> at the top and the statement right after <code>base.Configure(builder);</code>:</p>
-          <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-keyword">using</span> Microsoft.EntityFrameworkCore;</code></pre>
-          <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs">builder.Property(p =&gt; p.Id)
-    .UseAutoincrement();</code></pre>
-          <p>A solution scaffolded with <code>--flat</code> has no child entity and needs no edit. Then create the migration:</p>
+          <p>Create the migration:</p>
           <pre class="doc-pre" tabindex="0" data-lang="PowerShell"><code class="language-powershell hljs">dotnet ef migrations add InitialCreate `
   <span class="hljs-literal">--project</span> Source/Hosting/Contoso.Notes.Migrations.Sqlite.Notes `
   <span class="hljs-literal">--startup-project</span> Source/Hosting/Contoso.Notes.Migrations.Sqlite.Notes `

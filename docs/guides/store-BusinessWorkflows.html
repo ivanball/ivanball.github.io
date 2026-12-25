@@ -1153,7 +1153,7 @@
           <td>Lock user</td>
           <td><code>POST /admin/users/{userId}/lock</code></td>
           <td><code>users:manage</code></td>
-          <td><code>User.Deactivate()</code> (raises <code>UserDeactivated</code>) and revokes every live refresh session; <code>[NonIdempotent]</code> so a replay re-evaluates state; 409 when the account is already locked</td>
+          <td><code>User.Deactivate()</code> (raises <code>UserDeactivated</code>) and revokes every live refresh session; <code>[NonIdempotent]</code> so a replay re-evaluates state; locking a locked account succeeds and repeats the revocation</td>
           </tr>
           <tr>
           <td>Unlock user</td>
@@ -1209,12 +1209,12 @@
           <a href="../adr/020-permission-based-authorization.html">ADR-020</a>). &quot;Locked&quot; maps onto the existing
           <code>User.IsActive</code> flag (<code>UserAdministrationService.cs:55-59</code>), so it takes effect through the sign-in and
           refresh gates in 1.2 and 1.3. The framework&#39;s <code>UserAdministrationServiceBase</code> makes it bite immediately:
-          it writes the soft-deleted user marker and revokes the sessions (<code>UserAdministrationServiceBase.cs:145-147</code>).
+          it writes the soft-deleted user marker and revokes the sessions (<code>UserAdministrationServiceBase.cs:153-155</code>).
           It also refuses, with 403, a lock, unlock or role change on the caller&#39;s own account or beyond the
           permissions the caller holds (<code>UserAdministrationRules.cs:32-53</code>). If the marker cannot be written, the
           lock and the session revocation stand and the call answers 503
-          (<code>UserAdministration.LockMarkerNotWritten</code>). Locking again answers 409 <code>User.AlreadyDeactivated</code> without writing
-          the marker, so the administrator unlocks the account and then locks it again.</p>
+          (<code>UserAdministration.LockMarkerNotWritten</code>). Locking again succeeds without saving
+          anything, and writes the marker and revokes the sessions once more, so the retry repairs it.</p>
           <p>The base also maps <code>POST /admin/users/{userId}/view-as</code> (read-only support access,
           <a href="../adr/137-read-only-view-as-support-access.html">ADR-137</a>). Store does not use it: no role is granted
           <code>users:view-as</code>, so the call answers 403.</p>
@@ -2755,7 +2755,7 @@ Catalog: OrderFulfilledHandler
           <tr>
           <td>Profile</td>
           <td><code>/profile</code></td>
-          <td>&quot;My orders&quot; link, edit name and address (the state is a picker over the US postal regions by USPS code, the same list checkout uses, <code>Profile.razor:74-80</code>), change password, &quot;Manage devices&quot; link to the session list, and the &quot;Your data&quot; card (data-subject rights, 1.9)</td>
+          <td>&quot;My orders&quot; link, edit name and address (the state is a picker over the US postal regions by USPS code, the same list checkout uses, <code>Profile.razor:74-80</code>), change password, &quot;Manage devices&quot; link to the session list, and the &quot;Your data&quot; card (data-subject rights, 1.9). An account with no customer profile sees a notice in place of the name and address, and keeps the password card</td>
           </tr>
           <tr>
           <td>Two-factor</td>

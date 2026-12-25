@@ -514,7 +514,7 @@ overrides a list.
 (`:290`; method `:288`, sequence `:292-296`); the guard is declared `:418` with the quoted message at `:422-426`, and
 `SealPipeline` (`:415-416`) is called at `:195`. `VerifyDecoratorPipeline()` is the opt-in fitness check (`:325`).
 Optional profiling: `AddApplicationProfiling()` (`:241`) decorates both chains at `:243-244`. Carried:
-`AddNotificationApplicationServices()` does not check the seal (`MMCA.Common.Application/Notifications/DependencyInjection.cs`);
+`AddNotificationApplicationServices()` checks the seal too (`MMCA.Common.Application/Notifications/DependencyInjection.cs:53`);
 `AddMmcaServiceHost` calls `AddApplicationProfiling()` only when `ApplicationSettings:UseMiniProfiler` is true (also
 stated in `MMCA.Common/AGENTS.md`, CQRS section); production service hosts compose with `AddMmcaApplicationPipeline`
 (for example `MMCA.ADC.Conference.Service/Program.cs`, `MMCA.Store.Catalog.Service/Program.cs`).

@@ -1,6 +1,6 @@
 # Navigation Flow
 
-_As of: 2026-12-24 (MMCA.Store on MMCA.Common v1.354.0)._
+_As of: 2026-12-25 (MMCA.Store on MMCA.Common v1.355.0)._
 
 This document maps the site navigation flow for each actor in the MMCA.Store application. Each mermaid diagram shows the pages accessible to that actor and the directional navigation links between them. (Companion to MMCA.ADC's `NavigationFlow.md`; same per-actor format.)
 

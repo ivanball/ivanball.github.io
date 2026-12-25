@@ -1,6 +1,6 @@
 # Versioning & Breaking-Change Policy
 
-_As of: 2026-12-24 (framework v1.354.0)._
+_As of: 2026-12-25 (framework v1.355.0)._
 
 MMCA.Common publishes its NuGet packages (the authoritative list and count live in
 [FACTS.md](https://github.com/ivanball/MMCA.Common/blob/main/FACTS.md)) versioned and released
@@ -25,7 +25,7 @@ Versions follow [SemVer 2.0](https://semver.org/): `MAJOR.MINOR.PATCH`:
 - **PATCH**: backward-compatible bug fix.
 
 A release version is the git tag of the form `vMAJOR.MINOR.PATCH`
-(e.g. `v1.354.0`): `release.yml` strips the `v` and passes it as the build and package version
+(e.g. `v1.355.0`): `release.yml` strips the `v` and passes it as the build and package version
 (`-p:Version`, `-p:PackageVersion`). Every other build, local or PR CI, carries the `0.0.0-dev`
 placeholder from `Directory.Build.props`, so no build depends on git history. There is no hand-edited
 release version property; tag a commit on merged `main` and the release workflow packs and pushes. It

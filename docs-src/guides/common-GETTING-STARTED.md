@@ -1,6 +1,6 @@
 # Getting Started: Build a New App on MMCA.Common
 
-_As of: 2026-12-24 (MMCA.Templates 1.105.0, framework v1.354.0)._
+_As of: 2026-12-25 (MMCA.Templates 1.106.0, framework v1.355.0)._
 
 MMCA.Common is a .NET 10 and .NET 11 framework for DDD, Clean Architecture, and CQRS, shipped as a set of
 lockstep-versioned NuGet packages (the authoritative list and count live in
@@ -399,9 +399,9 @@ that ends up inside `nameof(...)`. Leave the parameter off and the handler passe
 is what you want when the command only touches the aggregate root.
 
 **Keep the query's `CacheKey` inside your module's `*CacheKeys.Prefix`,** because a key that drifts
-out of the prefix goes stale silently. The generated query starts as a read by id under
-`OrderCacheKeys.ById(Id)`, the key the scaffolded by-id query already uses, so give it a key of its own
-when you change what it looks up.
+out of the prefix goes stale silently. The generated key is that prefix, the
+query's own name and the id, so no two queries share an entry. When you change what the query looks up,
+put every input that changes the result in the key.
 
 **A second module** across all five layers plus its test and migrations projects:
 

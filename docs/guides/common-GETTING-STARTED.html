@@ -128,7 +128,7 @@
         <article class="doc-content">
           <p class="eyebrow doc-kicker">Guides &amp; specifications</p>
           <h1 id="getting-started-build-a-new-app-on-mmcacommon">Getting Started: Build a New App on MMCA.Common</h1>
-          <p><em>As of: 2026-12-24 (MMCA.Templates 1.105.0, framework v1.354.0).</em></p>
+          <p><em>As of: 2026-12-25 (MMCA.Templates 1.106.0, framework v1.355.0).</em></p>
           <p>MMCA.Common is a .NET 10 and .NET 11 framework for DDD, Clean Architecture, and CQRS, shipped as a set of
           lockstep-versioned NuGet packages (the authoritative list and count live in
           <a href="https://github.com/ivanball/MMCA.Common/blob/main/FACTS.md" target="_blank" rel="noopener">FACTS.md</a>). Its core promise: <strong>build a
@@ -475,9 +475,9 @@ dotnet new mmca<span class="hljs-literal">-query</span> <span class="hljs-litera
           that ends up inside <code>nameof(...)</code>. Leave the parameter off and the handler passes an empty list, which
           is what you want when the command only touches the aggregate root.</p>
           <p><strong>Keep the query&#39;s <code>CacheKey</code> inside your module&#39;s <code>*CacheKeys.Prefix</code>,</strong> because a key that drifts
-          out of the prefix goes stale silently. The generated query starts as a read by id under
-          <code>OrderCacheKeys.ById(Id)</code>, the key the scaffolded by-id query already uses, so give it a key of its own
-          when you change what it looks up.</p>
+          out of the prefix goes stale silently. The generated key is that prefix, the
+          query&#39;s own name and the id, so no two queries share an entry. When you change what the query looks up,
+          put every input that changes the result in the key.</p>
           <p><strong>A second module</strong> across all five layers plus its test and migrations projects:</p>
           <pre class="doc-pre" tabindex="0" data-lang="PowerShell"><code class="language-powershell hljs">pwsh build/<span class="hljs-built_in">add-module</span>.ps1 <span class="hljs-literal">-Name</span> Billing <span class="hljs-literal">-Aggregate</span> Invoice</code></pre>
           <p>That script ships inside every solution <code>mmca-app</code> generates. It runs <code>dotnet new mmca-module</code> (the
