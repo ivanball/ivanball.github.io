@@ -134,7 +134,7 @@
           <!-- BEGIN home-stats -->
           <div class="stat"><div class="num">25+</div><div class="label">Years on the Microsoft stack</div></div>
           <div class="stat"><div class="num">30</div><div class="label">Open-source NuGet packages</div></div>
-          <div class="stat"><div class="num">15,000+</div><div class="label">Automated framework tests per CI run</div></div>
+          <div class="stat"><div class="num">15,000+</div><div class="label">Framework tests on each .NET version</div></div>
           <div class="stat"><div class="num">2</div><div class="label">Atlanta tech conferences organized</div></div>
           <!-- END home-stats -->
         </div>
@@ -152,7 +152,7 @@
         </div>
         <div class="prose">
           <p>I am a Principal Software Architect with more than 25 years designing and delivering scalable, cloud-native systems on the Microsoft stack. My focus is Domain-Driven Design, Clean Architecture, CQRS, and microservices, paired with hands-on Azure cloud architecture and DevOps (Bicep, Docker, Kubernetes, CI/CD).</p>
-          <p class="mb-0">I have a proven record of leading architectural refactors, modernizing legacy platforms, and mentoring cross-functional teams to raise engineering standards. Right now I am architecting production-grade .NET 10 and .NET 11 platforms that span the modular-monolith-to-microservices path, event-driven messaging, and AI/RAG integration, while using AI-assisted development workflows to ship faster without trading away quality.</p>
+          <p class="mb-0">I have a proven record of leading architectural refactors, modernizing legacy platforms, and mentoring cross-functional teams to raise engineering standards. Right now I am architecting production-grade .NET 10 and .NET 11 platforms that span the modular-monolith-to-microservices path, event-driven messaging, and a governed AI boundary, while using AI-assisted development workflows to ship faster without trading away quality.</p>
         </div>
         <div class="split-full grid grid--3" style="margin-top:1rem" data-reveal>
           <div class="card">
@@ -188,10 +188,11 @@
             </div>
             <ul class="lead-list">
               <li><span class="check" aria-hidden="true">▸</span><span><strong>Modular monolith, extractable.</strong> Modules are discovered and loaded in topological order, then run as their own service with no domain rewrite.</span></li>
-              <li><span class="check" aria-hidden="true">▸</span><span><strong>Database-per-service with an outbox.</strong> Events persist atomically with the data and deliver at least once, in process or over a broker.</span></li>
-              <li><span class="check" aria-hidden="true">▸</span><span><strong>Rules that fail the build.</strong> A compile-time layer guard plus a shared library of architecture fitness tests run in every repo.</span></li>
-              <li><span class="check" aria-hidden="true">▸</span><span><strong>Graded in the open.</strong> Every repo is scored against a 34-category rubric, with the evidence and the gaps published.</span></li>
-              <li><span class="check" aria-hidden="true">▸</span><span><strong>Production that protects itself.</strong> A retried request replays its first answer, a dependency outage never restarts a healthy app, and every error leaves as a documented contract. <a href="platform.html#failure-modes">See the failure modes closed in code</a>.</span></li>
+              <li><span class="check" aria-hidden="true">▸</span><span><strong>Database-per-service with an outbox.</strong> Over a broker, events persist atomically with the data and deliver at least once; in process, the same outbox is one setting.</span></li>
+              <li><span class="check" aria-hidden="true">▸</span><span><strong>Rules that fail the build.</strong> A shared library of architecture fitness tests runs in every repo, and a compile-time layer guard ships inside the packages.</span></li>
+              <li><span class="check" aria-hidden="true">▸</span><span><strong>Ready to try.</strong> Two commands create a complete app that builds without warnings and passes its own tests, architecture rules included.</span></li>
+              <li><span class="check" aria-hidden="true">▸</span><span><strong>Graded in the open.</strong> The framework and both production apps are scored against a 34-category rubric, with the evidence and the gaps published.</span></li>
+              <li><span class="check" aria-hidden="true">▸</span><span><strong>Production that protects itself.</strong> A retried request with an idempotency key replays its first successful answer, a dependency outage never restarts a healthy app, and application errors leave as Problem Details. <a href="platform.html#failure-modes">See the failure modes closed in code</a>.</span></li>
             </ul>
           </div>
         </div>

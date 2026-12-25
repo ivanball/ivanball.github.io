@@ -1505,7 +1505,7 @@ ${tags ? `              <ul class="tags" style="margin-bottom:0.85rem">${tags}</
   html = replaceRegion(html, "home-stats", [
     stat("25+", "Years on the Microsoft stack"),
     stat(PLATFORM_FACTS.packages, "Open-source NuGet packages"),
-    stat(PLATFORM_FACTS.frameworkTests, "Automated framework tests per CI run"),
+    stat(PLATFORM_FACTS.frameworkTests, "Framework tests on each .NET version"),
     stat(2, "Atlanta tech conferences organized"),
   ].join("\n"), file);
 
@@ -1548,7 +1548,7 @@ ${tags ? `              <ul class="tags" style="margin-bottom:0.85rem">${tags}</
     `            <li>Authored a ${PLATFORM_FACTS.packages}-package shared framework (DDD, Clean Architecture, CQRS) published to nuget.org and GitHub Packages and consumed by an e-commerce app (Stripe), a conference app, and a minimal reference app.</li>`,
     file);
   html = replaceRegion(html, "resume-platform-facts",
-    `            <li>Built Blazor (MudBlazor) and .NET MAUI clients; enforced quality with xUnit v3, Playwright E2E, ${PLATFORM_FACTS.fitnessTests} architecture-fitness tests, and automated accessibility testing (axe, WCAG 2.1 AA: zero violations).</li>
+    `            <li>Built Blazor (MudBlazor) and .NET MAUI clients; enforced quality with xUnit v3, Playwright E2E, ${PLATFORM_FACTS.fitnessTests} architecture-fitness tests, and axe WCAG 2.1 AA scans that gate CI, with one documented third-party exception.</li>
             <li>Documented decisions with ${adrFiles.length} ADRs and a ${PLATFORM_FACTS.rubricCategories}-category architecture-review rubric; built Roslyn-based code-inventory tooling and AI/multi-agent development workflows.</li>`,
     file);
   writeFileSync(abs, html);
@@ -1683,18 +1683,21 @@ ${bar("Implementation", grab("Implementation"), true)}
           </a>`;
   html = replaceRegion(html, "library-cards", libraryCard, file);
 
-  const cards = adrFiles.map((f) => {
+  /* Only the featured decisions, chosen in assets/data/adr-cards.js. The full list is
+     the ADR index in the reference library. */
+  const featuredAdrs = adrFiles.filter((f) => ADR_CARDS[f.slice(0, 3)]);
+  if (featuredAdrs.length !== Object.keys(ADR_CARDS).length) {
+    throw new Error("adr-cards.js: an entry has no record in docs-src/adr/.");
+  }
+  const cards = featuredAdrs.map((f) => {
     const num = f.slice(0, 3);
-    const hand = ADR_CARDS[num];
-    const doc = docsMeta.find((d) => d.col.id === "adr" && d.file === f);
-    const title = hand?.title || (doc ? doc.title.replace(/^ADR[-\s]?\d+:\s*/i, "") : num);
-    const summary = hand?.summary || (doc ? doc.desc : "");
+    const { title, summary } = ADR_CARDS[num];
     return `          <a class="adr" href="docs/adr/${f.replace(/\.md$/i, ".html")}"><span class="adr-num">${num}</span><span><span class="adr-title">${escapeHtml(title)}</span><span class="adr-sum">${escapeHtml(summary)}</span></span></a>`;
   }).join("\n");
 
   html = replaceRegion(html, "adr-list", cards, file);
   html = replaceRegion(html, "adr-count",
-    `          <p>${adrFiles.length} ADRs capture the context and trade-offs behind each cross-cutting pattern, so the design is teachable, not tribal knowledge. Every entry below links to the full record.</p>`,
+    `          <p>${adrFiles.length} records capture the context and trade-offs behind the cross-cutting patterns, so the design is teachable, not tribal knowledge. These ${featuredAdrs.length} are the ones to read first. <a href="docs/adr/index.html">See all ${adrFiles.length} decisions</a>.</p>`,
     file);
 
   writeFileSync(abs, html);
@@ -1855,7 +1858,7 @@ if (pruned.length) console.log(`Pruned ${pruned.length} orphaned page(s) whose s
 console.log(`Mermaid bundle vendored: ${existsSync(mermaidDst)}. Fonts vendored: ${fontsCopied}/${FONT_FILES.length}.`);
 console.log(`Highlighted ${HIGHLIGHTED_BLOCKS} code block(s) at build time. On-this-page rail on ${tocPages} page(s).`);
 console.log(`Search index: ${SEARCH_RECORDS.length} records, ${(searchIndexBytes / 1024).toFixed(0)} KB MiniSearch index (fetched once, on first search, alongside the ${(existsSync(miniSearchDst) ? statSync(miniSearchDst).size / 1024 : 0).toFixed(0)} KB library).`);
-console.log(`Rendered ${ARTICLES.length} article cards into writing.html (${publishedArticles.length} published) and ${adrFiles.length} ADR cards into platform.html.`);
+console.log(`Rendered ${ARTICLES.length} article cards into writing.html (${publishedArticles.length} published) and ${Object.keys(ADR_CARDS).length} featured decisions into platform.html.`);
 console.log(`Generated feed.xml (${publishedArticles.length} items) and sitemap.xml (${sitemapUrls} URLs).`);
 
 /* Dead cross-links: rendered as plain text, never as a broken href, so they cannot

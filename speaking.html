@@ -13,14 +13,14 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Ivan Ball-llovera">
   <meta property="og:title" content="Speaking &amp; Community · Ivan Ball-llovera">
-  <meta property="og:description" content="Conference talks on enterprise .NET architecture, plus lead-organizer and co-organizer roles at two Atlanta technology conferences.">
+  <meta property="og:description" content="Conference talks on enterprise .NET architecture, plus lead-organizer roles at two Atlanta technology conferences.">
   <meta property="og:url" content="https://ivanball.github.io/speaking.html">
   <meta property="og:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <meta property="og:image:alt" content="Ivan Ball-llovera, Principal Software Architect">
   <meta property="og:locale" content="en_US">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Speaking &amp; Community · Ivan Ball-llovera">
-  <meta name="twitter:description" content="Conference talks on enterprise .NET architecture, plus lead-organizer and co-organizer roles at two Atlanta technology conferences.">
+  <meta name="twitter:description" content="Conference talks on enterprise .NET architecture, plus lead-organizer roles at two Atlanta technology conferences.">
   <meta name="twitter:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <!-- Delivered talks plus scheduled sessions I present. The organizing cards (Atlanta
        Cloud + AI 2026, Atlanta Developers Conference 2026) are conferences I run, not talks
@@ -161,7 +161,7 @@
               <p class="eyebrow">Featured workshop · Paid precon, Atlanta Developers Conference · October 16, 2026</p>
               <h2>Build an AI-Ready .NET App with an AI Pair: Clean Architecture, MCP, and Agentic Workflows</h2>
               <p>A full-day, hands-on workshop at Improving in Alpharetta: one day, the whole SDLC with an AI pair. Attendees took one .NET 10 app from an empty solution to production with Claude Code as the pair.</p>
-              <p>Every lab had a manual path and a snapshot branch, so anyone who fell behind could catch up, and everyone left with an MIT-licensed starter kit (context-file templates, hooks, deny rules, a fitness-test seed, CI and release workflows, an Aspire seed, Agent Skills, and a mini rubric with scorer and verifier agents) to adopt in their own repo.</p>
+              <p>Every lab had a manual path and a snapshot branch, so anyone who fell behind could catch up, and everyone left with an <a href="https://github.com/ivanball/agentic-dotnet-starter-kit" target="_blank" rel="noopener">MIT-licensed starter kit</a> (context-file templates, hooks, deny rules, a fitness-test seed, CI and release workflows, an Aspire seed, Agent Skills, and a mini rubric with scorer and verifier agents) to adopt in their own repo.</p>
               <p>The same day now runs privately for engineering teams, on your codebase or on the starter app.</p>
               <div class="btn-row">
                 <a class="btn btn--primary" href="https://cleavestack.com/start/" target="_blank" rel="noopener">Book the workshop for your team ↗</a>
@@ -193,7 +193,7 @@
             <span class="kicker kicker--accent">Atlanta Cloud + AI Conference · May 2026</span>
             <h3>The App You're Using Right Now</h3>
             <p style="font-weight:600;color:var(--text);margin-bottom:0.6rem">Building Atlanta Cloud + AI's own platform with Claude in the loop</p>
-            <p class="mb-0">A field report, not a slide deck about architecture. The conference's own app was the subject of the talk: a .NET 10 modular monolith on Azure Container Apps, modeled as one Aspire graph, built with Claude Code as a constant pair-programmer. It covered what shipped, what generalized to other projects, what it costs to run, and the places the model helped and the places it shipped subtle bugs, with a decision rule for when to let the model drive.</p>
+            <p class="mb-0">A field report, not a slide deck about architecture. The conference's own app was the subject of the talk: a .NET 10 modular monolith already split into four services on Azure Container Apps, modeled as one Aspire graph, built with Claude Code as a constant pair-programmer. It covered what shipped, what generalized to other projects, what it costs to run, and the places the model helped and the places it shipped subtle bugs, with a decision rule for when to let the model drive.</p>
           </article>
           <article class="card">
             <span class="kicker kicker--accent">Atlanta Developers Conference · October 2025</span>
@@ -211,7 +211,7 @@
           <div class="section-head">
             <p class="eyebrow">Topics</p>
             <h2>What I speak on</h2>
-            <p>Keynotes, conference sessions, half- or full-day workshops, user-group talks, and team sessions. Every topic is drawn from production code and the open-source framework, so each one comes with real source, architecture decision records, and a published article behind it.</p>
+            <p>Keynotes, conference sessions, half- or full-day workshops, user-group talks, and team sessions. Topics come from the open-source framework, the two production apps built on it, and daily work with AI agents. Where a topic has a published article, it links to it.</p>
           </div>
           <div class="btn-row">
             <a class="btn btn--primary" href="contact.html">Invite me to speak</a>
@@ -222,56 +222,56 @@
           <div class="card">
             <h3>Architecture &amp; design</h3>
             <ul class="pill-list">
-              <li class="pill">Clean Architecture &amp; DDD on .NET</li>
-              <li class="pill">Rich aggregates over anemic models</li>
-              <li class="pill">The Result pattern in C#</li>
-              <li class="pill">CQRS decorator pipelines</li>
-              <li class="pill">Modular monolith → microservices</li>
-              <li class="pill">Extracting a module to gRPC behind YARP</li>
-              <li class="pill">One Blazor UI on web and MAUI</li>
+              <li class="pill"><a href="articles/build-your-first-module.html">Clean Architecture &amp; DDD on .NET</a></li>
+              <li class="pill"><a href="articles/kill-anemic-domain-model.html">Rich aggregates over anemic models</a></li>
+              <li class="pill"><a href="articles/result-railway-csharp.html">The Result pattern in C#</a></li>
+              <li class="pill"><a href="articles/cqrs-decorator-pipeline.html">CQRS decorator pipelines</a></li>
+              <li class="pill"><a href="articles/modular-monolith-to-microservices.html">Modular monolith → microservices</a></li>
+              <li class="pill"><a href="articles/extract-module-to-grpc-service.html">Extracting a module to gRPC behind YARP</a></li>
+              <li class="pill"><a href="articles/reusable-blazor-ui-framework.html">One Blazor UI on web and MAUI</a></li>
             </ul>
           </div>
           <div class="card">
             <h3>Distributed systems &amp; data</h3>
             <ul class="pill-list">
-              <li class="pill">The transactional outbox</li>
-              <li class="pill">Database-per-service</li>
-              <li class="pill">Polyglot persistence</li>
-              <li class="pill">Event-schema versioning</li>
-              <li class="pill">Idempotency end to end</li>
-              <li class="pill">Sagas and compensation</li>
-              <li class="pill">Caching that invalidates itself</li>
+              <li class="pill"><a href="articles/transactional-outbox-dotnet.html">The transactional outbox</a></li>
+              <li class="pill"><a href="articles/database-per-service.html">Database-per-service</a></li>
+              <li class="pill"><a href="articles/polyglot-persistence.html">Polyglot persistence</a></li>
+              <li class="pill"><a href="articles/event-schema-versioning.html">Event-schema versioning</a></li>
+              <li class="pill"><a href="articles/idempotency-attribute.html">Idempotency end to end</a></li>
+              <li class="pill"><a href="articles/saga-compensation-reconciliation.html">Sagas and compensation</a></li>
+              <li class="pill"><a href="articles/self-invalidating-cache.html">Caching that invalidates itself</a></li>
             </ul>
           </div>
           <div class="card">
             <h3>Security &amp; identity</h3>
             <ul class="pill-list">
-              <li class="pill">Cross-service auth with JWKS</li>
-              <li class="pill">Permission-based authorization</li>
-              <li class="pill">Rotating refresh tokens</li>
-              <li class="pill">Rate limiting and brute-force protection</li>
-              <li class="pill">Password hashing done right</li>
-              <li class="pill">Field-level encryption in EF Core</li>
-              <li class="pill">Security headers and CSP for Blazor</li>
+              <li class="pill"><a href="articles/jwks-cross-service-auth.html">Cross-service auth with JWKS</a></li>
+              <li class="pill"><a href="articles/permission-based-authorization.html">Permission-based authorization</a></li>
+              <li class="pill"><a href="articles/jwt-refresh-token-rotation.html">Rotating refresh tokens</a></li>
+              <li class="pill"><a href="articles/rate-limiting-brute-force-protection.html">Rate limiting and brute-force protection</a></li>
+              <li class="pill"><a href="articles/password-hashing.html">Password hashing done right</a></li>
+              <li class="pill"><a href="articles/field-level-encryption-ef-core.html">Field-level encryption in EF Core</a></li>
+              <li class="pill"><a href="articles/security-headers-csp-blazor.html">Security headers and CSP for Blazor</a></li>
             </ul>
           </div>
           <div class="card">
             <h3>Cloud-native &amp; operations</h3>
             <ul class="pill-list">
-              <li class="pill">.NET Aspire on Azure Container Apps</li>
-              <li class="pill">Observability by default</li>
-              <li class="pill">Resilience and recovery objectives</li>
-              <li class="pill">One framework, three clouds</li>
+              <li class="pill"><a href="articles/aspire-one-command.html">.NET Aspire on Azure Container Apps</a></li>
+              <li class="pill"><a href="articles/observability-opentelemetry.html">Observability by default</a></li>
+              <li class="pill"><a href="articles/resilience-recovery-objectives.html">Resilience and recovery objectives</a></li>
+              <li class="pill"><a href="articles/cloud-neutral-vendor-adapters.html">One framework, three clouds</a></li>
               <li class="pill">Supply-chain hygiene for NuGet</li>
-              <li class="pill">Running a conference app in production</li>
+              <li class="pill"><a href="articles/two-real-apps-case-study.html">Running a conference app in production</a></li>
             </ul>
           </div>
           <div class="card">
             <h3>Quality &amp; governance</h3>
             <ul class="pill-list">
-              <li class="pill">Architecture fitness functions</li>
-              <li class="pill">The test pyramid in practice</li>
-              <li class="pill">Scoring architecture with a rubric</li>
+              <li class="pill"><a href="articles/architecture-fitness-functions.html">Architecture fitness functions</a></li>
+              <li class="pill"><a href="articles/test-pyramid.html">The test pyramid in practice</a></li>
+              <li class="pill"><a href="articles/34-category-architecture-rubric.html">Scoring architecture with a rubric</a></li>
               <li class="pill">ADRs that stay true to the code</li>
               <li class="pill">Accessibility gates in CI</li>
             </ul>
@@ -282,9 +282,9 @@
               <li class="pill">AI-assisted development with Claude Code</li>
               <li class="pill">Spec-first with CLAUDE.md and Agent Skills</li>
               <li class="pill">Guardrails: hooks, deny rules, sandboxing</li>
-              <li class="pill">MCP servers in .NET apps</li>
+              <li class="pill"><a href="articles/app-as-mcp-server.html">MCP servers in .NET apps</a></li>
               <li class="pill">Agents as judges and verifiers</li>
-              <li class="pill">A governed LLM boundary</li>
+              <li class="pill"><a href="articles/governed-llm-boundary.html">A governed LLM boundary</a></li>
               <li class="pill">Context and token economics</li>
             </ul>
           </div>

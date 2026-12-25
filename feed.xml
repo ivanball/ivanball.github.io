@@ -221,7 +221,7 @@
       <link>https://ivanball.github.io/articles/architecture-fitness-functions.html</link>
       <guid isPermaLink="true">https://medium.com/@ivanball76/architecture-fitness-functions-rules-that-fail-the-build-not-a-wiki-page-6562940deceb</guid>
       <pubDate>Mon, 03 Aug 2026 12:57:39 GMT</pubDate>
-      <description>Architecture rules that fail the build: a compile-time layer guard plus a shared NetArchTest rule library.</description>
+      <description>Architecture rules that fail the build: a compile-time layer guard plus a shared, metadata-based rule library.</description>
       <category>Proof &amp; getting started</category>
       <category>ADR 015</category>
     </item>
@@ -470,7 +470,7 @@
       <link>https://ivanball.github.io/articles/cqrs-decorator-pipeline.html</link>
       <guid isPermaLink="true">https://medium.com/@ivanball76/the-cqrs-decorator-pipeline-logging-caching-and-transactions-without-touching-a-handler-fb7679b8bde8</guid>
       <pubDate>Wed, 01 Jul 2026 21:31:01 GMT</pubDate>
-      <description>Thin command and query handlers wrapped by a Scrutor decorator chain whose order is load-bearing.</description>
+      <description>Thin command and query handlers wrapped by a decorator chain whose order is load-bearing.</description>
       <category>Core patterns</category>
       <category>ADR 014</category>
     </item>

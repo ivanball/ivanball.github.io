@@ -31,14 +31,14 @@ window.PLATFORM_FACTS = {
     { name: "UI", note: "Blazor shared components, MudBlazor theme, web and MAUI clients", items: ["MMCA.Common.UI", "MMCA.Common.UI.Web", "MMCA.Common.UI.Maui"] },
     { name: "Hosting", note: "Aspire service defaults, OpenTelemetry, health checks, broker wiring, YARP gateway composition, and one composed, cloud-neutral service-host start-up", items: ["MMCA.Common.Aspire", "MMCA.Common.Aspire.Hosting", "MMCA.Common.Gateway", "MMCA.Common.ServiceHost"], edge: true },
     { name: "AI", note: "Governed language-model boundary: prompt contracts, bounds, guardrails, tool policy, usage metering; one adapter package per provider and a replay evaluation harness", items: ["MMCA.Common.AI", "MMCA.Common.AI.Anthropic", "MMCA.Common.AI.OpenAI", "MMCA.Common.AI.Testing"], edge: true },
-    { name: "Cloud adapters", note: "The core packages carry no cloud SDK: Azure, AWS and Google Cloud each ship as one adapter package covering storage, secrets, the data protection key ring, native push, passwordless database sign-in and telemetry, plus a native broker transport on Azure Service Bus and Amazon SQS; Azure.Startup carries the start-up pieces (Key Vault, the monitor exporter, the key ring) with no persistence or messaging dependency", items: ["MMCA.Common.Azure", "MMCA.Common.Azure.Startup", "MMCA.Common.Aws", "MMCA.Common.Gcp"], edge: true },
+    { name: "Cloud adapters", note: "The core packages carry no cloud SDK apart from the Cosmos DB engine provider: Azure, AWS and Google Cloud each ship as one adapter package covering storage, secrets, the data protection key ring, native push, passwordless database sign-in and telemetry, plus a native broker transport on Azure Service Bus and Amazon SQS; Azure.Startup carries the start-up pieces (Key Vault, the monitor exporter, the key ring) with no persistence or messaging dependency", items: ["MMCA.Common.Azure", "MMCA.Common.Azure.Startup", "MMCA.Common.Aws", "MMCA.Common.Gcp"], edge: true },
     { name: "Testing", note: "Integration bases, architecture rule library, AppHost tier, Playwright and bUnit harnesses, Service Bus emulator fixture", items: ["MMCA.Common.Testing", "MMCA.Common.Testing.Architecture", "MMCA.Common.Testing.Aspire", "MMCA.Common.Testing.Azure", "MMCA.Common.Testing.E2E", "MMCA.Common.Testing.UI"] },
     { name: "Metapackage", note: "MMCA.Common: one reference that bundles the six core packages (Shared, Domain, Application, Infrastructure, API, Aspire) so a standard app starts from a single PackageReference", items: ["MMCA.Common"] },
   ],
   /* FACTS.md "Architecture fitness functions": test methods, not base classes */
   fitnessTests: 226,
-  /* Tests executed per framework leg by MMCA.Common CI (about 15,440 on net11.0 and
-     net10.0 each). Owned by the test-pyramid article (docs-src/articles/test-pyramid.md),
+  /* Tests executed per framework leg by MMCA.Common CI (16,719 on net11.0 and
+     16,714 on net10.0, CI run 51640491030, 2026-12-24). Owned by the test-pyramid article (docs-src/articles/test-pyramid.md),
      which carries the CI run it was measured on; rounded down so it survives small swings. */
   frameworkTests: "15,000+",
   /* Store, ADC, Helpdesk */

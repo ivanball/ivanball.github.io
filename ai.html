@@ -118,10 +118,10 @@
     <section class="section section--alt" style="padding-top:2.5rem;padding-bottom:2.5rem">
       <div class="container">
         <div class="stats">
-          <div class="stat"><div class="num">16</div><div class="label">Enforcement hooks on every agent action</div></div>
+          <div class="stat"><div class="num">16</div><div class="label">Hooks: 10 can stop or question an action, 6 check or record</div></div>
           <div class="stat"><div class="num">139</div><div class="label">Regression tests for those hooks</div></div>
-          <div class="stat"><div class="num">11</div><div class="label">Orchestrated multi-agent workflows</div></div>
-          <div class="stat"><div class="num">15,000+</div><div class="label">Framework tests per CI run</div></div>
+          <div class="stat"><div class="num">10</div><div class="label">Orchestrated multi-agent workflows</div></div>
+          <div class="stat"><div class="num">15,000+</div><div class="label">Framework tests on each .NET version</div></div>
         </div>
       </div>
     </section>
@@ -153,7 +153,7 @@
         <div class="section-head">
           <p class="eyebrow">Layer 1 · Hooks</p>
           <h2>Rules an agent cannot talk its way around</h2>
-          <p>A rule written in a prompt is a suggestion. A hook runs before every tool call and returns allow, ask, or deny, so a violation becomes a refusal the agent has to route around correctly, not a surprise found in review. Most of them exist because a prompt rule was broken more than once.</p>
+          <p>A rule written in a prompt is a suggestion. A guard hook runs before the tool calls it covers and lets each one through, asks a person, or refuses it, so a violation becomes a refusal the agent has to route around correctly, not a surprise found in review. When a prompt rule does not hold, it moves into a hook.</p>
         </div>
         <div class="grid grid--3" data-reveal>
           <div class="card"><h3>No edits on main</h3><p class="mb-0">A tracked file in a protected repo cannot be edited while the branch is <code>main</code>. Branch first, every time, docs included.</p></div>
