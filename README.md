@@ -43,7 +43,7 @@ assets/
   data/articles.js   window.ARTICLES  (the single edit point for the Writing page)
   data/adr-cards.js  window.ADR_CARDS (the decisions featured on the Platform page)
 tools/            build-docs.mjs generator (Node; not served)
-sitemap.xml  feed.xml  robots.txt  .nojekyll   (the first two are generated)
+sitemap.xml  feed.xml  llms.txt  robots.txt  .nojekyll   (the first three are generated)
 ```
 
 ## The generator
@@ -63,7 +63,7 @@ cd tools && npm install && npm run build
    counts, scorecard indices, and library-collection sizes cannot drift from their
    sources. A missing marker fails the build rather than silently no-opping. Never
    hand-edit inside a region.
-3. **Generates `sitemap.xml` and `feed.xml`.** Neither is hand-maintained.
+3. **Generates `sitemap.xml`, `feed.xml` and `llms.txt`.** None is hand-maintained.
 
 The generated HTML under `docs/` is committed, so readers need no runtime JS to read a
 doc. A `docs-src/` edit is not done until the rebuild has run and the source plus the

@@ -6,21 +6,21 @@
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0e151f" media="(prefers-color-scheme: dark)">
   <title>ADR-150: Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows) · MMCA · Ivan Ball-llovera</title>
-  <meta name="description" content="Accepted (2026-12-18). Released in MMCA.Common v1.343.0 (MMCA.Common/CHANGELOG.md:229, the origin-signing entry at :261; adoption steps at…">
+  <meta name="description" content="Sign the origin when it is written, verify it before it is restored. OriginSigner computes an HMAC-SHA256 (OriginSigning/OriginSigner.cs:188) written…">
   <link rel="canonical" href="https://ivanball.github.io/docs/adr/150-authenticated-origin-on-background-hops.html">
   <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
   <link rel="alternate" type="application/rss+xml" title="Ivan Ball-llovera: deep dives on enterprise .NET" href="https://ivanball.github.io/feed.xml">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="Ivan Ball-llovera">
   <meta property="og:title" content="ADR-150: Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)">
-  <meta property="og:description" content="Accepted (2026-12-18). Released in MMCA.Common v1.343.0 (MMCA.Common/CHANGELOG.md:229, the origin-signing entry at :261; adoption steps at…">
+  <meta property="og:description" content="Sign the origin when it is written, verify it before it is restored. OriginSigner computes an HMAC-SHA256 (OriginSigning/OriginSigner.cs:188) written…">
   <meta property="og:url" content="https://ivanball.github.io/docs/adr/150-authenticated-origin-on-background-hops.html">
   <meta property="og:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <meta property="og:image:alt" content="Ivan Ball-llovera, Principal Software Architect">
   <meta property="og:locale" content="en_US">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="ADR-150: Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)">
-  <meta name="twitter:description" content="Accepted (2026-12-18). Released in MMCA.Common v1.343.0 (MMCA.Common/CHANGELOG.md:229, the origin-signing entry at :261; adoption steps at…">
+  <meta name="twitter:description" content="Sign the origin when it is written, verify it before it is restored. OriginSigner computes an HMAC-SHA256 (OriginSigning/OriginSigner.cs:188) written…">
   <meta name="twitter:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Platform","item":"https://ivanball.github.io/platform.html"},{"@type":"ListItem","position":2,"name":"Reference","item":"https://ivanball.github.io/docs/index.html"},{"@type":"ListItem","position":3,"name":"Architecture Decision Records","item":"https://ivanball.github.io/docs/adr/index.html"},{"@type":"ListItem","position":4,"name":"150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)","item":"https://ivanball.github.io/docs/adr/150-authenticated-origin-on-background-hops.html"}]}</script>
   <script>(function(){try{var t=localStorage.getItem('mmca-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);if(localStorage.getItem('mmca-rail')==='hidden')document.documentElement.setAttribute('data-rail','hidden');if(localStorage.getItem('mmca-cites')==='shown')document.documentElement.setAttribute('data-cites','shown');}catch(e){}})();</script>
