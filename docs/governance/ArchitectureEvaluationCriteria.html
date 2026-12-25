@@ -6,21 +6,21 @@
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0e151f" media="(prefers-color-scheme: dark)">
   <title>Architecture Evaluation Criteria · MMCA · Ivan Ball-llovera</title>
-  <meta name="description" content="A structured rubric for evaluating the architecture of an enterprise application. Each category defines what is being assessed, concrete criteria to…">
+  <meta name="description" content="This rubric scores the architecture of an enterprise application in 34 categories, on two scales: maturity (0-4) and implementation (0-10).">
   <link rel="canonical" href="https://ivanball.github.io/docs/governance/ArchitectureEvaluationCriteria.html">
   <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
   <link rel="alternate" type="application/rss+xml" title="Ivan Ball-llovera: deep dives on enterprise .NET" href="https://ivanball.github.io/feed.xml">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="Ivan Ball-llovera">
   <meta property="og:title" content="Architecture Evaluation Criteria">
-  <meta property="og:description" content="A structured rubric for evaluating the architecture of an enterprise application. Each category defines what is being assessed, concrete criteria to…">
+  <meta property="og:description" content="This rubric scores the architecture of an enterprise application in 34 categories, on two scales: maturity (0-4) and implementation (0-10).">
   <meta property="og:url" content="https://ivanball.github.io/docs/governance/ArchitectureEvaluationCriteria.html">
   <meta property="og:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <meta property="og:image:alt" content="Ivan Ball-llovera, Principal Software Architect">
   <meta property="og:locale" content="en_US">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Architecture Evaluation Criteria">
-  <meta name="twitter:description" content="A structured rubric for evaluating the architecture of an enterprise application. Each category defines what is being assessed, concrete criteria to…">
+  <meta name="twitter:description" content="This rubric scores the architecture of an enterprise application in 34 categories, on two scales: maturity (0-4) and implementation (0-10).">
   <meta name="twitter:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Platform","item":"https://ivanball.github.io/platform.html"},{"@type":"ListItem","position":2,"name":"Reference","item":"https://ivanball.github.io/docs/index.html"},{"@type":"ListItem","position":3,"name":"Architecture Governance","item":"https://ivanball.github.io/docs/governance/index.html"},{"@type":"ListItem","position":4,"name":"Architecture Evaluation Criteria","item":"https://ivanball.github.io/docs/governance/ArchitectureEvaluationCriteria.html"}]}</script>
   <script>(function(){try{var t=localStorage.getItem('mmca-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);if(localStorage.getItem('mmca-rail')==='hidden')document.documentElement.setAttribute('data-rail','hidden');if(localStorage.getItem('mmca-cites')==='shown')document.documentElement.setAttribute('data-cites','shown');}catch(e){}})();</script>
@@ -115,24 +115,24 @@
         <article class="doc-content">
           <p class="eyebrow doc-kicker">Architecture governance</p>
           <h1 id="architecture-evaluation-criteria">Architecture Evaluation Criteria</h1>
-          <p>A structured rubric for evaluating the architecture of an enterprise application. Each
-          category defines <strong>what</strong> is being assessed, <strong>concrete criteria</strong> to check, <strong>red flags</strong>
-          that signal trouble, and a <strong>maturity scale</strong> so scores are comparable across reviews.</p>
-          <p>Although written against a .NET / DDD / Clean Architecture / CQRS stack (modular monolith
-          evolving toward microservices) with a Blazor / MudBlazor front end, the criteria generalize
-          to any enterprise codebase and component-based UI.</p>
-          <p>The categories are organized in three parts: <strong>Part A: Application / Backend Architecture</strong>
-          (§1–17), <strong>Part B: Front-End / UI Architecture</strong> (§18–28), and <strong>Part C: Operational,
-          Governance &amp; Cross-Cutting Concerns</strong> (§29–34).</p>
-          <p><strong>Rubric version 2 (2026-09-04).</strong> Version 2 keeps 34 categories and every category number, so
-          scorecard rows, backlog items and ADR citations stay stable, and makes two in-place replacements:
-          §10 is now <strong>Messaging &amp; Integration Architecture</strong> (the former Cross-Cutting Concerns facets are
-          scored in §5, §6, §9, §12, §17 and §29) and §16 is now <strong>AI-Native Application Architecture</strong>
-          (the former Maintainability &amp; Evolvability criteria live in §32, §33 and §34). It also adds
-          criteria to §4, §7, §8, §9, §11, §12, §14, §17, §29, §33 and §34. Each scorecard&#39;s header records
-          the rubric version it was scored against; indices that straddle a version boundary carry a
-          different denominator and are comparable only with that note. Decision record:
-          <a href="../adr/110-rubric-v2-category-realignment.html">ADR-110</a>.</p>
+          <p>This rubric scores the architecture of an enterprise application in 34 categories, on two scales: maturity (0-4) and implementation (0-10).</p>
+          <p><strong>In plain terms:</strong> &quot;good architecture&quot; is usually an opinion. This rubric turns it into a set of questions two reviewers can answer the same way, with evidence for every score.</p>
+          <ul>
+          <li><strong>What it covers:</strong> <strong>Part A: Application / Backend Architecture</strong> (§1-17), <strong>Part B: Front-End / UI Architecture</strong> (§18-28), and <strong>Part C: Operational, Governance &amp; Cross-Cutting Concerns</strong> (§29-34).</li>
+          <li><strong>What each category gives you:</strong> <strong>what</strong> is being assessed, <strong>concrete criteria</strong> to check, <strong>red flags</strong> that signal trouble, and a <strong>maturity scale</strong>, so scores are comparable across reviews.</li>
+          <li><strong>What the two scales mean:</strong> maturity asks how consistently a practice is applied and enforced; implementation asks how good the result is today. A system can be strong on one and weak on the other.</li>
+          <li><strong>What you end up with:</strong> a scorecard and two weighted percentages, a maturity index and an implementation index, that you can track from release to release.</li>
+          <li><strong>Where it applies:</strong> it is written against a .NET / DDD / Clean Architecture / CQRS stack (a modular monolith evolving toward microservices) with a Blazor / MudBlazor front end, but the criteria generalize to any enterprise codebase and component-based UI.</li>
+          </ul>
+          <p><strong>See it used:</strong> the <a href="common-ArchitectureScorecard.html">MMCA.Common scorecard</a> applies it to a real framework, gaps included, and <a href="https://ivanball.github.io/articles/34-category-architecture-rubric.html" target="_blank" rel="noopener">this article</a> explains the thinking.</p>
+          <p><strong>Want your system scored?</strong> The <a href="https://cleavestack.com/start/" target="_blank" rel="noopener">Cleavestack Assessment</a>, from the author of this rubric, scores a .NET codebase against it and returns a prioritized remediation plan.</p>
+          <p><strong>Rubric version 2 (2026-09-04).</strong> Version 2 keeps 34 categories and every category number, so scorecard rows, backlog items and ADR citations stay stable, and makes two in-place replacements:
+          §10 is now <strong>Messaging &amp; Integration Architecture</strong> (the former Cross-Cutting Concerns facets are scored in §5, §6, §9, §12, §17 and §29) and
+          §16 is now <strong>AI-Native Application Architecture</strong> (the former Maintainability &amp; Evolvability criteria live in §32, §33 and §34).
+          It also adds criteria to §4, §7, §8, §9, §11, §12, §14, §17, §29, §33 and §34.
+          Each scorecard&#39;s header records the rubric version it was scored against;
+          indices that straddle a version boundary carry a different denominator and are comparable only with that note.
+          Decision record: <a href="../adr/110-rubric-v2-category-realignment.html">ADR-110</a>.</p>
           <hr>
           <h2 id="how-to-use-this-rubric">How to Use This Rubric</h2>
           <h3 id="maturity-scale-per-category">Maturity scale (per category)</h3>

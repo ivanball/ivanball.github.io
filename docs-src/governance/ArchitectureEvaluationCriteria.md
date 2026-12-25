@@ -1,26 +1,26 @@
 # Architecture Evaluation Criteria
 
-A structured rubric for evaluating the architecture of an enterprise application. Each
-category defines **what** is being assessed, **concrete criteria** to check, **red flags**
-that signal trouble, and a **maturity scale** so scores are comparable across reviews.
+This rubric scores the architecture of an enterprise application in 34 categories, on two scales: maturity (0-4) and implementation (0-10).
 
-Although written against a .NET / DDD / Clean Architecture / CQRS stack (modular monolith
-evolving toward microservices) with a Blazor / MudBlazor front end, the criteria generalize
-to any enterprise codebase and component-based UI.
+**In plain terms:** "good architecture" is usually an opinion. This rubric turns it into a set of questions two reviewers can answer the same way, with evidence for every score.
 
-The categories are organized in three parts: **Part A: Application / Backend Architecture**
-(§1–17), **Part B: Front-End / UI Architecture** (§18–28), and **Part C: Operational,
-Governance & Cross-Cutting Concerns** (§29–34).
+- **What it covers:** **Part A: Application / Backend Architecture** (§1-17), **Part B: Front-End / UI Architecture** (§18-28), and **Part C: Operational, Governance & Cross-Cutting Concerns** (§29-34).
+- **What each category gives you:** **what** is being assessed, **concrete criteria** to check, **red flags** that signal trouble, and a **maturity scale**, so scores are comparable across reviews.
+- **What the two scales mean:** maturity asks how consistently a practice is applied and enforced; implementation asks how good the result is today. A system can be strong on one and weak on the other.
+- **What you end up with:** a scorecard and two weighted percentages, a maturity index and an implementation index, that you can track from release to release.
+- **Where it applies:** it is written against a .NET / DDD / Clean Architecture / CQRS stack (a modular monolith evolving toward microservices) with a Blazor / MudBlazor front end, but the criteria generalize to any enterprise codebase and component-based UI.
 
-**Rubric version 2 (2026-09-04).** Version 2 keeps 34 categories and every category number, so
-scorecard rows, backlog items and ADR citations stay stable, and makes two in-place replacements:
-§10 is now **Messaging & Integration Architecture** (the former Cross-Cutting Concerns facets are
-scored in §5, §6, §9, §12, §17 and §29) and §16 is now **AI-Native Application Architecture**
-(the former Maintainability & Evolvability criteria live in §32, §33 and §34). It also adds
-criteria to §4, §7, §8, §9, §11, §12, §14, §17, §29, §33 and §34. Each scorecard's header records
-the rubric version it was scored against; indices that straddle a version boundary carry a
-different denominator and are comparable only with that note. Decision record:
-[ADR-110](../adr/110-rubric-v2-category-realignment.md).
+**See it used:** the [MMCA.Common scorecard](common-ArchitectureScorecard.md) applies it to a real framework, gaps included, and [this article](https://ivanball.github.io/articles/34-category-architecture-rubric.html) explains the thinking.
+
+**Want your system scored?** The [Cleavestack Assessment](https://cleavestack.com/start/), from the author of this rubric, scores a .NET codebase against it and returns a prioritized remediation plan.
+
+**Rubric version 2 (2026-09-04).** Version 2 keeps 34 categories and every category number, so scorecard rows, backlog items and ADR citations stay stable, and makes two in-place replacements:
+§10 is now **Messaging & Integration Architecture** (the former Cross-Cutting Concerns facets are scored in §5, §6, §9, §12, §17 and §29) and
+§16 is now **AI-Native Application Architecture** (the former Maintainability & Evolvability criteria live in §32, §33 and §34).
+It also adds criteria to §4, §7, §8, §9, §11, §12, §14, §17, §29, §33 and §34.
+Each scorecard's header records the rubric version it was scored against;
+indices that straddle a version boundary carry a different denominator and are comparable only with that note.
+Decision record: [ADR-110](../adr/110-rubric-v2-category-realignment.md).
 
 ---
 
