@@ -64,26 +64,26 @@ flowchart LR
     Engagement[Engagement]
     Identity[Identity]
     Notification[Notification]
-    Conference -.->|bookmark count| Engagement
+    Conference -.->|bookmark count, verified participant| Engagement
     Engagement -.->|event live validation, session validation| Conference
     Engagement -.->|verified user lookup| Identity
     Engagement -.->|live channel| Notification
     Identity -.->|user export| Conference
-    Identity -.->|user export| Engagement
+    Identity -.->|ticket invitation, user export| Engagement
     Identity -.->|user export| Notification
     Notification -.->|event live validation| Conference
     Notification -.->|attendee| Identity
-    linkStyle 4,5,6 stroke:#94a3b8
+    linkStyle 4,6 stroke:#94a3b8
 ```
 
 | Calling module | Called module | gRPC clients | In the caller's `Dependencies` |
 |---|---|---|---|
-| Conference | Engagement | bookmark count | no |
+| Conference | Engagement | bookmark count, verified participant | no |
 | Engagement | Conference | event live validation, session validation | yes |
 | Engagement | Identity | verified user lookup | no |
 | Engagement | Notification | live channel | no |
 | Identity | Conference | user export | no |
-| Identity | Engagement | user export | no |
+| Identity | Engagement | ticket invitation, user export | no |
 | Identity | Notification | user export | no |
 | Notification | Conference | event live validation | no |
 | Notification | Identity | attendee | yes |
@@ -151,7 +151,7 @@ Declared `IModule.Dependencies`: Catalog (none); Identity (none); Sales (Catalog
 
 ## MMCA.Helpdesk
 
-1 module: Tickets. 0 compile-time cross-module references, 0 runtime gRPC edges.
+2 modules: Identity, Tickets. 0 compile-time cross-module references, 0 runtime gRPC edges.
 
 ### Compile-time references
 
@@ -161,4 +161,4 @@ None: no module project references another module's project.
 
 None: no service host wires a peer module's gRPC client.
 
-Declared `IModule.Dependencies`: Tickets (none).
+Declared `IModule.Dependencies`: Identity (none); Tickets (none).

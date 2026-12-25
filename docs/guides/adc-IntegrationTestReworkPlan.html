@@ -128,18 +128,19 @@
         <article class="doc-content">
           <p class="eyebrow doc-kicker">Guides &amp; specifications</p>
           <h1 id="integration-test-tier-rework-plan-remediationbacklog-14">Integration-Test Tier Rework Plan (RemediationBacklog #14)</h1>
-          <p><em>As of: 2026-10-28.</em></p>
+          <p><em>As of: 2026-12-24.</em></p>
           <p>Status: <strong>complete</strong> (all phases landed; the integration tier collects coverage through <code>dotnet-coverage</code>).
-          Speaker analytics cross-service reads are the only deferred item.</p>
+          The one open item is breadth of the container tier: of the 12 gRPC client edges between the services, only the
+          Conference -&gt; Engagement bookmark-count read runs between two real hosts (see Phase 4).</p>
           <ul>
           <li><strong>Phase 0, done.</strong> The <code>MMCA.Common.API</code> middleware unit tests are consolidated into <code>MMCA.Common.API.Tests</code> in MMCA.Common (Common owns the full exception-handler coverage); ADC carries no <code>WebAPI.Tests</code> copy.</li>
-          <li><strong>Phase 1 (Identity), done.</strong> <code>Tests/Integration/MMCA.ADC.Identity.IntegrationTests</code>: <code>IdentityIntegrationTestFixture</code> derives from the shared <code>SqlServerIntegrationTestFixtureBase&lt;Program&gt;</code> in <code>MMCA.Common.Testing</code> (boots the host via <code>WebApplicationFactory&lt;Program&gt;</code>, overrides config via <strong>process env vars</strong> set before the host starts, real SQL DB via <code>ADC_TEST_SQL_BASE</code>/LocalDB, schema applied by <code>DatabaseInitStrategy=Migrate</code>, Respawn reset, drop-on-dispose). The first re-homed classes are <code>AnonymousAuthTests</code> (8 tests) and <code>AttendeeClaimsTests</code> (4). The tier cannot run in the headless dev environment (no reachable SQL Server); it runs in the <code>integration-tests</code> job of <code>deploy.yml</code> against a pinned SQL Server container (<code>mssql/server:2022-CU27-ubuntu-22.04</code>). Run via <code>MMCA.ADC.Integration.slnf</code>.</li>
-          <li><strong>Phase 2 (Conference), done.</strong> <code>Tests/Integration/MMCA.ADC.Conference.IntegrationTests</code>: the WAF <strong>re-points the <code>AddForwardedJwtBearer</code> Bearer scheme at the in-memory test key</strong> (<code>PostConfigure&lt;JwtBearerOptions&gt;</code> calling <code>JwtTokenGenerator.ConfigureInProcessTokenValidation</code>) and <strong>fakes the Engagement gRPC <code>IBookmarkCountService</code></strong> (<code>FakeBookmarkCountService</code>). The host needs no test-specific guard: <code>Conference.Service/Program.cs</code> ends with <code>app.RunAsync()</code>, and its output-cache warm-up runs as an ADR-025 <code>IWarmupTask</code> (<code>SelfHttpOutputCacheWarmupTask</code>) that short-circuits in the <code>Testing</code> environment. Re-homed <code>AnonymousConferenceReadTests</code> (41 tests: anonymous reads + organizer-authenticated writes, so it exercises the JWT override). In <code>MMCA.ADC.Integration.slnf</code> (same CI job).</li>
-          <li><strong>Phase 3 (Engagement), done.</strong> <code>Tests/Integration/MMCA.ADC.Engagement.IntegrationTests</code>: same WAF shape as Conference (JWT in-process override; Engagement also uses <code>app.RunAsync()</code>), with the Conference gRPC <code>ISessionBookmarkValidationService</code> <strong>faked</strong> (<code>FakeSessionBookmarkValidationService</code>, validates every session except a sentinel id). <code>AttendeeBookmarkTests</code> (10 tests) re-homed and adapted to Engagement-only: bookmark CRUD, empty list, delete-then-get, duplicate -&gt; 409, ineligible-session -&gt; 400/404, and the <code>OwnerOrAdminFilter</code> ownership matrix (attendee-self / organizer-any / other-attendee -&gt; 403). In <code>MMCA.ADC.Integration.slnf</code>.</li>
-          <li><strong>Breadth fan-out, done.</strong> The single-service tests are re-homed onto the per-service fixtures: <strong>Conference</strong>: Organizer Event/Session/Room/Question/Category CRUD + lifecycle + edge-cases, Associations, Attendee Q&amp;A, Speaker management/update-auth; <strong>Identity +4 files (21 tests)</strong>: Auth edge-cases, Attendee auth, Attendee profile (<code>/UserClaims</code>), Organizer user management. <strong>Access-denied authz matrices split + re-homed</strong> (55 tests, the #11 authz-gate coverage): <code>Anonymous</code> -&gt; Identity 5 / Conference 21 / Engagement 4; <code>Attendee</code> -&gt; Conference 24 / Identity 1. The tier has since grown past the re-homed set (Conference <code>Contract/</code> and <code>Data/</code> fidelity tests, <code>OrganizerConcurrencyTests</code>; Engagement check-ins, live polls, points and session questions; Identity compliance, rate limiting and contract tests).</li>
+          <li><strong>Phase 1 (Identity), done.</strong> <code>Tests/Integration/MMCA.ADC.Identity.IntegrationTests</code>: <code>IdentityIntegrationTestFixture</code> derives from the shared <code>SqlServerIntegrationTestFixtureBase&lt;Program&gt;</code> in <code>MMCA.Common.Testing</code> (boots the host via <code>WebApplicationFactory&lt;Program&gt;</code>, overrides config via <strong>process env vars</strong> set before the host starts, real SQL DB via <code>ADC_TEST_SQL_BASE</code>/LocalDB, schema applied by <code>DatabaseInitStrategy=Migrate</code>, Respawn reset, drop-on-dispose). The first re-homed classes are <code>AnonymousAuthTests</code> (8 test methods) and <code>AttendeeClaimsTests</code> (6). The host factory derives from the shared <code>ServiceHostTestFactory&lt;TProgram&gt;</code> and replaces the email sender and the three personal-data export gRPC clients (Conference, Engagement, Notification) with fakes. The tier cannot run in the headless dev environment (no reachable SQL Server); it runs in the <code>integration-tests</code> job of <code>deploy.yml</code> against a pinned SQL Server container (<code>mssql/server:2022-CU27-ubuntu-22.04</code>). Run via <code>MMCA.ADC.Integration.slnf</code>.</li>
+          <li><strong>Phase 2 (Conference), done.</strong> <code>Tests/Integration/MMCA.ADC.Conference.IntegrationTests</code>: the WAF (through the shared <code>ServiceHostTestFactory&lt;TProgram&gt;</code>) <strong>re-points the <code>AddForwardedJwtBearer</code> Bearer scheme at the in-memory test key</strong> (<code>PostConfigure&lt;JwtBearerOptions&gt;</code> calling <code>JwtTokenGenerator.ConfigureInProcessTokenValidation</code>) and <strong>fakes the Engagement gRPC <code>IBookmarkCountService</code></strong> (<code>FakeBookmarkCountService</code>); <code>IVerifiedParticipantService</code>, <code>IAiScoringService</code> and <code>ISessionizeService</code> are faked the same way. The host needs no test-specific guard: <code>Conference.Service/Program.cs</code> ends with <code>app.RunAsync()</code>, and its output-cache warm-up runs as an ADR-025 <code>IWarmupTask</code> (<code>SelfHttpOutputCacheWarmupTask</code>) that short-circuits in the <code>Testing</code> environment. Re-homed <code>AnonymousConferenceReadTests</code> (34 test methods, 41 cases: anonymous reads + organizer-authenticated writes, so it exercises the JWT override). In <code>MMCA.ADC.Integration.slnf</code> (same CI job).</li>
+          <li><strong>Phase 3 (Engagement), done.</strong> <code>Tests/Integration/MMCA.ADC.Engagement.IntegrationTests</code>: same WAF shape as Conference (JWT in-process override; Engagement also uses <code>app.RunAsync()</code>), with the Conference gRPC <code>ISessionBookmarkValidationService</code> <strong>faked</strong> (<code>FakeSessionBookmarkValidationService</code>, validates every session except a sentinel id), as are <code>IEventLiveValidationService</code>, <code>IVerifiedUserLookupService</code> and <code>ILiveChannelPublisher</code>. <code>AttendeeBookmarkTests</code> (8 tests) re-homed and adapted to Engagement-only: bookmark CRUD, empty list, delete-then-get, ineligible-session -&gt; 400/404, and the <code>OwnerOrAdminFilter</code> ownership matrix (attendee-self / organizer-any / other-attendee -&gt; 403); the duplicate -&gt; 409 case is in <code>Contract/ProblemDetailsContractTests</code>. In <code>MMCA.ADC.Integration.slnf</code>.</li>
+          <li><strong>Breadth fan-out, done.</strong> The single-service tests are re-homed onto the per-service fixtures: <strong>Conference</strong>: Organizer Event/Session/Room/Question/Category CRUD + lifecycle + edge-cases, Associations, Attendee Q&amp;A, Speaker management/update-auth; <strong>Identity</strong>: Auth edge-cases, Attendee auth, Attendee profile (<code>/UserClaims</code>), Organizer user management. <strong>Access-denied authz matrices split + re-homed</strong> (98 theory cases, the #11 authz-gate coverage): Conference 67 (<code>AnonymousAccessDeniedTests</code> 27, <code>AttendeeAccessDeniedTests</code> 37, <code>AttendeeEventContentAccessDeniedTests</code> 3), Engagement 25 and Identity 6 (one <code>AccessDeniedTests</code> class each, covering both callers). The tier has since grown past the re-homed set (Conference <code>Contract/</code>, <code>Data/</code> fidelity, <code>Grpc/</code> and session-asset tests, <code>OrganizerConcurrencyTests</code>; Engagement check-ins, live polls, points, session questions and tickets; Identity compliance, rate limiting, contract, passkey, password-reset, sign-in-link and machine-client tests).</li>
           <li><strong>Notification tier.</strong> <code>Tests/Integration/MMCA.ADC.Notification.IntegrationTests</code> follows the same shape (<code>NotificationIntegrationTestFixture</code>; JWT in-process override that keeps the <code>?access_token=</code> hub fallback; the Identity gRPC <code>IAttendeeQueryService</code> faked) and is the fourth project in <code>MMCA.ADC.Integration.slnf</code>.</li>
-          <li><strong>Current size.</strong> Declared <code>[Fact]</code> methods per project: Identity 88 (21 files), Conference 250 (33 files), Engagement 91 (12 files), Notification 20 (3 files), so 449 across <code>MMCA.ADC.Integration.slnf</code>; the contract-test classes also inherit facts from the shared <code>MMCA.Common.Testing</code> conformance bases. The CI step enforces <code>--minimum-expected-tests 450</code> against a measured run total of 462.</li>
-          <li><strong>Phase 5, done: the integration tier is a required PR check with coverage.</strong> The <code>integration-tests</code> job lives in <code>deploy.yml</code> and runs on <code>pull_request</code> only: <code>main</code> is branch-protected (PR plus required checks, strict up-to-date), so the PR run tests the exact tree that merges, and the job is not in <code>deploy.needs</code>. A docs-only diff skips the SQL container and the test step while the job still posts its required status. The test step wraps <code>dotnet test --solution MMCA.ADC.Integration.slnf</code> in <code>dotnet-coverage collect -f cobertura</code> and uploads the <code>coverage-integration</code> artifact, which the report-only <code>coverage</code> job merges with the unit tier.</li>
+          <li><strong>Current size.</strong> Declared <code>[Fact]</code> methods per project: Identity 102 (30 test files), Conference 254 (48 test files), Engagement 116 (24 test files), Notification 24 (6 test files), so 496 across <code>MMCA.ADC.Integration.slnf</code>, plus 25 <code>[Theory]</code> methods with 151 data rows; the contract-test classes also inherit facts from the shared <code>MMCA.Common.Testing</code> conformance bases. The CI step enforces <code>--minimum-expected-tests 650</code> against a measured run total of 687.</li>
+          <li><strong>Phase 5, done: the integration tier is a required PR check with coverage.</strong> The <code>integration-tests</code> job lives in <code>deploy.yml</code> and runs on <code>pull_request</code> only: <code>main</code> is branch-protected (PR plus required checks, strict up-to-date), so the PR run tests the exact tree that merges, and the job is not in <code>deploy.needs</code>. A docs-only diff skips the SQL container and the test step while the job still posts its required status. The test step wraps <code>dotnet test --solution MMCA.ADC.Integration.slnf</code> in <code>dotnet-coverage collect -f cobertura</code> and uploads the <code>coverage-integration</code> artifact, which the report-only <code>coverage</code> job merges with the unit tier. The job also fails below a 42.5% line floor over the Infrastructure and API assemblies, and the required <code>coverage-risk</code> job reads the same artifact. It builds, but does not run, the E2E, <code>CrossService</code>, <code>ServiceBusEmulator</code> and <code>AppHost.OutageTests</code> projects.</li>
           <li><strong>Phase 4 (cross-service flows), done: in-process handler tests plus the broker-transport tier.</strong>
           The two load-bearing cross-service flows are re-homed as <strong>in-process consumer-handler integration
           tests</strong> on the per-service fixtures (no Docker: they resolve the real
@@ -163,12 +164,14 @@
           just handler logic), the <strong>Conference -&gt; Engagement bookmark-count gRPC</strong> read (Engagement on a real
           Kestrel socket), and the Notification <strong>Redis backplane fan-out</strong> across replicas
           (<code>TwoReplicaHubFanOutTests</code>). 11 tests in 5 classes, behind the <code>CrossServiceSmokeTests</code> smoke gate.
-          It runs in <code>cross-service-tests.yml</code> (weeknights at 06:00 UTC plus <code>workflow_dispatch</code>, with a
-          skip-if-unchanged guard) alongside the <code>ServiceBusEmulator.IntegrationTests</code> transport smoke (2
-          tests), needs Docker, and is excluded from both slnf filters. The workflow is <strong>never in
+          It runs in <code>cross-service-tests.yml</code> (every pull request to <code>main</code>, weeknights at 06:00 UTC with a
+          skip-if-unchanged guard, and <code>workflow_dispatch</code>) alongside the <code>ServiceBusEmulator.IntegrationTests</code>
+          transport smoke (3 tests). Both jobs are required PR checks. The tier needs Docker, and is excluded from both slnf filters. The workflow is <strong>never in
           <code>deploy.needs</code></strong>; instead the <code>cross-service-freshness</code> step of the deploy&#39;s <code>freshness</code> job fails a
           deploy when no run proving both jobs completed within 5 days.
-          Speaker analytics cross-service reads remain the only deferred item (low value; revisit if needed).</li>
+          Open: the other 11 gRPC edges are proven one side at a time (the serving host answers over an
+          in-process gRPC channel in its own project), not between two running hosts in the integration tiers. The bookmark count is the
+          only cross-service read behind the speaker dashboard, and it is covered.</li>
           </ul>
           </li>
           </ul>
@@ -180,7 +183,7 @@
           <h2 id="recommended-strategy-two-tiers">Recommended strategy: two tiers</h2>
           <ol>
           <li><strong>Primary: per-service <code>WebApplicationFactory&lt;Program&gt;</code></strong>: one in-process host per service
-          (Identity / Conference / Engagement), cross-service edges mocked. <code>AddBrokerMessaging</code>
+          (Identity / Conference / Engagement / Notification), cross-service edges mocked. <code>AddBrokerMessaging</code>
           short-circuits to in-process when <code>MessageBus:Provider</code> is absent, so <strong>no broker container</strong>
           is needed. Covers ~80% of the suite (auth gate, CRUD, validation, soft-delete, ownership).</li>
           <li><strong>Secondary: real-broker + real-gRPC.</strong> Testcontainers RabbitMQ (plus SQL Server and Redis), for
@@ -190,7 +193,10 @@
           OpenID discovery documents are proven separately by <code>JwksDiscoveryTests</code> on the JWKS-enabled Identity
           fixture.</li>
           <li><strong>Aspire <code>DistributedApplicationTestingBuilder</code> is deferred</strong> to the existing Playwright E2E lane
-          (too heavy for the integration tier; overlaps E2E).</li>
+          (too heavy for the integration tier; overlaps E2E). A small opt-in tier does boot the AppHost:
+          <code>MMCA.ADC.AppHost.OutageTests</code> (2 tests) runs in <code>apphost-tests.yml</code> (Tuesdays at 07:00 UTC, on
+          dispatch, and on pull requests that touch the AppHost, the services or the package versions). It is
+          not a required check, and it sits outside <code>MMCA.ADC.slnx</code>.</li>
           </ol>
           <h2 id="three-code-facts-that-shape-the-rework-verified">Three code facts that shape the rework (verified)</h2>
           <ul>
@@ -225,10 +231,12 @@
           can&#39;t reference two <code>Program</code>-bearing hosts in one project.</li>
           <li>One <code>MMCA.ADC.CrossService.IntegrationTests</code> for the real-broker/real-gRPC tier, plus
           <code>MMCA.ADC.ServiceBusEmulator.IntegrationTests</code> for the Azure Service Bus emulator transport smoke.</li>
+          <li>One <code>MMCA.ADC.AppHost.OutageTests</code> for the AppHost outage tier.</li>
           <li>The <code>MMCA.Common.API</code> exception-handler unit tests live in <code>MMCA.Common.API.Tests</code> in MMCA.Common,
           not in an ADC <code>WebAPI.Tests</code> project.</li>
           <li>Reuse <code>MMCA.Common.Testing</code>: <code>SqlServerIntegrationTestFixtureBase&lt;TEntryPoint&gt;</code>,
-          <code>IntegrationTestBase&lt;TFixture&gt;</code>, <code>CrossServiceFixtureBase</code> and <code>JwtTokenGenerator</code>.</li>
+          <code>ServiceHostTestFactory&lt;TProgram&gt;</code>, <code>IntegrationTestBase&lt;TFixture&gt;</code>, <code>CrossServiceFixtureBase</code>,
+          <code>JwtTokenGenerator</code> and the <code>Conformance/</code> test bases.</li>
           </ul>
           <h2 id="ci">CI</h2>
           <ul>
@@ -236,8 +244,8 @@
           in <code>deploy.yml</code> (SQL Server container, no Docker-in-Docker). It is a required PR check, which
           restores the authz/CRUD <strong>merge gate (#11)</strong>. <code>MMCA.ADC.CI.slnf</code> stays the unit, architecture and
           bUnit tier of <code>build-and-test</code>.</li>
-          <li>The <strong>container-based SQL Server + RabbitMQ + Redis tier runs in a separate nightly job</strong>
-          (<code>cross-service-tests.yml</code>), outside <code>deploy.needs</code> and enforced through the
+          <li>The <strong>container-based SQL Server + RabbitMQ + Redis tier runs in a separate workflow</strong>
+          (<code>cross-service-tests.yml</code>): a required PR check and a weeknight run, outside <code>deploy.needs</code> and enforced through the
           <code>cross-service-freshness</code> deploy gate.</li>
           </ul>
           <h2 id="phased-sequencing-fastest-win-first">Phased sequencing (fastest win first)</h2>
@@ -278,9 +286,10 @@
           <li><code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.Authentication.cs</code>
           (<code>AddForwardedJwtBearer</code>/<code>AddCommonAuthentication</code>, the extension point the WAF overrides)</li>
           <li><code>MMCA.Common/Source/Hosting/MMCA.Common.Testing/Fixtures/SqlServerIntegrationTestFixtureBase.cs</code>,
-          <code>Fixtures/IntegrationTestBase.cs</code>, <code>Fixtures/CrossServiceFixtureBase.cs</code>, <code>Support/JwtTokenGenerator.cs</code></li>
+          <code>Fixtures/ServiceHostTestFactory.cs</code>, <code>Fixtures/IntegrationTestBase.cs</code>, <code>Fixtures/CrossServiceFixtureBase.cs</code>, <code>Support/JwtTokenGenerator.cs</code></li>
           <li><code>MMCA.ADC.slnx</code>, <code>MMCA.ADC.Integration.slnf</code>, <code>MMCA.ADC.CI.slnf</code>; <code>.github/workflows/deploy.yml</code>
-          (<code>integration-tests</code>, <code>coverage</code>, <code>freshness</code>) and <code>.github/workflows/cross-service-tests.yml</code></li>
+          (<code>integration-tests</code>, <code>coverage</code>, <code>coverage-risk</code>, <code>freshness</code>), <code>.github/workflows/cross-service-tests.yml</code>
+          and <code>.github/workflows/apphost-tests.yml</code></li>
           </ul>
           
         <div class="doc-foot btn-row">

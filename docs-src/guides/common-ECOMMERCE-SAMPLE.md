@@ -1,6 +1,6 @@
 # Build MMCA.ECommerce: a Two-Module Store from the Templates
 
-_As of: 2026-10-28 (MMCA.Templates 1.23.0, framework v1.265.1)._
+_As of: 2026-12-24 (MMCA.Templates 1.105.0, framework v1.354.0)._
 
 MMCA.ECommerce is the simplest e-commerce application on the
 [MMCA.Common](https://www.nuget.org/packages?q=MMCA.Common) framework: a **Products** catalog
@@ -13,8 +13,9 @@ This guide builds it from nothing, and the point is *how little of it you type*.
 the same scaffold to a working two-module domain. `MMCA.Templates` generates the solution,
 both modules, the hosts, the tests, and the migrations projects, and the `build/add-module.ps1`
 script it ships inside every generated app performs the wire-ups `dotnet new` cannot patch into
-existing files. That leaves your hands on two things only: the domain code that is genuinely yours,
-and the UI pages that show it. Every step below is build-verified against what the templates
+existing files. `mmca-page` then generates the Orders pages and their tests. That leaves your hands on
+two things only: the domain code that is genuinely yours, and the few lines of each page that show it.
+Every step below is build-verified against what the templates
 generate, every test count is the one that run observed, and every path is relative to the
 solution root of the tree you generate.
 
@@ -28,12 +29,13 @@ solution root of the tree you generate.
 - Commands are shown for **PowerShell** (`pwsh`, cross-platform). Almost everything is plain
   `dotnet` CLI, so any shell works, but step 3 runs a `.ps1` script, so `pwsh` has to be on PATH.
 - On Windows, keep the folder you generate into short (for example `C:\src`): the deepest build
-  outputs sit about 130 characters below the solution root, and a path past 260 characters fails the
+  outputs sit about 170 characters below the solution root, and a path past 260 characters fails the
   build with `MSB3030 Could not copy the file` unless long paths are enabled.
 
-This guide follows the current `MMCA.Templates` (**1.23.0**): `--title`, `--event-verb`,
-`--no-owner`, `--no-description`, the shipped `build/add-module.ps1`, the framework's generic update
-slice, and the shipped wire-contract test all appear below as that pack generates them.
+This guide follows the current `MMCA.Templates` (**1.105.0**): `--title`, `--event-verb`,
+`--no-owner`, `--no-description`, the shipped `build/add-module.ps1`, the `mmca-page` page template, the
+framework's generic update slice, and the shipped wire-contract test all appear below as that pack
+generates them.
 
 No credentials, tokens, or extra feeds: `MMCA.Templates` and every `MMCA.Common.*` package restore
 from nuget.org ([ADR-053](../adr/053-dual-registry-package-publishing.md)).
@@ -65,8 +67,13 @@ pair. The [templates guide](common-TEMPLATES.md) lists exactly what each one gen
 Together those two are the entire rename pass, so step 4 has exactly one property left to add.
 
 One command, and the whole monolith exists: the Products module across all five layers, the REST
-host, the Blazor UI host, the Aspire AppHost, a migrations project, three test projects including the
-architecture fitness rules, and `build/add-module.ps1`.
+host, the Blazor UI host, the Aspire AppHost, a migrations project, four test projects (domain,
+application, UI pages, and the architecture fitness rules), an Azure deployment recipe under `infra/`,
+and `build/add-module.ps1`.
+
+The app is multi-tenant unless you say otherwise: every aggregate carries a `TenantId`, and two sample
+tenants come configured, `acme` on the shared database and `globex` on a database of its own. Nothing
+below depends on it, and `--no-tenancy` leaves it out.
 
 Get your green baseline before changing anything:
 
@@ -75,8 +82,8 @@ dotnet build MMCA.ECommerce.slnx
 dotnet test  --solution MMCA.ECommerce.slnx
 ```
 
-That is a warning-free build under five analyzers at error severity and **129 passing tests**, with no
-database needed. (The unflagged scaffold ships more, because each axis carries tests of its own; 129
+That is a warning-free build under five analyzers at error severity and **284 passing tests**, with no
+database needed. (The unflagged scaffold ships more, because each axis carries tests of its own; 284
 is the flat, status-less, owner-less baseline.) This is the line you bisect against later.
 
 ## 3. Add the Orders module
@@ -92,7 +99,8 @@ it from the solution root: it refuses to run anywhere else, and discovers everyt
 run time.
 
 `-Child Item` gives an `OrderItem` entity and DTO, `AddItem` / `EditItem` / `RemoveItem` slices,
-`/items` routes, and an `OrderItemIdentifierType` alias. `-Title CustomerName` and `-EventVerb
+`/items` routes, and an `OrderItemId` type, a strongly typed identifier
+([ADR-115](../adr/115-strongly-typed-identifiers-opt-in.md)) that serializes as the bare integer it wraps. `-Title CustomerName` and `-EventVerb
 Placed` are the two renames. `-NoOwner` and `-NoDescription` drop the two axes an order does not
 need, while `-NoStatus` is deliberately absent because an order genuinely has a lifecycle.
 `EditItem` is the one generated name that does not survive the reshape: an order line is not edited
@@ -102,18 +110,20 @@ and regenerate it anyway.
 
 ### What the script just wired
 
-The script ends by listing every edit it applied. Nine existing files are touched (commit the
+The script ends by listing every edit it applied. Ten existing files are touched (commit the
 scaffold before running it and `git diff` shows exactly these): the eight new projects in
 `MMCA.ECommerce.slnx`; the Orders API and migrations `ProjectReference`s on the web host and **all
 five** layers on the architecture-test project; the identifier-alias `<Compile Include ... Link>`
 block in `Directory.Build.props`; five `Module(...)` lines in `ECommerceArchitectureMap.cs`, without
 which the layering and isolation rules silently stop covering the module
-([ADR-015](../adr/015-architecture-fitness-functions.md)); the two registrations the web host's
+([ADR-015](../adr/015-architecture-fitness-functions.md)); the three registrations the web host's
 `Program.cs` owns, `typeof(OrdersModule).Assembly` in the assembly list handed to
-`ModuleLoader.DiscoverAndRegister` (an assembly no code path has touched is never loaded, so without
-it the module compiles and registers nothing) and `services.AddErrorResources<OrdersErrorResources>();`;
+`builder.AddModuleHost` (an assembly no code path has touched is never loaded, so without
+it the module compiles and registers nothing), the Orders `Shared` assembly in the list handed to
+`AddStronglyTypedIds`, and `services.AddErrorResources<OrdersErrorResources>();`;
 the `Orders.OrderPlaced.v1 { OrderId:Int32 }` entry appended to `ExpectedContract` in
-`ArchitectureTests.cs`, so the frozen wire contract keeps passing with a second module in it; and the
+`ArchitectureTests.cs`, so the frozen wire contract keeps passing with a second module in it; the module's entry in the
+`modules` array of `infra/main.bicepparam`; and the
 AppHost plus `appsettings.json` database wiring below. Every edit is anchored on something the
 scaffold generated, and a missing anchor aborts the run with the manual edit printed instead, so a
 half-wired solution is never the outcome of a silent skip. The
@@ -132,9 +142,11 @@ Note what it did **not** do: the first module keeps the database the scaffold ga
 `ecommerce` / `ECommerce` for Products, not a matched `_Products` / `_Orders` set, and it keeps the
 explicit `ConnectionStrings__SQLServerConnectionString` override that pins the top-level connection
 string (and so the `Default` source) to that database, because `WithSQLServerDataSource` injects only
-the module's own `DataSources` entry. The `WaitFor(sql)` on the web project stays as
-generated: the host CREATES the databases via EF `Migrate` at startup, so waiting on a database
-resource would deadlock, because it never exists until the app that is waiting runs.
+the module's own `DataSources` entry. The `WaitFor(sql)` on the web project can stay as
+generated, although it is redundant: `WithSQLServerDataSource` already waits for its database, which
+Aspire creates empty, and the host's EF `Migrate` then creates the tables. The third
+database in that file, `ecommerce-globex` / `ECommerce_Globex`, is the sample tenant's: it holds that
+tenant's Products rows, while its orders share `ECommerce_Orders`, separated by `TenantId`.
 
 In `Source/Hosts/MMCA.ECommerce.Web/appsettings.json`
 the script enabled the module under `Modules` and added a `DataSources` section with an entry per
@@ -154,13 +166,19 @@ there. A second declaration at top level would have to agree with whichever entr
 that is Products, because the AppHost pins the top-level connection to it, but the day the top-level
 connection names the other database, startup fails because the sources collapsing onto one physical
 database declare conflicting migrations assemblies. Second, a top-level
-`"Outbox": { "DatabaseName": "Products" }` is added, pinning where handler-published integration
-events are written. `IEventBus` persists them to ONE configured outbox source per host, defaulting to
-`Default`, which is whichever database the top-level connection string names. The AppHost pins that
-to the first module, but `appsettings.json`, a deployment, or a hand edit can name another, and an
-implicit outbox would silently move with it.
+`"Outbox": { "DatabaseName": "Products" }` is added, pinning where an event published without an owner
+is written. The generated handlers do not depend on it: they publish with
+`IEventBus.PublishForAsync<TOwner>`, which targets the database the named entity lives in, and the
+`OwnerRoutedMessagingTests` fitness rule holds every module to that form. An owner-less `PublishAsync`
+goes to the one configured source, which defaults to `Default`, whichever database the top-level
+connection string names, so an implicit value would silently move with it.
 
-Build and test again: still green, now at **164 tests** with the Orders module's scaffolded suites
+The outbox itself ships switched off. This host uses the in-process bus, which dispatches each event
+directly after the commit and writes no `OutboxMessages` row; `MessageBus:EnableOutbox=true` turns
+store-and-forward on, and the tables are already there for it
+([ADR-003](../adr/003-outbox-dual-dispatch.md)).
+
+Build and test again: still green, at **353 tests** with the Orders module's scaffolded suites
 included. There is no new kind of thing in the solution, just a second copy of the shape you already
 had, this time with its child collection and status axis intact. Neither database has a schema until
 step 7 creates the migrations.
@@ -173,7 +191,7 @@ by the flags in step 2: no children, no status, no requester, `Name` instead of 
 **`Price`**, and `Price` is the one thing no flag could have generated, because the invariant it
 needs is yours. Every convention stays as generated: `Result`-returning factory, invariants composed
 with `Result.Combine`, guarded mutations raising domain events, the caching pair, the integration
-event through the outbox.
+event published from the create handler.
 
 Each table below is one layer's edit sequence, top to bottom: Shared first (every layer above
 compiles against those contracts), then Domain, Application, Infrastructure, API, and the tests.
@@ -188,8 +206,8 @@ Under `Source/Modules/Products/MMCA.ECommerce.Products.Shared/`:
 
 | File | Action | What changes |
 |---|---|---|
-| `Products/ProductDTO.cs` | edit | one property: `public required decimal Price { get; init; }` |
-| `Products/ProductUpdateRequest.cs` | edit | the same `required decimal Price`, required like the other two, so a client cannot silently blank a price by omitting it. Keep the `*UpdateRequest` suffix exactly: the shared `UpdateRequestsAreNotConcurrencyAware` fitness rule finds it by name and fails it if it carries a concurrency token, which travels in the `If-Match` header instead ([ADR-035](../adr/035-optimistic-concurrency.md)), and a rename silently drops the request out of that rule's scope |
+| `Products/ProductDTO.cs` | edit | one property: `public required decimal Price { get; init; }`. The DTO also holds the length limits (`NameMaxLength`, `DescriptionMaxLength`) that the invariants, the validators, and the pages all read |
+| `Products/ProductUpdateRequest.cs` | edit | the same `required decimal Price`, required like the other two, so a client cannot silently blank a price by omitting it. Keep the `*UpdateRequest` suffix exactly: the shared `UpdateRequests_ShouldNotImplement_IConcurrencyAware` fitness rule finds it by name and fails it if it carries a concurrency token, which travels in the `If-Match` header instead ([ADR-035](../adr/035-optimistic-concurrency.md)), and a rename silently drops the request out of that rule's scope |
 | `Products/IntegrationEvents/ProductCreatedIntegrationEvent.cs` | edit | the event was generated carrying the product id alone; it gains `Name` and `Price`: `ProductCreatedIntegrationEvent(ProductIdentifierType ProductId, string Name, decimal Price)` |
 
 ### 4.2 Domain
@@ -254,7 +272,7 @@ Under `Source/Modules/Products/MMCA.ECommerce.Products.Application/`:
 | `Products/UseCases/Create/ProductCreateRequest.cs` | edit | the create command gains `public required decimal Price { get; init; }` |
 | `Products/UseCases/Create/ProductCreateRequestMapper.cs` | edit | the factory call gains `price:` (fragment below). The scaffold keeps that call on one line and says why in a comment: an argument list cannot lose a middle element to a whole-line conditional, so the reference repo's staging script rewrites it per shape. Once the shape is yours, the comment goes with it |
 | `Products/UseCases/Create/ProductCreateRequestValidator.cs` | edit | one rule, `RuleFor(x => x.Price).GreaterThan(0m);`. The other two mirror the invariants and reuse their constants, so a limit is stated once |
-| `Products/UseCases/Create/CreateProductHandler.cs` | edit | the whole write path on one screen, worth reading rather than just editing: domain factory, unit of work, then the integration event published *after* the commit, which now carries the name and the price: `new ProductCreatedIntegrationEvent(entity.Id, entity.Name, entity.Price),` |
+| `Products/UseCases/Create/CreateProductHandler.cs` | edit | the whole write path on one screen, worth reading rather than just editing: the framework's `CreateEntityHandlerBase` runs the domain factory and the save, then `OnCreatedAsync` publishes the integration event. That is after the save, so the id is real, and inside the transaction, so consumers run only once it commits. The event carries the name and the price: `new ProductCreatedIntegrationEvent(entity.Id, entity.Name, entity.Price),` |
 | `Products/UseCases/Update/ProductUpdateApplier.cs` | edit | the update slice is the framework's generic `UpdateEntityCommand<Product, ProductUpdateRequest, ProductIdentifierType>`, run by the generic handler `AddEntityCrud` registers, and this applier is the module's whole part in it: `UpdateDetails` takes a third argument, `entity.UpdateDetails(request.Name, request.Description, request.Price)` |
 | `Products/UseCases/Update/ProductUpdateRequestValidator.cs` | edit | one rule, `RuleFor(x => x.Price).GreaterThan(0m);`. The scaffold already mirrors the create validator field for field, because an update that accepted what a create refuses would let a product reach a state it could never have been created in |
 | `Products/IntegrationEventHandlers/ProductCreatedHandler.cs` | edit | the consumer arrives generated and wired; it logs the new `Name` too (a `{ProductName}` placeholder in the `[LoggerMessage]` template and a `string productName` parameter on the partial method), and it is where a search-index, notification, or analytics side effect would live |
@@ -307,16 +325,16 @@ engine-aware and follows a renamed column. Nothing else in Infrastructure change
 
 `Source/Modules/Products/MMCA.ECommerce.Products.API/Controllers/ProductsController.cs` needs no
 edit. The routes, the injected handlers, and the inherited list/paged reads are all unchanged.
-`UpdateAsync` constructs the generic command from the request whole, with the concurrency token read
-from the `If-Match` header that `[SupportsIfMatch]` requires
+`UpdateAsync` constructs the generic command from the request whole, with the concurrency token the
+base controller reads from the `If-Match` header that `[SupportsIfMatch]` requires
 ([ADR-035](../adr/035-optimistic-concurrency.md)), so the action names no product field and `Price`
 reaches the applier with no edit here:
 
 ```csharp
-            new UpdateEntityCommand<Product, ProductUpdateRequest, ProductIdentifierType>(
-                id,
-                request,
-                SupportsIfMatchAttribute.RequiredToken(HttpContext)),
+        return HandleConditionalCommandWithResponseAsync(
+            updateHandler,
+            token => new UpdateEntityCommand<Product, ProductUpdateRequest, ProductIdentifierType>(id, request, token),
+            cancellationToken: cancellationToken);
 ```
 
 **Edit** the two error-resource files, `Resources/ProductsErrorResources.resx` and
@@ -342,21 +360,24 @@ exception. Each entry is a `<data name="..." xml:space="preserve">` element wrap
 `<value>`, exactly like the ones you are editing.
 
 At this point every source project builds, the UI host included. The solution build still fails, in
-the two Products test projects only (16 errors, `CS9035` and `CS7036`, all on the missing `Price`),
-until 4.6.
+four test projects (the two Products ones, the architecture tests, and the UI page tests: 16 errors,
+`CS9035` and `CS7036`, all on the missing `Price`), until 4.6.
 
 ### 4.6 Tests
 
 No project file changes: the scaffolded test projects already reference `xunit.v3`,
-`AwesomeAssertions` and `Moq`. The test files, under `Tests/Modules/Products/`:
+`AwesomeAssertions` and `Moq`. The test files, the first five under `Tests/Modules/Products/` and the
+rest under `Tests/`:
 
 | File | Action | What it covers |
 |---|---|---|
 | `MMCA.ECommerce.Products.Domain.Tests/Products/ProductTests.cs` | edit | 9 tests over the aggregate. The five scaffolded tests pass a price as the fourth `Create` argument and the third `UpdateDetails` argument (the update test also asserts it), and four new ones cover the price: a `[Theory]` over `0` and `-1` expecting `Product.InvalidPrice`, the accumulation test below, and `UpdateDetails` with a zero price leaving the name, the price, and the domain events untouched |
-| `MMCA.ECommerce.Products.Application.Tests/Caching/ProductCacheInvalidationTests.cs` | edit | the scaffolded tests pass once their fixtures carry a price: `Price = 10m,` in the `ProductUpdateRequest`, `ProductCreateRequest`, and `ProductDTO` initializers. The suite is what stops a rename from quietly leaving stale reads behind, because nothing at compile time ties a command's `CachePrefix` to a query's `CacheKey` |
+| `MMCA.ECommerce.Products.Application.Tests/Caching/ProductCacheInvalidationTests.cs` | edit | the scaffolded tests pass once their fixtures carry a price: `Price = 10m,` in the `ProductUpdateRequest` and `ProductDTO` initializers. The suite is what stops a rename from quietly leaving stale reads behind, because nothing at compile time ties a command's `CachePrefix` to a query's `CacheKey` |
 | `MMCA.ECommerce.Products.Application.Tests/Concurrency/ProductConcurrencyTokenTests.cs` | edit | `Price = 10m,` in the `ProductUpdateRequest` initializer and a price on the `Product.Create` call |
 | `MMCA.ECommerce.Products.Application.Tests/Deletion/DeleteProductCascadeTests.cs` | edit | `Price = 10m,` in the `ProductCreateRequest` initializer |
 | `MMCA.ECommerce.Products.Application.Tests/Projections/ProductDTOProjectorTests.cs` | edit | a price on the `Product.Create` call; the projection-equals-mapper assertion then covers `Price` too |
+| `Architecture/MMCA.ECommerce.Architecture.Tests/Products/ProductsControllerConditionalWriteTests.cs` | edit | `Price = 10m,` in the `ProductUpdateRequest` and `ProductDTO` initializers |
+| `Hosts/UI/MMCA.ECommerce.UI.Web.Tests/Pages/ProductDetailPageTests.cs` and `.../ProductEditPageTests.cs` | edit | `Price = 10m,` in the `ProductDTO` initializer of each; step 6 returns to the second one |
 
 The accumulation test is the one worth reading: `Result.Combine` reports every broken invariant at
 once, which is the behavior that makes one round trip enough for a form:
@@ -384,20 +405,23 @@ dotnet test --project Tests/Modules/Products/MMCA.ECommerce.Products.Application
 ```
 
 Expect a warning-free build (five analyzers at error severity, `TreatWarningsAsErrors`), then
-**9/9** passing in the Products domain suite and **17/17** in the Products application suite. No
+**9/9** passing in the Products domain suite and **21/21** in the Products application suite. No
 database is involved in either.
 
-To run a single class or method, pass a Microsoft Testing Platform filter **after a bare `--`**;
-these projects are MTP, not VSTest, so a VSTest-style `--filter` before the separator silently runs
-zero tests and still exits non-zero:
+To run a single class or method, pass a Microsoft Testing Platform filter **after a bare `--`**, with
+`*` around the name. A filter that matches nothing is not a pass: the run reports zero tests and exits
+with code 8, so read the total:
 
 ```powershell
 dotnet test --project Tests/Modules/Products/MMCA.ECommerce.Products.Domain.Tests/MMCA.ECommerce.Products.Domain.Tests.csproj -- --filter-class "*ProductTests*"
 ```
 
-The full solution run is red at this point, in the architecture suite: `ProductCreatedIntegrationEvent`
-gained `Name` and `Price`, so it differs from the frozen wire contract. Step 8 updates that
-literal once both creation events have their final shape.
+The full solution run is red at this point, with three failures, all expected.
+`IntegrationEventContractTests` fails in the architecture suite, because
+`ProductCreatedIntegrationEvent` gained `Name` and `Price` and so differs from the frozen wire contract;
+step 8 updates that literal once both creation events have their final shape. The other two are UI page
+tests (`ProductsPageTests` and `ProductEditPageTests`, one each): their create forms cannot send the
+price the DTO requires until step 6 puts it on the page.
 
 ## 5. Reshape Orders into an order with line items
 
@@ -422,22 +446,24 @@ Two decisions here carry the architecture lesson of the whole sample:
 The phase order matches step 4, with Infrastructure pulled up ahead of Application: Orders grows new
 types rather than only renaming them, and it is easier to settle the entities and their mapping before
 the slices that orchestrate them. The scaffolded before-state, for orientation: `OrderItem` carries
-`Body` and `AuthorUserId`, `OrderStatus` is `Open` / `InProgress` / `Resolved` / `Closed`, and the
-only item guard is `EnsureStatusAllowsItems`, which refuses a `Closed` order with `Order.Closed`.
+`Body` and `AuthorUserId`, and the status is `Open` / `InProgress` / `Resolved` / `Closed`. That list
+exists twice on purpose: `OrderStatus` in Shared is the wire enum, and `OrderLifecycle` in Domain is the
+smart enumeration the aggregate holds ([ADR-104](../adr/104-smart-enums-as-opt-in-capability.md)), with the
+lifecycle rules on its members. The only item guard is `EnsureStatusAllowsItems`, which refuses an
+order whose status `IsLocked` (`Closed`) with `Order.Closed`.
 
 ### 5.1 Shared contracts
 
-The identifier aliases need no edit: `-Child Item` emitted both `OrderIdentifierType` and
-`OrderItemIdentifierType`, and the one thing that is off about that file (their sort order) is what
-the `SA1211` fixup in step 8 settles. Under
+The identifiers need no edit: the module declares the `OrderIdentifierType` alias, and `-Child Item`
+emitted `OrderItemId` beside the DTOs. Under
 `Source/Modules/Orders/MMCA.ECommerce.Orders.Shared/Orders/`:
 
 | File | Action | What changes |
 |---|---|---|
 | `OrderStatus.cs` | rewrite | the scaffold ships a flat set of ticket states; this is a lifecycle (`Pending = 0`, `Paid = 1`, `Shipped = 2`, `Cancelled = 3`), and its doc comment is where the legal transitions are written down (Pending to Paid or Cancelled, Paid to Shipped or Cancelled, the last two terminal) for a reader who will not go looking for the invariant |
 | `OrderDTO.cs` | edit | `public decimal Total { get; init; }` is new. Its remarks are load-bearing documentation, not decoration: only the detail read eager-loads `Items`, so `Total` is 0 on the list and paged projections, and the fix for a caller who needs the number is to ask the detail endpoint, not to widen the list query |
-| `OrderItemDTO.cs` | edit | the scaffold's `Body` and `AuthorUserId` become the four snapshot properties: `required int ProductId`, `required string ProductName`, `required decimal UnitPrice`, `required int Quantity` |
-| `OrderUpdateRequest.cs` | leave | the `*UpdateRequest` suffix must survive: the shared `UpdateRequestsAreNotConcurrencyAware` fitness rule matches on that name |
+| `OrderItemDTO.cs` | edit | the scaffold's `Body` and `AuthorUserId` become the four snapshot properties: `required int ProductId`, `required string ProductName`, `required decimal UnitPrice`, `required int Quantity`, and the `BodyMaxLength` constant becomes `ProductNameMaxLength = 200` |
+| `OrderUpdateRequest.cs` | leave | the `*UpdateRequest` suffix must survive: the shared `UpdateRequests_ShouldNotImplement_IConcurrencyAware` fitness rule matches on that name |
 | `AddOrderItemRequest.cs` | create | the caller supplies the name and price to snapshot, and that is the wire-level half of the module-isolation decision above (record below) |
 | `ChangeOrderItemQuantityRequest.cs` | create | replaces the scaffold's free-text `EditItemRequest(string Body)` (record below) |
 | `IntegrationEvents/OrderPlacedIntegrationEvent.cs` | edit | the event name and its consumer arrived generated; the payload gains `CustomerName`: `OrderPlacedIntegrationEvent(OrderIdentifierType OrderId, string CustomerName)` |
@@ -467,9 +493,10 @@ Under `Source/Modules/Orders/MMCA.ECommerce.Orders.Domain/Orders/`:
 
 | File | Action | What changes |
 |---|---|---|
-| `OrderInvariants.cs` | rewrite | six methods and eight error codes: the two customer-name codes, the two product-name codes, the unit price, the quantity, the item lock, and the status transition. Every one of them is a code you will localize in 5.5. `ItemBodyMaxLength`, `EnsureItemBodyIsValid` and `EnsureStatusAllowsItems` go; `ProductNameMaxLength = 200`, `EnsureProductNameIsValid`, `EnsureUnitPriceIsValid`, `EnsureQuantityIsValid`, `EnsureStatusAllowsItemChanges` and `EnsureStatusTransitionIsValid` arrive |
+| `OrderLifecycle.cs` | edit | the four members become `Pending`, `Paid`, `Shipped` and `Cancelled`, with the same values and names as the enum's; every one but `Pending` is constructed with `isLocked: true`; and a `CanMoveTo` method carries the legal transitions (below) |
+| `OrderInvariants.cs` | rewrite | six methods and eight error codes: the two customer-name codes, the two product-name codes, the unit price, the quantity, the item lock, and the status transition. Every one of them is a code you will localize in 5.5. `ItemBodyMaxLength`, `EnsureItemBodyIsValid` and `EnsureStatusAllowsItems` go; `ProductNameMaxLength` (reading the DTO's constant, as the scaffold does), `EnsureProductNameIsValid`, `EnsureUnitPriceIsValid`, `EnsureQuantityIsValid`, `EnsureStatusAllowsItemChanges` and `EnsureStatusTransitionIsValid` arrive |
 | `OrderItem.cs` | rewrite | `Body` and `AuthorUserId` become the four snapshot properties, the private constructor and `Create` take them (`Create(id, productId, productName, unitPrice, quantity)`, combining the product-name, unit-price and quantity invariants), and `EditBody` becomes `ChangeQuantity(int quantity)` |
-| `Order.cs` | edit | a guarded `Status` that starts at `OrderStatus.Pending`, a computed `Total`, and item mutations that ask the status first (details below) |
+| `Order.cs` | edit | a guarded `Status` that starts at `OrderLifecycle.Pending`, a computed `Total`, and item mutations that ask the status first (details below) |
 | `DomainEvents/OrderChanged.cs` | leave | unlike Products, the scaffolded Orders event summary already reads correctly for an aggregate whose creation is signalled by an integration event |
 
 `EnsureCustomerNameIsValid` is generated but its two messages are not quite English: `--title` is a
@@ -482,24 +509,32 @@ The new methods follow the shape of the generated ones: the product name delegat
 `CommonInvariants` like the customer name (`Order.Item.ProductName.Empty` / `.TooLong`), and the unit
 price and the quantity are `<= 0` checks returning `Error.Invariant` with `Order.InvalidUnitPrice` and
 `Order.InvalidQuantity`. The two app-specific rules at the bottom (`Order.ItemsLocked`, returned
-whenever `status != OrderStatus.Pending`, and `Order.InvalidStatusTransition`) are the invariant half
-of the second architecture decision. The transition switch lists every enum member explicitly rather
-than leaning on the discard arm, which is both what `IDE0072` asks for and what turns adding a status
-into a compile-time prompt to decide where it can go:
+whenever `status is { IsLocked: true }`, and `Order.InvalidStatusTransition`) are the invariant half
+of the second architecture decision. The legal moves live on the enumeration, in `OrderLifecycle.cs`
+after `IsLocked`. The switch lists every enum member explicitly rather than leaning on the discard arm,
+which is both what `IDE0072` asks for and what turns adding a status into a compile-time prompt to
+decide where it can go:
 
 ```csharp
-    public static Result EnsureStatusTransitionIsValid(OrderStatus current, OrderStatus next, string source)
+    public bool CanMoveTo(OrderStatus next) => ToContract() switch
     {
-        bool allowed = current switch
-        {
-            OrderStatus.Pending => next is OrderStatus.Paid or OrderStatus.Cancelled,
-            OrderStatus.Paid => next is OrderStatus.Shipped or OrderStatus.Cancelled,
-            OrderStatus.Shipped => false,
-            OrderStatus.Cancelled => false,
-            _ => false,
-        };
+        OrderStatus.Pending => next is OrderStatus.Paid or OrderStatus.Cancelled,
+        OrderStatus.Paid => next is OrderStatus.Shipped or OrderStatus.Cancelled,
+        OrderStatus.Shipped => false,
+        OrderStatus.Cancelled => false,
+        _ => false,
+    };
+```
 
-        return allowed
+The invariant turns that answer into a `Result`:
+
+```csharp
+    public static Result EnsureStatusTransitionIsValid(OrderLifecycle current, OrderLifecycle next, string source)
+    {
+        ArgumentNullException.ThrowIfNull(current);
+        ArgumentNullException.ThrowIfNull(next);
+
+        return current.CanMoveTo(next.ToContract())
             ? Result.Success()
             : Result.Failure(Error.Invariant(
                 code: "Order.InvalidStatusTransition",
@@ -527,7 +562,7 @@ snapshot properties and the comment above them are the point of the file:
     public int Quantity { get; private set; }
 ```
 
-The edits to `Order.cs`, in file order: the constructor sets `Status = OrderStatus.Pending;`; a
+The edits to `Order.cs`, in file order: the constructor sets `Status = OrderLifecycle.Pending;`; a
 `Total` property follows `Items`; `AddItem(id, string body, int authorUserId)` becomes
 `AddItem(id, int productId, string productName, decimal unitPrice, int quantity)` and hands those to
 `OrderItem.Create`; `EditItem(itemId, string body)` becomes `ChangeItemQuantity(itemId, int quantity)`
@@ -545,7 +580,7 @@ on the way past:
   it cannot drift from the lines it summarizes, and it reads 0 whenever the collection was not loaded.
 - **Re-asserting the current status is an idempotent no-op success that raises no event.**
   `ChangeStatus` returns `Result.Success()` before consulting the transition rule when
-  `Status == newStatus` (the scaffold's early return, kept), which is what makes an at-least-once
+  `Status.Equals(newStatus)` (the scaffold's early return, kept), which is what makes an at-least-once
   delivered command safe on its second arrival.
 
 `Create` raises no "Added" event for the same reason `Product.Create` does not, and the cascade
@@ -561,7 +596,8 @@ Under `Source/Modules/Orders/MMCA.ECommerce.Orders.Infrastructure/Persistence/En
 | `OrderItemConfiguration.cs` | edit | the `Body` and `AuthorUserId` columns become the item's four: `ProductId` required, `ProductName` with `HasMaxLength(OrderInvariants.ProductNameMaxLength)`, `UnitPrice` with `HasColumnType("decimal(18,2)")`, and `Quantity` required; the `using Microsoft.EntityFrameworkCore;` at the top is new, because `HasColumnType` needs it |
 
 `builder.Ignore(p => p.Total)` states in the mapping that `Total` is a computed getter and never a
-column. `Status` stays persisted as a **string** (the scaffold's line, kept), so a later reordering of
+column. `Status` stays persisted as its member **name** (the scaffold's
+`EnumerationNameValueConverter<OrderLifecycle>`, kept), so a later renumbering of
 the enum cannot silently reinterpret stored rows, and `UnitPrice` gets an explicit `decimal(18,2)` so
 a price never rounds on the way in.
 
@@ -574,12 +610,12 @@ which is what `-NoDescription -NoOwner -Title CustomerName` already generated. U
 | File | Action | What changes |
 |---|---|---|
 | `UseCases/Create/OrderCreateRequestMapper.cs` | edit | delete the staging comment above the factory call; the call itself, `Order.Create(id: null, customerName: request.CustomerName)`, is already right |
-| `UseCases/Create/CreateOrderHandler.cs` | edit | one line of code, the published event: `new OrderPlacedIntegrationEvent(entity.Id, entity.CustomerName),`. The handler still publishes after the commit, so the database-generated id is populated by the time the event reaches consumers |
+| `UseCases/Create/CreateOrderHandler.cs` | edit | one line of code, the published event: `new OrderPlacedIntegrationEvent(entity.Id, entity.CustomerName),`. The handler publishes after the save, so the database-generated id is populated, and consumers see the event only once the transaction commits |
 | `UseCases/Update/` | leave | the update slice is the framework's generic `UpdateEntityCommand`, so there is no module command to edit: `OrderUpdateHandler` (kept because it eager-loads the items the update response carries), `OrderUpdateApplier` and `OrderUpdateRequestValidator` arrive shaped by the flags |
 | `UseCases/AddItem/AddItemCommand.cs` | edit | the two scaffolded scalars become four: `AddItemCommand(OrderIdentifierType OrderId, int ProductId, string ProductName, decimal UnitPrice, int Quantity)`, and the doc comment records why they travel on the command instead of being looked up |
 | `UseCases/AddItem/AddItemCommandValidator.cs` | edit | the scaffolded rule validates the retired `Body`; validate the snapshot instead, mirroring `OrderInvariants`: `RuleFor(x => x.ProductName).NotEmpty().MaximumLength(OrderInvariants.ProductNameMaxLength);`, `RuleFor(x => x.UnitPrice).GreaterThan(0m);`, `RuleFor(x => x.Quantity).GreaterThan(0);` |
 | `UseCases/AddItem/AddItemHandler.cs` | edit | the aggregate call in `Apply` takes the four scalars (fragment below). The handler derives from the framework's `AddChildEntityHandlerBase`, already answers with the new item's `OrderItemDTO`, and its `Includes` override already names `nameof(Order.Items)`, so the order is loaded tracked with its lines, which is what lets the aggregate enforce the item lock and recompute the total |
-| `UseCases/EditItem/` | rename | the slice becomes `UseCases/ChangeItemQuantity/` (commands below), its three files and types become `ChangeItemQuantityCommand`, `ChangeItemQuantityCommandValidator` and `ChangeItemQuantityHandler`, and the namespace follows the folder. Quantity is the only mutable field on a line, so the command's `string Body` becomes `int Quantity`, the validator rule becomes `RuleFor(x => x.Quantity).GreaterThan(0);`, and the handler's `MutateAsync` calls `order.ChangeItemQuantity(command.ItemId, command.Quantity)`. The command keeps its required `RowVersion`, because the endpoint stays conditional on `If-Match` |
+| `UseCases/EditItem/` | rename | the slice becomes `UseCases/ChangeItemQuantity/` (commands below), its three files and types become `ChangeItemQuantityCommand`, `ChangeItemQuantityCommandValidator` and `ChangeItemQuantityHandler`, and the namespace follows the folder. Quantity is the only mutable field on a line, so the command's `string Body` becomes `int Quantity`, the validator rule becomes `RuleFor(x => x.Quantity).GreaterThan(0);` (keep the `<see cref="OrderInvariants"/>` in its doc comment, or drop the Domain `using` with it), and the handler's `MutateAsync` calls `order.ChangeItemQuantity(command.ItemId, command.Quantity)`. The command keeps its required `RowVersion`, because the endpoint stays conditional on `If-Match` |
 | `IntegrationEventHandlers/OrderPlacedHandler.cs` | edit | the consumer arrives generated and wired; it logs the new `CustomerName` too |
 
 ```csharp
@@ -616,7 +652,7 @@ renamed from `EditItemAsync` to `ChangeItemQuantityAsync`, and the two new reque
 `AddItemAsync` takes an `AddOrderItemRequest` and builds
 `new AddItemCommand(id, request.ProductId, request.ProductName, request.UnitPrice, request.Quantity)`,
 and `ChangeItemQuantityAsync` takes a `ChangeOrderItemQuantityRequest` and builds
-`new ChangeItemQuantityCommand(id, itemId, request.Quantity)`.
+`token => new ChangeItemQuantityCommand(id, itemId, request.Quantity) { RowVersion = token }`.
 
 **Edit** the two error-resource files, `Resources/OrdersErrorResources.resx` and
 `Resources/OrdersErrorResources.es.resx` in the same project.
@@ -643,7 +679,7 @@ like the ones you are replacing. The module's `OrdersErrorResources.cs` anchor t
 `-Title CustomerName` already made its example code the one that exists.
 
 Every source project builds again at this point. The solution build fails only in the two Orders
-test projects (23 errors on the retired `EditItem` slice, `OrderStatus` members, and `AddItem`
+test projects (33 errors on the retired `EditItem` slice, `OrderStatus` members, and `AddItem`
 signature) until 5.6.
 
 ### 5.6 Tests
@@ -654,10 +690,15 @@ nothing new. Then the test files themselves, all under `Tests/Modules/Orders/`:
 
 | File | Action | What it covers |
 |---|---|---|
-| `MMCA.ECommerce.Orders.Domain.Tests/Orders/OrderTests.cs` | rewrite | 27 tests over the aggregate, the item lock, and the lifecycle: creation as Pending with a zero total, the product snapshot on `AddItem`, accumulated item invariants, `Order.ItemsLocked` on add, change and remove after Pending, `Total` over live lines, `ChangeItemQuantity`, a `[Theory]` over the four allowed and four refused transitions, the idempotent re-assert, `UpdateDetails` after Pending, and the cascade delete. Keep the comment inside `Total_ExcludesSoftDeletedItems` (below): it documents a real consequence of database-generated ids, and without it the `RemoveItem(itemId: 0)` call looks like a mistake |
-| `MMCA.ECommerce.Orders.Application.Tests/Caching/OrderCacheInvalidationTests.cs` | edit | the scaffolded suite discovers every `ICacheInvalidating` command and fails by name when one has no builder, so `EditItemCommand` becomes `ChangeItemQuantityCommand` (built as `new ChangeItemQuantityCommand(OrderId, ItemId: 1, Quantity: 3) { RowVersion = ClientToken }`) in both its `HandListedBeforeDiscovery` list and its `HandWrittenBuilders()` table, the `AddItemCommand` builder passes the snapshot (`new AddItemCommand(OrderId, ProductId: 1, "Espresso cup", 12.50m, Quantity: 1)`), and the fixture statuses `OrderStatus.Closed` and `OrderStatus.Open` become `OrderStatus.Paid` and `OrderStatus.Pending`. That discovery is what catches a slice added later without a `CachePrefix` here rather than in production |
+| `MMCA.ECommerce.Orders.Domain.Tests/Orders/OrderTests.cs` | rewrite | 27 tests over the aggregate, the item lock, and the lifecycle: creation as Pending with a zero total, the product snapshot on `AddItem`, accumulated item invariants, `Order.ItemsLocked` on add, change and remove after Pending, `Total` over live lines, `ChangeItemQuantity`, a `[Theory]` over the four allowed and four refused transitions, the idempotent re-assert, `UpdateDetails` after Pending, and the cascade delete. Keep the comment inside `Total_ExcludesSoftDeletedItems` (below): it documents a real consequence of database-generated ids, and without it the `RemoveItem(itemId: OrderItemId.From(0))` call looks like a mistake |
+| `MMCA.ECommerce.Orders.Domain.Tests/Orders/OrderLifecycleTests.cs` | edit | the ordered member list becomes the four new names, and the lock test asserts that only `Pending` is unlocked |
+| `MMCA.ECommerce.Orders.Domain.Tests/Orders/OrderItemIdTests.cs` | edit | the DTO fixture, its JSON literal, and the `AddItem` call carry the snapshot, and the unknown-id test calls `ChangeItemQuantity` |
+| `MMCA.ECommerce.Orders.Application.Tests/Children/ItemHandlerTests.cs` | edit | the handler tests for the three item commands: the `EditItem` types become the `ChangeItemQuantity` ones, the arguments and assertions move from a body to the snapshot, and the refused order is `Paid` with `Order.ItemsLocked` |
+| `MMCA.ECommerce.Orders.Application.Tests/Caching/OrderCacheInvalidationTests.cs` | edit | the scaffolded suite discovers every `ICacheInvalidating` command and builds each one itself, so three lines move: the `using`, `EditItemCommand` to `ChangeItemQuantityCommand` in its `HandListedBeforeDiscovery` list, and the fixture status `OrderStatus.Open` to `OrderStatus.Pending`. That discovery is what catches a slice added later without a `CachePrefix` here rather than in production |
 | `MMCA.ECommerce.Orders.Application.Tests/Concurrency/OrderConcurrencyTokenTests.cs` | edit | the same `EditItem` to `ChangeItemQuantity` retarget (using, test name, handler type, command), `OrderStatus.Paid` for `Closed`, and the new `AddItem` arguments |
 | `MMCA.ECommerce.Orders.Application.Tests/Deletion/DeleteOrderCascadeTests.cs` and `.../Projections/OrderDTOProjectorTests.cs` | edit | each `AddItem(id: null, "...", authorUserId: N)` call becomes `AddItem(id: null, productId: N, "...", 10m, 1)` |
+| `MMCA.ECommerce.Orders.Application.Tests/Status/ChangeOrderStatusHandlerTests.cs` | edit | the new status names, and the scaffolded test that reopens a closed order becomes its opposite: `Paid` back to `Pending` is refused with `Order.InvalidStatusTransition` and nothing is saved |
+| `MMCA.ECommerce.Orders.Application.Tests/Status/OrderStatusContractTests.cs` | edit | the new status names, with `Shipped` reached through `Paid`, because the lifecycle allows no other route |
 
 ```csharp
     [Fact]
@@ -669,7 +710,7 @@ nothing new. Then the test files themselves, all under `Tests/Modules/Orders/`:
 
         // Ids are database-generated, so every line that has not been persisted still carries Id 0,
         // and GetChildOrNotFound resolves the first live one: this removes the cup, not the saucer.
-        order.RemoveItem(itemId: 0);
+        order.RemoveItem(itemId: OrderItemId.From(0));
 
         order.Total.Should().Be(12m);
     }
@@ -684,8 +725,9 @@ dotnet test --project Tests/Modules/Orders/MMCA.ECommerce.Orders.Application.Tes
 dotnet test --project Tests/Architecture/MMCA.ECommerce.Architecture.Tests/MMCA.ECommerce.Architecture.Tests.csproj
 ```
 
-Expect a warning-free build, then **27/27** passing in the Orders domain suite, **21/21** in the
-Orders application suite, and the architecture suite at 106 of 107, the one failure being
+Expect a warning-free build, then **40/40** passing in the Orders domain suite (the 27
+above, 7 on the lifecycle, 6 on the item id), **42/42** in the Orders application suite, and the
+architecture suite at 204 of 205, the one failure being
 `IntegrationEventContractTests`, which step 8 settles. No database is involved in any of them.
 
 That last run is the one worth watching, and it is only worth watching because *both* modules were
@@ -698,70 +740,139 @@ same MTP filter after a bare `--` as in 4.7, for example
 `-- --filter-method "*ChangeStatus*"`.
 
 `dotnet test --solution MMCA.ECommerce.slnx` runs everything in one pass, and it goes fully green once
-step 8 brings the frozen integration-event wire contract up to date.
+step 6 puts the price on the product pages and step 8 brings the frozen integration-event wire
+contract up to date.
 
 ## 6. Point the UI at the new domain
 
 The scaffolded Blazor host already has the load-bearing parts: the typed `ECommerceApiClient`
 (`Source/Hosts/UI/MMCA.ECommerce.UI.Web/Services/ECommerceApiClient.cs`)
-calling the API server-side through Aspire service discovery (no CORS, no token), the
-`en`/`es` resource pairs, and the theme/culture chrome. What it does not have is the new domain, so
-the client grows first, then the pages.
+calling the API server-side through Aspire service discovery (no CORS, no token), the Products list,
+detail, edit and history pages, the `en`/`es` resource pairs, and the theme/culture chrome. What it
+does not have is the new domain: Products needs its price, and Orders has no pages at all. The second
+half is generated:
+
+```powershell
+foreach ($pattern in 'list', 'detail', 'edit', 'report', 'task') {
+  dotnet new create mmca-page --pattern $pattern --app MMCA.ECommerce --module Orders --aggregate Order `
+    --child Item --title CustomerName --event-verb Placed --no-description --no-owner
+}
+```
+
+Run it from the solution root, with the same shape options step 3 used. It writes five pages under
+`Source/Hosts/UI/MMCA.ECommerce.UI.Web/Components/Pages/` (`Orders`, `OrderDetail`, `OrderEdit`,
+`OrderHistory` and `OrderStatusChange`), each with its `.resx` / `.es.resx` pair, and one component
+test file per page. Each run also prints the client methods its page calls, between
+`---- client methods ----` and `---- end of client methods ----`. The
+[templates guide](common-TEMPLATES.md#mmca-page) describes the five patterns.
 
 **The client.** `CreateProductAsync` and `UpdateProductAsync` gain a `decimal price` parameter
 (before the cancellation token, and before `rowVersion` on the update) and send
-`new { Name = name, Description = description, Price = price }`. The Orders calls copy the shape of
-the Products ones: `GetOrdersAsync` (`GET Orders`, read as `CollectionResult<OrderDTO>`),
-`GetOrderAsync` (`GET Orders/{id}/details`), `CreateOrderAsync`, `UpdateOrderAsync`,
-`ChangeOrderStatusAsync` (`PUT /Orders/{id}/status` with a `ChangeOrderStatusRequest`),
-`AddOrderItemAsync` (an `AddOrderItemRequest`), `ChangeOrderItemQuantityAsync`,
-`RemoveOrderItemAsync`, and `DeleteOrderAsync`. Three rules come from the controller's attributes and
-the analyzers. The writes marked `[SupportsIfMatch]` (update, status, item quantity) go through the
-existing `ConditionalPut` helper with the order's `RowVersion`. The two `[Idempotent]` posts (create,
-add item) send a fresh `Idempotency-Key` header per user action. And a helper that sends a request it
-did not build takes a `Func<HttpRequestMessage>` and disposes the message inside, because handing it
-a constructed `HttpRequestMessage` trips `CA2000`.
+`new { Name = name, Description = description, Price = price }`. Then paste the printed Orders methods
+above the private `ConditionalPut` helper, once each (several patterns print the same one), and add
+`using MMCA.ECommerce.Orders.Shared.Orders;`. Two of them name the retired body, so they take the new
+request types instead:
 
-**The pages.** Reshape the Products pages to Name/Description/Price, and add two Orders pages that
-mirror them. All four live under `Source/Hosts/UI/MMCA.ECommerce.UI.Web/Components/Pages/`:
+- `AddOrderItemAsync(int id, AddOrderItemRequest item, ...)` posts `item` as the body.
+- `EditOrderItemAsync` becomes
+  `ChangeOrderItemQuantityAsync(int id, OrderItemId itemId, int quantity, byte[] rowVersion, ...)` and
+  sends `new ChangeOrderItemQuantityRequest(quantity)`.
 
-- `Products.razor` and `ProductDetail.razor`: the catalog list and the create/edit form, on
-  Name/Description/Price. The price is a `MudNumericField<decimal>` with its own invalid flag
-  (`_priceInvalid = _price <= 0;`) and focus target, and the list shows it formatted with
-  `ToString("C", CultureInfo.CurrentCulture)`.
-- `Orders.razor` and `OrderDetail.razor` (`@page "/orders"` and `@page "/orders/{Id:int}"`):
-  create and list orders, then edit the customer name, walk the status lifecycle (the page offers
-  only the transitions the domain allows), and manage items while the order is Pending. The add-item
-  form is a product picker filled from `GetProductsAsync()`: selecting a product snapshots its id,
-  name, and price into the `AddOrderItemRequest`, which is the UI half of the module-isolation
-  decision above. A page that names `Result` (a write helper typed `Func<Task<Result>>`, for example)
-  needs `@using MMCA.Common.Shared.Abstractions`, which `_Imports.razor` does not carry.
+Every method returns a `Result`, so a page reads a refusal instead of catching an exception, and the
+conditional writes (update, status, item quantity) send the order's `RowVersion` as `If-Match`.
 
-Mirror the scaffold's page conventions: a page opens with
-`<PageHeading Text="@(L["Browser.Tab"].Value)" />` and marks its panels with `<SectionHeading>`
-(both generated components, not MudBlazor ones), the delete dialog and the required-field warning
-read the fixed chrome keys `Dialog.Delete.Heading` and `Snackbar.RequiredFields`, and the
-required-field check accumulates one line at a time
-(`missingRequired = missingRequired || _priceInvalid;`) rather than as one compound condition, so an
-optional axis can drop a line without breaking the expression.
+**The Products pages.** `Products.razor` (the list and its quick-create form), `ProductDetail.razor`
+and `ProductEdit.razor` (with its `.razor.cs`) each gain a price beside the description; the history
+page needs nothing. The field is a `MudNumericField` over a nullable decimal, so an untouched box is
+empty rather than zero:
 
-Every string goes through the `L[...]` localizer, and every key needs an entry in both the `.resx`
-and `.es.resx` file beside the page: `Field.Price`, `Column.Price` and `Validation.PricePositive` on
-the Products pair, and a fresh pair per Orders page (start from a copy of `Products.resx` with its
-`<data>` elements removed, which keeps the envelope). Status labels read well as `Status.{value}`
-keys (`L[$"Status.{order.Status}"]`), one per `OrderStatus` member.
+```razor
+        <MudNumericField @ref="_priceField" T="decimal?" @bind-Value="_price" Label="@L["Field.Price"].Value" Variant="Variant.Outlined" Class="mb-3"
+                         Required="true" RequiredError="@L["Validation.PricePositive"].Value"
+                         Error="_priceInvalid" ErrorText="@L["Validation.PricePositive"].Value" />
+```
 
-Four files outside `Pages/` also move. The UI project needs a `ProjectReference` to
-`..\..\..\Modules\Orders\MMCA.ECommerce.Orders.Shared\MMCA.ECommerce.Orders.Shared.csproj` (contracts
-only, never a module's Application or Domain layer). `Components/_Imports.razor` gains
-`@using System.Globalization` for the currency formatting and
-`@using MMCA.ECommerce.Orders.Shared.Orders`. And `Components/Layout/MainLayout.razor` gains the
-Products and Orders app-bar links (`<MudButton Href="/products" ...>` and `Href="/orders"`, before
-the `<MudSpacer />`). Its `L` is the framework's `SharedResource` localizer, which has no key for
-either link, so inject a second one, `IStringLocalizer<MainLayout>`, and give it a
-`MainLayout.resx` / `MainLayout.es.resx` pair beside the layout.
+Follow `_description` through each page and give the price the same treatment: the value
+(`decimal? _price`), the field reference, the flag (`_priceInvalid = _price is not > 0;`), its line in
+the required-field check (`missingRequired = missingRequired || _priceInvalid;`), its turn in the focus
+order, the assignment from the loaded product, and `_price ?? 0m` in the client call. The list's form
+also resets it after a create. `ProductEdit` keeps an error text instead of a flag: `_priceError`,
+filled by its validation and by `FieldError(result, nameof(ProductDTO.Price))`, so a refusal from the
+API lands on the field it names. Its focus method picks among text fields in one expression, which a
+numeric field does not fit, so write it as one `if` per field. The list also gains a price column,
+`@context.Price.ToString("N2", CultureInfo.CurrentCulture)`: a plain number, because the app stores no
+currency.
 
-Build the solution once more: it is warning-free with the pages in.
+**The Orders pages.** `Orders`, `OrderEdit`, `OrderHistory` and `OrderStatusChange` work as generated,
+with no code edit. `OrderDetail.razor` still shows a line as free text, so four things change:
+
+- The details panel shows the total, from `_order.Total`.
+- The add-item box becomes a product picker, a `MudSelect` over `ProductDTO` filled in
+  `OnInitializedAsync` from `GetProductPageAsync(cursor: null, pageSize: 100)`, with a
+  `MudNumericField` for the quantity. Adding sends
+  `new AddOrderItemRequest(product.Id, product.Name, product.Price, _newQuantity)`: the choice is copied
+  into the order, which is the UI half of the module-isolation decision above.
+- A row shows `item.ProductName`, with `item.Quantity` and `item.UnitPrice` in the caption below it.
+- The inline editor becomes a `MudNumericField` over `int`, calling `ChangeOrderItemQuantityAsync`.
+
+The page leaves the item form and the full status list in place whatever the status is. That is
+deliberate here: the domain decides, and the page shows its answer as a message.
+
+**The strings.** Every string goes through the `L[...]` localizer, and every key needs an entry in both
+the `.resx` and `.es.resx` file beside the page:
+
+| Resource pair | Keys |
+|---|---|
+| `Products` | add `Field.Price`, `Validation.PricePositive`, `Column.Price` |
+| `ProductDetail`, `ProductEdit` | add `Field.Price`, `Validation.PricePositive` |
+| `Orders`, `OrderDetail`, `OrderStatusChange` | rename the four `Status.*` keys to `Status.Pending`, `Status.Paid`, `Status.Shipped`, `Status.Cancelled`, and give them those labels |
+| `OrderDetail` | add `Detail.Total`, `Field.Quantity`, `Validation.QuantityPositive`; reword `Field.Item`, `Validation.ItemRequired` and `Snackbar.ItemEmpty` for a product choice, and `Item.By` as `{0} x {1}` |
+
+Rewording the rest is optional: the renames leave "CustomerName" as an English label, and the Spanish
+files still call the name "Titulo" (with its accent).
+
+**The host.** Five files outside `Pages/` also move:
+
+- The UI project needs a `ProjectReference` to
+  `..\..\..\Modules\Orders\MMCA.ECommerce.Orders.Shared\MMCA.ECommerce.Orders.Shared.csproj` (contracts
+  only, never a module's Application or Domain layer).
+- `Components/_Imports.razor` gains `@using System.Globalization` for the number formatting. The
+  generated pages carry their own `@using` of the Orders contracts.
+- `Components/Layout/MainLayout.razor` gains the Products and Orders app-bar links
+  (`<MudButton Href="/products" ...>` and `Href="/orders"`, before the `<MudSpacer />`). Its `L` is the
+  framework's `SharedResource` localizer, which has no key for either link, so inject a second one,
+  `IStringLocalizer<MainLayout>`, and give it a `MainLayout.resx` / `MainLayout.es.resx` pair beside the
+  layout (start from a copy of `Products.resx` with its `<data>` elements removed, which keeps the
+  envelope).
+- `Program.cs` sends the visitor's language to the API, which is what brings a refusal from the domain
+  back in Spanish. The handler is the framework's; register it and chain it on the client:
+
+```csharp
+builder.Services.AddTransient<CultureDelegatingHandler>();
+builder.Services.AddHttpClient<ECommerceApiClient>(client => client.BaseAddress = new Uri(apiBaseAddress))
+    .AddHttpMessageHandler<CultureDelegatingHandler>()
+    .AddBrowserOriginForwarding()
+    .AddTenantFromBrowserHost(builder.Configuration);
+```
+
+**The page tests.** Under `Tests/Hosts/UI/MMCA.ECommerce.UI.Web.Tests/Pages/`, the scaffolded suites
+follow the pages:
+
+| File | What changes |
+|---|---|
+| `ProductsPageTests.cs` | the successful-submit test types a price too (`Type(cut, 2, "12.50");`) |
+| `ProductEditPageTests.cs` | the create tests that expect a request enter a price, through the `MudNumericField<decimal?>` component, and the first asserts `price` in the body it captured |
+| `OrderDetailPageTests.cs` | the order fixture carries `OrderStatus.Pending` and a snapshot line, and the test that capped the length of the retired body asserts that the editor opens with the line's quantity |
+| `OrderEditPageTests.cs` | `OrderStatus.Pending` for `Open` |
+| `OrderStatusChangePageTests.cs` | `Paid`, `Shipped` and `Cancelled` for `InProgress`, `Resolved` and `Closed`, in the members and in the resource keys |
+
+```powershell
+dotnet build MMCA.ECommerce.slnx
+dotnet test --project Tests/Hosts/UI/MMCA.ECommerce.UI.Web.Tests/MMCA.ECommerce.UI.Web.Tests.csproj
+```
+
+The build is warning-free with the pages in, and the UI suite is at **84/84**: 53 from step 2 and 31
+that arrived with the Orders pages.
 
 ## 7. Create the migrations
 
@@ -785,28 +896,27 @@ dotnet ef migrations add InitialCreate `
 
 Each migration creates its module's tables in the module schema (`Products.Product`, and
 `Orders.Order` plus `Orders.OrderItem`) plus that database's own `dbo` infrastructure tables
-(`OutboxMessages`, `InboxMessages`, `InternalCommands`, `AuditTrailEntries`, and `ScheduledJobs` in
-the Products database, which is the pinned outbox source): two databases, two outboxes, no
-contention. `Price` and `UnitPrice` come out as `decimal(18,2)`, and both name indexes carry the
+(`OutboxMessages`, `InboxMessages`, `InternalCommands`, `AuditTrailEntries`, and in the Products
+database, the host's `Default` source, also `ScheduledJobs` and `WebhookSubscriptions`): two databases,
+two sets, no contention. `Price` and `UnitPrice` come out as `decimal(18,2)`, and both name indexes carry the
 `[IsDeleted] = 0` filter.
 
 ## 8. The two one-time fixups, then run it
 
 Apply the two one-time fixups: the sort order the scaffold deliberately leaves to you (it is
 name-dependent, so no generated value could be right), and the wire-contract update your reshape made
-necessary. First, sort the using directives and the identifier aliases:
+necessary. First, sort the using directives:
 
 ```powershell
-dotnet format analyzers MMCA.ECommerce.slnx --diagnostics SA1210 SA1211 --severity info
+dotnet format analyzers MMCA.ECommerce.slnx --diagnostics SA1210 --severity info
 ```
 
 Then delete the `SCAFFOLD DELTA` block at the bottom of `.editorconfig` (from its dashed comment
 rule to the end of the file), which restores the full analyzer baseline. For this shape the block
-holds two severity lines, `SA1210` and `SA1211`, for the sort order the command above just fixed. Its
-comment also explains `IDE0021`, which a heavily flagged aggregate can need relaxed when its private
-constructor ends up holding a single statement (the baseline would then require an expression body).
-This sample never trips that: both aggregates assign at least two fields. The build stays green with
-the block gone.
+holds two severity lines. `SA1210` is the sort order the command above just fixed. `IDE0021` is there
+because a heavily flagged aggregate can end up with a single statement in its private constructor
+(the baseline would then require an expression body). This sample never trips that:
+both aggregates assign at least two fields. The build stays green with the block gone.
 
 Second, bring the frozen integration-event wire contract up to date. `ArchitectureTests.cs` ships an
 `IntegrationEventContractTests` subclass holding the Products event as scaffolded, and
@@ -839,13 +949,13 @@ dotnet build MMCA.ECommerce.slnx
 dotnet test  --solution MMCA.ECommerce.slnx
 ```
 
-A warning-free build and **181 passing tests**: 9 Products domain, 17 Products application, 27
-Orders domain, 21 Orders application, and 107 architecture.
+A warning-free build and **401 passing tests**: 9 Products domain, 21 Products application, 40
+Orders domain, 42 Orders application, 84 UI pages, and 205 architecture.
 
 > **Re-running the walkthrough on the same machine?** The Aspire SQL container is persistent by
 > design, so databases created by an earlier MMCA.ECommerce build survive a re-scaffold, and their
 > migration history will not match your fresh migrations: startup then fails with "There is already
-> an object named 'InboxMessages' in the database". Drop the stale `ECommerce*` databases (or
+> an object named 'AuditTrailEntries' in the database". Drop the stale `ECommerce*` databases (or
 > remove the `sql-*` container in Docker) before the first run.
 
 Then, from a **real, interactive terminal** (headless, the AppHost stalls at control-plane init and
@@ -855,26 +965,27 @@ looks like a hang):
 dotnet run --project Source/Hosting/MMCA.ECommerce.AppHost
 ```
 
-The dashboard shows `sql`, `web`, and `ui`. Open **`ui`**: create a couple of products with prices,
+The dashboard shows `sql` with its three databases, `web`, `ui`, and two generated secret parameters.
+Open **`ui`**: create a couple of products with prices,
 place an order, add items from the product picker, watch the total, mark it Paid then Shipped, and
 try to add an item afterwards to see the domain say no, in your browser's language. The app runs
-issuer-less by design: no Identity module ships in this sample, the API is `[AllowAnonymous]`, and
+issuer-less by design: no Identity module ships in this sample, the Products and Orders endpoints are `[AllowAnonymous]`, and
 adding real RS256/JWKS auth later is the getting-started guide's "Then what" path.
 
 ---
 
 ## Verification checklist
 
-1. Baseline green immediately after `mmca-app`, before any edit: **129 tests**.
-2. After `build/add-module.ps1`: still green at **164 tests**, both modules' scaffolded suites running.
+1. Baseline green immediately after `mmca-app`, before any edit: **284 tests**.
+2. After `build/add-module.ps1`: still green at **353 tests**, both modules' scaffolded suites running.
 3. After both reshapes and the fixups: `dotnet build MMCA.ECommerce.slnx` warning-free and
-   `dotnet test --solution MMCA.ECommerce.slnx` fully green at **181 tests**, with the architecture
+   `dotnet test --solution MMCA.ECommerce.slnx` fully green at **401 tests**, with the architecture
    rules passing: layering, module isolation, event conventions, and your updated frozen wire
    contract.
 4. Both `InitialCreate` migrations generated, each with its module's tables plus its own
    `OutboxMessages` table.
 5. Interactively: products created, an order walked Pending to Shipped, items locked after Pending,
-   and an outbox row written per placed order.
+   and one "Integration event: order ... placed by ..." line in the `web` log per placed order.
 
 ---
 
@@ -882,7 +993,7 @@ adding real RS256/JWKS auth later is the getting-started guide's "Then what" pat
 
 - **[Getting started](common-GETTING-STARTED.md)**: the single-module path, the vertical-slice
   templates (`mmca-command` / `mmca-query`), and the framework-upgrade and extraction notes.
-- **[Templates](common-TEMPLATES.md)**: every parameter of all four templates, plus
+- **[Templates](common-TEMPLATES.md)**: every parameter of all five templates, plus
   `build/add-module.ps1`.
 - **[Building by hand](common-BUILD-BY-HAND.md)**: what each generated file does and why.
 - **[MMCA.Helpdesk](https://github.com/ivanball/MMCA.Helpdesk)**: the reference app the templates

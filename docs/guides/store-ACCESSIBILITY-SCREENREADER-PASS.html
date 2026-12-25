@@ -128,7 +128,7 @@
         <article class="doc-content">
           <p class="eyebrow doc-kicker">Guides &amp; specifications</p>
           <h1 id="manual-screen-reader-pass-runbook-21-accessibility">Manual Screen-Reader Pass: Runbook (§21 Accessibility)</h1>
-          <p><em>As of: 2026-10-28.</em></p>
+          <p><em>As of: 2026-12-24.</em></p>
           <p>The automated layer (axe-core WCAG 2.1 AA scans in <code>Tests/E2E/MMCA.Store.E2E.Tests/Workflows/AccessibilityTests.cs</code>, the shared
           Login/Register/Profile/password-reset bases in <code>MMCA.Common.Testing.E2E</code>, and the cart-drawer keyboard contract in <code>CartDrawerKeyboardTests.cs</code>
           over the shared <code>KeyboardOperabilityTestsBase</code>) catches programmatic violations: missing labels, contrast, ARIA misuse, landmark gaps.
@@ -138,7 +138,7 @@
           <blockquote>
           <p>Scope note: this is a manual, periodic pass (run it before a release and when a flow changes), not a CI gate. The CI a11y gate is the
           separate axe + Playwright suite: the <code>e2e-gate</code> job in <code>.github/workflows/deploy.yml</code> runs it on chromium for every deploy whose diff
-          may affect the UI (UI source, but also workflows, build props, hosting, the Gateway, E2E tests, any unclassified path, and a manual dispatch), and a red leg blocks the deploy; the scheduled <code>e2e.yml</code> firefox (Monday) and webkit (Thursday) legs are advisory per
+          may affect the UI (UI source, but also the module Shared projects, workflows, build props, hosting, the Gateway, E2E tests, any unclassified path, and a manual dispatch), and a red leg blocks the deploy; the scheduled <code>e2e.yml</code> firefox (Monday) and webkit (Thursday) legs are advisory per
           run, but their recency gates the deploy (the <code>cross-browser-freshness</code> step). The two are complementary: automation catches
           regressions cheaply, the manual pass catches what automation cannot.</p>
           </blockquote>
@@ -174,7 +174,7 @@
           <li><strong>Accessible names.</strong> Every control announces a meaningful name plus role (icon-only buttons announce
           their <code>aria-label</code>, not &quot;button&quot;; links announce their destination, not &quot;link&quot;). Known accepted
           exception: the MudDataGrid pager&#39;s rows-per-page combobox has no accessible name (upstream MudBlazor
-          9.6.0 limitation, accepted in the automated scans via <code>Wcag21AaExceptMudPagerCombobox</code>); note it,
+          limitation since 9.6.0, accepted in the automated scans via <code>Wcag21AaExceptMudPagerCombobox</code>); note it,
           do not fail the flow on it.</li>
           <li><strong>State changes announced.</strong> Loading spinners, snackbars, validation errors, and the theme/culture
           switch are announced via a live region (<code>role=&quot;alert&quot;</code> / <code>aria-live</code>), not silently visual-only.</li>
@@ -227,7 +227,7 @@
           <tr>
           <td>7</td>
           <td><strong>Shopper, orders</strong> (<code>/orders</code>, <code>/orders/{id}</code>)</td>
-          <td>Each order card is one link announcing number, date, status, item count and total; the status chip is announced; Pay Now / Retry Payment / Resume Payment / Cancel Order buttons have names</td>
+          <td>Each order card is one link announcing number, date, status, item count and total; the status chip is announced; Pay Now / Retry Payment / Resume Payment / Cancel Order buttons have names; the cancel confirm dialog traps focus; on a delivered order each &quot;Rate this product&quot; link announces its product</td>
           </tr>
           <tr>
           <td>8</td>
@@ -237,7 +237,7 @@
           <tr>
           <td>9</td>
           <td><strong>Admin sales review</strong>, order actions (<code>/orders/{id}</code>), inventory adjust/set (<code>/inventory/{id}</code>), shopping carts (<code>/shoppingcarts</code>)</td>
-          <td>Mark as Paid / Ship order / Mark as Delivered have names; adjustment result announced (increase/decrease/set snackbars); In Stock / Out of Stock chips announced</td>
+          <td>Mark as Paid / Ship order / Edit tracking / Mark as Delivered have names, and a held order announces why Ship order or Mark as Delivered is disabled; the ship dialog traps focus and its fields are named; adjustment result announced (increase/decrease/set snackbars); In Stock / Out of Stock chips announced</td>
           </tr>
           <tr>
           <td>10</td>
@@ -247,7 +247,7 @@
           <tr>
           <td>11</td>
           <td><strong>Guest checkout</strong> (<code>/checkout</code>, then <code>/orders/guest/{id}</code>)</td>
-          <td>Signed out, the &quot;Continue as a guest&quot; heading and the Sign in and Find your order links are reachable; contact and shipping field labels, required state and errors announced; the order-summary totals (<code>aria-live</code>) re-announce when the address changes the quote; &quot;Continue as guest to payment&quot; is named; on the guest order page the status message (<code>role=&quot;status&quot;</code>) is announced, Pay now / Return to payment / Cancel order have names, and the create-account form&#39;s password errors are announced</td>
+          <td>Signed out, the &quot;Continue as a guest&quot; heading and the Sign in and Find your order links are reachable; contact and shipping field labels, required state and errors announced; the order-summary totals (<code>aria-live</code>) re-announce when the address changes the quote; &quot;Continue as guest to payment&quot; is named; on the guest order page the status message (<code>role=&quot;status&quot;</code>) is announced, Pay now / Return to payment / Cancel order have names, the cancel confirm dialog traps focus, and the create-account form&#39;s password errors are announced</td>
           </tr>
           <tr>
           <td>12</td>
@@ -257,7 +257,12 @@
           <tr>
           <td>13</td>
           <td><strong>Admin users, roles and reviews</strong> (<code>/users</code>, <code>/users/{id}</code>, <code>/roles</code>, <code>/roles/{Role}</code>, <code>/reviews</code>)</td>
-          <td>Role and status chips announced; the per-row actions menu and Delete button are named per account, and the bare customer-number link announces &quot;View customer N&quot;; the role editor&#39;s locked (compiled) permission checkboxes announce as disabled with their hint text; review rating cells announce one rating image, not five radio buttons; Hide / Unhide / Delete review buttons have names</td>
+          <td>Role and status chips announced; the per-row actions menu and Delete button are named per account, and the bare customer-number link announces &quot;View customer N&quot;; the role editor&#39;s locked (compiled) permission checkboxes announce as disabled with their hint text; review rating cells announce one rating image, not five radio buttons; Hide / Show / Delete review buttons have names</td>
+          </tr>
+          <tr>
+          <td>14</td>
+          <td><strong>Account security</strong> (<code>/profile/two-factor</code>, the code step on <code>/login</code>, <code>/profile/sessions</code>)</td>
+          <td>The setup key is reachable as text next to the QR code; the code field is labelled and a refused code is announced (<code>role=&quot;alert&quot;</code>); focus moves to the &quot;Save your recovery codes&quot; heading when the codes appear; on <code>/login</code> the request for a code is announced (<code>role=&quot;status&quot;</code>) and the &quot;Authentication code&quot; field is named; the signed-in devices table is a named region, each Sign out button names its device, and its confirm dialog traps focus</td>
           </tr>
           </tbody></table></div>
           <h2 id="results-log">Results log</h2>

@@ -1,10 +1,10 @@
 # Templates: scaffolding an MMCA app
 
-_As of: 2026-12-19 (MMCA.Templates 1.98.0, framework v1.347.0)._
+_As of: 2026-12-24 (MMCA.Templates 1.105.0, framework v1.354.0)._
 
 `MMCA.Templates` is a `dotnet new` pack that scaffolds solutions, modules, and vertical slices on the
 [MMCA.Common](https://www.nuget.org/packages?q=MMCA.Common) framework. It exists because standing up
-a new app by hand meant 12 projects and roughly 9,000 lines of C# and Razor before a line of
+a new app by hand means 13 projects and more than 10,000 lines of C# and Razor before a line of
 business logic, several
 of them load-bearing in ways nothing tells you about until much later. See
 [ADR-065](../adr/065-scaffolding-templates.md) for the reasoning,
@@ -21,7 +21,9 @@ dotnet test  --solution Contoso.Support.slnx
 ```
 
 That is a warning-free build under all five analyzers and a passing test run, including the
-architecture-fitness rules, with no database needed.
+architecture-fitness rules, with no database needed. The solution includes an Aspire AppHost, and
+building one needs the Aspire CLI bundle: the build uses the `aspire` command on your PATH, or fetches
+it through `dnx` when there is none. `--no-aspire` removes that need.
 
 | Short name | Generates | Run it from |
 |---|---|---|
@@ -40,7 +42,7 @@ below): it drives `mmca-module` and then performs every wire-up `dotnet new` can
 
 | Parameter | Default | Meaning |
 |---|---|---|
-| `-n, --name` | `MMCA.App` | solution name and root namespace, for example `Contoso.Support` |
+| `-n, --name` | the output folder's name | solution name and root namespace, for example `Contoso.Support` |
 | `-m, --module` | `Tickets` | the first business module, plural PascalCase |
 | `-p:a, --aggregate` | `Ticket` | that module's aggregate root, singular PascalCase |
 | `-c, --child` | `Comment` | the aggregate's child entity, singular PascalCase (1.3.0) |
@@ -60,7 +62,7 @@ below): it drives `mmca-module` and then performs every wire-up `dotnet new` can
 | `--broker` | off | carry integration events over a message broker, with an Azure Service Bus namespace in the deploy recipe (SQL Server with the AppHost only) (1.101.0) |
 | `--notifications` | off | push on-screen messages to a signed-in person; implies `--sign-in` (SQL Server with the AppHost only) (1.101.0) |
 | `-f, --framework-version` | the version the pack was cut against | the `MMCA.Common.*` version to pin |
-| `--local-mmca` | off | emit a `local.props` that builds against `../MMCA.Common/Source` instead of the published packages |
+| `--local-mmca` | off | emit a `local.props` that builds against `../MMCA.Common/Source` instead of the published packages, and pin the .NET 11 SDK in `global.json` (the default pin is .NET 10) |
 | `--no-restore` | off | skip the restore after generation |
 
 The module and aggregate names are independent, so `--module Billing --aggregate Invoice` is fine.
@@ -81,7 +83,7 @@ there is nothing to delete afterwards:
 | Option | What it drops |
 |---|---|
 | `--flat` | the child collection entirely: no child entity, DTO, requests, mapper, EF configuration, `Add`/`Edit`/`Remove` slices, controller endpoints, strongly typed child identifier, or tests |
-| `--no-status` | the status axis: no status enum, no `ChangeStatus` slice, request, or endpoint, no `Status` property, no status invariant or tests |
+| `--no-status` | the status axis: no status enum, no `ChangeStatus` slice, request, or endpoint, no `Status` property, no `<Aggregate>Lifecycle` type, no status-change page, no status invariant or tests |
 | `--no-description` | the long-text property: no `Description` property or invariant, no max-length constant, no DTO, request, or command field, no validator rule, no EF max-length configuration, no error-resource entries, no UI field, no tests |
 | `--no-owner` | the owning-user property: no `RequesterUserId` property, no create-request field or validator rule, no member on the creation integration event, no EF index, no UI field or column, no tests |
 
@@ -111,14 +113,17 @@ parameters, private fields, named arguments and `nameof()` targets, using first-
 rather than full lowering so a multi-word value stays a valid identifier (`CustomerName` to
 `customerName`, not `customername`). The price of a substring replacement is that the camel-case form
 also reaches **English prose**: with a multi-word `--title`, the two shipped error messages arrive
-reading "Order customerName cannot be empty." Identifiers have to compile; those two strings are a
-one-line edit in the module's error resources after generating.
+reading "Order customerName cannot be empty.", and the pages ask to "Enter a customerName." under a
+`CustomerName` label. Identifiers have to compile; those strings are edits to make after generating,
+in the module's error resources and in the `.resx` files of the list, detail and edit pages. The
+Spanish resources keep their own word for "title" whatever you pass. Together with `--notifications`,
+`--title` has [a known fault](#shaping-the-solution).
 
 `--event-verb` names the creation integration event's verb, past tense. `--aggregate Order
 --event-verb Placed` gives `OrderPlacedIntegrationEvent` and its `OrderPlacedHandler` consumer. The
-id is database-generated, so this event is published AFTER the commit by the create handler rather
-than raised as a domain event by the factory, which is why naming it is a rename and not a shape
-decision.
+id is database-generated, so the create handler publishes this event after the save that assigns the
+id, rather than the factory raising it as a domain event. That is why naming it is a rename and not a
+shape decision.
 
 Passing **any** of the four shape flags also drops the sample's checked-in migration, because that
 migration describes the full shape (child table, status column, owner index) and would be wrong on
@@ -129,10 +134,14 @@ arrival. Generate your own `InitialCreate` against the shape you asked for;
 
 ```
 Contoso.Support.slnx
+AGENTS.md, CLAUDE.md, .claude/   guidance for AI coding agents, with a skill for adding slices
 .editorconfig                 the five analyzers at error severity
 Directory.Build.props         language settings, analyzers, the identifier-alias links
 Directory.Build.targets       the local-source PackageReference -> ProjectReference swap
 Directory.Packages.props      Central Package Management
+.github/workflows/            the build-and-test workflow, plus the deploy workflow (SQL Server)
+build/add-module.ps1          adds a second module and wires it in
+infra/                        the Azure deploy recipe (SQL Server)
 Source/
   Modules/Orders/             Shared, Domain, Application, Infrastructure, API
   Hosts/Contoso.Support.Web           the monolith REST API host
@@ -148,12 +157,19 @@ Tests/
 The `Order` aggregate arrives fully worked: a `Result`-returning factory, invariants, guarded
 mutations raising domain events, a child entity, soft-delete cascade, the caching pair (a cacheable
 read plus invalidating commands, both keyed through one `*CacheKeys` type), an integration event
-through the outbox, `en-US` and `es` resource pairs, a REST controller, and five Blazor pages. The
-child entity and the status axis are optional: see the shape options above.
+published by the create handler, `en-US` and `es` resource pairs, a REST controller, and five Blazor
+pages (four with `--no-status`). The child entity, the status, the long text and the owner are
+optional: see the shape options above.
 
-That is thirteen projects. Two of them are decided by the solution-shape options below: the AppHost
-disappears under `--no-aspire`, and the migrations project is named for the engine
-(`Contoso.Support.Migrations.Sqlite.Orders` under `--database sqlite`).
+The integration event travels in process, and the outbox is off, so a handler that fails is logged and
+not retried. `MessageBus:EnableOutbox` set to `true` in the API host's settings turns the outbox on,
+and so does a message broker (`--broker` below).
+
+That is thirteen projects. The solution-shape options below change the list: the AppHost
+disappears under `--no-aspire`, the migrations project is named for the engine
+(`Contoso.Support.Migrations.Sqlite.Orders` under `--database sqlite`), `--sign-in` and
+`--notifications` add the Identity module's eight, and `--integration-tests` adds one in a solution of
+its own.
 
 A SQL Server scaffold also ships an Azure deploy recipe, `infra/` and `.github/workflows/deploy.yml`,
 which deploys the solution to Azure Container Apps with one Azure SQL database per module.
@@ -163,19 +179,32 @@ app describes the recipe and what it needs before the first deploy.
 ### Shaping the solution
 
 Nine options decide the shape of the **solution** rather than of the module. They compose with each
-other and with all seven module options, and `--database sqlite --no-aspire` together are the
-small-app floor that [Small Apps](common-SMALL-APPS.md) is written about.
+other and with all seven module options, within three limits:
+
+- `--integration-tests` needs `--database sqlserver`, and `--sign-in`, `--broker` and
+  `--notifications` need `--database sqlserver` and the AppHost. On any other shape the option is
+  ignored: `dotnet new` prints a note and generates the rest.
+- `--notifications` implies `--sign-in`, so there is no need to pass both.
+- **Known fault: `--notifications` with a `--title` other than `Title` does not build** when the
+  module keeps its status and its owner. The rename reaches the parameter names of
+  `RecordingPushSender`, a test class that implements `IPushNotificationSender`, and analyzer S927
+  refuses a parameter named differently from the interface's. The repair is in
+  `Tests/Modules/<Module>/<App>.<Module>.Application.Tests/Notifications/RecordingPushSender.cs`: name
+  the renamed parameter `title` again in its three methods, and use `title` in their bodies.
+
+`--database sqlite --no-aspire` together are the small-app floor that
+[Small Apps](common-SMALL-APPS.md) is written about.
 
 | Option | Default | What changes |
 |---|---|---|
-| `--database sqlserver\|sqlite\|postgresql` | `sqlserver` | The relational engine. Under `sqlite`: entity configurations inherit `EntityTypeConfigurationSqlite`, the migrations project becomes `<App>.Migrations.Sqlite.<Module>` against `Microsoft.EntityFrameworkCore.Sqlite`, the design-time factory becomes `DesignTimeSqliteDbContextFactory` over `SqliteDbContext`, the app is configured single-tenant, and the whole database is one file beside the host. Under `postgresql` ([ADR-113](../adr/113-postgresql-as-a-first-class-engine.md)): the AppHost declares a Postgres container and its databases, entity configurations inherit `EntityTypeConfigurationPostgreSQL`, the migrations project becomes `<App>.Migrations.PostgreSQL.<Module>` against `Npgsql.EntityFrameworkCore.PostgreSQL`, the context is `PostgreSQLDbContext`, and the two-tenant demo is kept, so database-per-tenant is exercised as on SQL Server. |
+| `--database sqlserver\|sqlite\|postgresql` | `sqlserver` | The relational engine. Under `sqlite`: entity configurations inherit `EntityTypeConfigurationSqlite`, the migrations project becomes `<App>.Migrations.Sqlite.<Module>` against `Microsoft.EntityFrameworkCore.Sqlite`, the design-time factory becomes `DesignTimeSqliteDbContextFactory` over `SqliteDbContext`, tenancy stays on with one sample tenant (`acme`) and no database-per-tenant example, and the whole database is one file beside the host (beside the AppHost when there is one). Under `postgresql` ([ADR-113](../adr/113-postgresql-as-a-first-class-engine.md)): the AppHost declares a Postgres container and its databases, entity configurations inherit `EntityTypeConfigurationPostgreSQL`, the migrations project becomes `<App>.Migrations.PostgreSQL.<Module>` against `Npgsql.EntityFrameworkCore.PostgreSQL`, the context is `PostgreSQLDbContext`, and the two-tenant demo is kept, so database-per-tenant is exercised as on SQL Server. |
 | `--no-aspire` | off | No orchestration project: no AppHost, no `Aspire.Hosting.*` pins, and the UI host reaches the API at the fixed dev address `https://localhost:60801` instead of through service discovery. Both hosts keep `AddServiceDefaults()` and `MapDefaultEndpoints()`, so telemetry, `/health` + `/alive` and the resilience pipeline are all still there and adding an AppHost later is additive. |
 | `--no-webhooks` | off | Outbound webhooks ship switched **off**: `Webhooks:Enabled` is `false` in every settings file of the API host, and the test that pins the setting expects off. Nothing is removed: the registration calls, the subscriptions controller (it answers 404 while the feature is off) and the `WebhookSubscriptions` table stay, because the design-time factory still maps the table. Switching webhooks on later is therefore a settings change, not a migration and not a rebuild of any module. |
 | `--no-spanish` | off | An English-only app: no `*.es.resx` file anywhere, no culture switcher in the layout, no culture endpoint, and request localization fixed to the default culture instead of following the browser. The two checks that have nothing left to check are not generated (the translation-completeness test and the Spanish accent test); English resources and `IStringLocalizer` stay, so a second language can be added later. `mmca-module` takes the same option, and `build/add-module.ps1` passes it by itself when the solution holds no Spanish resource. |
-| `--integration-tests` | off | Adds `Tests/Integration/<App>.Integration.Tests` on the framework's SQL Server integration bases: the real API host booted in process against a throwaway database. It holds a round-trip test of the first module's row (create, list, read, update under the current version, a stale version refused, delete) and, in a tenant-aware app, one test that two tenants never see, change or remove each other's rows, which is the proof the tenant query filter needs and no in-memory tier can give. The project is kept out of `<App>.slnx`, so the default `dotnet test` still needs no database; it has its own `<App>.Integration.slnx` and its own workflow, `.github/workflows/integration.yml`, which starts a SQL Server service container, runs every test project of that solution, one that you add included, and uploads one xUnit report per project, named after it, as the artifact `integration-test-results`, passed or failed. A project that runs no test fails the step, and the other projects still run. The workflow also holds a Redis service, commented out, for the day a test needs one. With `--database sqlite` or `postgresql` the option is ignored and `dotnet new` says so. |
-| `--sign-in` | off | People sign in (1.101.0). Adds an Identity module (accounts, roles and the token service, in an `Identity` database of its own), makes the API host its own token issuer, requires a signed-in caller on every endpoint of the business module and a signed-in visitor on every page, and seeds a first administrator at startup from a configured email and a password delivered as a secret, only while no administrator exists. Locally the email and the name come from the AppHost's user secrets (`FirstAdministrator:Email`, `FirstAdministrator:Name`), with an example value for each one that is not set; see [Your own first administrator](#your-own-first-administrator). A user belongs to exactly one tenant. The local stack generates the signing key and the administrator's password as AppHost parameters; the deploy recipe generates an RS256 key pair once and reads the password from an environment secret. The scope is register, sign in, refresh and sign out: no user administration, no password reset by email, no external providers. `build/add-module.ps1` and `mmca-page --sign-in` keep later modules and pages signed in. SQL Server with the AppHost only: with another `--database` or with `--no-aspire` the option is ignored and `dotnet new` says so. |
-| `--no-tenancy` | off | An app without multi-tenancy (1.101.0): every caller the endpoints admit shares one set of rows. The aggregates carry no `ITenantEntity` and no `TenantId`, the API host leaves `AddMultiTenancy` out, the UI host forwards no tenant header, no tenancy test is generated, and with `--sign-in` an email is unique across the whole app. The deploy recipe takes its custom domains as a plain list of host names. No module migration ships, Identity's included, so the generated README gives the command for each. `mmca-module` and `mmca-page` take the same option, and `build/add-module.ps1` passes it by itself. Composes with every `--database`, with `--no-aspire` and with `--sign-in`. |
-| `--broker` | off | Integration events travel over a message broker (1.101.0). The AppHost starts RabbitMQ at every start (or the Azure Service Bus emulator, when the environment variable the AppHost names reads `servicebus`) and attaches it to the API host; the API host registers the Azure Service Bus transport and declares the events it consumes in `Hosting/BrokerConsumers.cs`, with a fitness test that fails when a handled event has no consumer; and the deploy recipe adds an Azure Service Bus namespace on the Standard tier with key authentication disabled, the app identity's role granted by `infra/bootstrap.ps1`. A broker turns the outbox on, so an event commits with its row and is retried until delivered. A host started without the AppHost or the recipe (the tests, a bare `dotnet run`) stays on the in-process bus. `build/add-module.ps1` declares a later module's events too. SQL Server with the AppHost only: elsewhere it is ignored with a note. |
+| `--integration-tests` | off | Adds `Tests/Integration/<App>.Integration.Tests` on the framework's SQL Server integration bases: the real API host booted in process against a throwaway database. It holds a round-trip test of the first module's row (create, list, read, update under the current version, a stale version refused, delete) and, in a tenant-aware app, one test that two tenants never see, change or remove each other's rows, which is the proof the tenant query filter needs and no in-memory tier can give. With `--sign-in` it also holds sign-in tests, and with the worked example of `--notifications` in a tenant-aware app, tests that a message reaches its person in their own tenant only. The tests use LocalDB unless the environment variable `<APP>_TEST_SQL_BASE` (`SUPPORT_TEST_SQL_BASE` for `Contoso.Support`) names a server. The project is kept out of `<App>.slnx`, so the default `dotnet test` still needs no database; it has its own `<App>.Integration.slnx` and its own workflow, `.github/workflows/integration.yml`, which starts a SQL Server service container, runs every test project of that solution, one that you add included, and uploads one xUnit report per project, named after it, as the artifact `integration-test-results`, passed or failed. A project that runs no test fails the step, and the other projects still run. The workflow also holds a Redis service, commented out, for the day a test needs one. With `--database sqlite` or `postgresql` the option is ignored and `dotnet new` says so. |
+| `--sign-in` | off | People sign in (1.101.0). Adds an Identity module (accounts, roles and the token service, in an `Identity` database of its own), makes the API host its own token issuer, requires a signed-in caller on every endpoint of the business module and a signed-in visitor on every page, and seeds a first administrator at startup from a configured email and a password delivered as a secret, only while no administrator exists. Locally the email and the name come from the AppHost's user secrets (`FirstAdministrator:Email`, `FirstAdministrator:Name`), with an example value for each one that is not set; see [Your own first administrator](#your-own-first-administrator). A user belongs to exactly one tenant. The local stack generates the signing key and the administrator's password as AppHost parameters; the deploy recipe generates an RS256 key pair once and reads the password from an environment secret. The scope is register, sign in, refresh and sign out, plus API endpoints to list, name and end a person's own sessions and to read their own sign-in history: no user administration, no password reset by email, no external providers. `build/add-module.ps1` and `mmca-page --sign-in` keep later modules and pages signed in. SQL Server with the AppHost only: with another `--database` or with `--no-aspire` the option is ignored and `dotnet new` says so. |
+| `--no-tenancy` | off | An app without multi-tenancy (1.101.0): every caller the endpoints admit shares one set of rows. The aggregates carry no `ITenantEntity` and no `TenantId`, the API host leaves `AddMultiTenancy` out, the UI host forwards no tenant header, no tenancy test is generated, and with `--sign-in` an email is unique across the whole app. The deploy recipe takes its custom domains as a plain list of host names. No module migration ships, Identity's included, so the generated README gives the command for each. `mmca-module` and `mmca-page` take the same option, and `build/add-module.ps1` passes it by itself. Composes with every other option. |
+| `--broker` | off | Integration events travel over a message broker (1.101.0). The AppHost starts RabbitMQ at every start (or the Azure Service Bus emulator, when the environment variable `<APP>_BROKER`, `SUPPORT_BROKER` for `Contoso.Support`, reads `servicebus`) and attaches it to the API host; the API host registers the Azure Service Bus transport and declares the events it consumes in `Hosting/BrokerConsumers.cs`, with a fitness test that fails when a handled event has no consumer; and the deploy recipe adds an Azure Service Bus namespace on the Standard tier with key authentication disabled, the app identity's role granted by `infra/bootstrap.ps1`. A broker turns the outbox on, so an event commits with its row and is retried until delivered. A host started without the AppHost or the recipe (the tests, a bare `dotnet run`) stays on the in-process bus. `build/add-module.ps1` declares a later module's events too. SQL Server with the AppHost only: elsewhere it is ignored with a note. |
 | `--notifications` | off | A signed-in person gets on-screen messages pushed from the API as things happen (1.101.0). The API host serves the framework's SignalR hub (`AddPushNotifications`, `MapNotificationHub`, `PushNotifications:Enabled` on) and the UI host renders `NotificationListener` for a signed-in visitor only, turning each message into a toast; under the AppHost the UI host reaches the API at the concrete endpoint the AppHost injects (`Hosting/ApiAddress.cs`), because the hub client cannot connect to a service-discovery name. With a status and an owner on the sample module it ships a worked example, a domain event handler that tells the user who raised a row when its status changes, and opens a scope for each message to send it from (an app generated by pack 1.101.0 to 1.104.0 [needs a repair](#repairing-the-message-handler-of-packs-11010-to-11040)); without either, the generated `AGENTS.md` says how to send one through `IPushNotificationSender`. Delivery is in-process SignalR, so the deploy recipe pins the API app to one replica (`apiMaxReplicas`); a second replica needs a Redis backplane, which the recipe does not add. There is no inbox page and no bell. Implies `--sign-in`, because the hub admits only a signed-in person. SQL Server with the AppHost only: elsewhere it is ignored with a note, and no sign-in arrives through it. |
 
 ```powershell
@@ -194,16 +223,18 @@ Three properties are worth knowing before you pick:
   `SQLServerDbContext`. Run `dotnet ef migrations add InitialCreate` against the generated
   `.Migrations.Sqlite.<Module>` project with `--context SqliteDbContext` (or the
   `.Migrations.PostgreSQL.<Module>` project with `--context PostgreSQLDbContext`), and run it
-  **before the first run of the API host**. The generated `DataSources` entry names a `SqliteMigrationsAssembly`,
-  and a SQLite source that names one is migrated at startup rather than created outright, so an empty
-  migrations assembly leaves the host with an empty database file and a first request that fails on a
-  missing table. The generated README says the same thing in its own "Before the first run" section.
+  **before the first run of the API host**. On SQLite, unless you passed `--flat`, first add `.UseAutoincrement()` to the
+  child entity's key, as [Small Apps](common-SMALL-APPS.md) shows; without it the host stops at startup
+  with `PendingModelChangesWarning`. The generated settings name a `SqliteMigrationsAssembly`
+  (or a `PostgreSQLMigrationsAssembly`), and a source that names one is migrated at startup rather than
+  created outright, so an empty migrations assembly leaves the host with an empty database and a first
+  request that fails on a missing table. The generated README says the same thing in its own "Before the first run" section.
 - **`--database` reaches `mmca-module`, `--no-aspire` does not, and neither reaches the slice
   templates.** A module is not engine-neutral (its EF configurations inherit an engine-specific
   configuration base and its migrations project references an engine-specific provider), so
   `mmca-module` declares the engine option in its own right and `build/add-module.ps1` passes it
   through. Only the app owns an orchestration project, so `--no-aspire` stays `mmca-app`'s alone;
-  `mmca-command` and `mmca-query` carry no engine coupling at all.
+  `mmca-command`, `mmca-query` and `mmca-page` carry no engine coupling at all.
 
 ### Repairing the message handler of packs 1.101.0 to 1.104.0
 
@@ -254,21 +285,30 @@ password is generated: read the `first-administrator-password` parameter in the 
 
 There is no `--ui` flag: a conditional big enough to remove a host cannot be expressed without
 `#if` regions that would either break the reference app's own build or leave it compiling the
-wrong variant. Removing it afterwards is five steps, and **four of them fail loudly while the fifth
-does not**, so do them together:
+wrong variant. Removing it afterwards is five steps. A default scaffold builds and passes its
+tests after them, but no CI run covers the result, so build and test yours too:
 
 1. Delete `Source/Hosts/UI/` and `Tests/Hosts/UI/`, whose test project references the UI host.
 2. Remove the `<Project Path="Source/Hosts/UI/..." />` and `<Project Path="Tests/Hosts/UI/..." />`
    lines from the `.slnx`.
-3. Remove the UI `ProjectReference` from `<App>.AppHost.csproj`. Aspire generates the
-   `Projects.<App>_UI_Web` type from that reference, so the AppHost will not compile until it goes.
-4. Remove the `builder.AddProject<Projects.<App>_UI_Web>("ui")` block from the AppHost `Program.cs`.
-5. **Drop the `var web = ` prefix from the block above it.** `web` existed only for the UI's
-   `WithReference(web)` / `WaitFor(web)`. Left assigned and unread it is an unused local, which is
-   `IDE0059` **and** `S1481`, both at error severity, so the build fails on a line you never
-   touched.
+3. In `<App>.Architecture.Tests`, remove the UI `ProjectReference` from the project file and the
+   `Layer.Ui` line from the `*ArchitectureMap.cs`, together with the comment above it (left behind, it
+   fails the build with SA1512); neither reference compiles without the host. Then
+   delete the tests that read the UI host: the `Ui/` folder, `Hosting/AppHostTrustedCallerTests.cs`
+   and `Tenancy/BrowserHostTenantSettingsTests.cs` (with `--sign-in`, also the UI host's entries in
+   `Identity/SignInHostSettingsTests.cs`), and the `LocalizedTextConventionTests` class in
+   `ArchitectureTests.cs`. In the same file, take the page names out of `ShippedBaseResources`, which
+   leaves the module's error resources.
+4. Remove the `builder.AddDotnetProject("ui", ...)` statement from the AppHost `Program.cs`. The
+   AppHost names both hosts by path and references neither, so a statement left behind **still
+   compiles**, and points at a project that is gone. The `trusted-caller-secret` parameter above it
+   exists for the UI host's calls and can go too.
+5. On a SQL Server scaffold, remove the UI from the deploy recipe: the `publish` line and `UI_IMAGE` in
+   `.github/workflows/deploy.yml`, and the UI container app and everything that names it in `infra/`.
+   The recipe gives the API internal ingress only, so without the UI nothing reaches it from outside
+   until you change that.
 
-The API host, the module, the migrations project, and the other three test projects are unaffected.
+The API host, the module, the migrations project, and the module's two test projects are unaffected.
 
 ### The one-time fixup
 
@@ -313,9 +353,12 @@ a changed type, and any change to the set of events itself.
 `build/add-module.ps1` appends each new module's integration event to `ExpectedContract` as one of
 its wire-ups, so adding a second module does not turn your next test run red either. When you evolve
 an event on purpose, version it ([ADR-010](../adr/010-integration-event-schema-versioning.md)) and
-update the literal in the same commit; the failure prints the live value to paste:
+update the literal in the same commit. The failure lists each difference, and with
+`MMCA_CONTRACT_SNAPSHOT_OUT` set to a file path the test also writes the live contract there as
+literals ready to paste:
 
 ```powershell
+$env:MMCA_CONTRACT_SNAPSHOT_OUT = "$PWD/contract.txt"
 dotnet test --project Tests/Architecture/Contoso.Support.Architecture.Tests/Contoso.Support.Architecture.Tests.csproj `
   -- --filter-class "*IntegrationEventContract*"
 ```
@@ -331,7 +374,7 @@ dotnet new mmca-module -n Billing --app Contoso.Support --aggregate Invoice
 
 | Parameter | Default | Meaning |
 |---|---|---|
-| `-n, --name` | `Sample` | the module, plural PascalCase, for example `Billing` |
+| `-n, --name` | the output folder's name | the module, plural PascalCase, for example `Billing`; always pass it |
 | `--app` | none | your solution / root namespace, for example `Contoso.Support` (required) |
 | `-p:a, --aggregate` | none | the module's aggregate root, singular PascalCase (required) |
 | `-c, --child` | `Comment` | the aggregate's child entity, singular PascalCase (1.3.0) |
@@ -404,8 +447,9 @@ compile.
    has no converter for the strongly typed child identifier and a route cannot bind it.
 6. **Database.** An AppHost database resource plus a `DataSources` entry per module in the Web
    host's appsettings, the top-level migrations-assembly pin deleted, and a top-level
-   `"Outbox": { "DatabaseName": "<FirstModule>" }` pin (IEventBus writes handler-published
-   integration events to one configured outbox source per host). The
+   `"Outbox": { "DatabaseName": "<FirstModule>" }` pin. The generated handlers publish with
+   `PublishForAsync<TOwner>`, which goes to the owning entity's own database; the pin is for a publish
+   that names no owner, which goes to one configured outbox source per host. The
    [ecommerce sample guide](common-ECOMMERCE-SAMPLE.md) walks each edit.
 
 Then create the first migration:
@@ -418,9 +462,11 @@ dotnet ef migrations add InitialCreate `
 ```
 
 Every path and context name above carries the engine, so on a `--database sqlite` module the project
-is `Contoso.Support.Migrations.Sqlite.Billing` and the context is `SqliteDbContext`. There the
-migration is required before the next run of the API host rather than optional: a SQLite source that
-names a migrations assembly is migrated at startup instead of created outright.
+is `Contoso.Support.Migrations.Sqlite.Billing` and the context is `SqliteDbContext`, and a module with a
+child entity needs the `.UseAutoincrement()` edit from [Small Apps](common-SMALL-APPS.md) first. On every engine,
+create the migration before the next run of the API host: the host migrates the module's database at
+startup instead of creating it outright, so without one the module's tables do not exist and its
+requests fail.
 
 ---
 
@@ -428,9 +474,10 @@ names a migrations assembly is migrated at startup instead of created outright.
 
 Since **1.4.0** every solution `mmca-app` generates ships this script, and it is the supported way to
 add a second module. It runs `mmca-module` with your shape options passed through, then performs the
-seven printed wire-ups plus two of its own: the new module's integration event is appended to
-`ExpectedContract` in your architecture tests, so the frozen wire contract stays green, and when the
-solution has `infra/main.bicepparam` the module joins that deploy recipe's `modules` array. The
+seven printed wire-ups plus up to three of its own: the new module's integration event is appended to
+`ExpectedContract` in your architecture tests, so the frozen wire contract stays green; when the
+solution has `infra/main.bicepparam` the module joins that deploy recipe's `modules` array; and in a
+solution generated with `--broker` the events the module handles join the host's declared consumers. The
 orchestration step is skipped rather than failed when the solution has no AppHost (a `--no-aspire`
 app), where a `DataSources` entry is the whole database wire-up.
 
@@ -440,8 +487,8 @@ pwsh build/add-module.ps1 -Name Orders -Aggregate Order -Child Item -EventVerb P
 
 | Parameter | Maps to | Meaning |
 |---|---|---|
-| `-Name` | `-n` | the module, plural PascalCase |
-| `-Aggregate` | `--aggregate` | the module's aggregate root, singular PascalCase |
+| `-Name` | `-n` | the module, plural PascalCase (required) |
+| `-Aggregate` | `--aggregate` | the module's aggregate root, singular PascalCase (required) |
 | `-Child` | `--child` | rename the child entity |
 | `-Title` | `--title` | rename the aggregate's main text property |
 | `-EventVerb` | `--event-verb` | verb of the creation integration event |
@@ -451,7 +498,7 @@ pwsh build/add-module.ps1 -Name Orders -Aggregate Order -Child Item -EventVerb P
 | `-NoDescription` | `--no-description` | no long-text property |
 | `-Database` | `--database` | override the engine the solution is read to be running on: `sqlserver`, `sqlite` or `postgresql` |
 | `-SkipMigration` | | print the `dotnet ef migrations add` command instead of running it |
-| `-Resume` | | finish a run that died part-way: keep the module as it is on disk and run every step after generation again |
+| `-Resume` | | finish a run that died part-way: rerun the same command with it to keep the module as it is on disk and run every step after generation again |
 
 Run it with `-?` for the full help, and run it **from the solution root**: it refuses to run anywhere
 else, and everything else it discovers there at run time (the solution file, which is also the app's
@@ -472,7 +519,7 @@ Five properties worth knowing before you run it:
   The existing `<App>.Migrations.<Engine>.<Module>` folder is then cross-checked against that
   reading, and a disagreement stops the run rather than adding a project half the solution cannot
   compile against. Pass `-Database` when a solution has grown a second engine and the detection can
-  no longer answer for the module you are adding; either way the preflight summary echoes the engine
+  no longer answer for the module you are adding (a disagreement is then a warning); either way the preflight summary echoes the engine
   and says whether it was read or passed.
 - **It fails fast rather than half-applying.** A `Name` already under `Source/Modules` is refused
   before anything is generated, and a `.slnx` count other than one (`<App>.Integration.slnx` is not counted), a missing host project, or an
@@ -480,24 +527,26 @@ Five properties worth knowing before you run it:
 - **Every edit is anchored, and a missing anchor throws with the manual edit printed.** The edits are
   anchored text insertions, never a parse-and-reserialize round trip, so `git diff` after the run
   shows the added lines and nothing else. If the scaffold's shape has moved (or you reworked a file
-  by hand), the script writes nothing and hands you the exact edit to make instead.
+  by hand), the script leaves that file as it is, stops, and hands you the exact edit to make instead.
+  The steps before it have landed: make the edit, then finish with `-Resume`.
 - **A rerun is safe.** Every step after generation detects its own work and skips it with a note.
   Generating over a module that already exists is refused, so a run that died part-way is finished
   with `-Resume`, which keeps the module as it is on disk and runs the remaining steps again.
 - **It follows the solution's options with no parameter of its own.** In a solution generated with
   `--sign-in` it passes `--sign-in` to `mmca-module`, in one generated with `--no-tenancy` it passes
-  `--no-tenancy`, and in one generated with `--broker` it adds the new module's handled integration
-  event to `Hosting/BrokerConsumers.cs`.
+  `--no-tenancy`, in one with no Spanish resource it passes `--no-spanish`, and in one generated with
+  `--broker` it adds the new module's handled integration event to `Hosting/BrokerConsumers.cs`.
 
 `-SkipMigration` is worth passing when the module is about to be reshaped: the migration would
 describe the scaffolded entities, and you would delete and regenerate it anyway. The script also
 degrades to printing the command on its own when the `dotnet-ef` tool is not installed, rather than
-failing a run whose other steps landed. On a SQLite solution it warns in both of those cases that the
-migration is required before the next run of the API host, since the host migrates a SQLite source
-that names a migrations assembly instead of creating it outright.
+failing a run whose other steps landed. In both cases run that command before the next run of the API
+host, which migrates the module's database at startup instead of creating it outright. The script
+prints that warning on a SQLite solution only, but it holds on every engine.
 
 Two things it deliberately does not do: the Blazor UI pages for the new module, and that module's
-page-level localization resources. It prints both reminders when it finishes. The
+page-level localization resources. It prints both reminders when it finishes;
+[`mmca-page`](#mmca-page) generates both. The
 [ecommerce sample guide](common-ECOMMERCE-SAMPLE.md) is a worked two-module run.
 
 ---
@@ -519,32 +568,40 @@ dotnet new mmca-query -n GetInvoiceByNumber --app Contoso.Support --module Billi
   --aggregate Invoice --child-collection Comments
 ```
 
-| Parameter | Applies to | Meaning |
-|---|---|---|
-| `-n, --name` | both | the use case, PascalCase; names the folder, the namespace segment, and both types |
-| `--app` | both | your solution / root namespace (required) |
-| `-m, --module` | both | the module this slice goes into (required) |
-| `-p:a, --aggregate` | both | the aggregate the handler loads (required) |
-| `--domain-method` | `mmca-command` | the guarded method the command calls on the aggregate |
-| `--child-collection` | both | navigation to eager-load; unset loads the aggregate root alone |
+| Parameter | Applies to | Default | Meaning |
+|---|---|---|---|
+| `-n, --name` | both | the output folder's name | the use case, PascalCase; names the folder, the namespace segment, and the types; always pass it |
+| `--app` | both | none | your solution / root namespace (required) |
+| `-m, --module` | both | none | the module this slice goes into (required) |
+| `-p:a, --aggregate` | both | none | the aggregate the handler loads (required) |
+| `--domain-method` | `mmca-command` | `Delete` | the guarded method the command calls on the aggregate |
+| `--child-collection` | both | empty | navigation to eager-load; unset loads the aggregate root alone |
 
 `--child-collection` exists because both handlers load through `GetByIdAsync`, whose `includes:`
 argument is **required**: there is always a list, so the only question is what goes in it. Naming a
 navigation eager-loads it, and leaving the parameter off passes an empty list. The name goes straight
-into `nameof(...)`, so pass one your aggregate actually has (`Comments` is the only one a scaffolded
-aggregate owns).
+into `nameof(...)`, so pass one your aggregate actually has (a scaffolded aggregate owns one,
+`Comments` unless `--child` renamed it, and none with `--flat`).
 
-Handlers are convention-scanned by the framework's own assembly scan, so there is no DI registration to add. Two things do
+Handlers are convention-scanned by the framework's own assembly scan, so there is no DI registration to add. Four things do
 need you:
 
 - **The command slice calls `--domain-method` on your aggregate**, and the scaffold cannot invent it.
-  Add that method returning `Result` before the slice compiles, or the generated handler fails with
+  The default, `Delete`, exists on a scaffolded aggregate. For any other name, add that
+  method returning `Result` before you build, or the generated handler fails with
   `'Invoice' does not contain a definition for 'Archive'`. `dotnet new` prints the same reminder as a
   post-action; the [getting-started guide](common-GETTING-STARTED.md#add-your-next-feature) shows the
   shape to copy.
 - **Keep the query's `CacheKey` inside your module's `*CacheKeys.Prefix`.** The caching decorator
   matches cacheable reads to invalidating commands **by string prefix**, so a key that drifts out of
   the prefix goes stale silently and nothing fails.
+- **Give the query a `CacheKey` of its own.** Whatever its name, the generated query loads one
+  aggregate by id and uses `<Aggregate>CacheKeys.ById`, the key the module's own by-id query uses. The
+  key alone selects the cache entry, so two queries that share one can be answered with each other's
+  result, for example the aggregate without its children.
+- **Decide who may run each slice.** Both records carry `[AuthorizationNotRequired]`, so every caller
+  the endpoint admits may run them. Implement `IRequiresPermission` instead to narrow one to a
+  permission.
 
 Map both in your module's controller: reads generally come from `EntityControllerBase`, and writes
 inject handlers directly.
@@ -570,7 +627,7 @@ Run it from the solution root, and keep the `create` verb: without it `dotnet ne
 | `--app` | required | the solution's root namespace; names the UI host and its test project |
 | `-m, --module` | required | the module the page shows, plural PascalCase |
 | `-p:a, --aggregate` | required | that module's aggregate root, singular PascalCase |
-| `-c, --child`, `--title`, `--event-verb` | as `mmca-app` | the names the module was generated with |
+| `-c, --child`, `--title`, `--event-verb` | `Comment`, `Title`, `Opened` | the names the module was generated with |
 | `--flat`, `--no-status`, `--no-description`, `--no-owner` | off | the module's shape; pass the flags it was generated with |
 | `--no-spanish` | off | write no Spanish resource file, for an English-only solution |
 | `--sign-in` | off | generate the page for a solution that signs people in: it requires a signed-in visitor, and the list and edit pages name that person as the requester (1.101.0) |
@@ -598,7 +655,7 @@ Three things to know before using it:
   solution needs `--no-spanish`.
 - **Two limits.** The `task` pattern is the status change, so with `--no-status` it writes nothing
   and says why. And `dotnet new` refuses to create a page that already exists (the first module's
-  five pages come with `mmca-app`), so it never overwrites one.
+  pages come with `mmca-app`), so it never overwrites one.
 
 Pages share one folder, `Components/Pages`, and the folder-width rule allows twelve units in it: two
 modules' five pages fit, and a third module's pages need a sub-folder.
@@ -612,31 +669,50 @@ cannot drift from the app whose CI keeps it building.
 That also means the seed's green CI is **not** the template's gate. The seed builds in local-source
 mode against `MMCA.Common@main`, while a generated app builds in package mode against a released
 version, and a source-mode build can pass where package-mode Release fails on an analyzer. A separate
-`template-smoke` job generates **three** solutions whose names share no substring with the seed,
-sweeps each for residual and for missing tokens, builds package-mode and runs the tests. The three
-are shapes rather than names: one with three of the four module axes turned off plus a `--title` rename (`--no-description` is
-exercised on its added module), one
-fully default (which is what makes the absence sweeps non-vacuous), and one solution shape,
-`--database sqlite --no-aspire`.
+`template-smoke` job generates **five** solutions whose names share no substring with the seed,
+sweeps each for residual and for missing tokens, builds package-mode Release and runs the tests. The
+same script runs again before a version of the pack is published. The five are shapes rather than names:
 
-**Two of the three go on to add a second module through `build/add-module.ps1`**, for reasons neither
-subsumes. The first proves the **wire-ups**: every edit the script makes, the child rename, the
-module-only axes, the slices, and the refused rerun, on the default engine. The sqlite case proves
+| Solution | Options | Second module |
+|---|---|---|
+| `Contoso.Support` | `--flat --no-status --no-owner --title Name --no-webhooks --no-spanish --integration-tests --no-tenancy` | after the build, then rebuilt |
+| `Zeta.Warehouse` | `--integration-tests`, everything else at its default | none |
+| `Nordic.Books` | `--database sqlite --no-aspire` with a two-word `--child`, plus the four options that shape ignores | after the build, then rebuilt |
+| `Harbor.Freight` | `--sign-in --broker --notifications` | before the build |
+| `Lumen.Desk` | `--notifications --no-status --no-owner`, with no `--sign-in` | none |
+
+The default shape is what makes the absence sweeps of the others non-vacuous. The job builds the
+integration tier and does not run it. Other combinations are generated and swept without a build:
+`--no-tenancy` on every engine and with `--sign-in`, `--broker` or `--notifications`,
+`--notifications` with `--no-status` or `--no-owner` alone, `--integration-tests` with `--sign-in` or
+`--no-aspire`, `--sign-in` alone, and `--sign-in`, `--broker` and `--notifications` on the shapes that
+ignore them. Any other combination that is not in the canaries below has no check of its own.
+
+**Three of the five add a second module through `build/add-module.ps1`**, each for a reason of its
+own. The first proves the **wire-ups**: every edit the script makes except the broker's, the child rename,
+`--no-description` and `--event-verb`, the slices, every page pattern, the refused rerun, and a third
+module finished with `-Resume`, on the default engine. `Harbor.Freight` proves that a later module and
+its page follow the solution's sign-in and its broker. The sqlite case proves
 the **engine reaches the second module**, because `--database` is declared twice, once per
 `template.json`, staged by two separate passes, so a module added to a sqlite solution can come out
 SQL-Server-shaped with every one of the first case's assertions still green. It asserts what a second
 sqlite module has to be: a `.Migrations.Sqlite.<Module>` project with a `DesignTimeSqliteDbContextFactory`
-and no SQL Server residue in any of its files, two `DataSources` entries pinned to their own
+and no SQL Server residue in what the template wrote, two `DataSources` entries pinned to their own
 `SqliteMigrationsAssembly` values and pointing at **separate** files (one shared file would collide
 the two modules' outbox tables), the outbox pinned to the first module, a migration created against
-`SqliteDbContext`, and a green Release build and test run of the two-module solution. That run is
-deliberately thin (no slices, no child rename, no rerun check) to keep the third case's wall clock
-down, and only the first case scaffolds slices.
+`SqliteDbContext` when `dotnet-ef` is installed, and a green Release build and test run of the
+two-module solution, three generated pages included. Only the first case scaffolds slices.
 
-`--database postgresql` has a job of its own beside `template-smoke`: an advisory PostgreSQL canary
-(`build/templates/canary-postgresql.ps1`) generates a solution with that engine, builds and tests it
-in package mode, scaffolds the first migration and applies it to a `postgres:17` service container,
-which is the one place the SQL the framework emits for PostgreSQL is executed.
+Two advisory jobs beside `template-smoke` use a real server:
+
+- **PostgreSQL canary** (`build/templates/canary-postgresql.ps1`): generates a solution with
+  `--database postgresql`, builds and tests it in package mode, scaffolds the first migration and
+  applies it to a `postgres:17` service container. It is the one place a generated app's migration runs
+  on a PostgreSQL server.
+- **Integration canary** (`build/templates/canary-integration.ps1`): generates a solution with
+  `--integration-tests --sign-in --no-tenancy --notifications`, adds a second module, creates the first
+  migrations, and runs the integration tier against a SQL Server service container. It is the one place
+  a generated app's integration tier runs.
 
 To work on the templates:
 
@@ -645,3 +721,6 @@ git clone https://github.com/ivanball/MMCA.Helpdesk
 cd MMCA.Helpdesk
 pwsh build/templates/smoke.ps1        # stage, pack, install, generate, build, test
 ```
+
+The script compiles the generated Bicep with the Azure CLI (`az`) and stops when it is not installed;
+`-SkipBicep` leaves that check out.

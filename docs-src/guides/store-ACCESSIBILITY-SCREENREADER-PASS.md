@@ -1,6 +1,6 @@
 # Manual Screen-Reader Pass: Runbook (§21 Accessibility)
 
-_As of: 2026-10-28._
+_As of: 2026-12-24._
 
 The automated layer (axe-core WCAG 2.1 AA scans in `Tests/E2E/MMCA.Store.E2E.Tests/Workflows/AccessibilityTests.cs`, the shared
 Login/Register/Profile/password-reset bases in `MMCA.Common.Testing.E2E`, and the cart-drawer keyboard contract in `CartDrawerKeyboardTests.cs`
@@ -11,7 +11,7 @@ pass in the results table below; that record is the evidence the scorecard reads
 
 > Scope note: this is a manual, periodic pass (run it before a release and when a flow changes), not a CI gate. The CI a11y gate is the
 > separate axe + Playwright suite: the `e2e-gate` job in `.github/workflows/deploy.yml` runs it on chromium for every deploy whose diff
-> may affect the UI (UI source, but also workflows, build props, hosting, the Gateway, E2E tests, any unclassified path, and a manual dispatch), and a red leg blocks the deploy; the scheduled `e2e.yml` firefox (Monday) and webkit (Thursday) legs are advisory per
+> may affect the UI (UI source, but also the module Shared projects, workflows, build props, hosting, the Gateway, E2E tests, any unclassified path, and a manual dispatch), and a red leg blocks the deploy; the scheduled `e2e.yml` firefox (Monday) and webkit (Thursday) legs are advisory per
 > run, but their recency gates the deploy (the `cross-browser-freshness` step). The two are complementary: automation catches
 > regressions cheaply, the manual pass catches what automation cannot.
 
@@ -32,7 +32,7 @@ Run against the app started via Aspire (`dotnet run --project Source/Hosting/MMC
 4. **Accessible names.** Every control announces a meaningful name plus role (icon-only buttons announce
    their `aria-label`, not "button"; links announce their destination, not "link"). Known accepted
    exception: the MudDataGrid pager's rows-per-page combobox has no accessible name (upstream MudBlazor
-   9.6.0 limitation, accepted in the automated scans via `Wcag21AaExceptMudPagerCombobox`); note it,
+   limitation since 9.6.0, accepted in the automated scans via `Wcag21AaExceptMudPagerCombobox`); note it,
    do not fail the flow on it.
 5. **State changes announced.** Loading spinners, snackbars, validation errors, and the theme/culture
    switch are announced via a live region (`role="alert"` / `aria-live`), not silently visual-only.
@@ -53,13 +53,14 @@ Run against the app started via Aspire (`dotnet run --project Source/Hosting/MMC
 | 4 | **Theme + culture switch** | Toggling dark mode / `es` announces the change and does not lose focus |
 | 5 | **Anonymous browse and search** (`/catalog`, `/catalog/{id}`, the app-bar search) | The app-bar search is a named `search` landmark with a labelled field, and Enter lands on `/catalog?q=...` with the showing-range count announced; product cards announce name and price (a discounted card shows the price paid plus a sale chip); on the product page a discounted variant announces both numbers as "Was X, now Y" rather than relying on the strikethrough alone; Add to Cart and Buy Now are open to anonymous visitors (their items go to the browser cart) and announce their names |
 | 6 | **Shopper, cart drawer** (signed in or anonymous) | Add-to-cart announces the added item; opening the drawer from the app-bar cart button moves focus into it; quantity increase/decrease and Remove announce the result; Escape closes it and returns focus to the cart button; Checkout & Pay closes the drawer and lands on `/checkout` |
-| 7 | **Shopper, orders** (`/orders`, `/orders/{id}`) | Each order card is one link announcing number, date, status, item count and total; the status chip is announced; Pay Now / Retry Payment / Resume Payment / Cancel Order buttons have names |
+| 7 | **Shopper, orders** (`/orders`, `/orders/{id}`) | Each order card is one link announcing number, date, status, item count and total; the status chip is announced; Pay Now / Retry Payment / Resume Payment / Cancel Order buttons have names; the cancel confirm dialog traps focus; on a delivered order each "Rate this product" link announces its product |
 | 8 | **Admin catalog CRUD**, create/edit a product and its variants (`/products`), create/edit a category (`/categories`) | Required-field errors announced; the inline variant editor's fields are reachable and named; the Set discount dialog's fields are named; delete confirm dialog focus trap |
-| 9 | **Admin sales review**, order actions (`/orders/{id}`), inventory adjust/set (`/inventory/{id}`), shopping carts (`/shoppingcarts`) | Mark as Paid / Ship order / Mark as Delivered have names; adjustment result announced (increase/decrease/set snackbars); In Stock / Out of Stock chips announced |
+| 9 | **Admin sales review**, order actions (`/orders/{id}`), inventory adjust/set (`/inventory/{id}`), shopping carts (`/shoppingcarts`) | Mark as Paid / Ship order / Edit tracking / Mark as Delivered have names, and a held order announces why Ship order or Mark as Delivered is disabled; the ship dialog traps focus and its fields are named; adjustment result announced (increase/decrease/set snackbars); In Stock / Out of Stock chips announced |
 | 10 | **Admin customers**, create/edit/delete (`/customers`) | Per-field errors announced; delete confirm dialog focus trap; post-delete navigation announced |
-| 11 | **Guest checkout** (`/checkout`, then `/orders/guest/{id}`) | Signed out, the "Continue as a guest" heading and the Sign in and Find your order links are reachable; contact and shipping field labels, required state and errors announced; the order-summary totals (`aria-live`) re-announce when the address changes the quote; "Continue as guest to payment" is named; on the guest order page the status message (`role="status"`) is announced, Pay now / Return to payment / Cancel order have names, and the create-account form's password errors are announced |
+| 11 | **Guest checkout** (`/checkout`, then `/orders/guest/{id}`) | Signed out, the "Continue as a guest" heading and the Sign in and Find your order links are reachable; contact and shipping field labels, required state and errors announced; the order-summary totals (`aria-live`) re-announce when the address changes the quote; "Continue as guest to payment" is named; on the guest order page the status message (`role="status"`) is announced, Pay now / Return to payment / Cancel order have names, the cancel confirm dialog traps focus, and the create-account form's password errors are announced |
 | 12 | **Find my order** (`/orders/find`) | Order-number and email labels, helper text and errors announced; the sent confirmation is announced through its live region (`role="status"`) |
-| 13 | **Admin users, roles and reviews** (`/users`, `/users/{id}`, `/roles`, `/roles/{Role}`, `/reviews`) | Role and status chips announced; the per-row actions menu and Delete button are named per account, and the bare customer-number link announces "View customer N"; the role editor's locked (compiled) permission checkboxes announce as disabled with their hint text; review rating cells announce one rating image, not five radio buttons; Hide / Unhide / Delete review buttons have names |
+| 13 | **Admin users, roles and reviews** (`/users`, `/users/{id}`, `/roles`, `/roles/{Role}`, `/reviews`) | Role and status chips announced; the per-row actions menu and Delete button are named per account, and the bare customer-number link announces "View customer N"; the role editor's locked (compiled) permission checkboxes announce as disabled with their hint text; review rating cells announce one rating image, not five radio buttons; Hide / Show / Delete review buttons have names |
+| 14 | **Account security** (`/profile/two-factor`, the code step on `/login`, `/profile/sessions`) | The setup key is reachable as text next to the QR code; the code field is labelled and a refused code is announced (`role="alert"`); focus moves to the "Save your recovery codes" heading when the codes appear; on `/login` the request for a code is announced (`role="status"`) and the "Authentication code" field is named; the signed-in devices table is a named region, each Sign out button names its device, and its confirm dialog traps focus |
 
 ## Results log
 

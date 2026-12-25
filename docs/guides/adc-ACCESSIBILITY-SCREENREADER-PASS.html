@@ -128,12 +128,14 @@
         <article class="doc-content">
           <p class="eyebrow doc-kicker">Guides &amp; specifications</p>
           <h1 id="manual-screen-reader-pass-runbook-21-accessibility">Manual Screen-Reader Pass: Runbook (§21 Accessibility)</h1>
-          <p><em>As of: 2026-10-28.</em></p>
+          <p><em>As of: 2026-12-24.</em></p>
           <p>The automated layer (axe-core WCAG 2.1 AA scans in
           <code>Tests/E2E/MMCA.ADC.E2E.Tests/Workflows/AccessibilityTests.cs</code>, plus the shared <code>UserLoginTestsBase</code>,
-          <code>UserRegistrationTestsBase</code> and <code>ProfileManagementTestsBase</code> in <code>MMCA.Common.Testing.E2E</code>) catches
+          <code>UserRegistrationTestsBase</code>, <code>ProfileManagementTestsBase</code> and <code>PasswordResetTestsBase</code> in <code>MMCA.Common.Testing.E2E</code>) catches
           programmatic violations: missing labels, contrast, ARIA misuse, landmark gaps. Keyboard operability is
-          automated for one dialog only (<code>LiveModerationKeyboardTests</code> on the shared <code>KeyboardOperabilityTestsBase</code>).
+          automated in one class only (<code>LiveModerationKeyboardTests</code> on the shared <code>KeyboardOperabilityTestsBase</code>): the
+          skip link and focus indicators on the session Live page and the public session list, and the focus trap of the
+          poll-delete dialog.
           It cannot judge whether the experience is actually usable with a screen reader: focus order, meaningful
           announcements, live-region updates, and keyboard operability across the app. This runbook is the manual complement the rubric (§21) calls for. Record a dated
           pass in the results table below; that record is the evidence the scorecard reads.</p>
@@ -141,7 +143,8 @@
           <p>Scope note: this is a manual, periodic pass (run it before a release and when a flow changes), not a CI
           gate. The CI a11y gate is the axe suite inside the chromium E2E run of the <code>e2e-gate</code> job in <code>deploy.yml</code>
           (TD-06/TD-07, resolved in <code>adc-RemediationBacklog.md</code>), which runs on a push to <code>main</code> that changes the
-          UI and blocks the deploy, not on PRs; the scheduled firefox (Monday) and webkit (Thursday) legs of <code>e2e.yml</code> are advisory per run. The
+          UI and blocks the deploy, not on PRs; the scheduled firefox (Monday) and webkit (Thursday) legs of <code>e2e.yml</code> are advisory per run, but their recency gates the deploy (the
+          <code>cross-browser-freshness</code> step). The
           manual pass itself is the open accessibility item (#21) in that backlog. The two are complementary:
           automation catches regressions cheaply, the manual pass catches what automation cannot.</p>
           </blockquote>
@@ -169,17 +172,20 @@
           </tr>
           </tbody></table></div>
           <p>Run against the app started via Aspire (<code>dotnet run --project Source/Hosting/MMCA.ADC.AppHost</code>), reaching
-          the UI through the Gateway. Test with the <strong>keyboard only</strong> (no mouse) for the whole pass.</p>
+          the Web UI at <code>https://localhost:6002</code>. Test with the <strong>keyboard only</strong> (no mouse) for the whole pass.</p>
           <h2 id="what-to-verify-on-every-flow">What to verify on every flow</h2>
           <ol>
           <li><strong>Landmarks and headings.</strong> The SR&#39;s landmark/heading list (NVDA <code>Insert</code>+<code>F7</code>) exposes a logical
           <code>banner</code> / <code>navigation</code> / <code>main</code> structure and a sensible <code>h1...hN</code> outline (one <code>h1</code> per page).</li>
           <li><strong>Skip link.</strong> The first <code>Tab</code> reaches a working &quot;skip to main content&quot; link (<code>MainLayout.razor</code> in
           <code>MMCA.Common.UI</code>).</li>
-          <li><strong>Focus order.</strong> <code>Tab</code> / <code>Shift</code>+<code>Tab</code> move in reading order; focus is always visible; no focus is
-          trapped (you can always <code>Tab</code> back out of menus, dialogs, the data grid).</li>
+          <li><strong>Focus order.</strong> <code>Tab</code> / <code>Shift</code>+<code>Tab</code> move in reading order; focus is always visible; menus
+          and the data grid never trap focus, while an open dialog keeps <code>Tab</code> inside until it closes.</li>
           <li><strong>Accessible names.</strong> Every control announces a meaningful name plus role (icon-only buttons announce
-          their <code>aria-label</code>, not &quot;button&quot;; links announce their destination, not &quot;link&quot;).</li>
+          their <code>aria-label</code>, not &quot;button&quot;; links announce their destination, not &quot;link&quot;). Known accepted
+          exception: the MudDataGrid pager&#39;s rows-per-page combobox has no accessible name (upstream MudBlazor
+          limitation, accepted in the automated scans via <code>Wcag21AaExceptMudPagerCombobox</code>); note it, do not fail
+          the flow on it.</li>
           <li><strong>State changes announced.</strong> Loading spinners, snackbars, validation errors, and the theme/culture
           switch are announced via a live region (<code>role=&quot;alert&quot;</code> / <code>aria-live</code>), not silently visual-only.</li>
           <li><strong>Forms.</strong> Each field&#39;s label, required state, and (on submit) its error are announced, and focus moves
@@ -201,7 +207,7 @@
           <tbody><tr>
           <td>1</td>
           <td><strong>Login</strong> (<code>/login</code>)</td>
-          <td>Field labels and error announced; submit state announced</td>
+          <td>Field labels and error announced; submit state announced; &quot;Forgot your password?&quot; and &quot;Email me a sign-in link&quot; are reachable, and the link-sent notice is announced (<code>role=&quot;status&quot;</code>)</td>
           </tr>
           <tr>
           <td>2</td>
@@ -211,7 +217,7 @@
           <tr>
           <td>3</td>
           <td><strong>Profile</strong> (<code>/profile</code>)</td>
-          <td>Change-password per-field errors plus summary announced; delete-account confirm dialog focus trap</td>
+          <td>Change-password per-field errors plus summary announced; profile photo buttons have names and the photo has alt text; delete-account confirm dialog focus trap</td>
           </tr>
           <tr>
           <td>4</td>
@@ -220,23 +226,48 @@
           </tr>
           <tr>
           <td>5</td>
-          <td><strong>Anonymous browse</strong> (<code>/conference/events</code>, <code>/conference/sessions</code>, <code>/conference/speakers</code>; an anonymous reader of <code>/conference/events</code> is redirected to the current or next event&#39;s detail page, so check that the redirect moves focus sensibly)</td>
-          <td>Grid navigation; &quot;view&quot; links announce the target</td>
+          <td><strong>Anonymous browse</strong> (<code>/conference/events</code>, <code>/conference/sessions</code>, <code>/conference/speakers</code>; a reader without a privileged read role (organizer or content editor) who opens <code>/conference/events</code> is redirected to the current or next event&#39;s detail page, so check that the redirect moves focus sensibly)</td>
+          <td>Session grid navigation and speaker card links announce their target; the room filter is named (it shows when the event has rooms; a signed-in reader also gets the &quot;Schedule filter&quot;, and an organizer or content editor with more than one event the event filter); speaker social links announce the person and the site</td>
           </tr>
           <tr>
           <td>6</td>
           <td><strong>Attendee</strong>, bookmark a session</td>
-          <td>Bookmark toggle announces on/off state</td>
+          <td>In the list the star button is named &quot;Add to schedule&quot; or &quot;Remove from schedule&quot; and on the session page &quot;Add to Schedule&quot; or &quot;Remove from Schedule&quot;, so the name carries the state; the confirming snackbar is announced</td>
           </tr>
           <tr>
           <td>7</td>
           <td><strong>Speaker dashboard</strong> (<code>/speaker/dashboard</code>), &quot;My Sessions&quot;</td>
-          <td>Empty/loaded state announced</td>
+          <td>Empty/loaded state announced; each session&#39;s &quot;Show feedback for ...&quot; button announces expanded or collapsed; the bookmark count is announced; the profile edit form triggers the unsaved-changes prompt</td>
           </tr>
           <tr>
           <td>8</td>
           <td><strong>Organizer admin</strong>, create/edit an event</td>
-          <td>Required-field errors, unsaved-changes guard prompt announced</td>
+          <td>Required-field errors, &quot;Unsaved changes&quot; prompt announced</td>
+          </tr>
+          <tr>
+          <td>9</td>
+          <td><strong>Password reset and sign-in link</strong> (<code>/forgot-password</code>, <code>/reset-password</code>, <code>/auth/sign-in-link</code>)</td>
+          <td>Field labels and errors announced; the sign-in-link page states the account before &quot;Continue&quot; is activated, and a refused link is announced</td>
+          </tr>
+          <tr>
+          <td>10</td>
+          <td><strong>Attendee, live event</strong> (<code>/happening-now</code>, <code>/conference/sessions/{id}/live</code>)</td>
+          <td>Poll results re-announce as votes land (<code>role=&quot;status&quot;</code>) and each share bar names its option; the &quot;Ask a question&quot; field and Submit question are named; the upvote button is named &quot;Toggle upvote&quot; and does not say whether the vote is on, so judge whether the count beside it is enough</td>
+          </tr>
+          <tr>
+          <td>11</td>
+          <td><strong>Attendee, badge, points and feedback</strong> (<code>/my-badge</code>, <code>/points</code>, <code>/feedback/session/{id}</code>, <code>/feedback/event/{id}</code>)</td>
+          <td>The badge code has alt text; &quot;Reissue badge&quot; is replaced in place by a warning with &quot;Reissue&quot; and &quot;Cancel&quot;, so check that the warning is announced and focus is not lost; the points and leaderboard tables announce their captions; required feedback questions announce their errors, and leaving with unsent answers prompts &quot;Unsaved feedback&quot;</td>
+          </tr>
+          <tr>
+          <td>12</td>
+          <td><strong>Organizer, check-in and live moderation</strong> (<code>/check-in</code>, the Moderation panel on <code>/conference/sessions/{id}/live</code>)</td>
+          <td>The session / event choice is named; each check-in outcome is announced (<code>role=&quot;status&quot;</code>); the attendee search works without a camera and each button names its attendee; the poll delete button names its poll</td>
+          </tr>
+          <tr>
+          <td>13</td>
+          <td><strong>Organizer, tickets, users and roles</strong> (<code>/organizer/tickets</code>, <code>/users</code>, <code>/roles</code>)</td>
+          <td>The roster status messages are announced; the &quot;Send invites?&quot; confirm dialog traps focus; the roster funnel table announces its caption; the role editor&#39;s permission checkboxes announce name and state</td>
           </tr>
           </tbody></table></div>
           <h2 id="results-log">Results log</h2>

@@ -128,7 +128,7 @@
         <article class="doc-content">
           <p class="eyebrow doc-kicker">Guides &amp; specifications</p>
           <h1 id="build-mmcaecommerce-a-two-module-store-from-the-templates">Build MMCA.ECommerce: a Two-Module Store from the Templates</h1>
-          <p><em>As of: 2026-10-28 (MMCA.Templates 1.23.0, framework v1.265.1).</em></p>
+          <p><em>As of: 2026-12-24 (MMCA.Templates 1.105.0, framework v1.354.0).</em></p>
           <p>MMCA.ECommerce is the simplest e-commerce application on the
           <a href="https://www.nuget.org/packages?q=MMCA.Common" target="_blank" rel="noopener">MMCA.Common</a> framework: a <strong>Products</strong> catalog
           module and an <strong>Orders</strong> module with line items, behind a REST API host and a Blazor Server +
@@ -139,8 +139,9 @@
           the same scaffold to a working two-module domain. <code>MMCA.Templates</code> generates the solution,
           both modules, the hosts, the tests, and the migrations projects, and the <code>build/add-module.ps1</code>
           script it ships inside every generated app performs the wire-ups <code>dotnet new</code> cannot patch into
-          existing files. That leaves your hands on two things only: the domain code that is genuinely yours,
-          and the UI pages that show it. Every step below is build-verified against what the templates
+          existing files. <code>mmca-page</code> then generates the Orders pages and their tests. That leaves your hands on
+          two things only: the domain code that is genuinely yours, and the few lines of each page that show it.
+          Every step below is build-verified against what the templates
           generate, every test count is the one that run observed, and every path is relative to the
           solution root of the tree you generate.</p>
           <hr>
@@ -152,12 +153,13 @@
           <li>Commands are shown for <strong>PowerShell</strong> (<code>pwsh</code>, cross-platform). Almost everything is plain
           <code>dotnet</code> CLI, so any shell works, but step 3 runs a <code>.ps1</code> script, so <code>pwsh</code> has to be on PATH.</li>
           <li>On Windows, keep the folder you generate into short (for example <code>C:\src</code>): the deepest build
-          outputs sit about 130 characters below the solution root, and a path past 260 characters fails the
+          outputs sit about 170 characters below the solution root, and a path past 260 characters fails the
           build with <code>MSB3030 Could not copy the file</code> unless long paths are enabled.</li>
           </ul>
-          <p>This guide follows the current <code>MMCA.Templates</code> (<strong>1.23.0</strong>): <code>--title</code>, <code>--event-verb</code>,
-          <code>--no-owner</code>, <code>--no-description</code>, the shipped <code>build/add-module.ps1</code>, the framework&#39;s generic update
-          slice, and the shipped wire-contract test all appear below as that pack generates them.</p>
+          <p>This guide follows the current <code>MMCA.Templates</code> (<strong>1.105.0</strong>): <code>--title</code>, <code>--event-verb</code>,
+          <code>--no-owner</code>, <code>--no-description</code>, the shipped <code>build/add-module.ps1</code>, the <code>mmca-page</code> page template, the
+          framework&#39;s generic update slice, and the shipped wire-contract test all appear below as that pack
+          generates them.</p>
           <p>No credentials, tokens, or extra feeds: <code>MMCA.Templates</code> and every <code>MMCA.Common.*</code> package restore
           from nuget.org (<a href="../adr/053-dual-registry-package-publishing.html">ADR-053</a>).</p>
           <hr>
@@ -177,13 +179,17 @@
           pair. The <a href="common-TEMPLATES.html">templates guide</a> lists exactly what each one generates or omits.
           Together those two are the entire rename pass, so step 4 has exactly one property left to add.</p>
           <p>One command, and the whole monolith exists: the Products module across all five layers, the REST
-          host, the Blazor UI host, the Aspire AppHost, a migrations project, three test projects including the
-          architecture fitness rules, and <code>build/add-module.ps1</code>.</p>
+          host, the Blazor UI host, the Aspire AppHost, a migrations project, four test projects (domain,
+          application, UI pages, and the architecture fitness rules), an Azure deployment recipe under <code>infra/</code>,
+          and <code>build/add-module.ps1</code>.</p>
+          <p>The app is multi-tenant unless you say otherwise: every aggregate carries a <code>TenantId</code>, and two sample
+          tenants come configured, <code>acme</code> on the shared database and <code>globex</code> on a database of its own. Nothing
+          below depends on it, and <code>--no-tenancy</code> leaves it out.</p>
           <p>Get your green baseline before changing anything:</p>
           <pre class="doc-pre" tabindex="0" data-lang="PowerShell"><code class="language-powershell hljs">dotnet build MMCA.ECommerce.slnx
 dotnet test  <span class="hljs-literal">--solution</span> MMCA.ECommerce.slnx</code></pre>
-          <p>That is a warning-free build under five analyzers at error severity and <strong>129 passing tests</strong>, with no
-          database needed. (The unflagged scaffold ships more, because each axis carries tests of its own; 129
+          <p>That is a warning-free build under five analyzers at error severity and <strong>284 passing tests</strong>, with no
+          database needed. (The unflagged scaffold ships more, because each axis carries tests of its own; 284
           is the flat, status-less, owner-less baseline.) This is the line you bisect against later.</p>
           <h2 id="3-add-the-orders-module">3. Add the Orders module</h2>
           <pre class="doc-pre" tabindex="0" data-lang="PowerShell"><code class="language-powershell hljs">pwsh build/<span class="hljs-built_in">add-module</span>.ps1 <span class="hljs-literal">-Name</span> Orders <span class="hljs-literal">-Aggregate</span> Order <span class="hljs-literal">-Child</span> Item `
@@ -193,25 +199,28 @@ dotnet test  <span class="hljs-literal">--solution</span> MMCA.ECommerce.slnx</c
           it from the solution root: it refuses to run anywhere else, and discovers everything else there at
           run time.</p>
           <p><code>-Child Item</code> gives an <code>OrderItem</code> entity and DTO, <code>AddItem</code> / <code>EditItem</code> / <code>RemoveItem</code> slices,
-          <code>/items</code> routes, and an <code>OrderItemIdentifierType</code> alias. <code>-Title CustomerName</code> and <code>-EventVerb Placed</code> are the two renames. <code>-NoOwner</code> and <code>-NoDescription</code> drop the two axes an order does not
+          <code>/items</code> routes, and an <code>OrderItemId</code> type, a strongly typed identifier
+          (<a href="../adr/115-strongly-typed-identifiers-opt-in.html">ADR-115</a>) that serializes as the bare integer it wraps. <code>-Title CustomerName</code> and <code>-EventVerb Placed</code> are the two renames. <code>-NoOwner</code> and <code>-NoDescription</code> drop the two axes an order does not
           need, while <code>-NoStatus</code> is deliberately absent because an order genuinely has a lifecycle.
           <code>EditItem</code> is the one generated name that does not survive the reshape: an order line is not edited
           freely, only re-quantified, so step 5 renames that slice to <code>ChangeItemQuantity</code>. <code>-SkipMigration</code>
           avoids creating the Orders migration against the still-unreshaped scaffold, since step 7 would delete
           and regenerate it anyway.</p>
           <h3 id="what-the-script-just-wired">What the script just wired</h3>
-          <p>The script ends by listing every edit it applied. Nine existing files are touched (commit the
+          <p>The script ends by listing every edit it applied. Ten existing files are touched (commit the
           scaffold before running it and <code>git diff</code> shows exactly these): the eight new projects in
           <code>MMCA.ECommerce.slnx</code>; the Orders API and migrations <code>ProjectReference</code>s on the web host and <strong>all
           five</strong> layers on the architecture-test project; the identifier-alias <code>&lt;Compile Include ... Link&gt;</code>
           block in <code>Directory.Build.props</code>; five <code>Module(...)</code> lines in <code>ECommerceArchitectureMap.cs</code>, without
           which the layering and isolation rules silently stop covering the module
-          (<a href="../adr/015-architecture-fitness-functions.html">ADR-015</a>); the two registrations the web host&#39;s
+          (<a href="../adr/015-architecture-fitness-functions.html">ADR-015</a>); the three registrations the web host&#39;s
           <code>Program.cs</code> owns, <code>typeof(OrdersModule).Assembly</code> in the assembly list handed to
-          <code>ModuleLoader.DiscoverAndRegister</code> (an assembly no code path has touched is never loaded, so without
-          it the module compiles and registers nothing) and <code>services.AddErrorResources&lt;OrdersErrorResources&gt;();</code>;
+          <code>builder.AddModuleHost</code> (an assembly no code path has touched is never loaded, so without
+          it the module compiles and registers nothing), the Orders <code>Shared</code> assembly in the list handed to
+          <code>AddStronglyTypedIds</code>, and <code>services.AddErrorResources&lt;OrdersErrorResources&gt;();</code>;
           the <code>Orders.OrderPlaced.v1 { OrderId:Int32 }</code> entry appended to <code>ExpectedContract</code> in
-          <code>ArchitectureTests.cs</code>, so the frozen wire contract keeps passing with a second module in it; and the
+          <code>ArchitectureTests.cs</code>, so the frozen wire contract keeps passing with a second module in it; the module&#39;s entry in the
+          <code>modules</code> array of <code>infra/main.bicepparam</code>; and the
           AppHost plus <code>appsettings.json</code> database wiring below. Every edit is anchored on something the
           scaffold generated, and a missing anchor aborts the run with the manual edit printed instead, so a
           half-wired solution is never the outcome of a silent skip. The
@@ -228,9 +237,11 @@ dotnet test  <span class="hljs-literal">--solution</span> MMCA.ECommerce.slnx</c
           <code>ecommerce</code> / <code>ECommerce</code> for Products, not a matched <code>_Products</code> / <code>_Orders</code> set, and it keeps the
           explicit <code>ConnectionStrings__SQLServerConnectionString</code> override that pins the top-level connection
           string (and so the <code>Default</code> source) to that database, because <code>WithSQLServerDataSource</code> injects only
-          the module&#39;s own <code>DataSources</code> entry. The <code>WaitFor(sql)</code> on the web project stays as
-          generated: the host CREATES the databases via EF <code>Migrate</code> at startup, so waiting on a database
-          resource would deadlock, because it never exists until the app that is waiting runs.</p>
+          the module&#39;s own <code>DataSources</code> entry. The <code>WaitFor(sql)</code> on the web project can stay as
+          generated, although it is redundant: <code>WithSQLServerDataSource</code> already waits for its database, which
+          Aspire creates empty, and the host&#39;s EF <code>Migrate</code> then creates the tables. The third
+          database in that file, <code>ecommerce-globex</code> / <code>ECommerce_Globex</code>, is the sample tenant&#39;s: it holds that
+          tenant&#39;s Products rows, while its orders share <code>ECommerce_Orders</code>, separated by <code>TenantId</code>.</p>
           <p>In <code>Source/Hosts/MMCA.ECommerce.Web/appsettings.json</code>
           the script enabled the module under <code>Modules</code> and added a <code>DataSources</code> section with an entry per
           module, each holding a connection string (derived from the one already there with the database name
@@ -248,12 +259,17 @@ dotnet test  <span class="hljs-literal">--solution</span> MMCA.ECommerce.slnx</c
           that is Products, because the AppHost pins the top-level connection to it, but the day the top-level
           connection names the other database, startup fails because the sources collapsing onto one physical
           database declare conflicting migrations assemblies. Second, a top-level
-          <code>&quot;Outbox&quot;: { &quot;DatabaseName&quot;: &quot;Products&quot; }</code> is added, pinning where handler-published integration
-          events are written. <code>IEventBus</code> persists them to ONE configured outbox source per host, defaulting to
-          <code>Default</code>, which is whichever database the top-level connection string names. The AppHost pins that
-          to the first module, but <code>appsettings.json</code>, a deployment, or a hand edit can name another, and an
-          implicit outbox would silently move with it.</p>
-          <p>Build and test again: still green, now at <strong>164 tests</strong> with the Orders module&#39;s scaffolded suites
+          <code>&quot;Outbox&quot;: { &quot;DatabaseName&quot;: &quot;Products&quot; }</code> is added, pinning where an event published without an owner
+          is written. The generated handlers do not depend on it: they publish with
+          <code>IEventBus.PublishForAsync&lt;TOwner&gt;</code>, which targets the database the named entity lives in, and the
+          <code>OwnerRoutedMessagingTests</code> fitness rule holds every module to that form. An owner-less <code>PublishAsync</code>
+          goes to the one configured source, which defaults to <code>Default</code>, whichever database the top-level
+          connection string names, so an implicit value would silently move with it.</p>
+          <p>The outbox itself ships switched off. This host uses the in-process bus, which dispatches each event
+          directly after the commit and writes no <code>OutboxMessages</code> row; <code>MessageBus:EnableOutbox=true</code> turns
+          store-and-forward on, and the tables are already there for it
+          (<a href="../adr/003-outbox-dual-dispatch.html">ADR-003</a>).</p>
+          <p>Build and test again: still green, at <strong>353 tests</strong> with the Orders module&#39;s scaffolded suites
           included. There is no new kind of thing in the solution, just a second copy of the shape you already
           had, this time with its child collection and status axis intact. Neither database has a schema until
           step 7 creates the migrations.</p>
@@ -264,7 +280,7 @@ dotnet test  <span class="hljs-literal">--solution</span> MMCA.ECommerce.slnx</c
           <strong><code>Price</code></strong>, and <code>Price</code> is the one thing no flag could have generated, because the invariant it
           needs is yours. Every convention stays as generated: <code>Result</code>-returning factory, invariants composed
           with <code>Result.Combine</code>, guarded mutations raising domain events, the caching pair, the integration
-          event through the outbox.</p>
+          event published from the create handler.</p>
           <p>Each table below is one layer&#39;s edit sequence, top to bottom: Shared first (every layer above
           compiles against those contracts), then Domain, Application, Infrastructure, API, and the tests.
           Every edit is to a file the scaffold generated, and the snippets show the code that changes. A new
@@ -284,12 +300,12 @@ dotnet test  <span class="hljs-literal">--solution</span> MMCA.ECommerce.slnx</c
           <tbody><tr>
           <td><code>Products/ProductDTO.cs</code></td>
           <td>edit</td>
-          <td>one property: <code>public required decimal Price { get; init; }</code></td>
+          <td>one property: <code>public required decimal Price { get; init; }</code>. The DTO also holds the length limits (<code>NameMaxLength</code>, <code>DescriptionMaxLength</code>) that the invariants, the validators, and the pages all read</td>
           </tr>
           <tr>
           <td><code>Products/ProductUpdateRequest.cs</code></td>
           <td>edit</td>
-          <td>the same <code>required decimal Price</code>, required like the other two, so a client cannot silently blank a price by omitting it. Keep the <code>*UpdateRequest</code> suffix exactly: the shared <code>UpdateRequestsAreNotConcurrencyAware</code> fitness rule finds it by name and fails it if it carries a concurrency token, which travels in the <code>If-Match</code> header instead (<a href="../adr/035-optimistic-concurrency.html">ADR-035</a>), and a rename silently drops the request out of that rule&#39;s scope</td>
+          <td>the same <code>required decimal Price</code>, required like the other two, so a client cannot silently blank a price by omitting it. Keep the <code>*UpdateRequest</code> suffix exactly: the shared <code>UpdateRequests_ShouldNotImplement_IConcurrencyAware</code> fitness rule finds it by name and fails it if it carries a concurrency token, which travels in the <code>If-Match</code> header instead (<a href="../adr/035-optimistic-concurrency.html">ADR-035</a>), and a rename silently drops the request out of that rule&#39;s scope</td>
           </tr>
           <tr>
           <td><code>Products/IntegrationEvents/ProductCreatedIntegrationEvent.cs</code></td>
@@ -382,7 +398,7 @@ dotnet test  <span class="hljs-literal">--solution</span> MMCA.ECommerce.slnx</c
           <tr>
           <td><code>Products/UseCases/Create/CreateProductHandler.cs</code></td>
           <td>edit</td>
-          <td>the whole write path on one screen, worth reading rather than just editing: domain factory, unit of work, then the integration event published <em>after</em> the commit, which now carries the name and the price: <code>new ProductCreatedIntegrationEvent(entity.Id, entity.Name, entity.Price),</code></td>
+          <td>the whole write path on one screen, worth reading rather than just editing: the framework&#39;s <code>CreateEntityHandlerBase</code> runs the domain factory and the save, then <code>OnCreatedAsync</code> publishes the integration event. That is after the save, so the id is real, and inside the transaction, so consumers run only once it commits. The event carries the name and the price: <code>new ProductCreatedIntegrationEvent(entity.Id, entity.Name, entity.Price),</code></td>
           </tr>
           <tr>
           <td><code>Products/UseCases/Update/ProductUpdateApplier.cs</code></td>
@@ -435,14 +451,14 @@ dotnet test  <span class="hljs-literal">--solution</span> MMCA.ECommerce.slnx</c
           <h3 id="45-api">4.5 API</h3>
           <p><code>Source/Modules/Products/MMCA.ECommerce.Products.API/Controllers/ProductsController.cs</code> needs no
           edit. The routes, the injected handlers, and the inherited list/paged reads are all unchanged.
-          <code>UpdateAsync</code> constructs the generic command from the request whole, with the concurrency token read
-          from the <code>If-Match</code> header that <code>[SupportsIfMatch]</code> requires
+          <code>UpdateAsync</code> constructs the generic command from the request whole, with the concurrency token the
+          base controller reads from the <code>If-Match</code> header that <code>[SupportsIfMatch]</code> requires
           (<a href="../adr/035-optimistic-concurrency.html">ADR-035</a>), so the action names no product field and <code>Price</code>
           reaches the applier with no edit here:</p>
-          <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs">            <span class="hljs-keyword">new</span> UpdateEntityCommand&lt;Product, ProductUpdateRequest, ProductIdentifierType&gt;(
-                id,
-                request,
-                SupportsIfMatchAttribute.RequiredToken(HttpContext)),</code></pre>
+          <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs">        <span class="hljs-keyword">return</span> HandleConditionalCommandWithResponseAsync(
+            updateHandler,
+            token =&gt; <span class="hljs-keyword">new</span> UpdateEntityCommand&lt;Product, ProductUpdateRequest, ProductIdentifierType&gt;(id, request, token),
+            cancellationToken: cancellationToken);</code></pre>
           <p><strong>Edit</strong> the two error-resource files, <code>Resources/ProductsErrorResources.resx</code> and
           <code>Resources/ProductsErrorResources.es.resx</code> in the same project.
           Keep the resx envelope exactly as generated (the <code>&lt;xsd:schema&gt;</code> block and the four <code>&lt;resheader&gt;</code>
@@ -490,11 +506,12 @@ dotnet test  <span class="hljs-literal">--solution</span> MMCA.ECommerce.slnx</c
           exception. Each entry is a <code>&lt;data name=&quot;...&quot; xml:space=&quot;preserve&quot;&gt;</code> element wrapping a single
           <code>&lt;value&gt;</code>, exactly like the ones you are editing.</p>
           <p>At this point every source project builds, the UI host included. The solution build still fails, in
-          the two Products test projects only (16 errors, <code>CS9035</code> and <code>CS7036</code>, all on the missing <code>Price</code>),
-          until 4.6.</p>
+          four test projects (the two Products ones, the architecture tests, and the UI page tests: 16 errors,
+          <code>CS9035</code> and <code>CS7036</code>, all on the missing <code>Price</code>), until 4.6.</p>
           <h3 id="46-tests">4.6 Tests</h3>
           <p>No project file changes: the scaffolded test projects already reference <code>xunit.v3</code>,
-          <code>AwesomeAssertions</code> and <code>Moq</code>. The test files, under <code>Tests/Modules/Products/</code>:</p>
+          <code>AwesomeAssertions</code> and <code>Moq</code>. The test files, the first five under <code>Tests/Modules/Products/</code> and the
+          rest under <code>Tests/</code>:</p>
           <div class="table-wrap"><table>
           <thead>
           <tr>
@@ -511,7 +528,7 @@ dotnet test  <span class="hljs-literal">--solution</span> MMCA.ECommerce.slnx</c
           <tr>
           <td><code>MMCA.ECommerce.Products.Application.Tests/Caching/ProductCacheInvalidationTests.cs</code></td>
           <td>edit</td>
-          <td>the scaffolded tests pass once their fixtures carry a price: <code>Price = 10m,</code> in the <code>ProductUpdateRequest</code>, <code>ProductCreateRequest</code>, and <code>ProductDTO</code> initializers. The suite is what stops a rename from quietly leaving stale reads behind, because nothing at compile time ties a command&#39;s <code>CachePrefix</code> to a query&#39;s <code>CacheKey</code></td>
+          <td>the scaffolded tests pass once their fixtures carry a price: <code>Price = 10m,</code> in the <code>ProductUpdateRequest</code> and <code>ProductDTO</code> initializers. The suite is what stops a rename from quietly leaving stale reads behind, because nothing at compile time ties a command&#39;s <code>CachePrefix</code> to a query&#39;s <code>CacheKey</code></td>
           </tr>
           <tr>
           <td><code>MMCA.ECommerce.Products.Application.Tests/Concurrency/ProductConcurrencyTokenTests.cs</code></td>
@@ -527,6 +544,16 @@ dotnet test  <span class="hljs-literal">--solution</span> MMCA.ECommerce.slnx</c
           <td><code>MMCA.ECommerce.Products.Application.Tests/Projections/ProductDTOProjectorTests.cs</code></td>
           <td>edit</td>
           <td>a price on the <code>Product.Create</code> call; the projection-equals-mapper assertion then covers <code>Price</code> too</td>
+          </tr>
+          <tr>
+          <td><code>Architecture/MMCA.ECommerce.Architecture.Tests/Products/ProductsControllerConditionalWriteTests.cs</code></td>
+          <td>edit</td>
+          <td><code>Price = 10m,</code> in the <code>ProductUpdateRequest</code> and <code>ProductDTO</code> initializers</td>
+          </tr>
+          <tr>
+          <td><code>Hosts/UI/MMCA.ECommerce.UI.Web.Tests/Pages/ProductDetailPageTests.cs</code> and <code>.../ProductEditPageTests.cs</code></td>
+          <td>edit</td>
+          <td><code>Price = 10m,</code> in the <code>ProductDTO</code> initializer of each; step 6 returns to the second one</td>
           </tr>
           </tbody></table></div>
           <p>The accumulation test is the one worth reading: <code>Result.Combine</code> reports every broken invariant at
@@ -547,15 +574,18 @@ dotnet test  <span class="hljs-literal">--solution</span> MMCA.ECommerce.slnx</c
 dotnet test <span class="hljs-literal">--project</span> Tests/Modules/Products/MMCA.ECommerce.Products.Domain.Tests/MMCA.ECommerce.Products.Domain.Tests.csproj
 dotnet test <span class="hljs-literal">--project</span> Tests/Modules/Products/MMCA.ECommerce.Products.Application.Tests/MMCA.ECommerce.Products.Application.Tests.csproj</code></pre>
           <p>Expect a warning-free build (five analyzers at error severity, <code>TreatWarningsAsErrors</code>), then
-          <strong>9/9</strong> passing in the Products domain suite and <strong>17/17</strong> in the Products application suite. No
+          <strong>9/9</strong> passing in the Products domain suite and <strong>21/21</strong> in the Products application suite. No
           database is involved in either.</p>
-          <p>To run a single class or method, pass a Microsoft Testing Platform filter <strong>after a bare <code>--</code></strong>;
-          these projects are MTP, not VSTest, so a VSTest-style <code>--filter</code> before the separator silently runs
-          zero tests and still exits non-zero:</p>
+          <p>To run a single class or method, pass a Microsoft Testing Platform filter <strong>after a bare <code>--</code></strong>, with
+          <code>*</code> around the name. A filter that matches nothing is not a pass: the run reports zero tests and exits
+          with code 8, so read the total:</p>
           <pre class="doc-pre" tabindex="0" data-lang="PowerShell"><code class="language-powershell hljs">dotnet test <span class="hljs-literal">--project</span> Tests/Modules/Products/MMCA.ECommerce.Products.Domain.Tests/MMCA.ECommerce.Products.Domain.Tests.csproj <span class="hljs-literal">--</span> <span class="hljs-literal">--filter-class</span> <span class="hljs-string">&quot;*ProductTests*&quot;</span></code></pre>
-          <p>The full solution run is red at this point, in the architecture suite: <code>ProductCreatedIntegrationEvent</code>
-          gained <code>Name</code> and <code>Price</code>, so it differs from the frozen wire contract. Step 8 updates that
-          literal once both creation events have their final shape.</p>
+          <p>The full solution run is red at this point, with three failures, all expected.
+          <code>IntegrationEventContractTests</code> fails in the architecture suite, because
+          <code>ProductCreatedIntegrationEvent</code> gained <code>Name</code> and <code>Price</code> and so differs from the frozen wire contract;
+          step 8 updates that literal once both creation events have their final shape. The other two are UI page
+          tests (<code>ProductsPageTests</code> and <code>ProductEditPageTests</code>, one each): their create forms cannot send the
+          price the DTO requires until step 6 puts it on the page.</p>
           <h2 id="5-reshape-orders-into-an-order-with-line-items">5. Reshape Orders into an order with line items</h2>
           <p>Orders keeps the child-collection pattern the template scaffolded, retargeted. <code>-Child Item</code> already
           did the naming (the entity is <code>OrderItem</code>, the slices are <code>AddItem</code> / <code>EditItem</code> / <code>RemoveItem</code>, the
@@ -577,12 +607,14 @@ dotnet test <span class="hljs-literal">--project</span> Tests/Modules/Products/M
           <p>The phase order matches step 4, with Infrastructure pulled up ahead of Application: Orders grows new
           types rather than only renaming them, and it is easier to settle the entities and their mapping before
           the slices that orchestrate them. The scaffolded before-state, for orientation: <code>OrderItem</code> carries
-          <code>Body</code> and <code>AuthorUserId</code>, <code>OrderStatus</code> is <code>Open</code> / <code>InProgress</code> / <code>Resolved</code> / <code>Closed</code>, and the
-          only item guard is <code>EnsureStatusAllowsItems</code>, which refuses a <code>Closed</code> order with <code>Order.Closed</code>.</p>
+          <code>Body</code> and <code>AuthorUserId</code>, and the status is <code>Open</code> / <code>InProgress</code> / <code>Resolved</code> / <code>Closed</code>. That list
+          exists twice on purpose: <code>OrderStatus</code> in Shared is the wire enum, and <code>OrderLifecycle</code> in Domain is the
+          smart enumeration the aggregate holds (<a href="../adr/104-smart-enums-as-opt-in-capability.html">ADR-104</a>), with the
+          lifecycle rules on its members. The only item guard is <code>EnsureStatusAllowsItems</code>, which refuses an
+          order whose status <code>IsLocked</code> (<code>Closed</code>) with <code>Order.Closed</code>.</p>
           <h3 id="51-shared-contracts">5.1 Shared contracts</h3>
-          <p>The identifier aliases need no edit: <code>-Child Item</code> emitted both <code>OrderIdentifierType</code> and
-          <code>OrderItemIdentifierType</code>, and the one thing that is off about that file (their sort order) is what
-          the <code>SA1211</code> fixup in step 8 settles. Under
+          <p>The identifiers need no edit: the module declares the <code>OrderIdentifierType</code> alias, and <code>-Child Item</code>
+          emitted <code>OrderItemId</code> beside the DTOs. Under
           <code>Source/Modules/Orders/MMCA.ECommerce.Orders.Shared/Orders/</code>:</p>
           <div class="table-wrap"><table>
           <thead>
@@ -605,12 +637,12 @@ dotnet test <span class="hljs-literal">--project</span> Tests/Modules/Products/M
           <tr>
           <td><code>OrderItemDTO.cs</code></td>
           <td>edit</td>
-          <td>the scaffold&#39;s <code>Body</code> and <code>AuthorUserId</code> become the four snapshot properties: <code>required int ProductId</code>, <code>required string ProductName</code>, <code>required decimal UnitPrice</code>, <code>required int Quantity</code></td>
+          <td>the scaffold&#39;s <code>Body</code> and <code>AuthorUserId</code> become the four snapshot properties: <code>required int ProductId</code>, <code>required string ProductName</code>, <code>required decimal UnitPrice</code>, <code>required int Quantity</code>, and the <code>BodyMaxLength</code> constant becomes <code>ProductNameMaxLength = 200</code></td>
           </tr>
           <tr>
           <td><code>OrderUpdateRequest.cs</code></td>
           <td>leave</td>
-          <td>the <code>*UpdateRequest</code> suffix must survive: the shared <code>UpdateRequestsAreNotConcurrencyAware</code> fitness rule matches on that name</td>
+          <td>the <code>*UpdateRequest</code> suffix must survive: the shared <code>UpdateRequests_ShouldNotImplement_IConcurrencyAware</code> fitness rule matches on that name</td>
           </tr>
           <tr>
           <td><code>AddOrderItemRequest.cs</code></td>
@@ -654,9 +686,14 @@ dotnet test <span class="hljs-literal">--project</span> Tests/Modules/Products/M
           </tr>
           </thead>
           <tbody><tr>
+          <td><code>OrderLifecycle.cs</code></td>
+          <td>edit</td>
+          <td>the four members become <code>Pending</code>, <code>Paid</code>, <code>Shipped</code> and <code>Cancelled</code>, with the same values and names as the enum&#39;s; every one but <code>Pending</code> is constructed with <code>isLocked: true</code>; and a <code>CanMoveTo</code> method carries the legal transitions (below)</td>
+          </tr>
+          <tr>
           <td><code>OrderInvariants.cs</code></td>
           <td>rewrite</td>
-          <td>six methods and eight error codes: the two customer-name codes, the two product-name codes, the unit price, the quantity, the item lock, and the status transition. Every one of them is a code you will localize in 5.5. <code>ItemBodyMaxLength</code>, <code>EnsureItemBodyIsValid</code> and <code>EnsureStatusAllowsItems</code> go; <code>ProductNameMaxLength = 200</code>, <code>EnsureProductNameIsValid</code>, <code>EnsureUnitPriceIsValid</code>, <code>EnsureQuantityIsValid</code>, <code>EnsureStatusAllowsItemChanges</code> and <code>EnsureStatusTransitionIsValid</code> arrive</td>
+          <td>six methods and eight error codes: the two customer-name codes, the two product-name codes, the unit price, the quantity, the item lock, and the status transition. Every one of them is a code you will localize in 5.5. <code>ItemBodyMaxLength</code>, <code>EnsureItemBodyIsValid</code> and <code>EnsureStatusAllowsItems</code> go; <code>ProductNameMaxLength</code> (reading the DTO&#39;s constant, as the scaffold does), <code>EnsureProductNameIsValid</code>, <code>EnsureUnitPriceIsValid</code>, <code>EnsureQuantityIsValid</code>, <code>EnsureStatusAllowsItemChanges</code> and <code>EnsureStatusTransitionIsValid</code> arrive</td>
           </tr>
           <tr>
           <td><code>OrderItem.cs</code></td>
@@ -666,7 +703,7 @@ dotnet test <span class="hljs-literal">--project</span> Tests/Modules/Products/M
           <tr>
           <td><code>Order.cs</code></td>
           <td>edit</td>
-          <td>a guarded <code>Status</code> that starts at <code>OrderStatus.Pending</code>, a computed <code>Total</code>, and item mutations that ask the status first (details below)</td>
+          <td>a guarded <code>Status</code> that starts at <code>OrderLifecycle.Pending</code>, a computed <code>Total</code>, and item mutations that ask the status first (details below)</td>
           </tr>
           <tr>
           <td><code>DomainEvents/OrderChanged.cs</code></td>
@@ -683,22 +720,26 @@ dotnet test <span class="hljs-literal">--project</span> Tests/Modules/Products/M
           <code>CommonInvariants</code> like the customer name (<code>Order.Item.ProductName.Empty</code> / <code>.TooLong</code>), and the unit
           price and the quantity are <code>&lt;= 0</code> checks returning <code>Error.Invariant</code> with <code>Order.InvalidUnitPrice</code> and
           <code>Order.InvalidQuantity</code>. The two app-specific rules at the bottom (<code>Order.ItemsLocked</code>, returned
-          whenever <code>status != OrderStatus.Pending</code>, and <code>Order.InvalidStatusTransition</code>) are the invariant half
-          of the second architecture decision. The transition switch lists every enum member explicitly rather
-          than leaning on the discard arm, which is both what <code>IDE0072</code> asks for and what turns adding a status
-          into a compile-time prompt to decide where it can go:</p>
-          <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs">    <span class="hljs-function"><span class="hljs-keyword">public</span> <span class="hljs-keyword">static</span> Result <span class="hljs-title">EnsureStatusTransitionIsValid</span>(<span class="hljs-params">OrderStatus current, OrderStatus next, <span class="hljs-built_in">string</span> source</span>)</span>
+          whenever <code>status is { IsLocked: true }</code>, and <code>Order.InvalidStatusTransition</code>) are the invariant half
+          of the second architecture decision. The legal moves live on the enumeration, in <code>OrderLifecycle.cs</code>
+          after <code>IsLocked</code>. The switch lists every enum member explicitly rather than leaning on the discard arm,
+          which is both what <code>IDE0072</code> asks for and what turns adding a status into a compile-time prompt to
+          decide where it can go:</p>
+          <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs">    <span class="hljs-function"><span class="hljs-keyword">public</span> <span class="hljs-built_in">bool</span> <span class="hljs-title">CanMoveTo</span>(<span class="hljs-params">OrderStatus next</span>)</span> =&gt; ToContract() <span class="hljs-keyword">switch</span>
     {
-        <span class="hljs-built_in">bool</span> allowed = current <span class="hljs-keyword">switch</span>
-        {
-            OrderStatus.Pending =&gt; next <span class="hljs-keyword">is</span> OrderStatus.Paid <span class="hljs-keyword">or</span> OrderStatus.Cancelled,
-            OrderStatus.Paid =&gt; next <span class="hljs-keyword">is</span> OrderStatus.Shipped <span class="hljs-keyword">or</span> OrderStatus.Cancelled,
-            OrderStatus.Shipped =&gt; <span class="hljs-literal">false</span>,
-            OrderStatus.Cancelled =&gt; <span class="hljs-literal">false</span>,
-            _ =&gt; <span class="hljs-literal">false</span>,
-        };
+        OrderStatus.Pending =&gt; next <span class="hljs-keyword">is</span> OrderStatus.Paid <span class="hljs-keyword">or</span> OrderStatus.Cancelled,
+        OrderStatus.Paid =&gt; next <span class="hljs-keyword">is</span> OrderStatus.Shipped <span class="hljs-keyword">or</span> OrderStatus.Cancelled,
+        OrderStatus.Shipped =&gt; <span class="hljs-literal">false</span>,
+        OrderStatus.Cancelled =&gt; <span class="hljs-literal">false</span>,
+        _ =&gt; <span class="hljs-literal">false</span>,
+    };</code></pre>
+          <p>The invariant turns that answer into a <code>Result</code>:</p>
+          <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs">    <span class="hljs-function"><span class="hljs-keyword">public</span> <span class="hljs-keyword">static</span> Result <span class="hljs-title">EnsureStatusTransitionIsValid</span>(<span class="hljs-params">OrderLifecycle current, OrderLifecycle next, <span class="hljs-built_in">string</span> source</span>)</span>
+    {
+        ArgumentNullException.ThrowIfNull(current);
+        ArgumentNullException.ThrowIfNull(next);
 
-        <span class="hljs-keyword">return</span> allowed
+        <span class="hljs-keyword">return</span> current.CanMoveTo(next.ToContract())
             ? Result.Success()
             : Result.Failure(Error.Invariant(
                 code: <span class="hljs-string">&quot;Order.InvalidStatusTransition&quot;</span>,
@@ -720,7 +761,7 @@ dotnet test <span class="hljs-literal">--project</span> Tests/Modules/Products/M
     <span class="hljs-keyword">public</span> <span class="hljs-built_in">decimal</span> UnitPrice { <span class="hljs-keyword">get</span>; <span class="hljs-keyword">private</span> <span class="hljs-keyword">set</span>; }
 
     <span class="hljs-keyword">public</span> <span class="hljs-built_in">int</span> Quantity { <span class="hljs-keyword">get</span>; <span class="hljs-keyword">private</span> <span class="hljs-keyword">set</span>; }</code></pre>
-          <p>The edits to <code>Order.cs</code>, in file order: the constructor sets <code>Status = OrderStatus.Pending;</code>; a
+          <p>The edits to <code>Order.cs</code>, in file order: the constructor sets <code>Status = OrderLifecycle.Pending;</code>; a
           <code>Total</code> property follows <code>Items</code>; <code>AddItem(id, string body, int authorUserId)</code> becomes
           <code>AddItem(id, int productId, string productName, decimal unitPrice, int quantity)</code> and hands those to
           <code>OrderItem.Create</code>; <code>EditItem(itemId, string body)</code> becomes <code>ChangeItemQuantity(itemId, int quantity)</code>
@@ -737,7 +778,7 @@ dotnet test <span class="hljs-literal">--project</span> Tests/Modules/Products/M
           it cannot drift from the lines it summarizes, and it reads 0 whenever the collection was not loaded.</li>
           <li><strong>Re-asserting the current status is an idempotent no-op success that raises no event.</strong>
           <code>ChangeStatus</code> returns <code>Result.Success()</code> before consulting the transition rule when
-          <code>Status == newStatus</code> (the scaffold&#39;s early return, kept), which is what makes an at-least-once
+          <code>Status.Equals(newStatus)</code> (the scaffold&#39;s early return, kept), which is what makes an at-least-once
           delivered command safe on its second arrival.</li>
           </ul>
           <p><code>Create</code> raises no &quot;Added&quot; event for the same reason <code>Product.Create</code> does not, and the cascade
@@ -764,7 +805,8 @@ dotnet test <span class="hljs-literal">--project</span> Tests/Modules/Products/M
           </tr>
           </tbody></table></div>
           <p><code>builder.Ignore(p =&gt; p.Total)</code> states in the mapping that <code>Total</code> is a computed getter and never a
-          column. <code>Status</code> stays persisted as a <strong>string</strong> (the scaffold&#39;s line, kept), so a later reordering of
+          column. <code>Status</code> stays persisted as its member <strong>name</strong> (the scaffold&#39;s
+          <code>EnumerationNameValueConverter&lt;OrderLifecycle&gt;</code>, kept), so a later renumbering of
           the enum cannot silently reinterpret stored rows, and <code>UnitPrice</code> gets an explicit <code>decimal(18,2)</code> so
           a price never rounds on the way in.</p>
           <h3 id="54-application">5.4 Application</h3>
@@ -787,7 +829,7 @@ dotnet test <span class="hljs-literal">--project</span> Tests/Modules/Products/M
           <tr>
           <td><code>UseCases/Create/CreateOrderHandler.cs</code></td>
           <td>edit</td>
-          <td>one line of code, the published event: <code>new OrderPlacedIntegrationEvent(entity.Id, entity.CustomerName),</code>. The handler still publishes after the commit, so the database-generated id is populated by the time the event reaches consumers</td>
+          <td>one line of code, the published event: <code>new OrderPlacedIntegrationEvent(entity.Id, entity.CustomerName),</code>. The handler publishes after the save, so the database-generated id is populated, and consumers see the event only once the transaction commits</td>
           </tr>
           <tr>
           <td><code>UseCases/Update/</code></td>
@@ -812,7 +854,7 @@ dotnet test <span class="hljs-literal">--project</span> Tests/Modules/Products/M
           <tr>
           <td><code>UseCases/EditItem/</code></td>
           <td>rename</td>
-          <td>the slice becomes <code>UseCases/ChangeItemQuantity/</code> (commands below), its three files and types become <code>ChangeItemQuantityCommand</code>, <code>ChangeItemQuantityCommandValidator</code> and <code>ChangeItemQuantityHandler</code>, and the namespace follows the folder. Quantity is the only mutable field on a line, so the command&#39;s <code>string Body</code> becomes <code>int Quantity</code>, the validator rule becomes <code>RuleFor(x =&gt; x.Quantity).GreaterThan(0);</code>, and the handler&#39;s <code>MutateAsync</code> calls <code>order.ChangeItemQuantity(command.ItemId, command.Quantity)</code>. The command keeps its required <code>RowVersion</code>, because the endpoint stays conditional on <code>If-Match</code></td>
+          <td>the slice becomes <code>UseCases/ChangeItemQuantity/</code> (commands below), its three files and types become <code>ChangeItemQuantityCommand</code>, <code>ChangeItemQuantityCommandValidator</code> and <code>ChangeItemQuantityHandler</code>, and the namespace follows the folder. Quantity is the only mutable field on a line, so the command&#39;s <code>string Body</code> becomes <code>int Quantity</code>, the validator rule becomes <code>RuleFor(x =&gt; x.Quantity).GreaterThan(0);</code> (keep the <code>&lt;see cref=&quot;OrderInvariants&quot;/&gt;</code> in its doc comment, or drop the Domain <code>using</code> with it), and the handler&#39;s <code>MutateAsync</code> calls <code>order.ChangeItemQuantity(command.ItemId, command.Quantity)</code>. The command keeps its required <code>RowVersion</code>, because the endpoint stays conditional on <code>If-Match</code></td>
           </tr>
           <tr>
           <td><code>IntegrationEventHandlers/OrderPlacedHandler.cs</code></td>
@@ -846,7 +888,7 @@ dotnet test <span class="hljs-literal">--project</span> Tests/Modules/Products/M
           <code>AddItemAsync</code> takes an <code>AddOrderItemRequest</code> and builds
           <code>new AddItemCommand(id, request.ProductId, request.ProductName, request.UnitPrice, request.Quantity)</code>,
           and <code>ChangeItemQuantityAsync</code> takes a <code>ChangeOrderItemQuantityRequest</code> and builds
-          <code>new ChangeItemQuantityCommand(id, itemId, request.Quantity)</code>.</p>
+          <code>token =&gt; new ChangeItemQuantityCommand(id, itemId, request.Quantity) { RowVersion = token }</code>.</p>
           <p><strong>Edit</strong> the two error-resource files, <code>Resources/OrdersErrorResources.resx</code> and
           <code>Resources/OrdersErrorResources.es.resx</code> in the same project.
           Keep the resx envelope exactly as generated (the <code>&lt;xsd:schema&gt;</code> block and the four <code>&lt;resheader&gt;</code>
@@ -908,7 +950,7 @@ dotnet test <span class="hljs-literal">--project</span> Tests/Modules/Products/M
           like the ones you are replacing. The module&#39;s <code>OrdersErrorResources.cs</code> anchor type needs no edit:
           <code>-Title CustomerName</code> already made its example code the one that exists.</p>
           <p>Every source project builds again at this point. The solution build fails only in the two Orders
-          test projects (23 errors on the retired <code>EditItem</code> slice, <code>OrderStatus</code> members, and <code>AddItem</code>
+          test projects (33 errors on the retired <code>EditItem</code> slice, <code>OrderStatus</code> members, and <code>AddItem</code>
           signature) until 5.6.</p>
           <h3 id="56-tests">5.6 Tests</h3>
           <p>Leave <code>Tests/Modules/Orders/MMCA.ECommerce.Orders.Application.Tests/MMCA.ECommerce.Orders.Application.Tests.csproj</code>
@@ -925,12 +967,27 @@ dotnet test <span class="hljs-literal">--project</span> Tests/Modules/Products/M
           <tbody><tr>
           <td><code>MMCA.ECommerce.Orders.Domain.Tests/Orders/OrderTests.cs</code></td>
           <td>rewrite</td>
-          <td>27 tests over the aggregate, the item lock, and the lifecycle: creation as Pending with a zero total, the product snapshot on <code>AddItem</code>, accumulated item invariants, <code>Order.ItemsLocked</code> on add, change and remove after Pending, <code>Total</code> over live lines, <code>ChangeItemQuantity</code>, a <code>[Theory]</code> over the four allowed and four refused transitions, the idempotent re-assert, <code>UpdateDetails</code> after Pending, and the cascade delete. Keep the comment inside <code>Total_ExcludesSoftDeletedItems</code> (below): it documents a real consequence of database-generated ids, and without it the <code>RemoveItem(itemId: 0)</code> call looks like a mistake</td>
+          <td>27 tests over the aggregate, the item lock, and the lifecycle: creation as Pending with a zero total, the product snapshot on <code>AddItem</code>, accumulated item invariants, <code>Order.ItemsLocked</code> on add, change and remove after Pending, <code>Total</code> over live lines, <code>ChangeItemQuantity</code>, a <code>[Theory]</code> over the four allowed and four refused transitions, the idempotent re-assert, <code>UpdateDetails</code> after Pending, and the cascade delete. Keep the comment inside <code>Total_ExcludesSoftDeletedItems</code> (below): it documents a real consequence of database-generated ids, and without it the <code>RemoveItem(itemId: OrderItemId.From(0))</code> call looks like a mistake</td>
+          </tr>
+          <tr>
+          <td><code>MMCA.ECommerce.Orders.Domain.Tests/Orders/OrderLifecycleTests.cs</code></td>
+          <td>edit</td>
+          <td>the ordered member list becomes the four new names, and the lock test asserts that only <code>Pending</code> is unlocked</td>
+          </tr>
+          <tr>
+          <td><code>MMCA.ECommerce.Orders.Domain.Tests/Orders/OrderItemIdTests.cs</code></td>
+          <td>edit</td>
+          <td>the DTO fixture, its JSON literal, and the <code>AddItem</code> call carry the snapshot, and the unknown-id test calls <code>ChangeItemQuantity</code></td>
+          </tr>
+          <tr>
+          <td><code>MMCA.ECommerce.Orders.Application.Tests/Children/ItemHandlerTests.cs</code></td>
+          <td>edit</td>
+          <td>the handler tests for the three item commands: the <code>EditItem</code> types become the <code>ChangeItemQuantity</code> ones, the arguments and assertions move from a body to the snapshot, and the refused order is <code>Paid</code> with <code>Order.ItemsLocked</code></td>
           </tr>
           <tr>
           <td><code>MMCA.ECommerce.Orders.Application.Tests/Caching/OrderCacheInvalidationTests.cs</code></td>
           <td>edit</td>
-          <td>the scaffolded suite discovers every <code>ICacheInvalidating</code> command and fails by name when one has no builder, so <code>EditItemCommand</code> becomes <code>ChangeItemQuantityCommand</code> (built as <code>new ChangeItemQuantityCommand(OrderId, ItemId: 1, Quantity: 3) { RowVersion = ClientToken }</code>) in both its <code>HandListedBeforeDiscovery</code> list and its <code>HandWrittenBuilders()</code> table, the <code>AddItemCommand</code> builder passes the snapshot (<code>new AddItemCommand(OrderId, ProductId: 1, &quot;Espresso cup&quot;, 12.50m, Quantity: 1)</code>), and the fixture statuses <code>OrderStatus.Closed</code> and <code>OrderStatus.Open</code> become <code>OrderStatus.Paid</code> and <code>OrderStatus.Pending</code>. That discovery is what catches a slice added later without a <code>CachePrefix</code> here rather than in production</td>
+          <td>the scaffolded suite discovers every <code>ICacheInvalidating</code> command and builds each one itself, so three lines move: the <code>using</code>, <code>EditItemCommand</code> to <code>ChangeItemQuantityCommand</code> in its <code>HandListedBeforeDiscovery</code> list, and the fixture status <code>OrderStatus.Open</code> to <code>OrderStatus.Pending</code>. That discovery is what catches a slice added later without a <code>CachePrefix</code> here rather than in production</td>
           </tr>
           <tr>
           <td><code>MMCA.ECommerce.Orders.Application.Tests/Concurrency/OrderConcurrencyTokenTests.cs</code></td>
@@ -942,6 +999,16 @@ dotnet test <span class="hljs-literal">--project</span> Tests/Modules/Products/M
           <td>edit</td>
           <td>each <code>AddItem(id: null, &quot;...&quot;, authorUserId: N)</code> call becomes <code>AddItem(id: null, productId: N, &quot;...&quot;, 10m, 1)</code></td>
           </tr>
+          <tr>
+          <td><code>MMCA.ECommerce.Orders.Application.Tests/Status/ChangeOrderStatusHandlerTests.cs</code></td>
+          <td>edit</td>
+          <td>the new status names, and the scaffolded test that reopens a closed order becomes its opposite: <code>Paid</code> back to <code>Pending</code> is refused with <code>Order.InvalidStatusTransition</code> and nothing is saved</td>
+          </tr>
+          <tr>
+          <td><code>MMCA.ECommerce.Orders.Application.Tests/Status/OrderStatusContractTests.cs</code></td>
+          <td>edit</td>
+          <td>the new status names, with <code>Shipped</code> reached through <code>Paid</code>, because the lifecycle allows no other route</td>
+          </tr>
           </tbody></table></div>
           <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs">    [<span class="hljs-meta">Fact</span>]
     <span class="hljs-function"><span class="hljs-keyword">public</span> <span class="hljs-keyword">void</span> <span class="hljs-title">Total_ExcludesSoftDeletedItems</span>()</span>
@@ -952,7 +1019,7 @@ dotnet test <span class="hljs-literal">--project</span> Tests/Modules/Products/M
 
         <span class="hljs-comment">// Ids are database-generated, so every line that has not been persisted still carries Id 0,</span>
         <span class="hljs-comment">// and GetChildOrNotFound resolves the first live one: this removes the cup, not the saucer.</span>
-        order.RemoveItem(itemId: <span class="hljs-number">0</span>);
+        order.RemoveItem(itemId: OrderItemId.From(<span class="hljs-number">0</span>));
 
         order.Total.Should().Be(<span class="hljs-number">12</span>m);
     }</code></pre>
@@ -961,8 +1028,9 @@ dotnet test <span class="hljs-literal">--project</span> Tests/Modules/Products/M
 dotnet test <span class="hljs-literal">--project</span> Tests/Modules/Orders/MMCA.ECommerce.Orders.Domain.Tests/MMCA.ECommerce.Orders.Domain.Tests.csproj
 dotnet test <span class="hljs-literal">--project</span> Tests/Modules/Orders/MMCA.ECommerce.Orders.Application.Tests/MMCA.ECommerce.Orders.Application.Tests.csproj
 dotnet test <span class="hljs-literal">--project</span> Tests/Architecture/MMCA.ECommerce.Architecture.Tests/MMCA.ECommerce.Architecture.Tests.csproj</code></pre>
-          <p>Expect a warning-free build, then <strong>27/27</strong> passing in the Orders domain suite, <strong>21/21</strong> in the
-          Orders application suite, and the architecture suite at 106 of 107, the one failure being
+          <p>Expect a warning-free build, then <strong>40/40</strong> passing in the Orders domain suite (the 27
+          above, 7 on the lifecycle, 6 on the item id), <strong>42/42</strong> in the Orders application suite, and the
+          architecture suite at 204 of 205, the one failure being
           <code>IntegrationEventContractTests</code>, which step 8 settles. No database is involved in any of them.</p>
           <p>That last run is the one worth watching, and it is only worth watching because <em>both</em> modules were
           reshaped: a flat, status-less catalog module beside an aggregate that owns a growing child collection
@@ -973,63 +1041,153 @@ dotnet test <span class="hljs-literal">--project</span> Tests/Architecture/MMCA.
           same MTP filter after a bare <code>--</code> as in 4.7, for example
           <code>-- --filter-method &quot;*ChangeStatus*&quot;</code>.</p>
           <p><code>dotnet test --solution MMCA.ECommerce.slnx</code> runs everything in one pass, and it goes fully green once
-          step 8 brings the frozen integration-event wire contract up to date.</p>
+          step 6 puts the price on the product pages and step 8 brings the frozen integration-event wire
+          contract up to date.</p>
           <h2 id="6-point-the-ui-at-the-new-domain">6. Point the UI at the new domain</h2>
           <p>The scaffolded Blazor host already has the load-bearing parts: the typed <code>ECommerceApiClient</code>
           (<code>Source/Hosts/UI/MMCA.ECommerce.UI.Web/Services/ECommerceApiClient.cs</code>)
-          calling the API server-side through Aspire service discovery (no CORS, no token), the
-          <code>en</code>/<code>es</code> resource pairs, and the theme/culture chrome. What it does not have is the new domain, so
-          the client grows first, then the pages.</p>
+          calling the API server-side through Aspire service discovery (no CORS, no token), the Products list,
+          detail, edit and history pages, the <code>en</code>/<code>es</code> resource pairs, and the theme/culture chrome. What it
+          does not have is the new domain: Products needs its price, and Orders has no pages at all. The second
+          half is generated:</p>
+          <pre class="doc-pre" tabindex="0" data-lang="PowerShell"><code class="language-powershell hljs"><span class="hljs-keyword">foreach</span> (<span class="hljs-variable">$pattern</span> <span class="hljs-keyword">in</span> <span class="hljs-string">&#x27;list&#x27;</span>, <span class="hljs-string">&#x27;detail&#x27;</span>, <span class="hljs-string">&#x27;edit&#x27;</span>, <span class="hljs-string">&#x27;report&#x27;</span>, <span class="hljs-string">&#x27;task&#x27;</span>) {
+  dotnet new create mmca<span class="hljs-literal">-page</span> <span class="hljs-literal">--pattern</span> <span class="hljs-variable">$pattern</span> <span class="hljs-literal">--app</span> MMCA.ECommerce <span class="hljs-literal">--module</span> Orders <span class="hljs-literal">--aggregate</span> Order `
+    <span class="hljs-literal">--child</span> Item <span class="hljs-literal">--title</span> CustomerName <span class="hljs-literal">--event-verb</span> Placed <span class="hljs-literal">--no-description</span> <span class="hljs-literal">--no-owner</span>
+}</code></pre>
+          <p>Run it from the solution root, with the same shape options step 3 used. It writes five pages under
+          <code>Source/Hosts/UI/MMCA.ECommerce.UI.Web/Components/Pages/</code> (<code>Orders</code>, <code>OrderDetail</code>, <code>OrderEdit</code>,
+          <code>OrderHistory</code> and <code>OrderStatusChange</code>), each with its <code>.resx</code> / <code>.es.resx</code> pair, and one component
+          test file per page. Each run also prints the client methods its page calls, between
+          <code>---- client methods ----</code> and <code>---- end of client methods ----</code>. The
+          <a href="common-TEMPLATES.html#mmca-page">templates guide</a> describes the five patterns.</p>
           <p><strong>The client.</strong> <code>CreateProductAsync</code> and <code>UpdateProductAsync</code> gain a <code>decimal price</code> parameter
           (before the cancellation token, and before <code>rowVersion</code> on the update) and send
-          <code>new { Name = name, Description = description, Price = price }</code>. The Orders calls copy the shape of
-          the Products ones: <code>GetOrdersAsync</code> (<code>GET Orders</code>, read as <code>CollectionResult&lt;OrderDTO&gt;</code>),
-          <code>GetOrderAsync</code> (<code>GET Orders/{id}/details</code>), <code>CreateOrderAsync</code>, <code>UpdateOrderAsync</code>,
-          <code>ChangeOrderStatusAsync</code> (<code>PUT /Orders/{id}/status</code> with a <code>ChangeOrderStatusRequest</code>),
-          <code>AddOrderItemAsync</code> (an <code>AddOrderItemRequest</code>), <code>ChangeOrderItemQuantityAsync</code>,
-          <code>RemoveOrderItemAsync</code>, and <code>DeleteOrderAsync</code>. Three rules come from the controller&#39;s attributes and
-          the analyzers. The writes marked <code>[SupportsIfMatch]</code> (update, status, item quantity) go through the
-          existing <code>ConditionalPut</code> helper with the order&#39;s <code>RowVersion</code>. The two <code>[Idempotent]</code> posts (create,
-          add item) send a fresh <code>Idempotency-Key</code> header per user action. And a helper that sends a request it
-          did not build takes a <code>Func&lt;HttpRequestMessage&gt;</code> and disposes the message inside, because handing it
-          a constructed <code>HttpRequestMessage</code> trips <code>CA2000</code>.</p>
-          <p><strong>The pages.</strong> Reshape the Products pages to Name/Description/Price, and add two Orders pages that
-          mirror them. All four live under <code>Source/Hosts/UI/MMCA.ECommerce.UI.Web/Components/Pages/</code>:</p>
+          <code>new { Name = name, Description = description, Price = price }</code>. Then paste the printed Orders methods
+          above the private <code>ConditionalPut</code> helper, once each (several patterns print the same one), and add
+          <code>using MMCA.ECommerce.Orders.Shared.Orders;</code>. Two of them name the retired body, so they take the new
+          request types instead:</p>
           <ul>
-          <li><code>Products.razor</code> and <code>ProductDetail.razor</code>: the catalog list and the create/edit form, on
-          Name/Description/Price. The price is a <code>MudNumericField&lt;decimal&gt;</code> with its own invalid flag
-          (<code>_priceInvalid = _price &lt;= 0;</code>) and focus target, and the list shows it formatted with
-          <code>ToString(&quot;C&quot;, CultureInfo.CurrentCulture)</code>.</li>
-          <li><code>Orders.razor</code> and <code>OrderDetail.razor</code> (<code>@page &quot;/orders&quot;</code> and <code>@page &quot;/orders/{Id:int}&quot;</code>):
-          create and list orders, then edit the customer name, walk the status lifecycle (the page offers
-          only the transitions the domain allows), and manage items while the order is Pending. The add-item
-          form is a product picker filled from <code>GetProductsAsync()</code>: selecting a product snapshots its id,
-          name, and price into the <code>AddOrderItemRequest</code>, which is the UI half of the module-isolation
-          decision above. A page that names <code>Result</code> (a write helper typed <code>Func&lt;Task&lt;Result&gt;&gt;</code>, for example)
-          needs <code>@using MMCA.Common.Shared.Abstractions</code>, which <code>_Imports.razor</code> does not carry.</li>
+          <li><code>AddOrderItemAsync(int id, AddOrderItemRequest item, ...)</code> posts <code>item</code> as the body.</li>
+          <li><code>EditOrderItemAsync</code> becomes
+          <code>ChangeOrderItemQuantityAsync(int id, OrderItemId itemId, int quantity, byte[] rowVersion, ...)</code> and
+          sends <code>new ChangeOrderItemQuantityRequest(quantity)</code>.</li>
           </ul>
-          <p>Mirror the scaffold&#39;s page conventions: a page opens with
-          <code>&lt;PageHeading Text=&quot;@(L[&quot;Browser.Tab&quot;].Value)&quot; /&gt;</code> and marks its panels with <code>&lt;SectionHeading&gt;</code>
-          (both generated components, not MudBlazor ones), the delete dialog and the required-field warning
-          read the fixed chrome keys <code>Dialog.Delete.Heading</code> and <code>Snackbar.RequiredFields</code>, and the
-          required-field check accumulates one line at a time
-          (<code>missingRequired = missingRequired || _priceInvalid;</code>) rather than as one compound condition, so an
-          optional axis can drop a line without breaking the expression.</p>
-          <p>Every string goes through the <code>L[...]</code> localizer, and every key needs an entry in both the <code>.resx</code>
-          and <code>.es.resx</code> file beside the page: <code>Field.Price</code>, <code>Column.Price</code> and <code>Validation.PricePositive</code> on
-          the Products pair, and a fresh pair per Orders page (start from a copy of <code>Products.resx</code> with its
-          <code>&lt;data&gt;</code> elements removed, which keeps the envelope). Status labels read well as <code>Status.{value}</code>
-          keys (<code>L[$&quot;Status.{order.Status}&quot;]</code>), one per <code>OrderStatus</code> member.</p>
-          <p>Four files outside <code>Pages/</code> also move. The UI project needs a <code>ProjectReference</code> to
+          <p>Every method returns a <code>Result</code>, so a page reads a refusal instead of catching an exception, and the
+          conditional writes (update, status, item quantity) send the order&#39;s <code>RowVersion</code> as <code>If-Match</code>.</p>
+          <p><strong>The Products pages.</strong> <code>Products.razor</code> (the list and its quick-create form), <code>ProductDetail.razor</code>
+          and <code>ProductEdit.razor</code> (with its <code>.razor.cs</code>) each gain a price beside the description; the history
+          page needs nothing. The field is a <code>MudNumericField</code> over a nullable decimal, so an untouched box is
+          empty rather than zero:</p>
+          <pre class="doc-pre" tabindex="0" data-lang="Razor"><code class="language-razor">        &lt;MudNumericField @ref=&quot;_priceField&quot; T=&quot;decimal?&quot; @bind-Value=&quot;_price&quot; Label=&quot;@L[&quot;Field.Price&quot;].Value&quot; Variant=&quot;Variant.Outlined&quot; Class=&quot;mb-3&quot;
+                         Required=&quot;true&quot; RequiredError=&quot;@L[&quot;Validation.PricePositive&quot;].Value&quot;
+                         Error=&quot;_priceInvalid&quot; ErrorText=&quot;@L[&quot;Validation.PricePositive&quot;].Value&quot; /&gt;</code></pre>
+          <p>Follow <code>_description</code> through each page and give the price the same treatment: the value
+          (<code>decimal? _price</code>), the field reference, the flag (<code>_priceInvalid = _price is not &gt; 0;</code>), its line in
+          the required-field check (<code>missingRequired = missingRequired || _priceInvalid;</code>), its turn in the focus
+          order, the assignment from the loaded product, and <code>_price ?? 0m</code> in the client call. The list&#39;s form
+          also resets it after a create. <code>ProductEdit</code> keeps an error text instead of a flag: <code>_priceError</code>,
+          filled by its validation and by <code>FieldError(result, nameof(ProductDTO.Price))</code>, so a refusal from the
+          API lands on the field it names. Its focus method picks among text fields in one expression, which a
+          numeric field does not fit, so write it as one <code>if</code> per field. The list also gains a price column,
+          <code>@context.Price.ToString(&quot;N2&quot;, CultureInfo.CurrentCulture)</code>: a plain number, because the app stores no
+          currency.</p>
+          <p><strong>The Orders pages.</strong> <code>Orders</code>, <code>OrderEdit</code>, <code>OrderHistory</code> and <code>OrderStatusChange</code> work as generated,
+          with no code edit. <code>OrderDetail.razor</code> still shows a line as free text, so four things change:</p>
+          <ul>
+          <li>The details panel shows the total, from <code>_order.Total</code>.</li>
+          <li>The add-item box becomes a product picker, a <code>MudSelect</code> over <code>ProductDTO</code> filled in
+          <code>OnInitializedAsync</code> from <code>GetProductPageAsync(cursor: null, pageSize: 100)</code>, with a
+          <code>MudNumericField</code> for the quantity. Adding sends
+          <code>new AddOrderItemRequest(product.Id, product.Name, product.Price, _newQuantity)</code>: the choice is copied
+          into the order, which is the UI half of the module-isolation decision above.</li>
+          <li>A row shows <code>item.ProductName</code>, with <code>item.Quantity</code> and <code>item.UnitPrice</code> in the caption below it.</li>
+          <li>The inline editor becomes a <code>MudNumericField</code> over <code>int</code>, calling <code>ChangeOrderItemQuantityAsync</code>.</li>
+          </ul>
+          <p>The page leaves the item form and the full status list in place whatever the status is. That is
+          deliberate here: the domain decides, and the page shows its answer as a message.</p>
+          <p><strong>The strings.</strong> Every string goes through the <code>L[...]</code> localizer, and every key needs an entry in both
+          the <code>.resx</code> and <code>.es.resx</code> file beside the page:</p>
+          <div class="table-wrap"><table>
+          <thead>
+          <tr>
+          <th>Resource pair</th>
+          <th>Keys</th>
+          </tr>
+          </thead>
+          <tbody><tr>
+          <td><code>Products</code></td>
+          <td>add <code>Field.Price</code>, <code>Validation.PricePositive</code>, <code>Column.Price</code></td>
+          </tr>
+          <tr>
+          <td><code>ProductDetail</code>, <code>ProductEdit</code></td>
+          <td>add <code>Field.Price</code>, <code>Validation.PricePositive</code></td>
+          </tr>
+          <tr>
+          <td><code>Orders</code>, <code>OrderDetail</code>, <code>OrderStatusChange</code></td>
+          <td>rename the four <code>Status.*</code> keys to <code>Status.Pending</code>, <code>Status.Paid</code>, <code>Status.Shipped</code>, <code>Status.Cancelled</code>, and give them those labels</td>
+          </tr>
+          <tr>
+          <td><code>OrderDetail</code></td>
+          <td>add <code>Detail.Total</code>, <code>Field.Quantity</code>, <code>Validation.QuantityPositive</code>; reword <code>Field.Item</code>, <code>Validation.ItemRequired</code> and <code>Snackbar.ItemEmpty</code> for a product choice, and <code>Item.By</code> as <code>{0} x {1}</code></td>
+          </tr>
+          </tbody></table></div>
+          <p>Rewording the rest is optional: the renames leave &quot;CustomerName&quot; as an English label, and the Spanish
+          files still call the name &quot;Titulo&quot; (with its accent).</p>
+          <p><strong>The host.</strong> Five files outside <code>Pages/</code> also move:</p>
+          <ul>
+          <li>The UI project needs a <code>ProjectReference</code> to
           <code>..\..\..\Modules\Orders\MMCA.ECommerce.Orders.Shared\MMCA.ECommerce.Orders.Shared.csproj</code> (contracts
-          only, never a module&#39;s Application or Domain layer). <code>Components/_Imports.razor</code> gains
-          <code>@using System.Globalization</code> for the currency formatting and
-          <code>@using MMCA.ECommerce.Orders.Shared.Orders</code>. And <code>Components/Layout/MainLayout.razor</code> gains the
-          Products and Orders app-bar links (<code>&lt;MudButton Href=&quot;/products&quot; ...&gt;</code> and <code>Href=&quot;/orders&quot;</code>, before
-          the <code>&lt;MudSpacer /&gt;</code>). Its <code>L</code> is the framework&#39;s <code>SharedResource</code> localizer, which has no key for
-          either link, so inject a second one, <code>IStringLocalizer&lt;MainLayout&gt;</code>, and give it a
-          <code>MainLayout.resx</code> / <code>MainLayout.es.resx</code> pair beside the layout.</p>
-          <p>Build the solution once more: it is warning-free with the pages in.</p>
+          only, never a module&#39;s Application or Domain layer).</li>
+          <li><code>Components/_Imports.razor</code> gains <code>@using System.Globalization</code> for the number formatting. The
+          generated pages carry their own <code>@using</code> of the Orders contracts.</li>
+          <li><code>Components/Layout/MainLayout.razor</code> gains the Products and Orders app-bar links
+          (<code>&lt;MudButton Href=&quot;/products&quot; ...&gt;</code> and <code>Href=&quot;/orders&quot;</code>, before the <code>&lt;MudSpacer /&gt;</code>). Its <code>L</code> is the
+          framework&#39;s <code>SharedResource</code> localizer, which has no key for either link, so inject a second one,
+          <code>IStringLocalizer&lt;MainLayout&gt;</code>, and give it a <code>MainLayout.resx</code> / <code>MainLayout.es.resx</code> pair beside the
+          layout (start from a copy of <code>Products.resx</code> with its <code>&lt;data&gt;</code> elements removed, which keeps the
+          envelope).</li>
+          <li><code>Program.cs</code> sends the visitor&#39;s language to the API, which is what brings a refusal from the domain
+          back in Spanish. The handler is the framework&#39;s; register it and chain it on the client:</li>
+          </ul>
+          <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs">builder.Services.AddTransient&lt;CultureDelegatingHandler&gt;();
+builder.Services.AddHttpClient&lt;ECommerceApiClient&gt;(client =&gt; client.BaseAddress = <span class="hljs-keyword">new</span> Uri(apiBaseAddress))
+    .AddHttpMessageHandler&lt;CultureDelegatingHandler&gt;()
+    .AddBrowserOriginForwarding()
+    .AddTenantFromBrowserHost(builder.Configuration);</code></pre>
+          <p><strong>The page tests.</strong> Under <code>Tests/Hosts/UI/MMCA.ECommerce.UI.Web.Tests/Pages/</code>, the scaffolded suites
+          follow the pages:</p>
+          <div class="table-wrap"><table>
+          <thead>
+          <tr>
+          <th>File</th>
+          <th>What changes</th>
+          </tr>
+          </thead>
+          <tbody><tr>
+          <td><code>ProductsPageTests.cs</code></td>
+          <td>the successful-submit test types a price too (<code>Type(cut, 2, &quot;12.50&quot;);</code>)</td>
+          </tr>
+          <tr>
+          <td><code>ProductEditPageTests.cs</code></td>
+          <td>the create tests that expect a request enter a price, through the <code>MudNumericField&lt;decimal?&gt;</code> component, and the first asserts <code>price</code> in the body it captured</td>
+          </tr>
+          <tr>
+          <td><code>OrderDetailPageTests.cs</code></td>
+          <td>the order fixture carries <code>OrderStatus.Pending</code> and a snapshot line, and the test that capped the length of the retired body asserts that the editor opens with the line&#39;s quantity</td>
+          </tr>
+          <tr>
+          <td><code>OrderEditPageTests.cs</code></td>
+          <td><code>OrderStatus.Pending</code> for <code>Open</code></td>
+          </tr>
+          <tr>
+          <td><code>OrderStatusChangePageTests.cs</code></td>
+          <td><code>Paid</code>, <code>Shipped</code> and <code>Cancelled</code> for <code>InProgress</code>, <code>Resolved</code> and <code>Closed</code>, in the members and in the resource keys</td>
+          </tr>
+          </tbody></table></div>
+          <pre class="doc-pre" tabindex="0" data-lang="PowerShell"><code class="language-powershell hljs">dotnet build MMCA.ECommerce.slnx
+dotnet test <span class="hljs-literal">--project</span> Tests/Hosts/UI/MMCA.ECommerce.UI.Web.Tests/MMCA.ECommerce.UI.Web.Tests.csproj</code></pre>
+          <p>The build is warning-free with the pages in, and the UI suite is at <strong>84/84</strong>: 53 from step 2 and 31
+          that arrived with the Orders pages.</p>
           <h2 id="7-create-the-migrations">7. Create the migrations</h2>
           <p>Neither module has a migration yet: any shape flag makes <code>mmca-app</code> drop the template&#39;s sample one
           (it described the sample shape), and <code>-SkipMigration</code> deferred the Orders one to here. Each
@@ -1047,22 +1205,21 @@ dotnet ef migrations add InitialCreate `
   <span class="hljs-literal">--context</span> SQLServerDbContext</code></pre>
           <p>Each migration creates its module&#39;s tables in the module schema (<code>Products.Product</code>, and
           <code>Orders.Order</code> plus <code>Orders.OrderItem</code>) plus that database&#39;s own <code>dbo</code> infrastructure tables
-          (<code>OutboxMessages</code>, <code>InboxMessages</code>, <code>InternalCommands</code>, <code>AuditTrailEntries</code>, and <code>ScheduledJobs</code> in
-          the Products database, which is the pinned outbox source): two databases, two outboxes, no
-          contention. <code>Price</code> and <code>UnitPrice</code> come out as <code>decimal(18,2)</code>, and both name indexes carry the
+          (<code>OutboxMessages</code>, <code>InboxMessages</code>, <code>InternalCommands</code>, <code>AuditTrailEntries</code>, and in the Products
+          database, the host&#39;s <code>Default</code> source, also <code>ScheduledJobs</code> and <code>WebhookSubscriptions</code>): two databases,
+          two sets, no contention. <code>Price</code> and <code>UnitPrice</code> come out as <code>decimal(18,2)</code>, and both name indexes carry the
           <code>[IsDeleted] = 0</code> filter.</p>
           <h2 id="8-the-two-one-time-fixups-then-run-it">8. The two one-time fixups, then run it</h2>
           <p>Apply the two one-time fixups: the sort order the scaffold deliberately leaves to you (it is
           name-dependent, so no generated value could be right), and the wire-contract update your reshape made
-          necessary. First, sort the using directives and the identifier aliases:</p>
-          <pre class="doc-pre" tabindex="0" data-lang="PowerShell"><code class="language-powershell hljs">dotnet format analyzers MMCA.ECommerce.slnx <span class="hljs-literal">--diagnostics</span> SA1210 SA1211 <span class="hljs-literal">--severity</span> info</code></pre>
+          necessary. First, sort the using directives:</p>
+          <pre class="doc-pre" tabindex="0" data-lang="PowerShell"><code class="language-powershell hljs">dotnet format analyzers MMCA.ECommerce.slnx <span class="hljs-literal">--diagnostics</span> SA1210 <span class="hljs-literal">--severity</span> info</code></pre>
           <p>Then delete the <code>SCAFFOLD DELTA</code> block at the bottom of <code>.editorconfig</code> (from its dashed comment
           rule to the end of the file), which restores the full analyzer baseline. For this shape the block
-          holds two severity lines, <code>SA1210</code> and <code>SA1211</code>, for the sort order the command above just fixed. Its
-          comment also explains <code>IDE0021</code>, which a heavily flagged aggregate can need relaxed when its private
-          constructor ends up holding a single statement (the baseline would then require an expression body).
-          This sample never trips that: both aggregates assign at least two fields. The build stays green with
-          the block gone.</p>
+          holds two severity lines. <code>SA1210</code> is the sort order the command above just fixed. <code>IDE0021</code> is there
+          because a heavily flagged aggregate can end up with a single statement in its private constructor
+          (the baseline would then require an expression body). This sample never trips that:
+          both aggregates assign at least two fields. The build stays green with the block gone.</p>
           <p>Second, bring the frozen integration-event wire contract up to date. <code>ArchitectureTests.cs</code> ships an
           <code>IntegrationEventContractTests</code> subclass holding the Products event as scaffolded, and
           <code>build/add-module.ps1</code> appended <code>Orders.OrderPlaced.v1 { OrderId:Int32 }</code>. Entries are keyed on each
@@ -1082,43 +1239,44 @@ dotnet test <span class="hljs-literal">--project</span> Tests/Architecture/MMCA.
           the frozen contract in full. Then the final pass:</p>
           <pre class="doc-pre" tabindex="0" data-lang="PowerShell"><code class="language-powershell hljs">dotnet build MMCA.ECommerce.slnx
 dotnet test  <span class="hljs-literal">--solution</span> MMCA.ECommerce.slnx</code></pre>
-          <p>A warning-free build and <strong>181 passing tests</strong>: 9 Products domain, 17 Products application, 27
-          Orders domain, 21 Orders application, and 107 architecture.</p>
+          <p>A warning-free build and <strong>401 passing tests</strong>: 9 Products domain, 21 Products application, 40
+          Orders domain, 42 Orders application, 84 UI pages, and 205 architecture.</p>
           <blockquote>
           <p><strong>Re-running the walkthrough on the same machine?</strong> The Aspire SQL container is persistent by
           design, so databases created by an earlier MMCA.ECommerce build survive a re-scaffold, and their
           migration history will not match your fresh migrations: startup then fails with &quot;There is already
-          an object named &#39;InboxMessages&#39; in the database&quot;. Drop the stale <code>ECommerce*</code> databases (or
+          an object named &#39;AuditTrailEntries&#39; in the database&quot;. Drop the stale <code>ECommerce*</code> databases (or
           remove the <code>sql-*</code> container in Docker) before the first run.</p>
           </blockquote>
           <p>Then, from a <strong>real, interactive terminal</strong> (headless, the AppHost stalls at control-plane init and
           looks like a hang):</p>
           <pre class="doc-pre" tabindex="0" data-lang="PowerShell"><code class="language-powershell hljs">dotnet run <span class="hljs-literal">--project</span> Source/Hosting/MMCA.ECommerce.AppHost</code></pre>
-          <p>The dashboard shows <code>sql</code>, <code>web</code>, and <code>ui</code>. Open <strong><code>ui</code></strong>: create a couple of products with prices,
+          <p>The dashboard shows <code>sql</code> with its three databases, <code>web</code>, <code>ui</code>, and two generated secret parameters.
+          Open <strong><code>ui</code></strong>: create a couple of products with prices,
           place an order, add items from the product picker, watch the total, mark it Paid then Shipped, and
           try to add an item afterwards to see the domain say no, in your browser&#39;s language. The app runs
-          issuer-less by design: no Identity module ships in this sample, the API is <code>[AllowAnonymous]</code>, and
+          issuer-less by design: no Identity module ships in this sample, the Products and Orders endpoints are <code>[AllowAnonymous]</code>, and
           adding real RS256/JWKS auth later is the getting-started guide&#39;s &quot;Then what&quot; path.</p>
           <hr>
           <h2 id="verification-checklist">Verification checklist</h2>
           <ol>
-          <li>Baseline green immediately after <code>mmca-app</code>, before any edit: <strong>129 tests</strong>.</li>
-          <li>After <code>build/add-module.ps1</code>: still green at <strong>164 tests</strong>, both modules&#39; scaffolded suites running.</li>
+          <li>Baseline green immediately after <code>mmca-app</code>, before any edit: <strong>284 tests</strong>.</li>
+          <li>After <code>build/add-module.ps1</code>: still green at <strong>353 tests</strong>, both modules&#39; scaffolded suites running.</li>
           <li>After both reshapes and the fixups: <code>dotnet build MMCA.ECommerce.slnx</code> warning-free and
-          <code>dotnet test --solution MMCA.ECommerce.slnx</code> fully green at <strong>181 tests</strong>, with the architecture
+          <code>dotnet test --solution MMCA.ECommerce.slnx</code> fully green at <strong>401 tests</strong>, with the architecture
           rules passing: layering, module isolation, event conventions, and your updated frozen wire
           contract.</li>
           <li>Both <code>InitialCreate</code> migrations generated, each with its module&#39;s tables plus its own
           <code>OutboxMessages</code> table.</li>
           <li>Interactively: products created, an order walked Pending to Shipped, items locked after Pending,
-          and an outbox row written per placed order.</li>
+          and one &quot;Integration event: order ... placed by ...&quot; line in the <code>web</code> log per placed order.</li>
           </ol>
           <hr>
           <h2 id="where-to-look-next">Where to look next</h2>
           <ul>
           <li><strong><a href="common-GETTING-STARTED.html">Getting started</a></strong>: the single-module path, the vertical-slice
           templates (<code>mmca-command</code> / <code>mmca-query</code>), and the framework-upgrade and extraction notes.</li>
-          <li><strong><a href="common-TEMPLATES.html">Templates</a></strong>: every parameter of all four templates, plus
+          <li><strong><a href="common-TEMPLATES.html">Templates</a></strong>: every parameter of all five templates, plus
           <code>build/add-module.ps1</code>.</li>
           <li><strong><a href="common-BUILD-BY-HAND.html">Building by hand</a></strong>: what each generated file does and why.</li>
           <li><strong><a href="https://github.com/ivanball/MMCA.Helpdesk" target="_blank" rel="noopener">MMCA.Helpdesk</a></strong>: the reference app the templates

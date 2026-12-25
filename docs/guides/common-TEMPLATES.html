@@ -128,10 +128,10 @@
         <article class="doc-content">
           <p class="eyebrow doc-kicker">Guides &amp; specifications</p>
           <h1 id="templates-scaffolding-an-mmca-app">Templates: scaffolding an MMCA app</h1>
-          <p><em>As of: 2026-12-19 (MMCA.Templates 1.98.0, framework v1.347.0).</em></p>
+          <p><em>As of: 2026-12-24 (MMCA.Templates 1.105.0, framework v1.354.0).</em></p>
           <p><code>MMCA.Templates</code> is a <code>dotnet new</code> pack that scaffolds solutions, modules, and vertical slices on the
           <a href="https://www.nuget.org/packages?q=MMCA.Common" target="_blank" rel="noopener">MMCA.Common</a> framework. It exists because standing up
-          a new app by hand meant 12 projects and roughly 9,000 lines of C# and Razor before a line of
+          a new app by hand means 13 projects and more than 10,000 lines of C# and Razor before a line of
           business logic, several
           of them load-bearing in ways nothing tells you about until much later. See
           <a href="../adr/065-scaffolding-templates.html">ADR-065</a> for the reasoning,
@@ -144,7 +144,9 @@ dotnet new mmca<span class="hljs-literal">-app</span> <span class="hljs-literal"
 dotnet build Contoso.Support.slnx
 dotnet test  <span class="hljs-literal">--solution</span> Contoso.Support.slnx</code></pre>
           <p>That is a warning-free build under all five analyzers and a passing test run, including the
-          architecture-fitness rules, with no database needed.</p>
+          architecture-fitness rules, with no database needed. The solution includes an Aspire AppHost, and
+          building one needs the Aspire CLI bundle: the build uses the <code>aspire</code> command on your PATH, or fetches
+          it through <code>dnx</code> when there is none. <code>--no-aspire</code> removes that need.</p>
           <div class="table-wrap"><table>
           <thead>
           <tr>
@@ -193,7 +195,7 @@ dotnet test  <span class="hljs-literal">--solution</span> Contoso.Support.slnx</
           </thead>
           <tbody><tr>
           <td><code>-n, --name</code></td>
-          <td><code>MMCA.App</code></td>
+          <td>the output folder&#39;s name</td>
           <td>solution name and root namespace, for example <code>Contoso.Support</code></td>
           </tr>
           <tr>
@@ -294,7 +296,7 @@ dotnet test  <span class="hljs-literal">--solution</span> Contoso.Support.slnx</
           <tr>
           <td><code>--local-mmca</code></td>
           <td>off</td>
-          <td>emit a <code>local.props</code> that builds against <code>../MMCA.Common/Source</code> instead of the published packages</td>
+          <td>emit a <code>local.props</code> that builds against <code>../MMCA.Common/Source</code> instead of the published packages, and pin the .NET 11 SDK in <code>global.json</code> (the default pin is .NET 10)</td>
           </tr>
           <tr>
           <td><code>--no-restore</code></td>
@@ -326,7 +328,7 @@ dotnet test  <span class="hljs-literal">--solution</span> Contoso.Support.slnx</
           </tr>
           <tr>
           <td><code>--no-status</code></td>
-          <td>the status axis: no status enum, no <code>ChangeStatus</code> slice, request, or endpoint, no <code>Status</code> property, no status invariant or tests</td>
+          <td>the status axis: no status enum, no <code>ChangeStatus</code> slice, request, or endpoint, no <code>Status</code> property, no <code>&lt;Aggregate&gt;Lifecycle</code> type, no status-change page, no status invariant or tests</td>
           </tr>
           <tr>
           <td><code>--no-description</code></td>
@@ -357,22 +359,29 @@ dotnet test  <span class="hljs-literal">--solution</span> Contoso.Support.slnx</
           rather than full lowering so a multi-word value stays a valid identifier (<code>CustomerName</code> to
           <code>customerName</code>, not <code>customername</code>). The price of a substring replacement is that the camel-case form
           also reaches <strong>English prose</strong>: with a multi-word <code>--title</code>, the two shipped error messages arrive
-          reading &quot;Order customerName cannot be empty.&quot; Identifiers have to compile; those two strings are a
-          one-line edit in the module&#39;s error resources after generating.</p>
+          reading &quot;Order customerName cannot be empty.&quot;, and the pages ask to &quot;Enter a customerName.&quot; under a
+          <code>CustomerName</code> label. Identifiers have to compile; those strings are edits to make after generating,
+          in the module&#39;s error resources and in the <code>.resx</code> files of the list, detail and edit pages. The
+          Spanish resources keep their own word for &quot;title&quot; whatever you pass. Together with <code>--notifications</code>,
+          <code>--title</code> has <a href="#shaping-the-solution">a known fault</a>.</p>
           <p><code>--event-verb</code> names the creation integration event&#39;s verb, past tense. <code>--aggregate Order --event-verb Placed</code> gives <code>OrderPlacedIntegrationEvent</code> and its <code>OrderPlacedHandler</code> consumer. The
-          id is database-generated, so this event is published AFTER the commit by the create handler rather
-          than raised as a domain event by the factory, which is why naming it is a rename and not a shape
-          decision.</p>
+          id is database-generated, so the create handler publishes this event after the save that assigns the
+          id, rather than the factory raising it as a domain event. That is why naming it is a rename and not a
+          shape decision.</p>
           <p>Passing <strong>any</strong> of the four shape flags also drops the sample&#39;s checked-in migration, because that
           migration describes the full shape (child table, status column, owner index) and would be wrong on
           arrival. Generate your own <code>InitialCreate</code> against the shape you asked for;
           <code>Migrations/.editorconfig</code> still ships, since <code>dotnet ef</code> never recreates it.</p>
           <p><strong>What you get</strong> (names shown for <code>-n Contoso.Support --module Orders --aggregate Order</code>):</p>
           <pre class="doc-pre" tabindex="0"><code class="">Contoso.Support.slnx
+AGENTS.md, CLAUDE.md, .claude/   guidance for AI coding agents, with a skill for adding slices
 .editorconfig                 the five analyzers at error severity
 Directory.Build.props         language settings, analyzers, the identifier-alias links
 Directory.Build.targets       the local-source PackageReference -&gt; ProjectReference swap
 Directory.Packages.props      Central Package Management
+.github/workflows/            the build-and-test workflow, plus the deploy workflow (SQL Server)
+build/add-module.ps1          adds a second module and wires it in
+infra/                        the Azure deploy recipe (SQL Server)
 Source/
   Modules/Orders/             Shared, Domain, Application, Infrastructure, API
   Hosts/Contoso.Support.Web           the monolith REST API host
@@ -386,19 +395,38 @@ Tests/
           <p>The <code>Order</code> aggregate arrives fully worked: a <code>Result</code>-returning factory, invariants, guarded
           mutations raising domain events, a child entity, soft-delete cascade, the caching pair (a cacheable
           read plus invalidating commands, both keyed through one <code>*CacheKeys</code> type), an integration event
-          through the outbox, <code>en-US</code> and <code>es</code> resource pairs, a REST controller, and five Blazor pages. The
-          child entity and the status axis are optional: see the shape options above.</p>
-          <p>That is thirteen projects. Two of them are decided by the solution-shape options below: the AppHost
-          disappears under <code>--no-aspire</code>, and the migrations project is named for the engine
-          (<code>Contoso.Support.Migrations.Sqlite.Orders</code> under <code>--database sqlite</code>).</p>
+          published by the create handler, <code>en-US</code> and <code>es</code> resource pairs, a REST controller, and five Blazor
+          pages (four with <code>--no-status</code>). The child entity, the status, the long text and the owner are
+          optional: see the shape options above.</p>
+          <p>The integration event travels in process, and the outbox is off, so a handler that fails is logged and
+          not retried. <code>MessageBus:EnableOutbox</code> set to <code>true</code> in the API host&#39;s settings turns the outbox on,
+          and so does a message broker (<code>--broker</code> below).</p>
+          <p>That is thirteen projects. The solution-shape options below change the list: the AppHost
+          disappears under <code>--no-aspire</code>, the migrations project is named for the engine
+          (<code>Contoso.Support.Migrations.Sqlite.Orders</code> under <code>--database sqlite</code>), <code>--sign-in</code> and
+          <code>--notifications</code> add the Identity module&#39;s eight, and <code>--integration-tests</code> adds one in a solution of
+          its own.</p>
           <p>A SQL Server scaffold also ships an Azure deploy recipe, <code>infra/</code> and <code>.github/workflows/deploy.yml</code>,
           which deploys the solution to Azure Container Apps with one Azure SQL database per module.
           <code>--database sqlite</code> and <code>--database postgresql</code> leave it out. <code>infra/DEPLOYMENT.md</code> in the generated
           app describes the recipe and what it needs before the first deploy.</p>
           <h3 id="shaping-the-solution">Shaping the solution</h3>
           <p>Nine options decide the shape of the <strong>solution</strong> rather than of the module. They compose with each
-          other and with all seven module options, and <code>--database sqlite --no-aspire</code> together are the
-          small-app floor that <a href="common-SMALL-APPS.html">Small Apps</a> is written about.</p>
+          other and with all seven module options, within three limits:</p>
+          <ul>
+          <li><code>--integration-tests</code> needs <code>--database sqlserver</code>, and <code>--sign-in</code>, <code>--broker</code> and
+          <code>--notifications</code> need <code>--database sqlserver</code> and the AppHost. On any other shape the option is
+          ignored: <code>dotnet new</code> prints a note and generates the rest.</li>
+          <li><code>--notifications</code> implies <code>--sign-in</code>, so there is no need to pass both.</li>
+          <li><strong>Known fault: <code>--notifications</code> with a <code>--title</code> other than <code>Title</code> does not build</strong> when the
+          module keeps its status and its owner. The rename reaches the parameter names of
+          <code>RecordingPushSender</code>, a test class that implements <code>IPushNotificationSender</code>, and analyzer S927
+          refuses a parameter named differently from the interface&#39;s. The repair is in
+          <code>Tests/Modules/&lt;Module&gt;/&lt;App&gt;.&lt;Module&gt;.Application.Tests/Notifications/RecordingPushSender.cs</code>: name
+          the renamed parameter <code>title</code> again in its three methods, and use <code>title</code> in their bodies.</li>
+          </ul>
+          <p><code>--database sqlite --no-aspire</code> together are the small-app floor that
+          <a href="common-SMALL-APPS.html">Small Apps</a> is written about.</p>
           <div class="table-wrap"><table>
           <thead>
           <tr>
@@ -410,7 +438,7 @@ Tests/
           <tbody><tr>
           <td><code>--database sqlserver|sqlite|postgresql</code></td>
           <td><code>sqlserver</code></td>
-          <td>The relational engine. Under <code>sqlite</code>: entity configurations inherit <code>EntityTypeConfigurationSqlite</code>, the migrations project becomes <code>&lt;App&gt;.Migrations.Sqlite.&lt;Module&gt;</code> against <code>Microsoft.EntityFrameworkCore.Sqlite</code>, the design-time factory becomes <code>DesignTimeSqliteDbContextFactory</code> over <code>SqliteDbContext</code>, the app is configured single-tenant, and the whole database is one file beside the host. Under <code>postgresql</code> (<a href="../adr/113-postgresql-as-a-first-class-engine.html">ADR-113</a>): the AppHost declares a Postgres container and its databases, entity configurations inherit <code>EntityTypeConfigurationPostgreSQL</code>, the migrations project becomes <code>&lt;App&gt;.Migrations.PostgreSQL.&lt;Module&gt;</code> against <code>Npgsql.EntityFrameworkCore.PostgreSQL</code>, the context is <code>PostgreSQLDbContext</code>, and the two-tenant demo is kept, so database-per-tenant is exercised as on SQL Server.</td>
+          <td>The relational engine. Under <code>sqlite</code>: entity configurations inherit <code>EntityTypeConfigurationSqlite</code>, the migrations project becomes <code>&lt;App&gt;.Migrations.Sqlite.&lt;Module&gt;</code> against <code>Microsoft.EntityFrameworkCore.Sqlite</code>, the design-time factory becomes <code>DesignTimeSqliteDbContextFactory</code> over <code>SqliteDbContext</code>, tenancy stays on with one sample tenant (<code>acme</code>) and no database-per-tenant example, and the whole database is one file beside the host (beside the AppHost when there is one). Under <code>postgresql</code> (<a href="../adr/113-postgresql-as-a-first-class-engine.html">ADR-113</a>): the AppHost declares a Postgres container and its databases, entity configurations inherit <code>EntityTypeConfigurationPostgreSQL</code>, the migrations project becomes <code>&lt;App&gt;.Migrations.PostgreSQL.&lt;Module&gt;</code> against <code>Npgsql.EntityFrameworkCore.PostgreSQL</code>, the context is <code>PostgreSQLDbContext</code>, and the two-tenant demo is kept, so database-per-tenant is exercised as on SQL Server.</td>
           </tr>
           <tr>
           <td><code>--no-aspire</code></td>
@@ -430,22 +458,22 @@ Tests/
           <tr>
           <td><code>--integration-tests</code></td>
           <td>off</td>
-          <td>Adds <code>Tests/Integration/&lt;App&gt;.Integration.Tests</code> on the framework&#39;s SQL Server integration bases: the real API host booted in process against a throwaway database. It holds a round-trip test of the first module&#39;s row (create, list, read, update under the current version, a stale version refused, delete) and, in a tenant-aware app, one test that two tenants never see, change or remove each other&#39;s rows, which is the proof the tenant query filter needs and no in-memory tier can give. The project is kept out of <code>&lt;App&gt;.slnx</code>, so the default <code>dotnet test</code> still needs no database; it has its own <code>&lt;App&gt;.Integration.slnx</code> and its own workflow, <code>.github/workflows/integration.yml</code>, which starts a SQL Server service container, runs every test project of that solution, one that you add included, and uploads one xUnit report per project, named after it, as the artifact <code>integration-test-results</code>, passed or failed. A project that runs no test fails the step, and the other projects still run. The workflow also holds a Redis service, commented out, for the day a test needs one. With <code>--database sqlite</code> or <code>postgresql</code> the option is ignored and <code>dotnet new</code> says so.</td>
+          <td>Adds <code>Tests/Integration/&lt;App&gt;.Integration.Tests</code> on the framework&#39;s SQL Server integration bases: the real API host booted in process against a throwaway database. It holds a round-trip test of the first module&#39;s row (create, list, read, update under the current version, a stale version refused, delete) and, in a tenant-aware app, one test that two tenants never see, change or remove each other&#39;s rows, which is the proof the tenant query filter needs and no in-memory tier can give. With <code>--sign-in</code> it also holds sign-in tests, and with the worked example of <code>--notifications</code> in a tenant-aware app, tests that a message reaches its person in their own tenant only. The tests use LocalDB unless the environment variable <code>&lt;APP&gt;_TEST_SQL_BASE</code> (<code>SUPPORT_TEST_SQL_BASE</code> for <code>Contoso.Support</code>) names a server. The project is kept out of <code>&lt;App&gt;.slnx</code>, so the default <code>dotnet test</code> still needs no database; it has its own <code>&lt;App&gt;.Integration.slnx</code> and its own workflow, <code>.github/workflows/integration.yml</code>, which starts a SQL Server service container, runs every test project of that solution, one that you add included, and uploads one xUnit report per project, named after it, as the artifact <code>integration-test-results</code>, passed or failed. A project that runs no test fails the step, and the other projects still run. The workflow also holds a Redis service, commented out, for the day a test needs one. With <code>--database sqlite</code> or <code>postgresql</code> the option is ignored and <code>dotnet new</code> says so.</td>
           </tr>
           <tr>
           <td><code>--sign-in</code></td>
           <td>off</td>
-          <td>People sign in (1.101.0). Adds an Identity module (accounts, roles and the token service, in an <code>Identity</code> database of its own), makes the API host its own token issuer, requires a signed-in caller on every endpoint of the business module and a signed-in visitor on every page, and seeds a first administrator at startup from a configured email and a password delivered as a secret, only while no administrator exists. Locally the email and the name come from the AppHost&#39;s user secrets (<code>FirstAdministrator:Email</code>, <code>FirstAdministrator:Name</code>), with an example value for each one that is not set; see <a href="#your-own-first-administrator">Your own first administrator</a>. A user belongs to exactly one tenant. The local stack generates the signing key and the administrator&#39;s password as AppHost parameters; the deploy recipe generates an RS256 key pair once and reads the password from an environment secret. The scope is register, sign in, refresh and sign out: no user administration, no password reset by email, no external providers. <code>build/add-module.ps1</code> and <code>mmca-page --sign-in</code> keep later modules and pages signed in. SQL Server with the AppHost only: with another <code>--database</code> or with <code>--no-aspire</code> the option is ignored and <code>dotnet new</code> says so.</td>
+          <td>People sign in (1.101.0). Adds an Identity module (accounts, roles and the token service, in an <code>Identity</code> database of its own), makes the API host its own token issuer, requires a signed-in caller on every endpoint of the business module and a signed-in visitor on every page, and seeds a first administrator at startup from a configured email and a password delivered as a secret, only while no administrator exists. Locally the email and the name come from the AppHost&#39;s user secrets (<code>FirstAdministrator:Email</code>, <code>FirstAdministrator:Name</code>), with an example value for each one that is not set; see <a href="#your-own-first-administrator">Your own first administrator</a>. A user belongs to exactly one tenant. The local stack generates the signing key and the administrator&#39;s password as AppHost parameters; the deploy recipe generates an RS256 key pair once and reads the password from an environment secret. The scope is register, sign in, refresh and sign out, plus API endpoints to list, name and end a person&#39;s own sessions and to read their own sign-in history: no user administration, no password reset by email, no external providers. <code>build/add-module.ps1</code> and <code>mmca-page --sign-in</code> keep later modules and pages signed in. SQL Server with the AppHost only: with another <code>--database</code> or with <code>--no-aspire</code> the option is ignored and <code>dotnet new</code> says so.</td>
           </tr>
           <tr>
           <td><code>--no-tenancy</code></td>
           <td>off</td>
-          <td>An app without multi-tenancy (1.101.0): every caller the endpoints admit shares one set of rows. The aggregates carry no <code>ITenantEntity</code> and no <code>TenantId</code>, the API host leaves <code>AddMultiTenancy</code> out, the UI host forwards no tenant header, no tenancy test is generated, and with <code>--sign-in</code> an email is unique across the whole app. The deploy recipe takes its custom domains as a plain list of host names. No module migration ships, Identity&#39;s included, so the generated README gives the command for each. <code>mmca-module</code> and <code>mmca-page</code> take the same option, and <code>build/add-module.ps1</code> passes it by itself. Composes with every <code>--database</code>, with <code>--no-aspire</code> and with <code>--sign-in</code>.</td>
+          <td>An app without multi-tenancy (1.101.0): every caller the endpoints admit shares one set of rows. The aggregates carry no <code>ITenantEntity</code> and no <code>TenantId</code>, the API host leaves <code>AddMultiTenancy</code> out, the UI host forwards no tenant header, no tenancy test is generated, and with <code>--sign-in</code> an email is unique across the whole app. The deploy recipe takes its custom domains as a plain list of host names. No module migration ships, Identity&#39;s included, so the generated README gives the command for each. <code>mmca-module</code> and <code>mmca-page</code> take the same option, and <code>build/add-module.ps1</code> passes it by itself. Composes with every other option.</td>
           </tr>
           <tr>
           <td><code>--broker</code></td>
           <td>off</td>
-          <td>Integration events travel over a message broker (1.101.0). The AppHost starts RabbitMQ at every start (or the Azure Service Bus emulator, when the environment variable the AppHost names reads <code>servicebus</code>) and attaches it to the API host; the API host registers the Azure Service Bus transport and declares the events it consumes in <code>Hosting/BrokerConsumers.cs</code>, with a fitness test that fails when a handled event has no consumer; and the deploy recipe adds an Azure Service Bus namespace on the Standard tier with key authentication disabled, the app identity&#39;s role granted by <code>infra/bootstrap.ps1</code>. A broker turns the outbox on, so an event commits with its row and is retried until delivered. A host started without the AppHost or the recipe (the tests, a bare <code>dotnet run</code>) stays on the in-process bus. <code>build/add-module.ps1</code> declares a later module&#39;s events too. SQL Server with the AppHost only: elsewhere it is ignored with a note.</td>
+          <td>Integration events travel over a message broker (1.101.0). The AppHost starts RabbitMQ at every start (or the Azure Service Bus emulator, when the environment variable <code>&lt;APP&gt;_BROKER</code>, <code>SUPPORT_BROKER</code> for <code>Contoso.Support</code>, reads <code>servicebus</code>) and attaches it to the API host; the API host registers the Azure Service Bus transport and declares the events it consumes in <code>Hosting/BrokerConsumers.cs</code>, with a fitness test that fails when a handled event has no consumer; and the deploy recipe adds an Azure Service Bus namespace on the Standard tier with key authentication disabled, the app identity&#39;s role granted by <code>infra/bootstrap.ps1</code>. A broker turns the outbox on, so an event commits with its row and is retried until delivered. A host started without the AppHost or the recipe (the tests, a bare <code>dotnet run</code>) stays on the in-process bus. <code>build/add-module.ps1</code> declares a later module&#39;s events too. SQL Server with the AppHost only: elsewhere it is ignored with a note.</td>
           </tr>
           <tr>
           <td><code>--notifications</code></td>
@@ -466,16 +494,18 @@ Tests/
           <code>SQLServerDbContext</code>. Run <code>dotnet ef migrations add InitialCreate</code> against the generated
           <code>.Migrations.Sqlite.&lt;Module&gt;</code> project with <code>--context SqliteDbContext</code> (or the
           <code>.Migrations.PostgreSQL.&lt;Module&gt;</code> project with <code>--context PostgreSQLDbContext</code>), and run it
-          <strong>before the first run of the API host</strong>. The generated <code>DataSources</code> entry names a <code>SqliteMigrationsAssembly</code>,
-          and a SQLite source that names one is migrated at startup rather than created outright, so an empty
-          migrations assembly leaves the host with an empty database file and a first request that fails on a
-          missing table. The generated README says the same thing in its own &quot;Before the first run&quot; section.</li>
+          <strong>before the first run of the API host</strong>. On SQLite, unless you passed <code>--flat</code>, first add <code>.UseAutoincrement()</code> to the
+          child entity&#39;s key, as <a href="common-SMALL-APPS.html">Small Apps</a> shows; without it the host stops at startup
+          with <code>PendingModelChangesWarning</code>. The generated settings name a <code>SqliteMigrationsAssembly</code>
+          (or a <code>PostgreSQLMigrationsAssembly</code>), and a source that names one is migrated at startup rather than
+          created outright, so an empty migrations assembly leaves the host with an empty database and a first
+          request that fails on a missing table. The generated README says the same thing in its own &quot;Before the first run&quot; section.</li>
           <li><strong><code>--database</code> reaches <code>mmca-module</code>, <code>--no-aspire</code> does not, and neither reaches the slice
           templates.</strong> A module is not engine-neutral (its EF configurations inherit an engine-specific
           configuration base and its migrations project references an engine-specific provider), so
           <code>mmca-module</code> declares the engine option in its own right and <code>build/add-module.ps1</code> passes it
           through. Only the app owns an orchestration project, so <code>--no-aspire</code> stays <code>mmca-app</code>&#39;s alone;
-          <code>mmca-command</code> and <code>mmca-query</code> carry no engine coupling at all.</li>
+          <code>mmca-command</code>, <code>mmca-query</code> and <code>mmca-page</code> carry no engine coupling at all.</li>
           </ul>
           <h3 id="repairing-the-message-handler-of-packs-11010-to-11040">Repairing the message handler of packs 1.101.0 to 1.104.0</h3>
           <p>An app generated by one of these versions with <code>--notifications</code>, a status and an owner holds a handler,
@@ -513,21 +543,30 @@ dotnet user-secrets <span class="hljs-built_in">set</span> <span class="hljs-str
           <h3 id="dropping-the-blazor-ui-host">Dropping the Blazor UI host</h3>
           <p>There is no <code>--ui</code> flag: a conditional big enough to remove a host cannot be expressed without
           <code>#if</code> regions that would either break the reference app&#39;s own build or leave it compiling the
-          wrong variant. Removing it afterwards is five steps, and <strong>four of them fail loudly while the fifth
-          does not</strong>, so do them together:</p>
+          wrong variant. Removing it afterwards is five steps. A default scaffold builds and passes its
+          tests after them, but no CI run covers the result, so build and test yours too:</p>
           <ol>
           <li>Delete <code>Source/Hosts/UI/</code> and <code>Tests/Hosts/UI/</code>, whose test project references the UI host.</li>
           <li>Remove the <code>&lt;Project Path=&quot;Source/Hosts/UI/...&quot; /&gt;</code> and <code>&lt;Project Path=&quot;Tests/Hosts/UI/...&quot; /&gt;</code>
           lines from the <code>.slnx</code>.</li>
-          <li>Remove the UI <code>ProjectReference</code> from <code>&lt;App&gt;.AppHost.csproj</code>. Aspire generates the
-          <code>Projects.&lt;App&gt;_UI_Web</code> type from that reference, so the AppHost will not compile until it goes.</li>
-          <li>Remove the <code>builder.AddProject&lt;Projects.&lt;App&gt;_UI_Web&gt;(&quot;ui&quot;)</code> block from the AppHost <code>Program.cs</code>.</li>
-          <li><strong>Drop the <code>var web = </code> prefix from the block above it.</strong> <code>web</code> existed only for the UI&#39;s
-          <code>WithReference(web)</code> / <code>WaitFor(web)</code>. Left assigned and unread it is an unused local, which is
-          <code>IDE0059</code> <strong>and</strong> <code>S1481</code>, both at error severity, so the build fails on a line you never
-          touched.</li>
+          <li>In <code>&lt;App&gt;.Architecture.Tests</code>, remove the UI <code>ProjectReference</code> from the project file and the
+          <code>Layer.Ui</code> line from the <code>*ArchitectureMap.cs</code>, together with the comment above it (left behind, it
+          fails the build with SA1512); neither reference compiles without the host. Then
+          delete the tests that read the UI host: the <code>Ui/</code> folder, <code>Hosting/AppHostTrustedCallerTests.cs</code>
+          and <code>Tenancy/BrowserHostTenantSettingsTests.cs</code> (with <code>--sign-in</code>, also the UI host&#39;s entries in
+          <code>Identity/SignInHostSettingsTests.cs</code>), and the <code>LocalizedTextConventionTests</code> class in
+          <code>ArchitectureTests.cs</code>. In the same file, take the page names out of <code>ShippedBaseResources</code>, which
+          leaves the module&#39;s error resources.</li>
+          <li>Remove the <code>builder.AddDotnetProject(&quot;ui&quot;, ...)</code> statement from the AppHost <code>Program.cs</code>. The
+          AppHost names both hosts by path and references neither, so a statement left behind <strong>still
+          compiles</strong>, and points at a project that is gone. The <code>trusted-caller-secret</code> parameter above it
+          exists for the UI host&#39;s calls and can go too.</li>
+          <li>On a SQL Server scaffold, remove the UI from the deploy recipe: the <code>publish</code> line and <code>UI_IMAGE</code> in
+          <code>.github/workflows/deploy.yml</code>, and the UI container app and everything that names it in <code>infra/</code>.
+          The recipe gives the API internal ingress only, so without the UI nothing reaches it from outside
+          until you change that.</li>
           </ol>
-          <p>The API host, the module, the migrations project, and the other three test projects are unaffected.</p>
+          <p>The API host, the module, the migrations project, and the module&#39;s two test projects are unaffected.</p>
           <h3 id="the-one-time-fixup">The one-time fixup</h3>
           <p>One thing the scaffold deliberately does not hand over, because renaming invalidates it and no fixed
           value is right for every name you could pick.</p>
@@ -560,8 +599,11 @@ dotnet user-secrets <span class="hljs-built_in">set</span> <span class="hljs-str
           <p><code>build/add-module.ps1</code> appends each new module&#39;s integration event to <code>ExpectedContract</code> as one of
           its wire-ups, so adding a second module does not turn your next test run red either. When you evolve
           an event on purpose, version it (<a href="../adr/010-integration-event-schema-versioning.html">ADR-010</a>) and
-          update the literal in the same commit; the failure prints the live value to paste:</p>
-          <pre class="doc-pre" tabindex="0" data-lang="PowerShell"><code class="language-powershell hljs">dotnet test <span class="hljs-literal">--project</span> Tests/Architecture/Contoso.Support.Architecture.Tests/Contoso.Support.Architecture.Tests.csproj `
+          update the literal in the same commit. The failure lists each difference, and with
+          <code>MMCA_CONTRACT_SNAPSHOT_OUT</code> set to a file path the test also writes the live contract there as
+          literals ready to paste:</p>
+          <pre class="doc-pre" tabindex="0" data-lang="PowerShell"><code class="language-powershell hljs"><span class="hljs-variable">$env:MMCA_CONTRACT_SNAPSHOT_OUT</span> = <span class="hljs-string">&quot;<span class="hljs-variable">$PWD</span>/contract.txt&quot;</span>
+dotnet test <span class="hljs-literal">--project</span> Tests/Architecture/Contoso.Support.Architecture.Tests/Contoso.Support.Architecture.Tests.csproj `
   <span class="hljs-literal">--</span> <span class="hljs-literal">--filter-class</span> <span class="hljs-string">&quot;*IntegrationEventContract*&quot;</span></code></pre>
           <hr>
           <h2 id="mmca-module"><code>mmca-module</code></h2>
@@ -577,8 +619,8 @@ dotnet new mmca<span class="hljs-literal">-module</span> <span class="hljs-liter
           </thead>
           <tbody><tr>
           <td><code>-n, --name</code></td>
-          <td><code>Sample</code></td>
-          <td>the module, plural PascalCase, for example <code>Billing</code></td>
+          <td>the output folder&#39;s name</td>
+          <td>the module, plural PascalCase, for example <code>Billing</code>; always pass it</td>
           </tr>
           <tr>
           <td><code>--app</code></td>
@@ -695,8 +737,9 @@ dotnet new mmca<span class="hljs-literal">-module</span> <span class="hljs-liter
           has no converter for the strongly typed child identifier and a route cannot bind it.</li>
           <li><strong>Database.</strong> An AppHost database resource plus a <code>DataSources</code> entry per module in the Web
           host&#39;s appsettings, the top-level migrations-assembly pin deleted, and a top-level
-          <code>&quot;Outbox&quot;: { &quot;DatabaseName&quot;: &quot;&lt;FirstModule&gt;&quot; }</code> pin (IEventBus writes handler-published
-          integration events to one configured outbox source per host). The
+          <code>&quot;Outbox&quot;: { &quot;DatabaseName&quot;: &quot;&lt;FirstModule&gt;&quot; }</code> pin. The generated handlers publish with
+          <code>PublishForAsync&lt;TOwner&gt;</code>, which goes to the owning entity&#39;s own database; the pin is for a publish
+          that names no owner, which goes to one configured outbox source per host. The
           <a href="common-ECOMMERCE-SAMPLE.html">ecommerce sample guide</a> walks each edit.</li>
           </ol>
           <p>Then create the first migration:</p>
@@ -705,16 +748,19 @@ dotnet new mmca<span class="hljs-literal">-module</span> <span class="hljs-liter
   <span class="hljs-literal">--startup-project</span> Source/Hosting/Contoso.Support.Migrations.SqlServer.Billing `
   <span class="hljs-literal">--context</span> SQLServerDbContext</code></pre>
           <p>Every path and context name above carries the engine, so on a <code>--database sqlite</code> module the project
-          is <code>Contoso.Support.Migrations.Sqlite.Billing</code> and the context is <code>SqliteDbContext</code>. There the
-          migration is required before the next run of the API host rather than optional: a SQLite source that
-          names a migrations assembly is migrated at startup instead of created outright.</p>
+          is <code>Contoso.Support.Migrations.Sqlite.Billing</code> and the context is <code>SqliteDbContext</code>, and a module with a
+          child entity needs the <code>.UseAutoincrement()</code> edit from <a href="common-SMALL-APPS.html">Small Apps</a> first. On every engine,
+          create the migration before the next run of the API host: the host migrates the module&#39;s database at
+          startup instead of creating it outright, so without one the module&#39;s tables do not exist and its
+          requests fail.</p>
           <hr>
           <h2 id="buildadd-moduleps1"><code>build/add-module.ps1</code></h2>
           <p>Since <strong>1.4.0</strong> every solution <code>mmca-app</code> generates ships this script, and it is the supported way to
           add a second module. It runs <code>mmca-module</code> with your shape options passed through, then performs the
-          seven printed wire-ups plus two of its own: the new module&#39;s integration event is appended to
-          <code>ExpectedContract</code> in your architecture tests, so the frozen wire contract stays green, and when the
-          solution has <code>infra/main.bicepparam</code> the module joins that deploy recipe&#39;s <code>modules</code> array. The
+          seven printed wire-ups plus up to three of its own: the new module&#39;s integration event is appended to
+          <code>ExpectedContract</code> in your architecture tests, so the frozen wire contract stays green; when the
+          solution has <code>infra/main.bicepparam</code> the module joins that deploy recipe&#39;s <code>modules</code> array; and in a
+          solution generated with <code>--broker</code> the events the module handles join the host&#39;s declared consumers. The
           orchestration step is skipped rather than failed when the solution has no AppHost (a <code>--no-aspire</code>
           app), where a <code>DataSources</code> entry is the whole database wire-up.</p>
           <pre class="doc-pre" tabindex="0" data-lang="PowerShell"><code class="language-powershell hljs">pwsh build/<span class="hljs-built_in">add-module</span>.ps1 <span class="hljs-literal">-Name</span> Orders <span class="hljs-literal">-Aggregate</span> Order <span class="hljs-literal">-Child</span> Item <span class="hljs-literal">-EventVerb</span> Placed</code></pre>
@@ -729,12 +775,12 @@ dotnet new mmca<span class="hljs-literal">-module</span> <span class="hljs-liter
           <tbody><tr>
           <td><code>-Name</code></td>
           <td><code>-n</code></td>
-          <td>the module, plural PascalCase</td>
+          <td>the module, plural PascalCase (required)</td>
           </tr>
           <tr>
           <td><code>-Aggregate</code></td>
           <td><code>--aggregate</code></td>
-          <td>the module&#39;s aggregate root, singular PascalCase</td>
+          <td>the module&#39;s aggregate root, singular PascalCase (required)</td>
           </tr>
           <tr>
           <td><code>-Child</code></td>
@@ -784,7 +830,7 @@ dotnet new mmca<span class="hljs-literal">-module</span> <span class="hljs-liter
           <tr>
           <td><code>-Resume</code></td>
           <td></td>
-          <td>finish a run that died part-way: keep the module as it is on disk and run every step after generation again</td>
+          <td>finish a run that died part-way: rerun the same command with it to keep the module as it is on disk and run every step after generation again</td>
           </tr>
           </tbody></table></div>
           <p>Run it with <code>-?</code> for the full help, and run it <strong>from the solution root</strong>: it refuses to run anywhere
@@ -805,7 +851,7 @@ dotnet new mmca<span class="hljs-literal">-module</span> <span class="hljs-liter
           The existing <code>&lt;App&gt;.Migrations.&lt;Engine&gt;.&lt;Module&gt;</code> folder is then cross-checked against that
           reading, and a disagreement stops the run rather than adding a project half the solution cannot
           compile against. Pass <code>-Database</code> when a solution has grown a second engine and the detection can
-          no longer answer for the module you are adding; either way the preflight summary echoes the engine
+          no longer answer for the module you are adding (a disagreement is then a warning); either way the preflight summary echoes the engine
           and says whether it was read or passed.</li>
           <li><strong>It fails fast rather than half-applying.</strong> A <code>Name</code> already under <code>Source/Modules</code> is refused
           before anything is generated, and a <code>.slnx</code> count other than one (<code>&lt;App&gt;.Integration.slnx</code> is not counted), a missing host project, or an
@@ -813,23 +859,25 @@ dotnet new mmca<span class="hljs-literal">-module</span> <span class="hljs-liter
           <li><strong>Every edit is anchored, and a missing anchor throws with the manual edit printed.</strong> The edits are
           anchored text insertions, never a parse-and-reserialize round trip, so <code>git diff</code> after the run
           shows the added lines and nothing else. If the scaffold&#39;s shape has moved (or you reworked a file
-          by hand), the script writes nothing and hands you the exact edit to make instead.</li>
+          by hand), the script leaves that file as it is, stops, and hands you the exact edit to make instead.
+          The steps before it have landed: make the edit, then finish with <code>-Resume</code>.</li>
           <li><strong>A rerun is safe.</strong> Every step after generation detects its own work and skips it with a note.
           Generating over a module that already exists is refused, so a run that died part-way is finished
           with <code>-Resume</code>, which keeps the module as it is on disk and runs the remaining steps again.</li>
           <li><strong>It follows the solution&#39;s options with no parameter of its own.</strong> In a solution generated with
           <code>--sign-in</code> it passes <code>--sign-in</code> to <code>mmca-module</code>, in one generated with <code>--no-tenancy</code> it passes
-          <code>--no-tenancy</code>, and in one generated with <code>--broker</code> it adds the new module&#39;s handled integration
-          event to <code>Hosting/BrokerConsumers.cs</code>.</li>
+          <code>--no-tenancy</code>, in one with no Spanish resource it passes <code>--no-spanish</code>, and in one generated with
+          <code>--broker</code> it adds the new module&#39;s handled integration event to <code>Hosting/BrokerConsumers.cs</code>.</li>
           </ul>
           <p><code>-SkipMigration</code> is worth passing when the module is about to be reshaped: the migration would
           describe the scaffolded entities, and you would delete and regenerate it anyway. The script also
           degrades to printing the command on its own when the <code>dotnet-ef</code> tool is not installed, rather than
-          failing a run whose other steps landed. On a SQLite solution it warns in both of those cases that the
-          migration is required before the next run of the API host, since the host migrates a SQLite source
-          that names a migrations assembly instead of creating it outright.</p>
+          failing a run whose other steps landed. In both cases run that command before the next run of the API
+          host, which migrates the module&#39;s database at startup instead of creating it outright. The script
+          prints that warning on a SQLite solution only, but it holds on every engine.</p>
           <p>Two things it deliberately does not do: the Blazor UI pages for the new module, and that module&#39;s
-          page-level localization resources. It prints both reminders when it finishes. The
+          page-level localization resources. It prints both reminders when it finishes;
+          <a href="#mmca-page"><code>mmca-page</code></a> generates both. The
           <a href="common-ECOMMERCE-SAMPLE.html">ecommerce sample guide</a> is a worked two-module run.</p>
           <hr>
           <h2 id="mmca-command-and-mmca-query"><code>mmca-command</code> and <code>mmca-query</code></h2>
@@ -849,56 +897,71 @@ dotnet new mmca<span class="hljs-literal">-query</span> <span class="hljs-litera
           <tr>
           <th>Parameter</th>
           <th>Applies to</th>
+          <th>Default</th>
           <th>Meaning</th>
           </tr>
           </thead>
           <tbody><tr>
           <td><code>-n, --name</code></td>
           <td>both</td>
-          <td>the use case, PascalCase; names the folder, the namespace segment, and both types</td>
+          <td>the output folder&#39;s name</td>
+          <td>the use case, PascalCase; names the folder, the namespace segment, and the types; always pass it</td>
           </tr>
           <tr>
           <td><code>--app</code></td>
           <td>both</td>
+          <td>none</td>
           <td>your solution / root namespace (required)</td>
           </tr>
           <tr>
           <td><code>-m, --module</code></td>
           <td>both</td>
+          <td>none</td>
           <td>the module this slice goes into (required)</td>
           </tr>
           <tr>
           <td><code>-p:a, --aggregate</code></td>
           <td>both</td>
+          <td>none</td>
           <td>the aggregate the handler loads (required)</td>
           </tr>
           <tr>
           <td><code>--domain-method</code></td>
           <td><code>mmca-command</code></td>
+          <td><code>Delete</code></td>
           <td>the guarded method the command calls on the aggregate</td>
           </tr>
           <tr>
           <td><code>--child-collection</code></td>
           <td>both</td>
+          <td>empty</td>
           <td>navigation to eager-load; unset loads the aggregate root alone</td>
           </tr>
           </tbody></table></div>
           <p><code>--child-collection</code> exists because both handlers load through <code>GetByIdAsync</code>, whose <code>includes:</code>
           argument is <strong>required</strong>: there is always a list, so the only question is what goes in it. Naming a
           navigation eager-loads it, and leaving the parameter off passes an empty list. The name goes straight
-          into <code>nameof(...)</code>, so pass one your aggregate actually has (<code>Comments</code> is the only one a scaffolded
-          aggregate owns).</p>
-          <p>Handlers are convention-scanned by the framework&#39;s own assembly scan, so there is no DI registration to add. Two things do
+          into <code>nameof(...)</code>, so pass one your aggregate actually has (a scaffolded aggregate owns one,
+          <code>Comments</code> unless <code>--child</code> renamed it, and none with <code>--flat</code>).</p>
+          <p>Handlers are convention-scanned by the framework&#39;s own assembly scan, so there is no DI registration to add. Four things do
           need you:</p>
           <ul>
           <li><strong>The command slice calls <code>--domain-method</code> on your aggregate</strong>, and the scaffold cannot invent it.
-          Add that method returning <code>Result</code> before the slice compiles, or the generated handler fails with
+          The default, <code>Delete</code>, exists on a scaffolded aggregate. For any other name, add that
+          method returning <code>Result</code> before you build, or the generated handler fails with
           <code>&#39;Invoice&#39; does not contain a definition for &#39;Archive&#39;</code>. <code>dotnet new</code> prints the same reminder as a
           post-action; the <a href="common-GETTING-STARTED.html#add-your-next-feature">getting-started guide</a> shows the
           shape to copy.</li>
           <li><strong>Keep the query&#39;s <code>CacheKey</code> inside your module&#39;s <code>*CacheKeys.Prefix</code>.</strong> The caching decorator
           matches cacheable reads to invalidating commands <strong>by string prefix</strong>, so a key that drifts out of
           the prefix goes stale silently and nothing fails.</li>
+          <li><strong>Give the query a <code>CacheKey</code> of its own.</strong> Whatever its name, the generated query loads one
+          aggregate by id and uses <code>&lt;Aggregate&gt;CacheKeys.ById</code>, the key the module&#39;s own by-id query uses. The
+          key alone selects the cache entry, so two queries that share one can be answered with each other&#39;s
+          result, for example the aggregate without its children.</li>
+          <li><strong>Decide who may run each slice.</strong> Both records carry <code>[AuthorizationNotRequired]</code>, so every caller
+          the endpoint admits may run them. Implement <code>IRequiresPermission</code> instead to narrow one to a
+          permission.</li>
           </ul>
           <p>Map both in your module&#39;s controller: reads generally come from <code>EntityControllerBase</code>, and writes
           inject handlers directly.</p>
@@ -940,7 +1003,7 @@ dotnet new mmca<span class="hljs-literal">-query</span> <span class="hljs-litera
           </tr>
           <tr>
           <td><code>-c, --child</code>, <code>--title</code>, <code>--event-verb</code></td>
-          <td>as <code>mmca-app</code></td>
+          <td><code>Comment</code>, <code>Title</code>, <code>Opened</code></td>
           <td>the names the module was generated with</td>
           </tr>
           <tr>
@@ -1012,7 +1075,7 @@ dotnet new mmca<span class="hljs-literal">-query</span> <span class="hljs-litera
           solution needs <code>--no-spanish</code>.</li>
           <li><strong>Two limits.</strong> The <code>task</code> pattern is the status change, so with <code>--no-status</code> it writes nothing
           and says why. And <code>dotnet new</code> refuses to create a page that already exists (the first module&#39;s
-          five pages come with <code>mmca-app</code>), so it never overwrites one.</li>
+          pages come with <code>mmca-app</code>), so it never overwrites one.</li>
           </ul>
           <p>Pages share one folder, <code>Components/Pages</code>, and the folder-width rule allows twelve units in it: two
           modules&#39; five pages fit, and a third module&#39;s pages need a sub-folder.</p>
@@ -1023,33 +1086,80 @@ dotnet new mmca<span class="hljs-literal">-query</span> <span class="hljs-litera
           <p>That also means the seed&#39;s green CI is <strong>not</strong> the template&#39;s gate. The seed builds in local-source
           mode against <code>MMCA.Common@main</code>, while a generated app builds in package mode against a released
           version, and a source-mode build can pass where package-mode Release fails on an analyzer. A separate
-          <code>template-smoke</code> job generates <strong>three</strong> solutions whose names share no substring with the seed,
-          sweeps each for residual and for missing tokens, builds package-mode and runs the tests. The three
-          are shapes rather than names: one with three of the four module axes turned off plus a <code>--title</code> rename (<code>--no-description</code> is
-          exercised on its added module), one
-          fully default (which is what makes the absence sweeps non-vacuous), and one solution shape,
-          <code>--database sqlite --no-aspire</code>.</p>
-          <p><strong>Two of the three go on to add a second module through <code>build/add-module.ps1</code></strong>, for reasons neither
-          subsumes. The first proves the <strong>wire-ups</strong>: every edit the script makes, the child rename, the
-          module-only axes, the slices, and the refused rerun, on the default engine. The sqlite case proves
+          <code>template-smoke</code> job generates <strong>five</strong> solutions whose names share no substring with the seed,
+          sweeps each for residual and for missing tokens, builds package-mode Release and runs the tests. The
+          same script runs again before a version of the pack is published. The five are shapes rather than names:</p>
+          <div class="table-wrap"><table>
+          <thead>
+          <tr>
+          <th>Solution</th>
+          <th>Options</th>
+          <th>Second module</th>
+          </tr>
+          </thead>
+          <tbody><tr>
+          <td><code>Contoso.Support</code></td>
+          <td><code>--flat --no-status --no-owner --title Name --no-webhooks --no-spanish --integration-tests --no-tenancy</code></td>
+          <td>after the build, then rebuilt</td>
+          </tr>
+          <tr>
+          <td><code>Zeta.Warehouse</code></td>
+          <td><code>--integration-tests</code>, everything else at its default</td>
+          <td>none</td>
+          </tr>
+          <tr>
+          <td><code>Nordic.Books</code></td>
+          <td><code>--database sqlite --no-aspire</code> with a two-word <code>--child</code>, plus the four options that shape ignores</td>
+          <td>after the build, then rebuilt</td>
+          </tr>
+          <tr>
+          <td><code>Harbor.Freight</code></td>
+          <td><code>--sign-in --broker --notifications</code></td>
+          <td>before the build</td>
+          </tr>
+          <tr>
+          <td><code>Lumen.Desk</code></td>
+          <td><code>--notifications --no-status --no-owner</code>, with no <code>--sign-in</code></td>
+          <td>none</td>
+          </tr>
+          </tbody></table></div>
+          <p>The default shape is what makes the absence sweeps of the others non-vacuous. The job builds the
+          integration tier and does not run it. Other combinations are generated and swept without a build:
+          <code>--no-tenancy</code> on every engine and with <code>--sign-in</code>, <code>--broker</code> or <code>--notifications</code>,
+          <code>--notifications</code> with <code>--no-status</code> or <code>--no-owner</code> alone, <code>--integration-tests</code> with <code>--sign-in</code> or
+          <code>--no-aspire</code>, <code>--sign-in</code> alone, and <code>--sign-in</code>, <code>--broker</code> and <code>--notifications</code> on the shapes that
+          ignore them. Any other combination that is not in the canaries below has no check of its own.</p>
+          <p><strong>Three of the five add a second module through <code>build/add-module.ps1</code></strong>, each for a reason of its
+          own. The first proves the <strong>wire-ups</strong>: every edit the script makes except the broker&#39;s, the child rename,
+          <code>--no-description</code> and <code>--event-verb</code>, the slices, every page pattern, the refused rerun, and a third
+          module finished with <code>-Resume</code>, on the default engine. <code>Harbor.Freight</code> proves that a later module and
+          its page follow the solution&#39;s sign-in and its broker. The sqlite case proves
           the <strong>engine reaches the second module</strong>, because <code>--database</code> is declared twice, once per
           <code>template.json</code>, staged by two separate passes, so a module added to a sqlite solution can come out
           SQL-Server-shaped with every one of the first case&#39;s assertions still green. It asserts what a second
           sqlite module has to be: a <code>.Migrations.Sqlite.&lt;Module&gt;</code> project with a <code>DesignTimeSqliteDbContextFactory</code>
-          and no SQL Server residue in any of its files, two <code>DataSources</code> entries pinned to their own
+          and no SQL Server residue in what the template wrote, two <code>DataSources</code> entries pinned to their own
           <code>SqliteMigrationsAssembly</code> values and pointing at <strong>separate</strong> files (one shared file would collide
           the two modules&#39; outbox tables), the outbox pinned to the first module, a migration created against
-          <code>SqliteDbContext</code>, and a green Release build and test run of the two-module solution. That run is
-          deliberately thin (no slices, no child rename, no rerun check) to keep the third case&#39;s wall clock
-          down, and only the first case scaffolds slices.</p>
-          <p><code>--database postgresql</code> has a job of its own beside <code>template-smoke</code>: an advisory PostgreSQL canary
-          (<code>build/templates/canary-postgresql.ps1</code>) generates a solution with that engine, builds and tests it
-          in package mode, scaffolds the first migration and applies it to a <code>postgres:17</code> service container,
-          which is the one place the SQL the framework emits for PostgreSQL is executed.</p>
+          <code>SqliteDbContext</code> when <code>dotnet-ef</code> is installed, and a green Release build and test run of the
+          two-module solution, three generated pages included. Only the first case scaffolds slices.</p>
+          <p>Two advisory jobs beside <code>template-smoke</code> use a real server:</p>
+          <ul>
+          <li><strong>PostgreSQL canary</strong> (<code>build/templates/canary-postgresql.ps1</code>): generates a solution with
+          <code>--database postgresql</code>, builds and tests it in package mode, scaffolds the first migration and
+          applies it to a <code>postgres:17</code> service container. It is the one place a generated app&#39;s migration runs
+          on a PostgreSQL server.</li>
+          <li><strong>Integration canary</strong> (<code>build/templates/canary-integration.ps1</code>): generates a solution with
+          <code>--integration-tests --sign-in --no-tenancy --notifications</code>, adds a second module, creates the first
+          migrations, and runs the integration tier against a SQL Server service container. It is the one place
+          a generated app&#39;s integration tier runs.</li>
+          </ul>
           <p>To work on the templates:</p>
           <pre class="doc-pre" tabindex="0" data-lang="PowerShell"><code class="language-powershell hljs">git clone https://github.com/ivanball/MMCA.Helpdesk
 <span class="hljs-built_in">cd</span> MMCA.Helpdesk
 pwsh build/templates/smoke.ps1        <span class="hljs-comment"># stage, pack, install, generate, build, test</span></code></pre>
+          <p>The script compiles the generated Bicep with the Azure CLI (<code>az</code>) and stops when it is not installed;
+          <code>-SkipBicep</code> leaves that check out.</p>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/guides/index.html">← Back to Guides &amp; Specifications</a>

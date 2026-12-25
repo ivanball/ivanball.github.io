@@ -128,10 +128,10 @@
         <article class="doc-content">
           <p class="eyebrow doc-kicker">Guides &amp; specifications</p>
           <h1 id="building-on-mmcacommon-by-hand">Building on MMCA.Common by Hand</h1>
-          <p><em>As of: 2026-10-28 (framework v1.265.1).</em></p>
+          <p><em>As of: 2026-12-24 (framework v1.354.0).</em></p>
           <p>This is the long-form walkthrough: every project, every file, and every load-bearing line that goes
           into an application on the MMCA.Common framework, in the order you would create them. MMCA.Common is
-          a .NET 10 framework for DDD, Clean Architecture, and CQRS, shipped as a set of lockstep-versioned
+          a .NET framework (for .NET 10 and .NET 11) for DDD, Clean Architecture, and CQRS, shipped as a set of lockstep-versioned
           NuGet packages (the authoritative list and count live in
           <a href="https://github.com/ivanball/MMCA.Common/blob/main/FACTS.md" target="_blank" rel="noopener">FACTS.md</a>). Its core promise: <strong>build a
           modular monolith now, and extract a module into its own microservice later, without a rewrite.</strong></p>
@@ -152,8 +152,19 @@
           the two read together. Substitute your own throughout.</p>
           <p>Everything here traces to real, working code. Wherever a step says &quot;pattern source&quot;, that points at
           <a href="https://github.com/ivanball/MMCA.Helpdesk" target="_blank" rel="noopener">MMCA.Helpdesk</a>, the runnable reference app whose <code>Tickets</code>
-          module is the exact shape of the <code>Orders</code> module below (it is also the template content, staged at
+          module has the shape of the <code>Orders</code> module below (it is also the template content, staged at
           pack time), or at the two production apps, MMCA.ADC and MMCA.Store.</p>
+          <blockquote>
+          <p><strong>Helpdesk carries more than this guide builds.</strong> It also has sign-in (an <code>Identity</code> module),
+          multi-tenancy, an audit trail, outbound webhooks, live messages, a message broker, and an integration
+          test project. Those parts are marked with <code>template:begin &lt;name&gt;</code> and <code>template:end &lt;name&gt;</code> comments, so
+          a file copied straight from it needs trimming by hand. The easier source is a throwaway app that
+          already carries your names and has the optional parts resolved:
+          <code>dotnet new mmca-app --name Contoso.Support --module Orders --aggregate Order --no-tenancy</code>.
+          That app still includes the audit trail, webhooks, and the secrets its AppHost generates: leave their
+          files and tests out until you want them.
+          Wherever a step says to copy a file from Helpdesk, the same file from that app works too.</p>
+          </blockquote>
           <blockquote>
           <p><strong>Reading the framework itself:</strong> for the <em>why</em> behind each pattern, read the relevant
           <a href="../adr/index.html">ADR</a>. For a type-by-type tour of the framework internals, see the
@@ -175,13 +186,14 @@
           auth module you add when you want real RS256/JWKS authentication (and which becomes the <strong>JWKS issuer</strong>
           when you extract Orders): that path is shown in Phase 2 and Phase 8.</p>
           <p>By the end you will have a green-building solution, applied EF migrations, a running Aspire stack
-          (<code>sql</code> + <code>web</code> + <code>ui</code>), and passing architecture-fitness tests, plus a documented path to add Identity
+          (<code>sql</code> with its database, <code>web</code>, and <code>ui</code>), and passing architecture-fitness tests, plus a documented path to add Identity
           and pull Orders out into a microservice.</p>
           <hr>
           <h2 id="phase-0-prerequisites-and-decisions">Phase 0: Prerequisites and decisions</h2>
           <p><strong>Install:</strong></p>
           <ul>
-          <li><strong>.NET 10 SDK</strong> (the framework targets <code>net10.0</code> with <code>LangVersion: preview</code> for C# extension types).</li>
+          <li><strong>.NET 10 SDK.</strong> Your app targets <code>net10.0</code>; the packages ship for both <code>net10.0</code> and <code>net11.0</code>. Local
+          source mode (below) needs the <strong>.NET 11 SDK</strong>, because it compiles the framework for both.</li>
           <li><strong>SQL Server</strong> reachable locally (LocalDB, a container, or the one Aspire starts for you).</li>
           <li><strong>Docker Desktop</strong> (Aspire provisions SQL Server as a container for the monolith; Redis and RabbitMQ
           join in the extraction phase).</li>
@@ -205,7 +217,7 @@
           phantom <code>CS0103</code> errors against new members. Build MMCA.Common with <code>-c Debug</code>, then build your app.</p>
           </blockquote>
           <p><strong>Pick the framework version.</strong> Every package moves together. Use the latest released tag
-          (see <a href="https://github.com/ivanball/MMCA.Common/blob/main/FACTS.md" target="_blank" rel="noopener">FACTS.md</a> for the current version; the <code>1.265.1</code> in the samples below was
+          (see <a href="https://github.com/ivanball/MMCA.Common/blob/main/FACTS.md" target="_blank" rel="noopener">FACTS.md</a> for the current version; the <code>1.354.0</code> in the samples below was
           current when this guide was last refreshed). Choose one version and use it for every <code>MMCA.Common.*</code> entry (Phase 1). See
           <a href="../adr/016-lockstep-versioning-masstransit-pin.html">ADR-016</a>: there is no phased rollout and no version
           skew across the set. The rule is enforced, not just advisory: the shared
@@ -217,9 +229,9 @@
           <p><strong>Scaffolded.</strong> <code>dotnet new mmca-app</code> writes every file in this phase. Read it to know what each
           one does; you do not need to type any of it.</p>
           </blockquote>
-          <p>The plumbing files are the load-bearing, easy-to-get-wrong part: about 1,070 lines across eight
-          files, including an 827-line <code>.editorconfig</code> and 57 package pins. Copy them from <code>MMCA.Helpdesk</code>
-          (already a trimmed single-module scaffold) or from <code>MMCA.ADC</code>. Lay out the repo like this:</p>
+          <p>The plumbing files are the load-bearing, easy-to-get-wrong part: about 1,050 lines across eight
+          files, including an 800-line <code>.editorconfig</code> and 59 package pins. Copy them from <code>MMCA.Helpdesk</code>, or
+          from a throwaway generated app. Lay out the repo like this:</p>
           <pre class="doc-pre" tabindex="0"><code class="">Contoso.Support/
   Contoso.Support.slnx
   Directory.Build.props
@@ -228,17 +240,17 @@
   global.json
   nuget.config
   local.props.template            (copy to local.props for local-source mode; gitignore it in a real app)
-  .editorconfig                   (copy MMCA.ADC&#39;s verbatim; it drives the 5 analyzers)
+  .editorconfig                   (copy MMCA.Helpdesk&#39;s verbatim; it drives the 5 analyzers)
   .gitignore
   Source/
     Modules/                      (one folder per business module: Orders)
     Hosts/                        (runnable entry points)
       Contoso.Support.Web           (the monolith REST API host)
       UI/Contoso.Support.UI.Web     (the Blazor Server + MudBlazor front end)
-    Hosting/                      (Aspire AppHost + per-DB migrations projects)
+    Hosting/                      (Aspire AppHost + one migrations project per database)
     Services/                     (added later, in the extraction phase)
   Tests/
-    Modules/  Architecture/       (the reference app ships three projects here; Integration/E2E are optional adds)</code></pre>
+    Modules/  Hosts/  Architecture/   (four projects: domain, application, UI pages, architecture; Integration/E2E are optional adds)</code></pre>
           <h3 id="directorypackagesprops-central-package-management"><code>Directory.Packages.props</code> (Central Package Management)</h3>
           <p>Versions live here, not in individual <code>.csproj</code> files. List <strong>every</strong> <code>MMCA.Common.*</code> package you
           consume at one version (the count is owned by <a href="https://github.com/ivanball/MMCA.Common/blob/main/FACTS.md" target="_blank" rel="noopener">FACTS.md</a>,
@@ -252,31 +264,31 @@
   <span class="hljs-tag">&lt;/<span class="hljs-name">PropertyGroup</span>&gt;</span>
   <span class="hljs-tag">&lt;<span class="hljs-name">ItemGroup</span>&gt;</span>
     <span class="hljs-comment">&lt;!-- MMCA Common packages: all at one version, bumped in lockstep --&gt;</span>
-    <span class="hljs-tag">&lt;<span class="hljs-name">PackageVersion</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;MMCA.Common.Shared&quot;</span> <span class="hljs-attr">Version</span>=<span class="hljs-string">&quot;1.265.1&quot;</span> /&gt;</span>
-    <span class="hljs-tag">&lt;<span class="hljs-name">PackageVersion</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;MMCA.Common.Domain&quot;</span> <span class="hljs-attr">Version</span>=<span class="hljs-string">&quot;1.265.1&quot;</span> /&gt;</span>
-    <span class="hljs-tag">&lt;<span class="hljs-name">PackageVersion</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;MMCA.Common.Application&quot;</span> <span class="hljs-attr">Version</span>=<span class="hljs-string">&quot;1.265.1&quot;</span> /&gt;</span>
-    <span class="hljs-tag">&lt;<span class="hljs-name">PackageVersion</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;MMCA.Common.Infrastructure&quot;</span> <span class="hljs-attr">Version</span>=<span class="hljs-string">&quot;1.265.1&quot;</span> /&gt;</span>
-    <span class="hljs-tag">&lt;<span class="hljs-name">PackageVersion</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;MMCA.Common.API&quot;</span> <span class="hljs-attr">Version</span>=<span class="hljs-string">&quot;1.265.1&quot;</span> /&gt;</span>
-    <span class="hljs-tag">&lt;<span class="hljs-name">PackageVersion</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;MMCA.Common.Grpc&quot;</span> <span class="hljs-attr">Version</span>=<span class="hljs-string">&quot;1.265.1&quot;</span> /&gt;</span>
-    <span class="hljs-tag">&lt;<span class="hljs-name">PackageVersion</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;MMCA.Common.UI&quot;</span> <span class="hljs-attr">Version</span>=<span class="hljs-string">&quot;1.265.1&quot;</span> /&gt;</span>
-    <span class="hljs-tag">&lt;<span class="hljs-name">PackageVersion</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;MMCA.Common.UI.Web&quot;</span> <span class="hljs-attr">Version</span>=<span class="hljs-string">&quot;1.265.1&quot;</span> /&gt;</span>
+    <span class="hljs-tag">&lt;<span class="hljs-name">PackageVersion</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;MMCA.Common.Shared&quot;</span> <span class="hljs-attr">Version</span>=<span class="hljs-string">&quot;1.354.0&quot;</span> /&gt;</span>
+    <span class="hljs-tag">&lt;<span class="hljs-name">PackageVersion</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;MMCA.Common.Domain&quot;</span> <span class="hljs-attr">Version</span>=<span class="hljs-string">&quot;1.354.0&quot;</span> /&gt;</span>
+    <span class="hljs-tag">&lt;<span class="hljs-name">PackageVersion</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;MMCA.Common.Application&quot;</span> <span class="hljs-attr">Version</span>=<span class="hljs-string">&quot;1.354.0&quot;</span> /&gt;</span>
+    <span class="hljs-tag">&lt;<span class="hljs-name">PackageVersion</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;MMCA.Common.Infrastructure&quot;</span> <span class="hljs-attr">Version</span>=<span class="hljs-string">&quot;1.354.0&quot;</span> /&gt;</span>
+    <span class="hljs-tag">&lt;<span class="hljs-name">PackageVersion</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;MMCA.Common.API&quot;</span> <span class="hljs-attr">Version</span>=<span class="hljs-string">&quot;1.354.0&quot;</span> /&gt;</span>
+    <span class="hljs-tag">&lt;<span class="hljs-name">PackageVersion</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;MMCA.Common.Grpc&quot;</span> <span class="hljs-attr">Version</span>=<span class="hljs-string">&quot;1.354.0&quot;</span> /&gt;</span>
+    <span class="hljs-tag">&lt;<span class="hljs-name">PackageVersion</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;MMCA.Common.UI&quot;</span> <span class="hljs-attr">Version</span>=<span class="hljs-string">&quot;1.354.0&quot;</span> /&gt;</span>
+    <span class="hljs-tag">&lt;<span class="hljs-name">PackageVersion</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;MMCA.Common.UI.Web&quot;</span> <span class="hljs-attr">Version</span>=<span class="hljs-string">&quot;1.354.0&quot;</span> /&gt;</span>
     <span class="hljs-comment">&lt;!-- MAUI heads only: the one MAUI-TFM package (ADR-042); web-only apps skip it --&gt;</span>
-    <span class="hljs-tag">&lt;<span class="hljs-name">PackageVersion</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;MMCA.Common.UI.Maui&quot;</span> <span class="hljs-attr">Version</span>=<span class="hljs-string">&quot;1.265.1&quot;</span> /&gt;</span>
-    <span class="hljs-tag">&lt;<span class="hljs-name">PackageVersion</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;MMCA.Common.Aspire&quot;</span> <span class="hljs-attr">Version</span>=<span class="hljs-string">&quot;1.265.1&quot;</span> /&gt;</span>
-    <span class="hljs-tag">&lt;<span class="hljs-name">PackageVersion</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;MMCA.Common.Aspire.Hosting&quot;</span> <span class="hljs-attr">Version</span>=<span class="hljs-string">&quot;1.265.1&quot;</span> /&gt;</span>
-    <span class="hljs-tag">&lt;<span class="hljs-name">PackageVersion</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;MMCA.Common.Testing&quot;</span> <span class="hljs-attr">Version</span>=<span class="hljs-string">&quot;1.265.1&quot;</span> /&gt;</span>
-    <span class="hljs-tag">&lt;<span class="hljs-name">PackageVersion</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;MMCA.Common.Testing.E2E&quot;</span> <span class="hljs-attr">Version</span>=<span class="hljs-string">&quot;1.265.1&quot;</span> /&gt;</span>
-    <span class="hljs-tag">&lt;<span class="hljs-name">PackageVersion</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;MMCA.Common.Testing.UI&quot;</span> <span class="hljs-attr">Version</span>=<span class="hljs-string">&quot;1.265.1&quot;</span> /&gt;</span>
-    <span class="hljs-tag">&lt;<span class="hljs-name">PackageVersion</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;MMCA.Common.Testing.Architecture&quot;</span> <span class="hljs-attr">Version</span>=<span class="hljs-string">&quot;1.265.1&quot;</span> /&gt;</span>
-    <span class="hljs-comment">&lt;!-- Third-party versions: copy the relevant rows from MMCA.ADC/Directory.Packages.props --&gt;</span>
-    <span class="hljs-comment">&lt;!-- (EF Core, FluentValidation, Riok.Mapperly, xunit.v3, Aspire.*, Yarp, the 5 analyzers, etc.) --&gt;</span>
+    <span class="hljs-tag">&lt;<span class="hljs-name">PackageVersion</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;MMCA.Common.UI.Maui&quot;</span> <span class="hljs-attr">Version</span>=<span class="hljs-string">&quot;1.354.0&quot;</span> /&gt;</span>
+    <span class="hljs-tag">&lt;<span class="hljs-name">PackageVersion</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;MMCA.Common.Aspire&quot;</span> <span class="hljs-attr">Version</span>=<span class="hljs-string">&quot;1.354.0&quot;</span> /&gt;</span>
+    <span class="hljs-tag">&lt;<span class="hljs-name">PackageVersion</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;MMCA.Common.Aspire.Hosting&quot;</span> <span class="hljs-attr">Version</span>=<span class="hljs-string">&quot;1.354.0&quot;</span> /&gt;</span>
+    <span class="hljs-tag">&lt;<span class="hljs-name">PackageVersion</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;MMCA.Common.Testing&quot;</span> <span class="hljs-attr">Version</span>=<span class="hljs-string">&quot;1.354.0&quot;</span> /&gt;</span>
+    <span class="hljs-tag">&lt;<span class="hljs-name">PackageVersion</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;MMCA.Common.Testing.E2E&quot;</span> <span class="hljs-attr">Version</span>=<span class="hljs-string">&quot;1.354.0&quot;</span> /&gt;</span>
+    <span class="hljs-tag">&lt;<span class="hljs-name">PackageVersion</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;MMCA.Common.Testing.UI&quot;</span> <span class="hljs-attr">Version</span>=<span class="hljs-string">&quot;1.354.0&quot;</span> /&gt;</span>
+    <span class="hljs-tag">&lt;<span class="hljs-name">PackageVersion</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;MMCA.Common.Testing.Architecture&quot;</span> <span class="hljs-attr">Version</span>=<span class="hljs-string">&quot;1.354.0&quot;</span> /&gt;</span>
+    <span class="hljs-comment">&lt;!-- Third-party versions: copy the relevant rows from MMCA.Helpdesk/Directory.Packages.props --&gt;</span>
+    <span class="hljs-comment">&lt;!-- (EF Core, Riok.Mapperly, MudBlazor, xunit.v3, bunit, Aspire.*, OpenTelemetry.*, the 5 analyzers, etc.) --&gt;</span>
   <span class="hljs-tag">&lt;/<span class="hljs-name">ItemGroup</span>&gt;</span>
 <span class="hljs-tag">&lt;/<span class="hljs-name">Project</span>&gt;</span></code></pre>
           <p>Then in each <code>.csproj</code> you reference a package with <strong>no version</strong>:
           <code>&lt;PackageReference Include=&quot;MMCA.Common.Domain&quot; /&gt;</code>.</p>
           <h3 id="directorybuildprops"><code>Directory.Build.props</code></h3>
-          <p>This sets the language/build mode, wires the five analyzers at error severity, links the per-module
-          identifier-alias files into every project, and declares the <code>.Contracts</code> gRPC convention. Copy
+          <p>This sets the language/build mode, wires the five analyzers at error severity, and links the per-module
+          identifier-alias files into every project. Copy
           <code>MMCA.Helpdesk/Directory.Build.props</code> and adapt the module-alias <code>&lt;Compile Include ... Link&gt;</code> block to
           your modules. The critical pieces:</p>
           <pre class="doc-pre" tabindex="0" data-lang="XML"><code class="language-xml hljs"><span class="hljs-tag">&lt;<span class="hljs-name">Project</span>&gt;</span>
@@ -298,6 +310,15 @@
     <span class="hljs-tag">&lt;<span class="hljs-name">NoWarn</span>&gt;</span>$(NoWarn);CS1591;RMG020;EXTEXP0001<span class="hljs-tag">&lt;/<span class="hljs-name">NoWarn</span>&gt;</span>
   <span class="hljs-tag">&lt;/<span class="hljs-name">PropertyGroup</span>&gt;</span>
 
+  <span class="hljs-comment">&lt;!-- Test projects: xUnit1051 (pass a CancellationToken) everywhere, CA2263 (prefer the generic
+       overload) in the reflection-based architecture tests --&gt;</span>
+  <span class="hljs-tag">&lt;<span class="hljs-name">PropertyGroup</span> <span class="hljs-attr">Condition</span>=<span class="hljs-string">&quot;$(MSBuildProjectName.EndsWith(&#x27;Tests&#x27;))&quot;</span>&gt;</span>
+    <span class="hljs-tag">&lt;<span class="hljs-name">NoWarn</span>&gt;</span>$(NoWarn);xUnit1051<span class="hljs-tag">&lt;/<span class="hljs-name">NoWarn</span>&gt;</span>
+  <span class="hljs-tag">&lt;/<span class="hljs-name">PropertyGroup</span>&gt;</span>
+  <span class="hljs-tag">&lt;<span class="hljs-name">PropertyGroup</span> <span class="hljs-attr">Condition</span>=<span class="hljs-string">&quot;$(MSBuildProjectName.EndsWith(&#x27;.Architecture.Tests&#x27;))&quot;</span>&gt;</span>
+    <span class="hljs-tag">&lt;<span class="hljs-name">NoWarn</span>&gt;</span>$(NoWarn);CA2263<span class="hljs-tag">&lt;/<span class="hljs-name">NoWarn</span>&gt;</span>
+  <span class="hljs-tag">&lt;/<span class="hljs-name">PropertyGroup</span>&gt;</span>
+
   <span class="hljs-comment">&lt;!-- The five analyzers, all at error severity (Meziantou, VS.Threading, Roslynator, Sonar, StyleCop) --&gt;</span>
   <span class="hljs-tag">&lt;<span class="hljs-name">ItemGroup</span> <span class="hljs-attr">Condition</span>=<span class="hljs-string">&quot;&#x27;$(MSBuildProjectExtension)&#x27; != &#x27;.dcproj&#x27;&quot;</span>&gt;</span>
     <span class="hljs-tag">&lt;<span class="hljs-name">PackageReference</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;Meziantou.Analyzer&quot;</span>&gt;</span> ... <span class="hljs-tag">&lt;/<span class="hljs-name">PackageReference</span>&gt;</span>
@@ -307,31 +328,33 @@
     <span class="hljs-tag">&lt;<span class="hljs-name">PackageReference</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;StyleCop.Analyzers&quot;</span>&gt;</span> ... <span class="hljs-tag">&lt;/<span class="hljs-name">PackageReference</span>&gt;</span>
   <span class="hljs-tag">&lt;/<span class="hljs-name">ItemGroup</span>&gt;</span>
 
-  <span class="hljs-comment">&lt;!-- Identifier-type aliases linked into all projects (one block per module Shared project) --&gt;</span>
-  <span class="hljs-tag">&lt;<span class="hljs-name">ItemGroup</span> <span class="hljs-attr">Condition</span>=<span class="hljs-string">&quot;&#x27;$(MSBuildProjectExtension)&#x27; != &#x27;.dcproj&#x27;&quot;</span>&gt;</span>
+  <span class="hljs-comment">&lt;!-- Identifier-type aliases linked into all projects (one block per module Shared project). Not into
+       the AppHost, which references no module assembly. --&gt;</span>
+  <span class="hljs-tag">&lt;<span class="hljs-name">ItemGroup</span> <span class="hljs-attr">Condition</span>=<span class="hljs-string">&quot;&#x27;$(MSBuildProjectExtension)&#x27; != &#x27;.dcproj&#x27; and &#x27;$(IsAspireHost)&#x27; != &#x27;true&#x27;&quot;</span>&gt;</span>
     <span class="hljs-tag">&lt;<span class="hljs-name">Compile</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;$(MSBuildThisFileDirectory)Source\Modules\Orders\Contoso.Support.Orders.Shared\Contoso.Support.Orders.GlobalUsings.IdentifierType.cs&quot;</span>
              <span class="hljs-attr">Link</span>=<span class="hljs-string">&quot;GlobalUsings\Contoso.Support.Orders.GlobalUsings.IdentifierType.cs&quot;</span>
              <span class="hljs-attr">Condition</span>=<span class="hljs-string">&quot;&#x27;$(MSBuildProjectName)&#x27; != &#x27;Contoso.Support.Orders.Shared&#x27;&quot;</span> /&gt;</span>
     <span class="hljs-comment">&lt;!-- ...one more block per additional module&#x27;s *.Shared alias file --&gt;</span>
   <span class="hljs-tag">&lt;/<span class="hljs-name">ItemGroup</span>&gt;</span>
 
-  <span class="hljs-comment">&lt;!-- .Contracts convention: any *.Contracts project auto-compiles Protos/**/*.proto (server + client) --&gt;</span>
-  <span class="hljs-tag">&lt;<span class="hljs-name">ItemGroup</span> <span class="hljs-attr">Condition</span>=<span class="hljs-string">&quot;$(MSBuildProjectName.EndsWith(&#x27;.Contracts&#x27;))&quot;</span>&gt;</span>
-    <span class="hljs-tag">&lt;<span class="hljs-name">PackageReference</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;Grpc.Tools&quot;</span>&gt;</span> ... <span class="hljs-tag">&lt;/<span class="hljs-name">PackageReference</span>&gt;</span>
-    <span class="hljs-tag">&lt;<span class="hljs-name">PackageReference</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;Google.Protobuf&quot;</span> /&gt;</span>
-    <span class="hljs-tag">&lt;<span class="hljs-name">PackageReference</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;Grpc.Net.ClientFactory&quot;</span> /&gt;</span>
-    <span class="hljs-tag">&lt;<span class="hljs-name">Protobuf</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;Protos\**\*.proto&quot;</span> <span class="hljs-attr">GrpcServices</span>=<span class="hljs-string">&quot;Both&quot;</span> /&gt;</span>
+  <span class="hljs-comment">&lt;!-- OpenAPI for extracted service hosts (used from Phase 8 on) --&gt;</span>
+  <span class="hljs-tag">&lt;<span class="hljs-name">ItemGroup</span> <span class="hljs-attr">Condition</span>=<span class="hljs-string">&quot;$(MSBuildProjectName.EndsWith(&#x27;.Service&#x27;))&quot;</span>&gt;</span>
+    <span class="hljs-tag">&lt;<span class="hljs-name">PackageReference</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;Microsoft.AspNetCore.OpenApi&quot;</span> /&gt;</span>
   <span class="hljs-tag">&lt;/<span class="hljs-name">ItemGroup</span>&gt;</span>
 <span class="hljs-tag">&lt;/<span class="hljs-name">Project</span>&gt;</span></code></pre>
           <blockquote>
           <p><strong>Why the identifier-alias linking matters.</strong> Each module declares <code>global using {Entity}IdentifierType = int;</code> (or <code>Guid</code>) in one file in its <code>*.Shared</code> project. The
           <code>&lt;Compile Include ... Link&gt;</code> block makes that alias visible in <strong>every</strong> project solution-wide.
-          Always use the alias (<code>OrderIdentifierType</code>), never the raw <code>int</code>. See the Entity Identifier
-          Convention in <code>MMCA.Common/CLAUDE.md</code>.</p>
+          Always use the alias (<code>OrderIdentifierType</code>), never the raw <code>int</code>. An alias may only name a
+          primitive, a type every project can see. A strongly typed identifier (Phase 3b) gets no alias.</p>
           </blockquote>
           <h3 id="globaljson-nugetconfig-localpropstemplate"><code>global.json</code>, <code>nuget.config</code>, <code>local.props.template</code></h3>
-          <pre class="doc-pre" tabindex="0" data-lang="JSON"><code class="language-jsonc hljs"><span class="hljs-comment">// global.json: all three apps run on Microsoft Testing Platform (xUnit v3), not VSTest</span>
-<span class="hljs-punctuation">{</span> <span class="hljs-attr">&quot;test&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span> <span class="hljs-attr">&quot;runner&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;Microsoft.Testing.Platform&quot;</span> <span class="hljs-punctuation">}</span> <span class="hljs-punctuation">}</span></code></pre>
+          <pre class="doc-pre" tabindex="0" data-lang="JSON"><code class="language-jsonc hljs"><span class="hljs-comment">// global.json: the .NET 10 SDK band, and Microsoft Testing Platform (xUnit v3) as the test runner,</span>
+<span class="hljs-comment">// not VSTest. In local source mode pin the .NET 11 SDK instead (MMCA.Helpdesk does).</span>
+<span class="hljs-punctuation">{</span>
+  <span class="hljs-attr">&quot;sdk&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span> <span class="hljs-attr">&quot;version&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;10.0.100&quot;</span><span class="hljs-punctuation">,</span> <span class="hljs-attr">&quot;rollForward&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;latestFeature&quot;</span> <span class="hljs-punctuation">}</span><span class="hljs-punctuation">,</span>
+  <span class="hljs-attr">&quot;test&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span> <span class="hljs-attr">&quot;runner&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;Microsoft.Testing.Platform&quot;</span> <span class="hljs-punctuation">}</span>
+<span class="hljs-punctuation">}</span></code></pre>
           <pre class="doc-pre" tabindex="0" data-lang="XML"><code class="language-xml hljs"><span class="hljs-comment">&lt;!-- nuget.config (NuGet mode): everything, MMCA.* included, comes from nuget.org. No credentials.
      The single `*` mapping is also supply-chain hygiene: it stops a package from another feed being
      substituted for one you expect. This is MMCA.Common&#x27;s own nuget.config shape. --&gt;</span>
@@ -380,16 +403,17 @@
     <span class="hljs-tag">&lt;<span class="hljs-name">LocalMMCAPath</span>&gt;</span>$(MSBuildThisFileDirectory)..\MMCA.Common\Source\<span class="hljs-tag">&lt;/<span class="hljs-name">LocalMMCAPath</span>&gt;</span>
   <span class="hljs-tag">&lt;/<span class="hljs-name">PropertyGroup</span>&gt;</span>
 <span class="hljs-tag">&lt;/<span class="hljs-name">Project</span>&gt;</span></code></pre>
-          <p><strong>Checkpoint:</strong> <code>dotnet build Contoso.Support.slnx</code> succeeds on an empty solution (no projects yet, but
-          the plumbing parses).</p>
+          <p><strong>Checkpoint:</strong> create the solution with <code>dotnet new sln --name Contoso.Support --format slnx</code>.
+          <code>dotnet build Contoso.Support.slnx</code> then succeeds with one warning, &quot;Unable to find a project to restore&quot;
+          (there are no projects yet). The build properties and package pins are first used when Phase 2 adds a project.</p>
           <hr>
           <h2 id="phase-2-scaffold-the-module-project-set">Phase 2: Scaffold the module project set</h2>
           <blockquote>
           <p><strong>Scaffolded.</strong> <code>dotnet new mmca-app</code> creates this project set for your first module, and
           <code>pwsh build/add-module.ps1</code> adds another one later: it drives <code>dotnet new mmca-module</code> and then
-          applies the seven wire-ups the template can only print (the solution entries, the host and
-          architecture-test project references, the identifier-alias link, the map lines,
-          <code>AddErrorResources</code>, the per-module database wiring, and the first migration). See the
+          applies the wire-ups the template can only print (the solution entries, the host and
+          architecture-test project references, the identifier-alias link, the map lines, the three host
+          registrations, the frozen event contract, the per-module database wiring, and the first migration). See the
           <a href="common-TEMPLATES.html">templates guide</a>.</p>
           </blockquote>
           <p>Each business module is a set of layered projects under <code>Source/Modules/&lt;Module&gt;/</code>. Pattern source:
@@ -406,12 +430,12 @@
           <tbody><tr>
           <td><code>Contoso.Support.Orders.Shared</code></td>
           <td><code>MMCA.Common.Shared</code>, <code>MMCA.Common.Domain</code></td>
-          <td>DTOs, request records, <strong>identifier aliases</strong>, the status enum, integration events</td>
+          <td>DTOs, request records, <strong>identifier aliases</strong> and strongly typed ids, the status enum, integration events</td>
           </tr>
           <tr>
           <td><code>Contoso.Support.Orders.Domain</code></td>
           <td><code>MMCA.Common.Domain</code>, the Shared project</td>
-          <td>aggregate, child entities, invariants, domain events</td>
+          <td>aggregate, child entities, invariants, the lifecycle enumeration, domain events</td>
           </tr>
           <tr>
           <td><code>Contoso.Support.Orders.Application</code></td>
@@ -421,24 +445,37 @@
           <tr>
           <td><code>Contoso.Support.Orders.Infrastructure</code></td>
           <td><code>MMCA.Common.Infrastructure</code>, the Application project</td>
-          <td>EF entity configurations, the abstract module DbContext, infra DI</td>
+          <td>EF entity configurations, infra DI</td>
           </tr>
           <tr>
           <td><code>Contoso.Support.Orders.API</code></td>
           <td><code>MMCA.Common.API</code>, the Application + Infrastructure projects</td>
-          <td>REST controller, the <code>IModule</code>, the module-composition DI</td>
+          <td>REST controller, the <code>IModule</code>, the module-composition DI, error-text resources</td>
           </tr>
           </tbody></table></div>
+          <p>Every one of them is a plain class library, because <code>Directory.Build.props</code> holds everything they share.
+          The whole Application project file, for example:</p>
+          <pre class="doc-pre" tabindex="0" data-lang="XML"><code class="language-xml hljs"><span class="hljs-comment">&lt;!-- Contoso.Support.Orders.Application.csproj --&gt;</span>
+<span class="hljs-tag">&lt;<span class="hljs-name">Project</span> <span class="hljs-attr">Sdk</span>=<span class="hljs-string">&quot;Microsoft.NET.Sdk&quot;</span>&gt;</span>
+  <span class="hljs-tag">&lt;<span class="hljs-name">ItemGroup</span>&gt;</span>
+    <span class="hljs-tag">&lt;<span class="hljs-name">PackageReference</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;MMCA.Common.Application&quot;</span> /&gt;</span>
+    <span class="hljs-tag">&lt;<span class="hljs-name">PackageReference</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;Riok.Mapperly&quot;</span> <span class="hljs-attr">PrivateAssets</span>=<span class="hljs-string">&quot;all&quot;</span> /&gt;</span>
+    <span class="hljs-tag">&lt;<span class="hljs-name">ProjectReference</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;..\Contoso.Support.Orders.Domain\Contoso.Support.Orders.Domain.csproj&quot;</span> /&gt;</span>
+    <span class="hljs-tag">&lt;<span class="hljs-name">ProjectReference</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;..\Contoso.Support.Orders.Shared\Contoso.Support.Orders.Shared.csproj&quot;</span> /&gt;</span>
+  <span class="hljs-tag">&lt;/<span class="hljs-name">ItemGroup</span>&gt;</span>
+<span class="hljs-tag">&lt;/<span class="hljs-name">Project</span>&gt;</span></code></pre>
           <p>The layering is enforced twice by the framework (compile-time MSBuild guard + the architecture fitness rules in
           Phase 6), so a forbidden reference fails the build. See
           <a href="../adr/015-architecture-fitness-functions.html">ADR-015</a>.</p>
           <p><strong>Identity is optional and omitted here.</strong> Running issuer-less (a bare auth scheme + an
           <code>[AllowAnonymous]</code> controller) is the fastest path to a running app. Add an
-          Identity module when you want real RS256/JWKS authentication or are about to extract a service (Phase
-          8): the fastest start is to copy MMCA.Store&#39;s or MMCA.ADC&#39;s Identity module and rename the namespaces
-          (Store&#39;s Identity is local-credential + RS256 only, the simpler base), then set
-          <code>Authentication:JwtBearer:Authority</code> and flip the controller back to <code>[Authorize]</code>. Identity is
-          intentionally generic across apps.</p>
+          Identity module when you want people to sign in or are about to extract a service (Phase
+          8). The fastest start is <code>dotnet new mmca-app --sign-in</code>, or the <code>Identity</code> module in MMCA.Helpdesk with
+          its namespaces renamed: local accounts, with the API host as its own token issuer
+          (<code>AddCommonAuthentication</code> in place of the bare scheme of Phase 5). Then flip the controller to <code>[Authorize]</code>.
+          Set <code>Authentication:JwtBearer:Authority</code> and <code>Jwt:Audience</code> only when another host issues the tokens,
+          which is the Phase 8 case. MMCA.Store&#39;s and MMCA.ADC&#39;s Identity modules are the fuller examples (ADC
+          adds OAuth social login).</p>
           <hr>
           <h2 id="phase-3-the-vertical-slice-end-to-end-the-heart-of-it">Phase 3: The vertical slice end-to-end (the heart of it)</h2>
           <blockquote>
@@ -448,7 +485,9 @@
           </blockquote>
           <p>Implement Orders create and read. This traces the same path for every feature you will ever add (the
           reference app then repeats it for update, delete, status change, and comment add/edit/remove). Pattern
-          source for each step is the MMCA.Helpdesk <code>Ticket</code> aggregate, which is this code under its own names.</p>
+          source for each step is the MMCA.Helpdesk <code>Ticket</code> aggregate, which is this code under its own names.
+          The code blocks leave out <code>using</code> directives and namespaces (a namespace follows its folder); the file of
+          the same name in the reference app shows them.</p>
           <h3 id="3a-domain-aggregate-invariants-events">3a. Domain: aggregate, invariants, events</h3>
           <p>Entities inherit the framework hierarchy: <code>BaseEntity&lt;TId&gt;</code> to <code>AuditableBaseEntity&lt;TId&gt;</code> (adds
           soft-delete <code>IsDeleted</code> + audit fields) to <code>AuditableAggregateRootEntity&lt;TId&gt;</code> (adds the domain-events
@@ -457,29 +496,56 @@
           <p>Use <strong>database-generated</strong> integer ids (the <code>[IdValueGenerated]</code> attribute + the
           <code>OrderIdentifierType = int</code> alias), as the reference app does. That has one important consequence:
           the factory does <strong>not</strong> raise an &quot;Added&quot; domain event, because the id is still <code>0</code> at that point:
-          creation is signalled <em>after the
-          commit</em> by an integration event (see 3c). Mutations raise a single <code>OrderChanged</code> domain event
-          (<code>EntityChangedEvent</code>-derived) carrying the lifecycle state.</p>
+          creation is signalled by an integration event the create handler publishes <em>after the save</em>, once the
+          real id exists (see 3c). Mutations raise a single <code>OrderChanged</code> domain event carrying the kind of
+          change:</p>
+          <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-comment">// Source/Modules/Orders/Contoso.Support.Orders.Domain/Orders/DomainEvents/OrderChanged.cs</span>
+<span class="hljs-function"><span class="hljs-keyword">public</span> <span class="hljs-keyword">sealed</span> <span class="hljs-keyword">record</span> <span class="hljs-keyword">class</span> <span class="hljs-title">OrderChanged</span>(<span class="hljs-params">DomainEntityState State, OrderIdentifierType OrderId</span>)
+    : <span class="hljs-title">EntityChangedEvent</span>&lt;<span class="hljs-title">OrderIdentifierType</span>&gt;(<span class="hljs-params">State, OrderId</span>)</span>;</code></pre>
+          <p>The aggregate&#39;s status is a <strong>smart enumeration</strong> (<a href="../adr/104-smart-enums-as-opt-in-capability.html">ADR-104</a>), so the
+          lifecycle rules sit on its members. The wire contract stays the plain <code>OrderStatus</code> enum (3b), and the two
+          meet at two conversion points only: the status handler on the way in (<code>FromContract</code>) and the DTO mapper
+          on the way out (<code>ToContract</code>):</p>
+          <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-comment">// Source/Modules/Orders/Contoso.Support.Orders.Domain/Orders/OrderLifecycle.cs</span>
+[<span class="hljs-meta">JsonConverter(typeof(EnumerationJsonConverterFactory))</span>]
+<span class="hljs-keyword">public</span> <span class="hljs-keyword">sealed</span> <span class="hljs-keyword">class</span> <span class="hljs-title">OrderLifecycle</span> : <span class="hljs-title">Enumeration</span>&lt;<span class="hljs-title">OrderLifecycle</span>&gt;
+{
+    <span class="hljs-comment">// Each value AND name equals the OrderStatus member&#x27;s: the number goes on the wire, the name into the column.</span>
+    <span class="hljs-keyword">public</span> <span class="hljs-keyword">static</span> <span class="hljs-keyword">readonly</span> OrderLifecycle Open = <span class="hljs-keyword">new</span>(<span class="hljs-number">0</span>, <span class="hljs-string">&quot;Open&quot;</span>, isLocked: <span class="hljs-literal">false</span>);
+    <span class="hljs-keyword">public</span> <span class="hljs-keyword">static</span> <span class="hljs-keyword">readonly</span> OrderLifecycle InProgress = <span class="hljs-keyword">new</span>(<span class="hljs-number">1</span>, <span class="hljs-string">&quot;InProgress&quot;</span>, isLocked: <span class="hljs-literal">false</span>);
+    <span class="hljs-keyword">public</span> <span class="hljs-keyword">static</span> <span class="hljs-keyword">readonly</span> OrderLifecycle Resolved = <span class="hljs-keyword">new</span>(<span class="hljs-number">2</span>, <span class="hljs-string">&quot;Resolved&quot;</span>, isLocked: <span class="hljs-literal">false</span>);
+    <span class="hljs-keyword">public</span> <span class="hljs-keyword">static</span> <span class="hljs-keyword">readonly</span> OrderLifecycle Closed = <span class="hljs-keyword">new</span>(<span class="hljs-number">3</span>, <span class="hljs-string">&quot;Closed&quot;</span>, isLocked: <span class="hljs-literal">true</span>);
+
+    <span class="hljs-function"><span class="hljs-keyword">private</span> <span class="hljs-title">OrderLifecycle</span>(<span class="hljs-params"><span class="hljs-built_in">int</span> <span class="hljs-keyword">value</span>, <span class="hljs-built_in">string</span> name, <span class="hljs-built_in">bool</span> isLocked</span>)
+        : <span class="hljs-title">base</span>(<span class="hljs-params"><span class="hljs-keyword">value</span>, name</span>)</span> =&gt; IsLocked = isLocked;
+
+    <span class="hljs-keyword">public</span> <span class="hljs-built_in">bool</span> IsLocked { <span class="hljs-keyword">get</span>; } <span class="hljs-comment">// a locked order takes no comment changes</span>
+
+    <span class="hljs-function"><span class="hljs-keyword">public</span> <span class="hljs-keyword">static</span> Result&lt;OrderLifecycle&gt; <span class="hljs-title">FromContract</span>(<span class="hljs-params">OrderStatus status</span>)</span> =&gt; FromValue((<span class="hljs-built_in">int</span>)status);
+
+    <span class="hljs-function"><span class="hljs-keyword">public</span> OrderStatus <span class="hljs-title">ToContract</span>()</span> =&gt; (OrderStatus)Value;
+}</code></pre>
+          <p>Then the aggregate root itself:</p>
           <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-comment">// Source/Modules/Orders/Contoso.Support.Orders.Domain/Orders/Order.cs</span>
 [<span class="hljs-meta">IdValueGenerated</span>]
 <span class="hljs-keyword">public</span> <span class="hljs-keyword">sealed</span> <span class="hljs-keyword">class</span> <span class="hljs-title">Order</span> : <span class="hljs-title">AuditableAggregateRootEntity</span>&lt;<span class="hljs-title">OrderIdentifierType</span>&gt;
 {
     <span class="hljs-keyword">public</span> <span class="hljs-built_in">string</span> Title { <span class="hljs-keyword">get</span>; <span class="hljs-keyword">private</span> <span class="hljs-keyword">set</span>; }
     <span class="hljs-keyword">public</span> <span class="hljs-built_in">string</span> Description { <span class="hljs-keyword">get</span>; <span class="hljs-keyword">private</span> <span class="hljs-keyword">set</span>; }
-    <span class="hljs-keyword">public</span> OrderStatus Status { <span class="hljs-keyword">get</span>; <span class="hljs-keyword">private</span> <span class="hljs-keyword">set</span>; }
-    <span class="hljs-keyword">public</span> <span class="hljs-built_in">int</span> RequesterUserId { <span class="hljs-keyword">get</span>; <span class="hljs-keyword">private</span> <span class="hljs-keyword">set</span>; }   <span class="hljs-comment">// resolved from Identity once you add it</span>
+    <span class="hljs-keyword">public</span> OrderLifecycle Status { <span class="hljs-keyword">get</span>; <span class="hljs-keyword">private</span> <span class="hljs-keyword">set</span>; }
+    <span class="hljs-keyword">public</span> <span class="hljs-built_in">int</span> RequesterUserId { <span class="hljs-keyword">get</span>; <span class="hljs-keyword">private</span> <span class="hljs-keyword">set</span>; } <span class="hljs-comment">// resolved from Identity once you add it</span>
 
     <span class="hljs-keyword">private</span> <span class="hljs-keyword">readonly</span> List&lt;OrderComment&gt; _comments = [];
 
     [<span class="hljs-meta">Navigation(IsCollection = true)</span>]
     <span class="hljs-keyword">public</span> IReadOnlyCollection&lt;OrderComment&gt; Comments =&gt; _comments.AsReadOnly();
 
-    <span class="hljs-function"><span class="hljs-keyword">private</span> <span class="hljs-title">Order</span>(<span class="hljs-params"><span class="hljs-built_in">string</span> title, <span class="hljs-built_in">string</span> description, <span class="hljs-built_in">int</span> requesterUserId</span>)   <span class="hljs-comment">// EF + factory materializer</span></span>
+    <span class="hljs-function"><span class="hljs-keyword">private</span> <span class="hljs-title">Order</span>(<span class="hljs-params"><span class="hljs-built_in">string</span> title, <span class="hljs-built_in">string</span> description, <span class="hljs-built_in">int</span> requesterUserId</span>) <span class="hljs-comment">// EF + factory materializer</span></span>
     {
         Title = title;
         Description = description;
         RequesterUserId = requesterUserId;
-        Status = OrderStatus.Open;
+        Status = OrderLifecycle.Open;
     }
 
     <span class="hljs-function"><span class="hljs-keyword">public</span> <span class="hljs-keyword">static</span> Result&lt;Order&gt; <span class="hljs-title">Create</span>(<span class="hljs-params">OrderIdentifierType? id, <span class="hljs-built_in">string</span> title, <span class="hljs-built_in">string</span> description, <span class="hljs-built_in">int</span> requesterUserId</span>)</span>
@@ -487,7 +553,10 @@
         <span class="hljs-keyword">var</span> validation = Result.Combine(
             OrderInvariants.EnsureTitleIsValid(title, <span class="hljs-keyword">nameof</span>(Create)),
             OrderInvariants.EnsureDescriptionIsValid(description, <span class="hljs-keyword">nameof</span>(Create)));
-        <span class="hljs-keyword">if</span> (validation.IsFailure) { <span class="hljs-keyword">return</span> Result.Failure&lt;Order&gt;(validation.Errors); }
+        <span class="hljs-keyword">if</span> (validation.IsFailure)
+        {
+            <span class="hljs-keyword">return</span> Result.Failure&lt;Order&gt;(validation.Errors);
+        }
 
         <span class="hljs-comment">// When the id is DB-generated, leave it default; the supplied id is only used for engines that</span>
         <span class="hljs-comment">// do not generate keys. No &quot;Added&quot; domain event here (the id is still 0).</span>
@@ -498,19 +567,33 @@
         <span class="hljs-keyword">return</span> Result.Success(order);
     }
 
-    <span class="hljs-function"><span class="hljs-keyword">public</span> Result <span class="hljs-title">ChangeStatus</span>(<span class="hljs-params">OrderStatus newStatus</span>)</span>
+    <span class="hljs-function"><span class="hljs-keyword">public</span> Result <span class="hljs-title">ChangeStatus</span>(<span class="hljs-params">OrderLifecycle newStatus</span>)</span>
     {
-        <span class="hljs-keyword">if</span> (Status == newStatus) { <span class="hljs-keyword">return</span> Result.Success(); }
+        ArgumentNullException.ThrowIfNull(newStatus);
+
+        <span class="hljs-keyword">if</span> (Status.Equals(newStatus))
+        {
+            <span class="hljs-keyword">return</span> Result.Success();
+        }
+
         Status = newStatus;
-        AddDomainEvent(<span class="hljs-keyword">new</span> OrderChanged(DomainEntityState.Updated, Id));   <span class="hljs-comment">// dispatched after SaveChanges</span>
+        AddDomainEvent(<span class="hljs-keyword">new</span> OrderChanged(DomainEntityState.Updated, Id)); <span class="hljs-comment">// dispatched after SaveChanges</span>
         <span class="hljs-keyword">return</span> Result.Success();
     }
 
-    <span class="hljs-function"><span class="hljs-keyword">public</span> <span class="hljs-keyword">override</span> Result <span class="hljs-title">Delete</span>()                       <span class="hljs-comment">// soft-delete + cascade to comments</span></span>
+    <span class="hljs-function"><span class="hljs-keyword">public</span> <span class="hljs-keyword">override</span> Result <span class="hljs-title">Delete</span>() <span class="hljs-comment">// soft-delete + cascade to comments</span></span>
     {
         <span class="hljs-keyword">var</span> result = <span class="hljs-keyword">base</span>.Delete();
-        <span class="hljs-keyword">if</span> (result.IsFailure) { <span class="hljs-keyword">return</span> result; }
-        <span class="hljs-keyword">foreach</span> (<span class="hljs-keyword">var</span> comment <span class="hljs-keyword">in</span> _comments.Where(c =&gt; !c.IsDeleted)) { comment.Delete(); }
+        <span class="hljs-keyword">if</span> (result.IsFailure)
+        {
+            <span class="hljs-keyword">return</span> result;
+        }
+
+        <span class="hljs-keyword">foreach</span> (<span class="hljs-keyword">var</span> comment <span class="hljs-keyword">in</span> _comments.Where(c =&gt; !c.IsDeleted))
+        {
+            comment.Delete();
+        }
+
         AddDomainEvent(<span class="hljs-keyword">new</span> OrderChanged(DomainEntityState.Deleted, Id));
         <span class="hljs-keyword">return</span> result;
     }
@@ -518,29 +601,53 @@
     <span class="hljs-comment">// AddComment / EditComment / RemoveComment / UpdateDetails follow the same shape: guard with an</span>
     <span class="hljs-comment">// invariant, mutate, AddDomainEvent(new OrderChanged(DomainEntityState.Updated, Id)).</span>
 }</code></pre>
+          <p>The reference aggregate also implements two framework markers, <code>IAuditedEntity</code> (field-level change
+          history) and <code>ITenantEntity</code> (rows separated per tenant). Add either one when you turn that feature on.</p>
           <p>Invariants are static methods returning <code>Result</code> (each takes a <code>source</code> for error provenance),
-          combined with <code>Result.Combine(...)</code>. Use <code>Error.Invariant(...)</code> for broken business rules:</p>
-          <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-keyword">public</span> <span class="hljs-keyword">static</span> <span class="hljs-keyword">class</span> <span class="hljs-title">OrderInvariants</span>
+          combined with <code>Result.Combine(...)</code>. The framework&#39;s <code>CommonInvariants</code> covers the usual string checks,
+          with one error code per rule; write <code>Error.Invariant(...)</code> yourself for the rules only your domain knows:</p>
+          <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-comment">// Source/Modules/Orders/Contoso.Support.Orders.Domain/Orders/OrderInvariants.cs</span>
+<span class="hljs-keyword">public</span> <span class="hljs-keyword">static</span> <span class="hljs-keyword">class</span> <span class="hljs-title">OrderInvariants</span>
 {
-    <span class="hljs-keyword">public</span> <span class="hljs-keyword">const</span> <span class="hljs-built_in">int</span> TitleMaxLength = <span class="hljs-number">200</span>;
+    <span class="hljs-comment">// The lengths come from the wire contract (3b), so the UI, the validators and the column agree.</span>
+    <span class="hljs-keyword">public</span> <span class="hljs-keyword">const</span> <span class="hljs-built_in">int</span> TitleMaxLength = OrderDTO.TitleMaxLength;
+    <span class="hljs-keyword">public</span> <span class="hljs-keyword">const</span> <span class="hljs-built_in">int</span> DescriptionMaxLength = OrderDTO.DescriptionMaxLength;
+    <span class="hljs-keyword">public</span> <span class="hljs-keyword">const</span> <span class="hljs-built_in">int</span> CommentBodyMaxLength = OrderCommentDTO.BodyMaxLength;
 
-    <span class="hljs-function"><span class="hljs-keyword">public</span> <span class="hljs-keyword">static</span> Result <span class="hljs-title">EnsureTitleIsValid</span>(<span class="hljs-params"><span class="hljs-built_in">string</span> title, <span class="hljs-built_in">string</span> source</span>)</span> =&gt;
-        <span class="hljs-built_in">string</span>.IsNullOrWhiteSpace(title) || title.Length &gt; TitleMaxLength
+    <span class="hljs-function"><span class="hljs-keyword">public</span> <span class="hljs-keyword">static</span> Result <span class="hljs-title">EnsureTitleIsValid</span>(<span class="hljs-params"><span class="hljs-built_in">string</span> title, <span class="hljs-built_in">string</span> source</span>)</span>
+        =&gt; Result.Combine(
+            CommonInvariants.EnsureStringIsNotEmpty(title, <span class="hljs-string">&quot;Order.Title.Empty&quot;</span>, <span class="hljs-string">&quot;Order title cannot be empty.&quot;</span>, source, <span class="hljs-keyword">nameof</span>(title)),
+            CommonInvariants.EnsureStringMaxLength(title, TitleMaxLength, <span class="hljs-string">&quot;Order.Title.TooLong&quot;</span>, <span class="hljs-string">$&quot;Order title cannot exceed <span class="hljs-subst">{TitleMaxLength}</span> characters.&quot;</span>, source, <span class="hljs-keyword">nameof</span>(title)));
+
+    <span class="hljs-function"><span class="hljs-keyword">public</span> <span class="hljs-keyword">static</span> Result <span class="hljs-title">EnsureStatusAllowsComments</span>(<span class="hljs-params">OrderLifecycle status, <span class="hljs-built_in">string</span> source</span>)</span>
+        =&gt; status <span class="hljs-keyword">is</span> { IsLocked: <span class="hljs-literal">true</span> }
             ? Result.Failure(Error.Invariant(
-                code: <span class="hljs-string">&quot;Order.Title.Invalid&quot;</span>,
-                message: <span class="hljs-string">$&quot;Title is required and must be at most <span class="hljs-subst">{TitleMaxLength}</span> characters.&quot;</span>,
+                code: <span class="hljs-string">&quot;Order.Closed&quot;</span>,
+                message: <span class="hljs-string">&quot;Comments cannot be added to a closed order.&quot;</span>,
                 source: source,
-                target: <span class="hljs-keyword">nameof</span>(title)))
+                target: <span class="hljs-keyword">nameof</span>(status)))
             : Result.Success();
+
+    <span class="hljs-comment">// EnsureDescriptionIsValid and EnsureCommentBodyIsValid follow the shape of EnsureTitleIsValid.</span>
 }</code></pre>
-          <p><code>OrderComment</code> inherits <code>AuditableBaseEntity&lt;OrderCommentIdentifierType&gt;</code> and is <code>[IdValueGenerated]</code>
+          <p><code>OrderComment</code> inherits <code>AuditableBaseEntity&lt;OrderCommentId&gt;</code> and is <code>[IdValueGenerated]</code>
           too, with its own <code>Create(...)</code> factory. Manage children <strong>through the aggregate root</strong>: <code>Order</code>
           exposes <code>AddComment</code> / <code>EditComment</code> / <code>RemoveComment</code> that validate, mutate <code>_comments</code>, and raise
           <code>OrderChanged</code>: never mutate the collection or a comment from outside the aggregate.</p>
           <h3 id="3b-shared-dto-request-integration-event-aliases">3b. Shared: DTO, request, integration event, aliases</h3>
           <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-comment">// Contoso.Support.Orders.GlobalUsings.IdentifierType.cs  (linked solution-wide via Directory.Build.props)</span>
-<span class="hljs-keyword">global</span> <span class="hljs-keyword">using</span> OrderIdentifierType = <span class="hljs-built_in">int</span>;
-<span class="hljs-keyword">global</span> <span class="hljs-keyword">using</span> OrderCommentIdentifierType = <span class="hljs-built_in">int</span>;</code></pre>
+<span class="hljs-keyword">global</span> <span class="hljs-keyword">using</span> OrderIdentifierType = <span class="hljs-built_in">int</span>;</code></pre>
+          <p>The child&#39;s id is a <strong>strongly typed identifier</strong> (<a href="../adr/115-strongly-typed-identifiers-opt-in.html">ADR-115</a>), so
+          the compiler refuses a comment id where an order id belongs. It is a bare integer on the wire and in the
+          database, and code names the wrapper directly:</p>
+          <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-comment">// Source/Modules/Orders/Contoso.Support.Orders.Shared/Orders/OrderCommentId.cs</span>
+[<span class="hljs-meta">JsonConverter(typeof(StronglyTypedIdJsonConverterFactory))</span>]
+<span class="hljs-function"><span class="hljs-keyword">public</span> <span class="hljs-keyword">readonly</span> <span class="hljs-keyword">record</span> <span class="hljs-keyword">struct</span> <span class="hljs-title">OrderCommentId</span>(<span class="hljs-params"><span class="hljs-built_in">int</span> Value</span>) : IStronglyTypedId&lt;OrderCommentId, <span class="hljs-built_in">int</span>&gt;</span>
+{
+    <span class="hljs-function"><span class="hljs-keyword">public</span> <span class="hljs-keyword">static</span> OrderCommentId <span class="hljs-title">From</span>(<span class="hljs-params"><span class="hljs-built_in">int</span> <span class="hljs-keyword">value</span></span>)</span> =&gt; <span class="hljs-keyword">new</span>(<span class="hljs-keyword">value</span>);
+
+    <span class="hljs-function"><span class="hljs-keyword">public</span> <span class="hljs-keyword">override</span> <span class="hljs-built_in">string</span> <span class="hljs-title">ToString</span>()</span> =&gt; Value.ToString(CultureInfo.InvariantCulture);
+}</code></pre>
           <p>The read model implements <code>IBaseDTO&lt;TId&gt;</code> (the framework read-side contract) and carries its children.
           It also implements <strong><code>IConcurrencyAware</code></strong>, exposing the <code>RowVersion</code> the controller emits as the
           response <code>ETag</code>. The client hands that tag straight back as the <code>If-Match</code> precondition of its next
@@ -548,15 +655,19 @@
           <a href="../adr/035-optimistic-concurrency.html">ADR-035</a>):</p>
           <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-keyword">public</span> <span class="hljs-keyword">record</span> <span class="hljs-title">class</span> <span class="hljs-title">OrderDTO</span> : <span class="hljs-title">IBaseDTO</span>&lt;<span class="hljs-title">OrderIdentifierType</span>&gt;, <span class="hljs-title">IConcurrencyAware</span>
 {
+    <span class="hljs-keyword">public</span> <span class="hljs-keyword">const</span> <span class="hljs-built_in">int</span> TitleMaxLength = <span class="hljs-number">200</span>; <span class="hljs-comment">// the UI caps its input boxes at these</span>
+    <span class="hljs-keyword">public</span> <span class="hljs-keyword">const</span> <span class="hljs-built_in">int</span> DescriptionMaxLength = <span class="hljs-number">4000</span>;
+
     <span class="hljs-keyword">public</span> <span class="hljs-keyword">required</span> OrderIdentifierType Id { <span class="hljs-keyword">get</span>; <span class="hljs-keyword">init</span>; }
-    <span class="hljs-keyword">public</span> <span class="hljs-keyword">required</span> <span class="hljs-built_in">byte</span>[] RowVersion { <span class="hljs-keyword">get</span>; <span class="hljs-keyword">init</span>; }       <span class="hljs-comment">// ADR-035: served as the response ETag</span>
+    <span class="hljs-keyword">public</span> <span class="hljs-keyword">required</span> <span class="hljs-built_in">byte</span>[] RowVersion { <span class="hljs-keyword">get</span>; <span class="hljs-keyword">init</span>; } <span class="hljs-comment">// ADR-035: served as the response ETag</span>
     <span class="hljs-keyword">public</span> <span class="hljs-keyword">required</span> <span class="hljs-built_in">string</span> Title { <span class="hljs-keyword">get</span>; <span class="hljs-keyword">init</span>; }
     <span class="hljs-keyword">public</span> <span class="hljs-keyword">required</span> <span class="hljs-built_in">string</span> Description { <span class="hljs-keyword">get</span>; <span class="hljs-keyword">init</span>; }
-    <span class="hljs-keyword">public</span> <span class="hljs-keyword">required</span> OrderStatus Status { <span class="hljs-keyword">get</span>; <span class="hljs-keyword">init</span>; }     <span class="hljs-comment">// the enum itself; serialized by name</span>
+    <span class="hljs-keyword">public</span> <span class="hljs-keyword">required</span> OrderStatus Status { <span class="hljs-keyword">get</span>; <span class="hljs-keyword">init</span>; } <span class="hljs-comment">// the wire enum; sent as its number</span>
     <span class="hljs-keyword">public</span> <span class="hljs-keyword">required</span> <span class="hljs-built_in">int</span> RequesterUserId { <span class="hljs-keyword">get</span>; <span class="hljs-keyword">init</span>; }
     <span class="hljs-keyword">public</span> IReadOnlyCollection&lt;OrderCommentDTO&gt; Comments { <span class="hljs-keyword">get</span>; <span class="hljs-keyword">init</span>; } = [];
 }
 
+<span class="hljs-comment">// Orders/IntegrationEvents/OrderOpenedIntegrationEvent.cs (the *.IntegrationEvents namespace is a fitness rule).</span>
 <span class="hljs-comment">// Integration events derive BaseIntegrationEvent, which supplies SchemaVersion (default 1,</span>
 <span class="hljs-comment">// fitness-enforced): a breaking change uses a NEW event type + upcaster, never a reshape. See ADR-010.</span>
 <span class="hljs-comment">// [EventName] is the stable outbox/inbox identity, and EventConventionTestsBase fails an</span>
@@ -575,16 +686,19 @@
     <span class="hljs-keyword">public</span> <span class="hljs-keyword">required</span> <span class="hljs-built_in">string</span> Description { <span class="hljs-keyword">get</span>; <span class="hljs-keyword">init</span>; }
 }</code></pre>
           <p>The <strong>create request doubles as the command</strong> and is co-located with its use case in Application (next
-          section); it implements <code>ICacheInvalidating</code> so a successful create evicts cached order reads:</p>
+          section). <code>ICommand&lt;TResult&gt;</code> states its answer, <code>ICacheInvalidating&lt;Order&gt;</code> makes a successful create
+          evict cached order reads, and <code>ITransactional</code> puts the insert and the event the handler publishes in one
+          transaction. Every command and query also states who may run it: <code>IRequiresPermission</code>, or
+          <code>[AuthorizationNotRequired]</code> with the reason:</p>
           <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-comment">// Source/Modules/Orders/.../Application/Orders/UseCases/Create/OrderCreateRequest.cs</span>
-<span class="hljs-keyword">public</span> <span class="hljs-keyword">record</span> <span class="hljs-title">class</span> <span class="hljs-title">OrderCreateRequest</span> : <span class="hljs-title">ICreateRequest</span>, <span class="hljs-title">ICacheInvalidating</span>
+[<span class="hljs-meta">AuthorizationNotRequired(<span class="hljs-string">&quot;Every caller the endpoint admits may open an order.&quot;</span>)</span>]
+<span class="hljs-keyword">public</span> <span class="hljs-keyword">record</span> <span class="hljs-title">class</span> <span class="hljs-title">OrderCreateRequest</span> : <span class="hljs-title">ICreateRequest</span>, <span class="hljs-title">ICommand</span>&lt;<span class="hljs-title">Result</span>&lt;<span class="hljs-title">OrderDTO</span>&gt;&gt;, <span class="hljs-title">ICacheInvalidating</span>&lt;<span class="hljs-title">Order</span>&gt;, <span class="hljs-title">ITransactional</span>
 {
-    <span class="hljs-keyword">public</span> <span class="hljs-built_in">string</span> CachePrefix =&gt; OrderCacheKeys.Prefix;
     <span class="hljs-keyword">public</span> <span class="hljs-keyword">required</span> <span class="hljs-built_in">string</span> Title { <span class="hljs-keyword">get</span>; <span class="hljs-keyword">init</span>; }
     <span class="hljs-keyword">public</span> <span class="hljs-keyword">required</span> <span class="hljs-built_in">string</span> Description { <span class="hljs-keyword">get</span>; <span class="hljs-keyword">init</span>; }
     <span class="hljs-keyword">public</span> <span class="hljs-keyword">required</span> <span class="hljs-built_in">int</span> RequesterUserId { <span class="hljs-keyword">get</span>; <span class="hljs-keyword">init</span>; }
 }</code></pre>
-          <p><code>OrderCacheKeys</code> is the one place the module names cache entries, and the reason it exists is worth
+          <p>How the eviction finds the cached reads is worth
           reading in <a href="#caching-is-a-pair-and-you-wire-both-halves">&quot;Caching is a pair&quot;</a> below.</p>
           <h3 id="3c-application-use-case-validator-mapper-di">3c. Application: use case, validator, mapper, DI</h3>
           <p>A command handler implements <code>ICommandHandler&lt;TCommand, TResult&gt;</code> and stays thin: the decorator
@@ -593,8 +707,10 @@
           validator + the Mapperly <code>*RequestMapper</code>/<code>*DTOMapper</code> are all auto-discovered by convention scanning.
           A create handler derives the framework&#39;s <code>CreateEntityHandlerBase&lt;TCreateRequest, TEntity, TId, TDTO&gt;</code>,
           which runs the mapper, adds the entity, calls <code>SaveChangesAsync</code>, and maps the result to the DTO.
-          Because the id is DB-generated, the handler publishes the <strong>integration event after the commit</strong>, when
-          the real id exists, from the base&#39;s <code>OnCreatedAsync</code> hook:</p>
+          Because the id is DB-generated, the handler publishes the <strong>integration event after the save</strong>, when
+          the real id exists, from the base&#39;s <code>OnCreatedAsync</code> hook. The request is <code>ITransactional</code>, so the hook
+          runs before the commit, and the event is dispatched only after it: a rollback drops both the order and
+          the event:</p>
           <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-function"><span class="hljs-keyword">public</span> <span class="hljs-keyword">sealed</span> <span class="hljs-keyword">class</span> <span class="hljs-title">CreateOrderHandler</span>(<span class="hljs-params">
     IUnitOfWork unitOfWork,
     IEntityRequestMapper&lt;Order, OrderCreateRequest, OrderIdentifierType&gt; requestMapper,
@@ -603,40 +719,43 @@
     : <span class="hljs-title">CreateEntityHandlerBase</span>&lt;<span class="hljs-title">OrderCreateRequest</span>, <span class="hljs-title">Order</span>, <span class="hljs-title">OrderIdentifierType</span>, <span class="hljs-title">OrderDTO</span>&gt;(<span class="hljs-params">
         unitOfWork, requestMapper, dtoMapper</span>)</span>
 {
-    <span class="hljs-comment">// Runs after SaveChangesAsync, so the DB-generated entity.Id is populated. PublishAsync writes to</span>
-    <span class="hljs-comment">// the outbox: in-process now, over the broker once Orders is extracted (no handler change).</span>
+    <span class="hljs-comment">// Runs after SaveChangesAsync, so the DB-generated entity.Id is populated, and inside the</span>
+    <span class="hljs-comment">// transaction. PublishForAsync names the entity the event belongs with, so an outbox row is written</span>
+    <span class="hljs-comment">// to that entity&#x27;s database. In-process now, over the broker once Orders is extracted (no handler change).</span>
     <span class="hljs-function"><span class="hljs-keyword">protected</span> <span class="hljs-keyword">override</span> Task <span class="hljs-title">OnCreatedAsync</span>(<span class="hljs-params">Order entity, CancellationToken cancellationToken</span>)</span>
     {
         ArgumentNullException.ThrowIfNull(entity);
 
-        <span class="hljs-keyword">return</span> eventBus.PublishAsync(
+        <span class="hljs-keyword">return</span> eventBus.PublishForAsync&lt;Order&gt;(
             <span class="hljs-keyword">new</span> OrderOpenedIntegrationEvent(entity.Id, entity.RequesterUserId), cancellationToken);
     }
 }</code></pre>
-          <p>Module DI uses C# extension types (the framework&#39;s registration idiom). You make a few explicit
-          registrations (the entity query service that powers read endpoints, and a navigation populator), let
+          <p>The reference module keeps the update verb too, with a small subclass of the framework&#39;s
+          <code>UpdateEntityHandler</code> that eager-loads the comments the response carries.</p>
+          <p>Module DI uses C# extension types (the framework&#39;s registration idiom). You make one explicit
+          registration (the entity query service that powers read endpoints), let
           <code>ScanModuleApplicationServices</code> find your handlers, validators, mappers, update appliers, and event
           handlers by convention, then call <code>AddEntityCrud&lt;...&gt;()</code>, which closes the framework&#39;s generic
-          create, update, and delete handlers over the module&#39;s types. It registers with <code>TryAdd</code>, so it goes
-          <strong>after</strong> the scan: a verb the module handles itself (here, create) keeps its own handler, and moving
-          the call above the scan hands that verb to the generic handler silently. The same call registers the
-          validator bridge for the closed <code>UpdateEntityCommand&lt;,,&gt;</code>, which is what keeps an
+          create, update, and delete handlers over the module&#39;s types. A verb the module handles itself (here,
+          create and update) keeps its own handler in either call order: the scan appends its handlers,
+          <code>AddEntityCrud</code> only <code>TryAdd</code>s the generic ones, and the container resolves the last registration. What
+          does lose a verb silently is a handler you register by hand with <code>TryAdd</code> <em>after</em> <code>AddEntityCrud</code>. The
+          same call registers the validator bridge for the closed <code>UpdateEntityCommand&lt;,,&gt;</code>, which is what keeps an
           <code>OrderUpdateRequestValidator</code> running in the validating decorator:</p>
           <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-keyword">public</span> <span class="hljs-keyword">static</span> <span class="hljs-keyword">class</span> <span class="hljs-title">DependencyInjection</span>
 {
     extension(IServiceCollection services)
     {
-        <span class="hljs-function"><span class="hljs-keyword">public</span> IServiceCollection <span class="hljs-title">AddModuleOrdersApplication</span>(<span class="hljs-params">ApplicationSettings applicationSettings</span>)</span>
+        <span class="hljs-function"><span class="hljs-keyword">public</span> IServiceCollection <span class="hljs-title">AddModuleOrdersApplication</span>()</span>
         {
-            <span class="hljs-comment">// A Null populator suffices when eager loading goes through repository includes; swap for a</span>
-            <span class="hljs-comment">// custom INavigationPopulator&lt;Order&gt; to batch-load comments instead.</span>
-            services.TryAddScoped&lt;INavigationPopulator&lt;Order&gt;, NullNavigationPopulator&lt;Order&gt;&gt;();
+            <span class="hljs-comment">// No navigation populator: eager loading goes through repository includes, and AddApplication</span>
+            <span class="hljs-comment">// registers a null populator for every entity.</span>
             services.TryAddScoped&lt;IEntityQueryService&lt;Order, OrderDTO, OrderIdentifierType&gt;,
                 EntityQueryService&lt;Order, OrderDTO, OrderIdentifierType&gt;&gt;();
 
-            services.ScanModuleApplicationServices&lt;ClassReference&gt;();   <span class="hljs-comment">// ClassReference = an anchor type in this assembly</span>
+            services.ScanModuleApplicationServices&lt;ClassReference&gt;(); <span class="hljs-comment">// ClassReference = an anchor type in this assembly</span>
 
-            <span class="hljs-comment">// AFTER the scan: TryAdd keeps CreateOrderHandler for the create verb.</span>
+            <span class="hljs-comment">// The generic write side: TryAdd, so CreateOrderHandler and OrderUpdateHandler keep their verbs.</span>
             services.AddEntityCrud&lt;Order, OrderDTO, OrderIdentifierType, OrderCreateRequest, OrderUpdateRequest&gt;();
             <span class="hljs-keyword">return</span> services;
         }
@@ -649,8 +768,11 @@
           Intra-module, dispatched in-process by <code>DomainEventDispatcher</code> after <code>SaveChangesAsync</code> (deferred
           until after the commit when a transaction is open, so a handler never acts on state that rolls back).</li>
           <li><code>Orders/IntegrationEventHandlers/OrderOpenedHandler</code> implements
-          <code>IIntegrationEventHandler&lt;OrderOpenedIntegrationEvent&gt;</code>. Cross-module, delivered through the outbox:
-          in-process today, over the broker once Orders is extracted, with no change to this handler.</li>
+          <code>IIntegrationEventHandler&lt;OrderOpenedIntegrationEvent&gt;</code>. Cross-module, published through <code>IEventBus</code>:
+          dispatched in-process after the commit today, delivered through the outbox and the broker once Orders is
+          extracted, with no change to this handler. The outbox is off by default while the bus is in-process, so
+          a failed handler is logged and not retried; set <code>MessageBus:EnableOutbox</code> to <code>true</code> when a handler needs
+          retry before you have a broker. See <a href="../adr/003-outbox-dual-dispatch.html">ADR-003</a>.</li>
           </ul>
           <p>Neither is registered by hand. Put a handler in the module&#39;s Application assembly and the convention
           scan finds it.</p>
@@ -666,22 +788,36 @@
 {
     <span class="hljs-function"><span class="hljs-keyword">public</span> <span class="hljs-keyword">override</span> <span class="hljs-keyword">void</span> <span class="hljs-title">Configure</span>(<span class="hljs-params">EntityTypeBuilder&lt;Order&gt; builder</span>)</span>
     {
-        <span class="hljs-keyword">base</span>.Configure(builder);   <span class="hljs-comment">// Id, IsDeleted + filter, audit fields, concurrency token</span>
+        <span class="hljs-keyword">base</span>.Configure(builder); <span class="hljs-comment">// Id, IsDeleted + filter, audit fields, concurrency token</span>
         builder.Property(t =&gt; t.Title).HasMaxLength(OrderInvariants.TitleMaxLength).IsRequired();
-        builder.Property(t =&gt; t.Status).HasConversion&lt;<span class="hljs-built_in">string</span>&gt;().HasMaxLength(<span class="hljs-number">32</span>).IsRequired();
+        builder.Property(t =&gt; t.Description).HasMaxLength(OrderInvariants.DescriptionMaxLength).IsRequired();
+        builder.Property(t =&gt; t.Status) <span class="hljs-comment">// stored as the member name</span>
+            .HasConversion(<span class="hljs-keyword">new</span> EnumerationNameValueConverter&lt;OrderLifecycle&gt;()).HasMaxLength(<span class="hljs-number">32</span>).IsRequired();
         builder.HasMany(t =&gt; t.Comments).WithOne(c =&gt; c.Order).HasForeignKey(c =&gt; c.OrderId).IsRequired();
+        builder.Navigation(t =&gt; t.Comments).UsePropertyAccessMode(PropertyAccessMode.Field);
     }
 }</code></pre>
-          <p>Configurations are <strong>auto-discovered by assembly-name convention</strong> (the module&#39;s Infrastructure
-          assembly is registered for the design-time factory and the host), so the module&#39;s
-          <code>Infrastructure/DependencyInjection.cs</code> is a near no-op: <code>AddModuleOrdersInfrastructure()</code> just
-          returns <code>services</code>. You obtain a repository through
-          <code>IUnitOfWork.GetRepository&lt;Order, OrderIdentifierType&gt;()</code>; you never hand-write a context or a
-          repository class. The three module layers are composed in the <strong>API layer&#39;s</strong> DI
-          (<code>AddOrdersModule</code> calls Application + Infrastructure + API), which the module&#39;s <code>IModule.Register</code>
-          invokes (see Phase 5).</p>
+          <p>The child gets its own configuration of the same shape (<code>OrderCommentConfiguration</code>, which caps <code>Body</code>).</p>
+          <p>Configurations are <strong>auto-discovered by assembly-name convention</strong>: at run time the framework scans the
+          <code>*.Infrastructure</code> assemblies <strong>already loaded</strong> into the process. So the module&#39;s
+          <code>Infrastructure/DependencyInjection.cs</code> registers nothing (<code>AddModuleOrdersInfrastructure()</code> just
+          returns <code>services</code>) and must still be called: that call is what makes the host load the assembly, and
+          without it the model silently maps no order table. The design-time factory names the assembly instead
+          (Phase 4), through an <code>AssemblyReference</code> anchor class. You obtain a repository through
+          <code>IUnitOfWork.GetRepository&lt;Order, OrderIdentifierType&gt;()</code> (<code>GetReadRepository</code> in a query handler); you
+          never hand-write a context or a repository class. The module&#39;s layers are composed in the <strong>API layer&#39;s</strong>
+          DI (<code>AddOrdersModule</code> calls the Application and Infrastructure registrations; the API layer registers
+          nothing itself, since MVC discovers its controllers), which the module&#39;s <code>IModule.Register</code> invokes:</p>
+          <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-comment">// Source/Modules/Orders/Contoso.Support.Orders.API/OrdersModule.cs</span>
+<span class="hljs-keyword">public</span> <span class="hljs-keyword">sealed</span> <span class="hljs-keyword">class</span> <span class="hljs-title">OrdersModule</span> : <span class="hljs-title">IModule</span>
+{
+    <span class="hljs-keyword">public</span> <span class="hljs-built_in">string</span> Name =&gt; <span class="hljs-string">&quot;Orders&quot;</span>;
+
+    <span class="hljs-function"><span class="hljs-keyword">public</span> <span class="hljs-keyword">void</span> <span class="hljs-title">Register</span>(<span class="hljs-params">IServiceCollection services, IConfigurationBuilder configuration, ApplicationSettings applicationSettings</span>)</span> =&gt;
+        services.AddOrdersModule();
+}</code></pre>
           <h3 id="3e-api-controller-and-error-mapping">3e. API: controller and error mapping</h3>
-          <p>Read endpoints (get-all / paged) come for free from <code>EntityControllerBase&lt;TEntity, TDTO, TId&gt;</code>, which
+          <p>Read endpoints (get-all, paged, lookup, by id, CSV export) come for free from <code>EntityControllerBase&lt;TEntity, TDTO, TId&gt;</code>, which
           you parameterize with the entity query service; write endpoints inject handlers directly. On failure,
           <code>HandleFailure(result.Errors)</code> maps the transport-agnostic <code>ErrorType</code> to the right HTTP status as RFC
           9457 ProblemDetails (Validation/Invariant to 400, NotFound to 404, Conflict to 409, Unauthorized to
@@ -690,82 +826,91 @@
           <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs">[<span class="hljs-meta">ApiController</span>]
 [<span class="hljs-meta">Route(<span class="hljs-string">&quot;[controller]&quot;</span>)</span>]
 [<span class="hljs-meta">ApiVersion(<span class="hljs-string">&quot;1.0&quot;</span>)</span>]
-[<span class="hljs-meta">AllowAnonymous</span>]   <span class="hljs-comment">// issuer-less seed; switch to [Authorize] after adding Identity (Phase 8)</span>
+[<span class="hljs-meta">AllowAnonymous</span>] <span class="hljs-comment">// issuer-less seed; switch to [Authorize] after adding Identity (Phase 8)</span>
 <span class="hljs-function"><span class="hljs-keyword">public</span> <span class="hljs-keyword">sealed</span> <span class="hljs-keyword">class</span> <span class="hljs-title">OrdersController</span>(<span class="hljs-params">
     IEntityQueryService&lt;Order, OrderDTO, OrderIdentifierType&gt; queryService,
     ICommandHandler&lt;OrderCreateRequest, Result&lt;OrderDTO&gt;&gt; createHandler,
     ILogger&lt;OrdersController&gt; logger</span>)
     : <span class="hljs-title">EntityControllerBase</span>&lt;<span class="hljs-title">Order</span>, <span class="hljs-title">OrderDTO</span>, <span class="hljs-title">OrderIdentifierType</span>&gt;(<span class="hljs-params">queryService, logger</span>)</span>
 {
+    <span class="hljs-comment">// Every caller here already lists every order. Without this opt-in, GET Orders/export answers 403.</span>
+    <span class="hljs-keyword">protected</span> <span class="hljs-keyword">override</span> <span class="hljs-built_in">bool</span> AllowUnscopedExport =&gt; <span class="hljs-literal">true</span>;
+
     [<span class="hljs-meta">HttpPost</span>]
-    [<span class="hljs-meta">Idempotent</span>]   <span class="hljs-comment">// an Idempotency-Key header replays the first response instead of creating twice</span>
+    [<span class="hljs-meta">Idempotent</span>] <span class="hljs-comment">// an Idempotency-Key header replays the first response instead of creating twice</span>
     <span class="hljs-keyword">public</span> <span class="hljs-keyword">async</span> Task&lt;ActionResult&lt;OrderDTO&gt;&gt; CreateAsync(OrderCreateRequest request, CancellationToken cancellationToken)
     {
         <span class="hljs-keyword">var</span> result = <span class="hljs-keyword">await</span> createHandler.HandleAsync(request, cancellationToken);
-        <span class="hljs-keyword">if</span> (result.IsFailure) { <span class="hljs-keyword">return</span> HandleFailure(result.Errors); }
+        <span class="hljs-keyword">if</span> (!result.TryGetValue(<span class="hljs-keyword">out</span> <span class="hljs-keyword">var</span> dto))
+        {
+            <span class="hljs-keyword">return</span> HandleFailure(result.Errors);
+        }
 
         <span class="hljs-comment">// Build the Location URI directly: CreatedAtAction against the versioned base GetById route</span>
         <span class="hljs-comment">// throws &quot;No route matches the supplied values&quot;.</span>
-        <span class="hljs-keyword">var</span> dto = result.Value!;
-        <span class="hljs-keyword">return</span> Created(<span class="hljs-keyword">new</span> Uri(<span class="hljs-string">$&quot;Orders/<span class="hljs-subst">{dto.Id}</span>&quot;</span>, UriKind.Relative), dto);
+        <span class="hljs-keyword">return</span> Created(<span class="hljs-keyword">new</span> Uri(<span class="hljs-built_in">string</span>.Create(CultureInfo.InvariantCulture, <span class="hljs-string">$&quot;Orders/<span class="hljs-subst">{dto.Id}</span>&quot;</span>), UriKind.Relative), dto);
     }
 }</code></pre>
           <p>The reference app&#39;s controller goes further: <code>GET {id}/details</code>, <code>PUT {id}</code>, <code>PUT {id}/status</code>,
-          <code>DELETE {id}</code>, and <code>POST|PUT|DELETE {id}/comments[/{commentId}]</code>, each one the same three lines: call
-          the handler, <code>HandleFailure</code> on failure, else return the success shape. <code>PUT {id}</code> also closes the
-          ADR-035 loop, and the token reaches the command from the <code>If-Match</code> header rather than the body: mark
-          the action <strong><code>[SupportsIfMatch]</code></strong> and read the decoded token with
-          <code>SupportsIfMatchAttribute.RequiredToken(HttpContext)</code>. The filter refuses a request that states no
+          <code>DELETE {id}</code>, and <code>POST|PUT|DELETE {id}/comments[/{commentId}]</code>, each one a few lines: call
+          the handler, <code>HandleFailure</code> on failure, else return the success shape. It also carries
+          <code>[SupportsCursorPaging]</code>, which turns on the cursor-paged list read (<code>GET Orders/cursor</code>) its UI uses.
+          <code>PUT {id}</code> closes the ADR-035 loop, and the token reaches the command from the <code>If-Match</code> header rather than the body: mark
+          the action <strong><code>[SupportsIfMatch]</code></strong> and hand the framework&#39;s <code>HandleConditionalCommandWithResponseAsync</code> the
+          handler and a function that builds the command from the decoded token. The helper answers 200 with the
+          refreshed order and its new <code>ETag</code>. The filter refuses a request that states no
           precondition with 428 before the action runs, answers 400 to a malformed tag, and rewrites a conflict
           outcome to 412, which is what turns a stale write into a refusal instead of an overwrite:</p>
           <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-comment">// updateHandler is ICommandHandler&lt;UpdateEntityCommand&lt;Order, OrderUpdateRequest, OrderIdentifierType&gt;,</span>
 <span class="hljs-comment">// Result&lt;OrderDTO&gt;&gt;, injected into the controller&#x27;s primary constructor beside createHandler.</span>
 [<span class="hljs-meta">HttpPut(<span class="hljs-string">&quot;{id}&quot;</span>)</span>]
 [<span class="hljs-meta">SupportsIfMatch</span>]
-<span class="hljs-keyword">public</span> <span class="hljs-keyword">async</span> Task&lt;ActionResult&lt;OrderDTO&gt;&gt; UpdateAsync(
+<span class="hljs-keyword">public</span> Task&lt;ActionResult&lt;OrderDTO&gt;&gt; UpdateAsync(
     OrderIdentifierType id, OrderUpdateRequest request, CancellationToken cancellationToken)
 {
-    <span class="hljs-keyword">var</span> result = <span class="hljs-keyword">await</span> updateHandler.HandleAsync(
-        <span class="hljs-keyword">new</span> UpdateEntityCommand&lt;Order, OrderUpdateRequest, OrderIdentifierType&gt;(
-            id,
-            request,
-            SupportsIfMatchAttribute.RequiredToken(HttpContext)),
-        cancellationToken);
-    <span class="hljs-keyword">return</span> result.IsFailure ? HandleFailure(result.Errors) : Ok(result.Value);
+    ArgumentNullException.ThrowIfNull(request);
+
+    <span class="hljs-keyword">return</span> HandleConditionalCommandWithResponseAsync(
+        updateHandler,
+        token =&gt; <span class="hljs-keyword">new</span> UpdateEntityCommand&lt;Order, OrderUpdateRequest, OrderIdentifierType&gt;(id, request, token),
+        cancellationToken: cancellationToken);
 }</code></pre>
           <p><code>UpdateEntityCommand&lt;TEntity, TUpdateRequest, TId&gt;</code> is the framework&#39;s generic command that
           <code>AddEntityCrud</code> registered a handler for; its third positional parameter, <code>RowVersion</code>, is a
           non-nullable <code>byte[]</code>, because a conditional write with no precondition never reaches a handler. The
           mutation lives on the aggregate behind an <code>IEntityUpdateApplier</code>. A verb that is not a plain update
           (the reference app&#39;s <code>PUT {id}/status</code>) uses a hand-written command instead and passes the same
-          token as its init-only <code>RowVersion</code>: <code>new ChangeOrderStatusCommand(id, request.Status) { RowVersion = SupportsIfMatchAttribute.RequiredToken(HttpContext) }</code>.</p>
+          token as its init-only <code>RowVersion</code>:
+          <code>token =&gt; new ChangeOrderStatusCommand(id, request.Status) { RowVersion = token }</code>.</p>
           <h3 id="what-the-pipeline-does-for-you">What the pipeline does for you</h3>
           <p>Once <code>AddMmcaApplicationPipeline(...)</code> closes the pipeline (Phase 5), every handler is wrapped by the framework&#39;s
           decorator chain (outermost first). See <a href="../adr/014-cqrs-decorator-pipeline.html">ADR-014</a>:</p>
-          <pre class="doc-pre" tabindex="0"><code class="">Commands: FeatureGate -&gt; Authorization -&gt; Logging -&gt; Caching -&gt; Validating -&gt; Timeout -&gt; Transactional -&gt; your handler
+          <pre class="doc-pre" tabindex="0"><code class="">Commands: ViewAs -&gt; FeatureGate -&gt; Authorization -&gt; Logging -&gt; Caching -&gt; Validating -&gt; Timeout -&gt; Transactional -&gt; your handler
 Queries:  FeatureGate -&gt; Authorization -&gt; Logging -&gt; Caching -&gt; Validating -&gt; Timeout -&gt; your handler</code></pre>
+          <p>The caching step is there only when the host calls <code>AddQueryCaching()</code> (Phase 5), and <code>ViewAs</code> refuses
+          writes from an administrator who is viewing the app as another user.</p>
           <p>The order is load-bearing: authorization runs outside caching, so a denied query never reads or
           populates the cache; validation runs before the transaction opens; cache invalidation happens after a
           successful commit (outside the transaction). For a command that opts into a transaction
           (<code>ITransactional</code>), both an exception and a business <code>Result.Failure</code> roll the transaction back, and a
           failure also skips cache invalidation.</p>
           <h4 id="caching-is-a-pair-and-you-wire-both-halves">Caching is a pair, and you wire both halves</h4>
-          <p>The Caching decorator is two extension points that only do something <strong>together</strong>, and the framework
-          cannot check that you wired both:</p>
+          <p>The Caching decorator is two extension points that only do something <strong>together</strong>, once the host has
+          opted in with <code>services.AddQueryCaching()</code>:</p>
           <ul>
           <li>a query implements <strong><code>IQueryCacheable</code></strong> (<code>CacheKey</code> + <code>CacheDuration</code>) and is served from cache,</li>
-          <li>a command implements <strong><code>ICacheInvalidating</code></strong> (<code>CachePrefix</code>) and, on success, evicts every entry
-          whose key starts with that prefix.</li>
+          <li>a command implements <strong><code>ICacheInvalidating&lt;TEntity&gt;</code></strong> and, on success, evicts every entry whose key
+          starts with that entity&#39;s prefix, <code>EntityCachePrefix.For&lt;TEntity&gt;()</code>.</li>
           </ul>
-          <p>Implement only the command half and you get a write path that faithfully invalidates an empty cache:
-          no error, no warning, no benefit. That is the easiest thing in the whole pipeline to get half-done,
-          so the reference app wires both. Start from the key, because the decorator matches the two sides by
+          <p>Implement only the command half and you get a write path that faithfully invalidates an empty cache;
+          leave out the host call and both markers are inert. Neither case gives an error or a warning,
+          so the reference app wires all of it. Start from the key, because the decorator matches the two sides by
           <strong>string prefix</strong> and nothing at compile time is watching:</p>
           <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-comment">// Source/Modules/Orders/.../Application/Orders/OrderCacheKeys.cs</span>
 <span class="hljs-keyword">public</span> <span class="hljs-keyword">static</span> <span class="hljs-keyword">class</span> <span class="hljs-title">OrderCacheKeys</span>
 {
-    <span class="hljs-comment">// Derived from the aggregate type name so two modules cannot collide on a shared cache.</span>
-    <span class="hljs-keyword">public</span> <span class="hljs-keyword">static</span> <span class="hljs-built_in">string</span> Prefix { <span class="hljs-keyword">get</span>; } = <span class="hljs-string">$&quot;<span class="hljs-subst">{<span class="hljs-keyword">typeof</span>(Order).FullName}</span>:&quot;</span>;
+    <span class="hljs-comment">// The framework&#x27;s prefix for the aggregate (its full type name), which is what the commands evict.</span>
+    <span class="hljs-keyword">public</span> <span class="hljs-keyword">static</span> <span class="hljs-built_in">string</span> Prefix { <span class="hljs-keyword">get</span>; } = EntityCachePrefix.For&lt;Order&gt;();
 
     <span class="hljs-comment">// Every input that changes the result belongs in the key. This read has only an id.</span>
     <span class="hljs-function"><span class="hljs-keyword">public</span> <span class="hljs-keyword">static</span> <span class="hljs-built_in">string</span> <span class="hljs-title">ById</span>(<span class="hljs-params">OrderIdentifierType id</span>)</span> =&gt;
@@ -776,21 +921,20 @@ Queries:  FeatureGate -&gt; Authorization -&gt; Logging -&gt; Caching -&gt; Vali
           window for changes that bypass the pipeline (a migration, a manual edit, another writer on the same
           database):</p>
           <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-comment">// Source/Modules/Orders/.../Application/Orders/UseCases/GetById/GetOrderByIdQuery.cs</span>
-<span class="hljs-function"><span class="hljs-keyword">public</span> <span class="hljs-keyword">sealed</span> <span class="hljs-keyword">record</span> <span class="hljs-title">GetOrderByIdQuery</span>(<span class="hljs-params">OrderIdentifierType Id</span>) : IQueryCacheable</span>
+[<span class="hljs-meta">AuthorizationNotRequired(<span class="hljs-string">&quot;Every caller the endpoint admits may read an order.&quot;</span>)</span>]
+<span class="hljs-function"><span class="hljs-keyword">public</span> <span class="hljs-keyword">sealed</span> <span class="hljs-keyword">record</span> <span class="hljs-title">GetOrderByIdQuery</span>(<span class="hljs-params">OrderIdentifierType Id</span>) : IQuery&lt;Result&lt;OrderDTO&gt;&gt;, IQueryCacheable</span>
 {
     <span class="hljs-keyword">public</span> <span class="hljs-built_in">string</span> CacheKey =&gt; OrderCacheKeys.ById(Id);
     <span class="hljs-keyword">public</span> TimeSpan CacheDuration =&gt; TimeSpan.FromMinutes(<span class="hljs-number">5</span>);
 }</code></pre>
-          <p>The write side returns the prefix its write dirties. Every order command does, from the same
-          constant, which is the point: a hand-typed literal in one of seven commands is one rename away from
-          a read that is never evicted, and the symptom appears later as a stale order rather than as a
-          failure at the write.</p>
+          <p>The write side names the aggregate its write dirties, and states no prefix of its own. A hand-typed
+          prefix in one of seven commands is one rename away from a read that is never evicted, and the symptom
+          appears later as a stale order rather than as a failure at the write; <code>CacheInvalidationConventionTestsBase</code>
+          (Phase 6) fails a command that writes one.</p>
           <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-comment">// Source/Modules/Orders/.../Application/Orders/UseCases/AddComment/AddCommentCommand.cs</span>
+[<span class="hljs-meta">AuthorizationNotRequired(<span class="hljs-string">&quot;Every caller the endpoint admits may comment on an order.&quot;</span>)</span>]
 <span class="hljs-function"><span class="hljs-keyword">public</span> <span class="hljs-keyword">sealed</span> <span class="hljs-keyword">record</span> <span class="hljs-title">AddCommentCommand</span>(<span class="hljs-params">OrderIdentifierType OrderId, <span class="hljs-built_in">string</span> Body, <span class="hljs-built_in">int</span> AuthorUserId</span>)
-    : ICacheInvalidating</span>
-{
-    <span class="hljs-keyword">public</span> <span class="hljs-built_in">string</span> CachePrefix =&gt; OrderCacheKeys.Prefix;
-}</code></pre>
+    : ICommand&lt;Result&lt;OrderCommentDTO&gt;&gt;, ICacheInvalidating&lt;Order&gt;</span>;</code></pre>
           <p>Two properties of the decorator are worth knowing before you rely on it:</p>
           <ul>
           <li><strong>Invalidation runs only on success.</strong> A <code>Result.Failure</code> persisted nothing, so evicting valid
@@ -803,30 +947,31 @@ Queries:  FeatureGate -&gt; Authorization -&gt; Logging -&gt; Caching -&gt; Vali
           dictionary-backed <code>ICacheService</code>, and the assertions say nothing about whether the substrate is
           in-memory or Redis (source, in the reference app:
           <code>Tests/Modules/Tickets/MMCA.Helpdesk.Tickets.Application.Tests/Caching/TicketCacheInvalidationTests.cs</code>):</p>
-          <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-keyword">var</span> cache = <span class="hljs-keyword">new</span> DictionaryCache();                       <span class="hljs-comment">// a plain Dictionary behind ICacheService</span>
-<span class="hljs-keyword">var</span> handler = <span class="hljs-keyword">new</span> CountingQueryHandler(OrderResult());  <span class="hljs-comment">// counts how often the real read is reached</span>
-<span class="hljs-keyword">var</span> read = <span class="hljs-keyword">new</span> CachingQueryDecorator&lt;GetOrderByIdQuery, Result&lt;OrderDTO&gt;&gt;(handler, cache);
+          <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-keyword">var</span> cache = <span class="hljs-keyword">new</span> DictionaryCache(); <span class="hljs-comment">// a plain Dictionary behind ICacheService</span>
+<span class="hljs-keyword">var</span> handler = <span class="hljs-keyword">new</span> CountingQueryHandler(OrderResult()); <span class="hljs-comment">// counts how often the real read is reached</span>
+<span class="hljs-keyword">var</span> read = <span class="hljs-keyword">new</span> CachingQueryDecorator&lt;GetOrderByIdQuery, Result&lt;OrderDTO&gt;&gt;(
+    handler, cache, NullLogger&lt;CachingQueryDecorator&lt;GetOrderByIdQuery, Result&lt;OrderDTO&gt;&gt;&gt;.Instance);
 <span class="hljs-keyword">var</span> write = <span class="hljs-keyword">new</span> CachingCommandDecorator&lt;ChangeOrderStatusCommand, Result&lt;OrderDTO&gt;&gt;(
-    <span class="hljs-keyword">new</span> StubCommandHandler(OrderResult(OrderStatus.Closed)), cache);
+    <span class="hljs-keyword">new</span> StubCommandHandler(OrderResult(OrderStatus.Closed)), cache,
+    NullLogger&lt;CachingCommandDecorator&lt;ChangeOrderStatusCommand, Result&lt;OrderDTO&gt;&gt;&gt;.Instance);
 
-<span class="hljs-keyword">await</span> read.HandleAsync(<span class="hljs-keyword">new</span> GetOrderByIdQuery(OrderId));     <span class="hljs-comment">// miss: runs the handler, caches</span>
-<span class="hljs-keyword">await</span> read.HandleAsync(<span class="hljs-keyword">new</span> GetOrderByIdQuery(OrderId));     <span class="hljs-comment">// hit: handler not reached</span>
+<span class="hljs-keyword">await</span> read.HandleAsync(<span class="hljs-keyword">new</span> GetOrderByIdQuery(OrderId)); <span class="hljs-comment">// miss: runs the handler, caches</span>
+<span class="hljs-keyword">await</span> read.HandleAsync(<span class="hljs-keyword">new</span> GetOrderByIdQuery(OrderId)); <span class="hljs-comment">// hit: handler not reached</span>
 handler.Invocations.Should().Be(<span class="hljs-number">1</span>);
 
-<span class="hljs-keyword">await</span> write.HandleAsync(<span class="hljs-keyword">new</span> ChangeOrderStatusCommand(OrderId, OrderStatus.Closed));
+<span class="hljs-keyword">await</span> write.HandleAsync(<span class="hljs-keyword">new</span> ChangeOrderStatusCommand(OrderId, OrderStatus.Closed) { RowVersion = Token });
 
-<span class="hljs-keyword">await</span> read.HandleAsync(<span class="hljs-keyword">new</span> GetOrderByIdQuery(OrderId));     <span class="hljs-comment">// miss again: the write evicted it</span>
+<span class="hljs-keyword">await</span> read.HandleAsync(<span class="hljs-keyword">new</span> GetOrderByIdQuery(OrderId)); <span class="hljs-comment">// miss again: the write evicted it</span>
 handler.Invocations.Should().Be(<span class="hljs-number">2</span>);</code></pre>
           <p>Add the negative case (a command returning <code>Result.Failure</code> must leave the entry in place) and one
-          guard that the read key still starts with the prefix every command returns. That last test is the
+          guard that the read key still starts with the prefix every command evicts. That last test is the
           one that survives a rename.</p>
           <hr>
           <h2 id="phase-4-dbcontext-model-and-migrations">Phase 4: DbContext model and migrations</h2>
           <blockquote>
           <p><strong>Partly scaffolded.</strong> The migrations project and its design-time factory are generated. Running
-          <code>dotnet ef migrations add InitialCreate</code> is still yours, and for a module added later the
-          generated migrations project ships deliberately empty so the first migration describes YOUR
-          entities.</p>
+          <code>dotnet ef migrations add InitialCreate</code> is still yours for the first module.
+          <code>build/add-module.ps1</code> runs it for a module you add later, against that module&#39;s own entities.</p>
           </blockquote>
           <p>Create <strong>one migrations project per (future) service database</strong>, even while you are a monolith. This
           costs nothing now and means extraction (Phase 8) needs zero migration rework. Pattern source:
@@ -834,7 +979,10 @@ handler.Invocations.Should().Be(<span class="hljs-number">2</span>);</code></pre
           <pre class="doc-pre" tabindex="0"><code class="">Source/Hosting/Contoso.Support.Migrations.SqlServer.Orders/
   Contoso.Support.Migrations.SqlServer.Orders.csproj   (refs EF Design + SqlServer + the Orders.Infrastructure project)
   DesignTimeSQLServerDbContextFactory.cs
-  Migrations/   (generated)</code></pre>
+  Migrations/
+    .editorconfig   (copy it: it turns the analyzers off for the generated files)</code></pre>
+          <p>Without that <code>.editorconfig</code> (copy it from the same folder of a generated app or of Helpdesk), the
+          analyzers fail the build on the files EF generates.</p>
           <p>The design-time factory uses the framework helper so <code>dotnet ef</code> can build a per-source context:</p>
           <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-keyword">public</span> <span class="hljs-keyword">sealed</span> <span class="hljs-keyword">class</span> <span class="hljs-title">DesignTimeSQLServerDbContextFactory</span> : <span class="hljs-title">IDesignTimeDbContextFactory</span>&lt;<span class="hljs-title">SQLServerDbContext</span>&gt;
 {
@@ -857,6 +1005,8 @@ handler.Invocations.Should().Be(<span class="hljs-number">2</span>);</code></pre
                 SQLServerMigrationsAssembly = <span class="hljs-keyword">typeof</span>(DesignTimeSQLServerDbContextFactory).Assembly.GetName().Name!,
             };
             options.AddConfigurationAssembly(<span class="hljs-keyword">typeof</span>(Contoso.Support.Orders.Infrastructure.AssemblyReference).Assembly);
+            <span class="hljs-comment">// Where OrderCommentId is declared, so the model gives it an int column.</span>
+            options.AddStronglyTypedIdAssembly(<span class="hljs-keyword">typeof</span>(Contoso.Support.Orders.Shared.Orders.OrderDTO).Assembly);
         });
 }</code></pre>
           <p>Add the first migration (run per migrations project, always <code>--context SQLServerDbContext</code>):</p>
@@ -864,6 +1014,9 @@ handler.Invocations.Should().Be(<span class="hljs-number">2</span>);</code></pre
   <span class="hljs-literal">--project</span> Source/Hosting/Contoso.Support.Migrations.SqlServer.Orders `
   <span class="hljs-literal">--startup-project</span> Source/Hosting/Contoso.Support.Migrations.SqlServer.Orders `
   <span class="hljs-literal">--context</span> SQLServerDbContext</code></pre>
+          <p>The optional framework tables (audit trail, scheduled jobs, webhooks) enter the model through
+          <code>options.EnableAuditTrail</code>, <code>EnableScheduler</code>, and <code>EnableWebhooks</code>. Set each one to match the host&#39;s own
+          setting, or the host starts with a model the migrations do not cover.</p>
           <p>At runtime the host applies migrations via the framework&#39;s <code>InitializeDatabaseAsync(...)</code> driven by
           <code>ApplicationSettings.DatabaseInitStrategy</code>. It takes two values: <code>Migrate</code> (the default, and the host
           is the sole migrator) or <code>None</code> (throws if migrations are pending, a safety check). Anything else
@@ -884,30 +1037,55 @@ handler.Invocations.Should().Be(<span class="hljs-number">2</span>);</code></pre
           <h2 id="phase-5-compose-the-monolith-host-and-run-it">Phase 5: Compose the monolith host and run it</h2>
           <blockquote>
           <p><strong>Scaffolded.</strong> Both hosts, the AppHost, and the <code>.resx</code> pairs are generated. Read this phase
-          before you touch any of them: the DI sequence, <code>WaitFor(sql)</code> rather than the database resource,
+          before you touch any of them: the DI sequence, the top-level connection string under Aspire,
           and the AppHost <code>launchSettings.json</code> all fail quietly rather than loudly.</p>
           </blockquote>
           <h3 id="the-web-host">The Web host</h3>
-          <p>Create <code>Source/Hosts/Contoso.Support.Web</code> (the REST API host). Its <code>Program.cs</code> follows the <strong>fixed DI
+          <p>Create <code>Source/Hosts/Contoso.Support.Web</code> (the REST API host): a <code>Microsoft.NET.Sdk.Web</code> project that
+          references <code>MMCA.Common.Aspire</code>, <code>Contoso.Support.Orders.API</code>, and the migrations project (the host
+          applies those migrations at startup). Its <code>appsettings.json</code> names the module and the database:</p>
+          <pre class="doc-pre" tabindex="0" data-lang="JSON"><code class="language-json hljs"><span class="hljs-punctuation">{</span>
+  <span class="hljs-attr">&quot;AllowedHosts&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;*&quot;</span><span class="hljs-punctuation">,</span>
+  <span class="hljs-attr">&quot;Modules&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span> <span class="hljs-attr">&quot;Orders&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span> <span class="hljs-attr">&quot;Enabled&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-literal"><span class="hljs-keyword">true</span></span> <span class="hljs-punctuation">}</span> <span class="hljs-punctuation">}</span><span class="hljs-punctuation">,</span>
+  <span class="hljs-attr">&quot;ApplicationSettings&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span> <span class="hljs-attr">&quot;DatabaseInitStrategy&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;Migrate&quot;</span> <span class="hljs-punctuation">}</span><span class="hljs-punctuation">,</span>
+  <span class="hljs-attr">&quot;ConnectionStrings&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span>
+    <span class="hljs-attr">&quot;SQLServerConnectionString&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;Server=localhost;Database=Support;Trusted_Connection=True;TrustServerCertificate=True;MultipleActiveResultSets=True&quot;</span><span class="hljs-punctuation">,</span>
+    <span class="hljs-attr">&quot;SQLServerMigrationsAssembly&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;Contoso.Support.Migrations.SqlServer.Orders&quot;</span>
+  <span class="hljs-punctuation">}</span>
+<span class="hljs-punctuation">}</span></code></pre>
+          <p>Its <code>Program.cs</code> follows the <strong>fixed DI
           sequence</strong>, and the load-bearing rule is that <code>AddApplicationDecorators()</code> comes <strong>last</strong>: decorators
           wrap handlers that already exist, and the module handlers are registered by <code>ModuleLoader</code> (each
-          <code>IModule.Register</code> composes its Application+Infrastructure+API layers). The host does not write that
+          <code>IModule.Register</code> composes its Application and Infrastructure layers). The host does not write that
           order by hand: every handler registration (module discovery, the broker wiring) goes inside
           <code>AddMmcaApplicationPipeline(...)</code>, which runs <code>AddApplication()</code> first, then each <code>Register</code> step in
           order, then <code>AddApplicationDecorators()</code> last, and <strong>seals</strong> the collection, so a handler registered
           after it throws at startup instead of running unwrapped. Registrations that are not handlers
           (<code>AddInfrastructure</code>, <code>AddAPI</code>, error resources, health checks) stay outside the call, because their
           order relative to the decorators does not matter:</p>
-          <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-keyword">using</span> MMCA.Common.API.Startup.Auth;  <span class="hljs-comment">// JwtAudience</span>
+          <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-keyword">using</span> MMCA.Common.API;
+<span class="hljs-keyword">using</span> MMCA.Common.API.Authorization;
+<span class="hljs-keyword">using</span> MMCA.Common.API.Startup;
+<span class="hljs-keyword">using</span> MMCA.Common.API.Startup.Auth;
+<span class="hljs-keyword">using</span> MMCA.Common.Application;
+<span class="hljs-keyword">using</span> MMCA.Common.Application.Modules;
+<span class="hljs-keyword">using</span> MMCA.Common.Aspire;
+<span class="hljs-keyword">using</span> MMCA.Common.Infrastructure;
+<span class="hljs-keyword">using</span> Contoso.Support.Orders.API;
+<span class="hljs-keyword">using</span> Contoso.Support.Orders.API.Resources;
 
 <span class="hljs-keyword">var</span> builder = WebApplication.CreateBuilder(<span class="hljs-keyword">args</span>);
-builder.AddServiceDefaults();        <span class="hljs-comment">// from MMCA.Common.Aspire: OpenTelemetry, health checks, resilience</span>
+builder.AddServiceDefaults(); <span class="hljs-comment">// from MMCA.Common.Aspire: OpenTelemetry, health checks, resilience</span>
 
 <span class="hljs-keyword">var</span> services = builder.Services;
-services.AddOptions&lt;ApplicationSettings&gt;().Bind(builder.Configuration.GetSection(ApplicationSettings.SectionName))
-    .ValidateDataAnnotations().ValidateOnStart();
-<span class="hljs-keyword">var</span> applicationSettings = builder.Configuration.GetSection(ApplicationSettings.SectionName).Get&lt;ApplicationSettings&gt;()
-    ?? <span class="hljs-keyword">throw</span> <span class="hljs-keyword">new</span> InvalidOperationException(<span class="hljs-string">&quot;ApplicationSettings section is not configured.&quot;</span>);
+
+<span class="hljs-comment">// Binds and validates ApplicationSettings and Modules, then builds the ModuleLoader. The host NAMES the</span>
+<span class="hljs-comment">// module assemblies, one marker type per module: a referenced assembly no code path has touched yet is</span>
+<span class="hljs-comment">// not loaded, so an ambient scan would silently miss it.</span>
+<span class="hljs-keyword">using</span> <span class="hljs-keyword">var</span> loggerFactory = LoggerFactory.Create(logging =&gt; logging.AddConsole());
+<span class="hljs-keyword">var</span> moduleHost = builder.AddModuleHost(
+    [<span class="hljs-meta">typeof(OrdersModule).Assembly</span>],
+    loggerFactory.CreateLogger&lt;ModuleLoader&gt;());
 
 <span class="hljs-comment">// Health checks. The database is REQUIRED: a host that cannot resolve its own connection string</span>
 <span class="hljs-comment">// should fail fast rather than report healthy and take traffic it cannot serve. The flag is</span>
@@ -918,7 +1096,7 @@ builder.AddInfrastructureHealthChecks(requireDatabase: <span class="hljs-literal
 <span class="hljs-comment">// Cross-cutting edge.</span>
 services.AddCommonCors(builder.Configuration);
 services.AddCommonApiVersioning();
-services.AddCommonRateLimiting();
+services.AddCommonRateLimiting(builder.Configuration);
 services.AddOutputCache(options =&gt; options.AddBasePolicy(policy =&gt; policy.NoCache()));
 services.AddCommonResponseCompression();
 
@@ -947,6 +1125,10 @@ services.AddCommonResponseCompression();
 services.AddCommonExceptionHandlers();
 
 services.AddInfrastructure(builder.Configuration); <span class="hljs-comment">// repos, UoW, context, caching, outbox</span>
+
+<span class="hljs-comment">// Teaches JSON, route binding and EF about OrderCommentId. Name every assembly that declares such an id.</span>
+services.AddStronglyTypedIds(<span class="hljs-keyword">typeof</span>(Contoso.Support.Orders.Shared.Orders.OrderDTO).Assembly);
+
 <span class="hljs-comment">// Optional opt-ins on top of AddInfrastructure, each inert until its configuration section turns it</span>
 <span class="hljs-comment">// on: field-level audit trail, the cron job runner (it runs the audit-trail retention job), and</span>
 <span class="hljs-comment">// multi-tenancy (its resolution middleware is already part of UseCommonMiddlewarePipeline()).</span>
@@ -954,57 +1136,49 @@ services.AddAuditTrail(builder.Configuration);
 services.AddScheduledJobs(builder.Configuration);
 services.AddMultiTenancy(builder.Configuration);
 
-services.AddOptions&lt;ModulesSettings&gt;().Bind(builder.Configuration.GetSection(ModulesSettings.SectionName))
-    .ValidateDataAnnotations().ValidateOnStart();
-<span class="hljs-keyword">var</span> modulesSettings = builder.Configuration.GetSection(ModulesSettings.SectionName).Get&lt;ModulesSettings&gt;() ?? [];
-services.AddAPI(modulesSettings);                <span class="hljs-comment">// controllers, idempotency, exception handlers</span>
+services.AddAPI(moduleHost.ModulesSettings); <span class="hljs-comment">// controllers, idempotency, exception handlers</span>
 
 <span class="hljs-comment">// Contribute the module&#x27;s error-code translations to the edge localizer (ADR-027), so domain</span>
 <span class="hljs-comment">// Error.Code values come back as localized ProblemDetails messages. One call per module.</span>
 services.AddErrorResources&lt;OrdersErrorResources&gt;();
 
-<span class="hljs-keyword">using</span> <span class="hljs-keyword">var</span> loggerFactory = LoggerFactory.Create(logging =&gt; logging.AddConsole());
-<span class="hljs-keyword">var</span> moduleLoader = <span class="hljs-keyword">new</span> ModuleLoader { Logger = loggerFactory.CreateLogger&lt;ModuleLoader&gt;() };
-services.AddSingleton(moduleLoader);
+<span class="hljs-comment">// Turns the caching decorators on. Without it IQueryCacheable and ICacheInvalidating do nothing.</span>
+services.AddQueryCaching();
 
 <span class="hljs-comment">// Application pipeline (ADR-014): AddApplication() first, each Register step in order,</span>
 <span class="hljs-comment">// AddApplicationDecorators() LAST, then the collection is sealed.</span>
 services.AddMmcaApplicationPipeline(pipeline =&gt; pipeline
-    <span class="hljs-comment">// The host NAMES the module assemblies discovery scans, one marker type per module. That is what</span>
-    <span class="hljs-comment">// makes discovery deterministic: a referenced assembly no code path has touched yet is not loaded,</span>
-    <span class="hljs-comment">// so an ambient scan would silently miss it.</span>
-    .Register(s =&gt; moduleLoader.DiscoverAndRegister(
-        s,
-        builder.Configuration,
-        applicationSettings,
-        modulesSettings,
-        builder.Environment.EnvironmentName,
-        [<span class="hljs-meta">typeof(OrdersModule).Assembly</span>]))
-    <span class="hljs-comment">// InProcessMessageBus until a broker is configured; after discovery so its Replace calls win.</span>
+    .Register(moduleHost.RegisterModules)
+    <span class="hljs-comment">// InProcessMessageBus until a broker is configured; after the modules so its Replace calls win.</span>
     .Register(s =&gt; s.AddBrokerMessaging(builder.Configuration)));
 
-services.AddModuleHealthChecks(moduleLoader);    <span class="hljs-comment">// per-module readiness, after the modules are known</span>
+services.AddModuleHealthChecks(moduleHost.ModuleLoader); <span class="hljs-comment">// per-module readiness, after the modules are known</span>
 
 <span class="hljs-keyword">var</span> app = builder.Build();
-<span class="hljs-keyword">await</span> app.Services.InitializeDatabaseAsync(applicationSettings, moduleLoader);   <span class="hljs-comment">// applies migrations / seeds</span>
-app.MapDefaultEndpoints();             <span class="hljs-comment">// /health, /health/ready, /alive</span>
+<span class="hljs-keyword">await</span> app.Services.InitializeDatabaseAsync(moduleHost.ApplicationSettings, moduleHost.ModuleLoader); <span class="hljs-comment">// migrations / seeds</span>
+app.MapDefaultEndpoints(); <span class="hljs-comment">// /health, /health/ready, /alive</span>
 <span class="hljs-comment">// exception -&gt; correlation -&gt; request localization -&gt; forwarded headers -&gt; HTTPS -&gt; compression -&gt;</span>
-<span class="hljs-comment">// routing -&gt; CORS -&gt; authentication -&gt; tenant resolution -&gt; rate limiting -&gt; soft-deleted-user filter -&gt; authorization -&gt;</span>
-<span class="hljs-comment">// output cache -&gt; JWKS/OIDC endpoints -&gt; controllers. Rate limiting sits AFTER authentication on</span>
+<span class="hljs-comment">// routing -&gt; JSON body size limit -&gt; CORS -&gt; authentication -&gt; tenant resolution -&gt; rate limiting -&gt;</span>
+<span class="hljs-comment">// soft-deleted-user filter -&gt; view-as guard -&gt; authorization -&gt; output cache -&gt; JWKS/OIDC endpoints -&gt;</span>
+<span class="hljs-comment">// controllers. Rate limiting sits AFTER authentication on</span>
 <span class="hljs-comment">// purpose (ADR-019): the partition keys off the authenticated principal.</span>
 app.UseCommonMiddlewarePipeline();
 <span class="hljs-keyword">await</span> app.RunAsync();</code></pre>
           <p>Modules are discovered by <code>ModuleLoader</code> in the assemblies the host names and registered in
           topological dependency order (Kahn&#39;s algorithm) from their <code>IModule</code> implementations. Adding a module
           means adding its marker assembly to that list. <code>OrdersModule</code> is a leaf (no dependencies); its
-          <code>Register(...)</code> calls <code>AddOrdersModule</code>, which wires the Application (handler/validator/mapper scan),
-          Infrastructure, and API layers. Disabled peers get stub registrations so cross-module interfaces still
+          <code>Register(...)</code> calls <code>AddOrdersModule</code>, which wires the Application (handler/validator/mapper scan)
+          and Infrastructure layers. Disabled peers get stub registrations so cross-module interfaces still
           resolve. See <a href="../adr/008-service-extraction-topology.html">ADR-008</a>. Monolith config: one database
           (every logical source on the same connection) and no <code>MessageBus:Provider</code>, so the framework selects
           the <code>InProcessMessageBus</code>.</p>
+          <p>The reference app&#39;s host adds what a deployment needs: Key Vault configuration, the Azure Monitor
+          exporter, and a shared DataProtection key ring, all from <code>MMCA.Common.Azure</code> and all inactive until
+          configured.</p>
           <h3 id="the-blazor-ui-host">The Blazor UI host</h3>
           <p><code>Source/Hosts/UI/Contoso.Support.UI.Web</code> is a <strong>Blazor Server + MudBlazor</strong> front end. It holds no domain
-          logic and no DbContext: it calls the API through a typed <code>SupportApiClient</code> registered with
+          logic and no DbContext. It references <code>MudBlazor</code>, <code>MMCA.Common.UI</code>, <code>MMCA.Common.UI.Web</code>,
+          <code>MMCA.Common.Aspire</code>, and the module&#39;s <code>Shared</code> project, and calls the API through a typed <code>SupportApiClient</code> registered with
           <code>AddHttpClient&lt;SupportApiClient&gt;(...)</code>, whose base address (<code>https+http://web</code>, from config) is
           resolved by the service-discovery handler that <code>AddServiceDefaults()</code> installs. Because Blazor Server
           runs the calls <strong>server-side</strong>, there is no browser CORS and no token to forward.</p>
@@ -1021,8 +1195,11 @@ app.UseCommonMiddlewarePipeline();
           (<code>MMCA.Common.Shared.Abstractions</code>, <code>MMCA.Common.Shared.Http</code>, <code>MMCA.Common.UI.Services.Api</code>) and the
           pages need <code>@using MMCA.Common.UI.Common</code> in <code>_Imports.razor</code> for the <code>TryGetValue</code> /
           <code>LocalizedErrorMessage</code> helpers they branch with. <code>Program.cs</code> is the standard Razor-components host
-          plus <code>AddServiceDefaults()</code> / <code>MapDefaultEndpoints()</code>.</p>
-          <p>Two wiring details in the layout are easy to miss because nothing fails loudly without them:</p>
+          plus <code>AddServiceDefaults()</code> / <code>MapDefaultEndpoints()</code>, <code>AddMudServices()</code>, <code>AddLocalization()</code>,
+          <code>AddScoped&lt;ThemeService&gt;()</code>, and <code>AddCommonUiFacades()</code> (the notification and dialog services the pages
+          inject). The reference app also bounds the circuits, rate limits its visitors, sends security headers,
+          and forwards each visitor&#39;s address to the API: <code>Program.cs</code> there explains each call.</p>
+          <p>Two wiring details in the layout are easy to miss, because the build passes without them:</p>
           <ul>
           <li><strong><code>&lt;MmcaThemeProviders /&gt;</code> owns the Mud providers.</strong> Drop that one framework component at the top of
           <code>MainLayout.razor</code> instead of hand-placing <code>MudThemeProvider</code>/<code>MudPopoverProvider</code>/<code>MudDialogProvider</code>/
@@ -1031,7 +1208,8 @@ app.UseCommonMiddlewarePipeline();
           <li><strong><code>&lt;CultureSwitcher /&gt;</code> needs an <code>ICultureApplier</code>.</strong> The switcher delegates the actual switch to that
           service, which <code>AddUIShared()</code> normally registers. A UI host that does not call <code>AddUIShared</code> (this
           seed does not: it has no <code>ApiSettings</code>-backed client pipeline) must register the Blazor Web default
-          itself, <code>services.AddScoped&lt;ICultureApplier, EndpointCultureApplier&gt;()</code>, or the menu silently no-ops.</li>
+          itself, <code>services.AddScoped&lt;ICultureApplier, EndpointCultureApplier&gt;()</code>, or every page that renders the
+          layout fails.</li>
           </ul>
           <h3 id="internationalization-adr-027-every-visible-string-follows-the-selected-language">Internationalization (ADR-027): every visible string follows the selected language</h3>
           <p>The framework ships multi-locale i18n (<code>en-US</code> + <code>es</code>) end to end; adopting it in a new app is five
@@ -1045,13 +1223,11 @@ app.UseCommonMiddlewarePipeline();
           helper that stitches an entity name onto an action word: Spanish gender agreement breaks the
           moment the two halves are chosen independently. Always add the <code>en</code> and <code>es</code> values in the same
           commit, or the completeness gate below fails the build.</li>
-          <li><strong>Wire request localization + the culture switcher.</strong> API-layer hosts get it for free from
-          <code>UseCommonMiddlewarePipeline()</code> (which calls <code>UseCommonRequestLocalization()</code>) plus
-          <code>MapCultureEndpoint()</code>; a UI host that deliberately does not reference <code>MMCA.Common.API</code> inlines
-          the same lines against <code>SupportedCultures</code> (see <code>MMCA.Helpdesk.UI.Web/Program.cs</code>, which documents
-          the inline variant). When you inline them, the <code>UseRequestLocalization</code> allowlist and the
-          <code>/culture/set</code> endpoint must admit the pseudo-locale under the <strong>same</strong> <code>IsDevelopment()</code> condition
-          the switcher uses to offer it, or picking it silently does nothing. Drop the shared
+          <li><strong>Wire request localization + the culture switcher.</strong> API-layer hosts get request localization for
+          free from <code>UseCommonMiddlewarePipeline()</code>. A UI host calls the framework&#39;s two helpers itself:
+          <code>app.UseCommonRequestLocalization()</code>, and <code>app.MapCultureEndpoint(httpOnly: true)</code> for the
+          <code>/culture/set</code> endpoint the switcher navigates to (see <code>MMCA.Helpdesk.UI.Web/Program.cs</code>). Both
+          admit the pseudo-locale in Development only. Drop the shared
           <code>&lt;CultureSwitcher /&gt;</code> (and <code>&lt;ThemeToggle /&gt;</code>) into the layout; a WASM client also calls
           <code>MmcaCultureBootstrap.SetBrowserCultureAsync</code> before <code>RunAsync()</code>.</li>
           <li><strong>Localize backend error text by <code>Error.Code</code>.</strong> Register
@@ -1085,50 +1261,63 @@ app.UseCommonMiddlewarePipeline();
           <code>RequiredPermission</code> is matched against the
           caller&#39;s <code>permission</code> claims
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/NavItem.cs:20</code>,
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Layout/NavMenu.razor:265</code>), which the access token
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Layout/NavMenu.razor.cs:125</code>), which the access token
           carries, one per permission your registry grants the token&#39;s role
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TokenService.cs:129-142</code>). The framework
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TokenService.cs:171-183</code>). The framework
           declares no role vocabulary, so <code>RequiredRole</code> would name one of your own <code>RoleNames</code> constants and
           would then have to change every time you re-cut the grants; <code>RequiredPermission</code> states what the entry
           needs and leaves who gets it to the <code>AddPermissions(...)</code> call in your module registration.</p>
           <h3 id="the-aspire-apphost">The Aspire AppHost</h3>
-          <p><code>Source/Hosting/Contoso.Support.AppHost</code> orchestrates the local stack. For the monolith it is small:</p>
+          <p><code>Source/Hosting/Contoso.Support.AppHost</code> orchestrates the local stack. It is a plain <code>Microsoft.NET.Sdk</code>
+          project that names the hosts by path, so it has no project reference to them:</p>
+          <pre class="doc-pre" tabindex="0" data-lang="XML"><code class="language-xml hljs"><span class="hljs-comment">&lt;!-- Contoso.Support.AppHost.csproj --&gt;</span>
+<span class="hljs-tag">&lt;<span class="hljs-name">Project</span> <span class="hljs-attr">Sdk</span>=<span class="hljs-string">&quot;Microsoft.NET.Sdk&quot;</span>&gt;</span>
+  <span class="hljs-tag">&lt;<span class="hljs-name">PropertyGroup</span>&gt;</span>
+    <span class="hljs-tag">&lt;<span class="hljs-name">OutputType</span>&gt;</span>Exe<span class="hljs-tag">&lt;/<span class="hljs-name">OutputType</span>&gt;</span>
+    <span class="hljs-tag">&lt;<span class="hljs-name">IsAspireHost</span>&gt;</span>true<span class="hljs-tag">&lt;/<span class="hljs-name">IsAspireHost</span>&gt;</span>
+  <span class="hljs-tag">&lt;/<span class="hljs-name">PropertyGroup</span>&gt;</span>
+  <span class="hljs-tag">&lt;<span class="hljs-name">ItemGroup</span>&gt;</span>
+    <span class="hljs-tag">&lt;<span class="hljs-name">PackageReference</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;Aspire.Hosting.AppHost&quot;</span> /&gt;</span>
+    <span class="hljs-tag">&lt;<span class="hljs-name">PackageReference</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;Aspire.Hosting.Dotnet&quot;</span> /&gt;</span>
+    <span class="hljs-tag">&lt;<span class="hljs-name">PackageReference</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;Aspire.Hosting.SqlServer&quot;</span> /&gt;</span>
+    <span class="hljs-tag">&lt;<span class="hljs-name">PackageReference</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;MMCA.Common.Aspire.Hosting&quot;</span> /&gt;</span>
+  <span class="hljs-tag">&lt;/<span class="hljs-name">ItemGroup</span>&gt;</span>
+<span class="hljs-tag">&lt;/<span class="hljs-name">Project</span>&gt;</span></code></pre>
+          <p>For the monolith <code>Program.cs</code> is small:</p>
           <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-keyword">using</span> MMCA.Common.Aspire.Hosting;
 
 <span class="hljs-keyword">var</span> builder = DistributedApplication.CreateBuilder(<span class="hljs-keyword">args</span>);
 <span class="hljs-keyword">var</span> sql = builder.AddSqlServer(<span class="hljs-string">&quot;sql&quot;</span>).WithLifetime(ContainerLifetime.Persistent);
 <span class="hljs-keyword">var</span> db = sql.AddDatabase(<span class="hljs-string">&quot;support&quot;</span>, <span class="hljs-string">&quot;Support&quot;</span>);
 
-<span class="hljs-keyword">var</span> web = builder.AddProject&lt;Projects.Contoso_Support_Web&gt;(<span class="hljs-string">&quot;web&quot;</span>)
-    .WithSQLServerDataSource(db, <span class="hljs-string">&quot;Orders&quot;</span>)   <span class="hljs-comment">// injects DataSources__Orders__SQLServerConnectionString</span>
-    <span class="hljs-comment">// The top-level string too: WithSQLServerDataSource sets only the module&#x27;s own DataSources entry,</span>
-    <span class="hljs-comment">// so without this the appsettings localhost value survives under Aspire, the Default source and</span>
-    <span class="hljs-comment">// the readiness check miss the container, and web never turns healthy.</span>
+<span class="hljs-comment">// WithSQLServerDataSource injects DataSources__Orders__SQLServerConnectionString and waits for db. It sets</span>
+<span class="hljs-comment">// only the module&#x27;s own DataSources entry, so the top-level string is set too: without it the appsettings</span>
+<span class="hljs-comment">// localhost value survives under Aspire, the Default source and the readiness check miss the container,</span>
+<span class="hljs-comment">// and web never turns healthy.</span>
+<span class="hljs-keyword">var</span> web = builder.AddDotnetProject(<span class="hljs-string">&quot;web&quot;</span>, <span class="hljs-string">&quot;../../Hosts/Contoso.Support.Web/Contoso.Support.Web.csproj&quot;</span>)
+    .WithSQLServerDataSource(db, <span class="hljs-string">&quot;Orders&quot;</span>)
     .WithEnvironment(<span class="hljs-string">&quot;ConnectionStrings__SQLServerConnectionString&quot;</span>, db.Resource.ConnectionStringExpression)
-    .WaitFor(sql)                    <span class="hljs-comment">// wait on the SQL server, NOT the database (see warning below)</span>
-    .WithHttpHealthCheck(<span class="hljs-string">&quot;/health/ready&quot;</span>)   <span class="hljs-comment">// makes WaitFor(web) mean &quot;API healthy&quot;, not &quot;process started&quot;</span>
+    .WithHttpHealthCheck(<span class="hljs-string">&quot;/health/ready&quot;</span>) <span class="hljs-comment">// makes WaitFor(web) mean &quot;API healthy&quot;, not &quot;process started&quot;</span>
     .WithExternalHttpEndpoints();
 
 <span class="hljs-comment">// The Blazor UI calls the API server-side; WithReference(&quot;web&quot;) gives its typed HttpClient the endpoint</span>
 <span class="hljs-comment">// to resolve via service discovery, and WaitFor(web) gates the UI until the API is healthy.</span>
-builder.AddProject&lt;Projects.Contoso_Support_UI_Web&gt;(<span class="hljs-string">&quot;ui&quot;</span>)
+builder.AddDotnetProject(<span class="hljs-string">&quot;ui&quot;</span>, <span class="hljs-string">&quot;../../Hosts/UI/Contoso.Support.UI.Web/Contoso.Support.UI.Web.csproj&quot;</span>)
     .WithReference(web)
     .WaitFor(web)
     .WithExternalHttpEndpoints();
 
 <span class="hljs-keyword">await</span> builder.Build().RunAsync();</code></pre>
           <blockquote>
-          <p><strong><code>WaitFor</code> the SQL server, not the database resource.</strong> The host creates the database via EF
-          <code>Migrate</code> at startup, so <code>WaitFor(db)</code> deadlocks: the <code>db</code> resource is never &quot;healthy&quot; until the
-          database exists, but the only thing that creates it is the host that is waiting on it. The app
-          resource sits at &quot;Waiting&quot; forever. Wait on the <code>sql</code> server resource (healthy once the container
-          accepts connections) and let EF create the database. This mirrors MMCA.ADC/Store, which <code>WaitFor</code>
-          the broker and peer services but never the database resource.</p>
+          <p><strong><code>WithSQLServerDataSource</code> already waits for the database.</strong> It adds the reference and the
+          <code>WaitFor(db)</code>. Aspire creates the empty database itself once the server accepts connections, and then the
+          host&#39;s EF <code>Migrate</code> creates the tables. The extra <code>.WaitFor(sql)</code> you will see in the reference app is
+          redundant.</p>
           </blockquote>
           <p>The AppHost also needs a <code>Properties/launchSettings.json</code> (the AppHost template always ships one).
           Without it, the Aspire <strong>dashboard endpoints are never configured</strong>, so on F5 the dashboard never
-          opens, no browser launches, and the AppHost appears to hang at control-plane init. Copy ADC&#39;s and give
-          it its own ports:</p>
+          opens, no browser launches, and the AppHost appears to hang at control-plane init. Copy Helpdesk&#39;s and
+          give it its own ports:</p>
           <pre class="doc-pre" tabindex="0" data-lang="JSON"><code class="language-jsonc hljs"><span class="hljs-comment">// Source/Hosting/Contoso.Support.AppHost/Properties/launchSettings.json</span>
 <span class="hljs-punctuation">{</span>
   <span class="hljs-attr">&quot;profiles&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span>
@@ -1152,14 +1341,16 @@ builder.AddProject&lt;Projects.Contoso_Support_UI_Web&gt;(<span class="hljs-stri
           launched from a headless or background shell (no dashboard appears). Use an interactive terminal for
           any manual verification.</p>
           </blockquote>
-          <p>The dashboard lists three resources: <code>sql</code>, <code>web</code> (the API), and <code>ui</code> (the Blazor front end). Open the
+          <p>The dashboard lists <code>sql</code> with its <code>support</code> database, <code>web</code> (the API), and <code>ui</code> (the Blazor front end). Open the
           <strong><code>ui</code></strong> endpoint to browse and open orders in the browser. To exercise the API directly, hit <code>POST /Orders</code> then <code>GET /Orders</code> against the <code>web</code> endpoint (the API root <code>/</code> has no page and returns 404
-          by design). Confirm 201 then 200, that audit fields are stamped, that soft-deleted rows are filtered
-          out, and that an outbox row was written for the <code>OrderOpenedIntegrationEvent</code>.</p>
+          by design). An <code>Idempotency-Key</code> header is optional: a repeated POST with the same key gets the first
+          response back. Confirm 201 then 200, that audit fields are stamped, that soft-deleted rows are filtered
+          out, and that the <code>OrderOpenedHandler</code> line for the new order is in the <code>web</code> log. Do not look for a row
+          in <code>OutboxMessages</code>: with the in-process bus the outbox is off and the table stays empty.</p>
           <hr>
           <h2 id="phase-6-tests-and-the-architecture-fitness-map">Phase 6: Tests and the architecture-fitness map</h2>
           <blockquote>
-          <p><strong>Scaffolded.</strong> All three test projects and the map are generated, and so is the
+          <p><strong>Scaffolded.</strong> All four test projects and the map are generated, and so is the
           <code>IntegrationEventContractTests</code> subclass: the contract compares each event&#39;s members as a set and
           keys it on the <code>[EventName]</code> value, both of which the template renames with everything else, so
           the generated app arrives with its OWN wire contract already frozen and green on the first run.
@@ -1168,8 +1359,7 @@ builder.AddProject&lt;Projects.Contoso_Support_UI_Web&gt;(<span class="hljs-stri
           evolve a contract on purpose.</p>
           </blockquote>
           <h3 id="test-projects">Test projects</h3>
-          <p>Ship three test projects, all of which run anywhere with <strong>no database</strong> and finish in about a
-          second (this is what the reference app carries):</p>
+          <p>Ship four test projects, all of which run anywhere with <strong>no database</strong> and finish in a few seconds:</p>
           <ul>
           <li><code>Tests/Modules/Orders/...Domain.Tests</code>: xUnit v3 + AwesomeAssertions. Test factory methods,
           invariants, state transitions, and domain events (including the assertion that <code>Create</code> raises <strong>no</strong>
@@ -1177,6 +1367,8 @@ builder.AddProject&lt;Projects.Contoso_Support_UI_Web&gt;(<span class="hljs-stri
           <li><code>Tests/Modules/Orders/...Application.Tests</code>: handler and decorator behavior against test doubles.
           This is where the caching pair is proved end to end (<code>Caching/OrderCacheInvalidationTests.cs</code>,
           shown in Phase 3); add mocked-<code>IUnitOfWork</code> handler tests here as the module grows.</li>
+          <li><code>Tests/Hosts/UI/...UI.Web.Tests</code>: bUnit tests for the order pages, plus tests that boot the UI host in
+          memory and check its headers and rate limits.</li>
           <li><code>Tests/Architecture/...Architecture.Tests</code>: the fitness functions (below).</li>
           </ul>
           <p>Optional addition as the app grows:</p>
@@ -1184,7 +1376,8 @@ builder.AddProject&lt;Projects.Contoso_Support_UI_Web&gt;(<span class="hljs-stri
           <li><code>Tests/Integration/...IntegrationTests</code>: boot the host with <code>WebApplicationFactory</code> and use
           <code>IntegrationTestBase&lt;TFixture&gt;</code> plus <code>JwtTokenGenerator</code> (both from <code>MMCA.Common.Testing</code>). These
           need a reachable SQL Server, so run them in an environment that has one (Aspire, a container, or CI
-          with a SQL service); they cannot run where no SQL is reachable.</li>
+          with a SQL service); they cannot run where no SQL is reachable. <code>dotnet new mmca-app --integration-tests</code>
+          generates this project, in a solution of its own.</li>
           </ul>
           <h3 id="the-architecture-fitness-map-mandatory">The architecture-fitness map (mandatory)</h3>
           <p>The framework enforces layering and module isolation by running the <strong>same</strong> architecture rule library
@@ -1201,7 +1394,7 @@ builder.AddProject&lt;Projects.Contoso_Support_UI_Web&gt;(<span class="hljs-stri
         <span class="hljs-comment">// Framework (MMCA.Common): one anchor type per layer assembly</span>
         Framework(Layer.Shared, <span class="hljs-keyword">typeof</span>(MMCA.Common.Shared.Abstractions.Result).Assembly),
         Framework(Layer.Domain, <span class="hljs-keyword">typeof</span>(MMCA.Common.Domain.Entities.BaseEntity&lt;&gt;).Assembly),
-        Framework(Layer.Application, <span class="hljs-keyword">typeof</span>(MMCA.Common.Application.Services.EntityQueryService&lt;,,&gt;).Assembly),
+        Framework(Layer.Application, <span class="hljs-keyword">typeof</span>(MMCA.Common.Application.Services.Query.EntityQueryService&lt;,,&gt;).Assembly),
         Framework(Layer.Infrastructure, <span class="hljs-keyword">typeof</span>(MMCA.Common.Infrastructure.Persistence.DbContexts.ApplicationDbContext).Assembly),
         Framework(Layer.Api, <span class="hljs-keyword">typeof</span>(MMCA.Common.API.Controllers.ApiControllerBase).Assembly),
 
@@ -1211,7 +1404,9 @@ builder.AddProject&lt;Projects.Contoso_Support_UI_Web&gt;(<span class="hljs-stri
         Module(<span class="hljs-string">&quot;Orders&quot;</span>, Layer.Infrastructure, <span class="hljs-keyword">typeof</span>(Contoso.Support.Orders.Infrastructure.AssemblyReference).Assembly),
         Module(<span class="hljs-string">&quot;Orders&quot;</span>, Layer.Shared, <span class="hljs-keyword">typeof</span>(Contoso.Support.Orders.Shared.Orders.OrderDTO).Assembly),
         Module(<span class="hljs-string">&quot;Orders&quot;</span>, Layer.Api, <span class="hljs-keyword">typeof</span>(Contoso.Support.Orders.API.Controllers.OrdersController).Assembly),
-        <span class="hljs-comment">// ...add the same five lines per additional module (e.g. Identity).</span>
+        <span class="hljs-comment">// The order pages live in the UI host, so the host assembly is the module&#x27;s UI layer.</span>
+        Module(<span class="hljs-string">&quot;Orders&quot;</span>, Layer.Ui, <span class="hljs-keyword">typeof</span>(Contoso.Support.UI.Web.Components.App).Assembly),
+        <span class="hljs-comment">// ...add the same lines per additional module (e.g. Identity).</span>
     ];
 }</code></pre>
           <p>Each test class is then a tiny sealed subclass of a framework <code>*TestsBase</code> that supplies your map:</p>
@@ -1221,7 +1416,7 @@ builder.AddProject&lt;Projects.Contoso_Support_UI_Web&gt;(<span class="hljs-stri
 }</code></pre>
           <p>The package ships far more bases than the four structural ones (the authoritative base and method
           counts live in <a href="https://github.com/ivanball/MMCA.Common/blob/main/FACTS.md" target="_blank" rel="noopener">FACTS.md</a>), and the
-          reference app subclasses thirty-two. That is the realistic target for a new app, not a stretch goal:
+          reference app subclasses more than sixty. That is the realistic target for a new app, not a stretch goal:
           each base is a few lines. Start with the structural group and add the rest as the corresponding
           feature appears:</p>
           <div class="table-wrap"><table>
@@ -1239,13 +1434,18 @@ builder.AddProject&lt;Projects.Contoso_Support_UI_Web&gt;(<span class="hljs-stri
           </tr>
           <tr>
           <td>Extraction</td>
-          <td><code>MicroserviceExtractionTestsBase</code>, <code>IntegrationEventContractTestsBase</code>, <code>EventConventionTestsBase</code></td>
-          <td>MassTransit/gRPC leaking out of the edges; an integration event reshaped instead of versioned</td>
+          <td><code>MicroserviceExtractionTestsBase</code>, <code>IntegrationEventContractTestsBase</code>, <code>EventConventionTestsBase</code>, <code>OwnerRoutedMessagingTestsBase</code></td>
+          <td>broker/gRPC packages leaking out of the edges; an integration event reshaped instead of versioned; an event published without naming its owning entity</td>
           </tr>
           <tr>
           <td>Conventions</td>
-          <td><code>NamingConventionTestsBase</code>, <code>HandlerConventionTestsBase</code>, <code>ControllerConventionTestsBase</code>, <code>EntityConventionTestsBase</code>, <code>ImmutabilityTestsBase</code>, <code>SliceCohesionTestsBase</code>, <code>SpecificationConventionTestsBase</code></td>
-          <td>factory-name, handler, controller, and entity drift away from the framework shape</td>
+          <td><code>NamingConventionTestsBase</code>, <code>HandlerConventionTestsBase</code>, <code>ControllerConventionTestsBase</code>, <code>EntityConventionTestsBase</code>, <code>StronglyTypedIdTestsBase</code>, <code>ImmutabilityTestsBase</code>, <code>SliceCohesionTestsBase</code>, <code>SpecificationConventionTestsBase</code>, <code>CacheInvalidationConventionTestsBase</code></td>
+          <td>factory-name, handler, controller, entity, and identifier drift away from the framework shape; a command with a hand-written cache prefix</td>
+          </tr>
+          <tr>
+          <td>Access</td>
+          <td><code>RequestAuthorizationDeclarationTestsBase</code>, <code>EntityReadScopeDeclarationTestsBase</code></td>
+          <td>a command or query that does not state who may run it; a controller that does not state who may read its rows</td>
           </tr>
           <tr>
           <td>Policy gates</td>
@@ -1259,7 +1459,7 @@ builder.AddProject&lt;Projects.Contoso_Support_UI_Web&gt;(<span class="hljs-stri
           </tr>
           <tr>
           <td>Pipeline and endpoints</td>
-          <td><code>DecoratorPipelineOrderTestsBase&lt;T&gt;</code>, <code>MiddlewarePipelineOrderTestsBase</code>, <code>AnonymousEndpointTestsBase</code>, <code>IdempotencyConventionTestsBase</code>, <code>CommandValidatorCoverageTestsBase</code>, <code>FeatureFlagLifecycleTestsBase</code></td>
+          <td><code>DecoratorPipelineOrderTestsBase&lt;TCommand, TCommandResult, TQuery, TQueryResult&gt;</code> and <code>MiddlewarePipelineOrderTestsBase</code> (both in <code>MMCA.Common.Testing</code>), <code>AnonymousEndpointTestsBase</code>, <code>IdempotencyConventionTestsBase</code>, <code>CommandValidatorCoverageTestsBase</code>, <code>FeatureFlagLifecycleTestsBase</code></td>
           <td>a handler the decorators do not wrap, a reordered middleware step, an anonymous endpoint, a POST that states neither <code>[Idempotent]</code> nor <code>[NonIdempotent(&quot;why&quot;)]</code>, a command with no validator, a temporary feature flag past its <code>RemoveBy</code></td>
           </tr>
           <tr>
@@ -1283,12 +1483,14 @@ builder.AddProject&lt;Projects.Contoso_Support_UI_Web&gt;(<span class="hljs-stri
           </ul>
           <blockquote>
           <p><strong>Register every layer assembly in the map.</strong> If you add a module or a layer and forget to add its
-          <code>Module(...)</code> / <code>Framework(...)</code> line here, the layering and isolation rules silently stop covering it.</p>
+          <code>Module(...)</code> / <code>Framework(...)</code> line here, the layering and isolation rules do not cover it. The
+          reference app&#39;s <code>ArchitectureMapCompletenessTests</code> compares the map with the projects on disk and fails
+          on a missing one; the framework ships the same check as <code>ArchitectureMapCompletenessTestsBase</code>.</p>
           </blockquote>
           <p><strong>Checkpoint:</strong> <code>dotnet build Contoso.Support.slnx</code> is warning-free (the five analyzers at error
-          severity), and all three test projects pass (<code>dotnet test --solution Contoso.Support.slnx</code>, no database
+          severity), and all four test projects pass (<code>dotnet test --solution Contoso.Support.slnx</code>, no database
           needed). To run one class or method, target the project and pass a Microsoft Testing Platform filter
-          after <code>--</code> (these solutions run on MTP, not VSTest, so a bare <code>--filter</code> silently matches nothing):</p>
+          after <code>--</code>. A filter that matches nothing runs zero tests and exits with code 8:</p>
           <pre class="doc-pre" tabindex="0" data-lang="PowerShell"><code class="language-powershell hljs">dotnet test <span class="hljs-literal">--project</span> Tests/Architecture/Contoso.Support.Architecture.Tests/Contoso.Support.Architecture.Tests.csproj `
   <span class="hljs-literal">--</span> <span class="hljs-literal">--filter-class</span> <span class="hljs-string">&quot;*ModuleIsolationTests*&quot;</span></code></pre>
           <hr>
@@ -1300,7 +1502,9 @@ builder.AddProject&lt;Projects.Contoso_Support_UI_Web&gt;(<span class="hljs-stri
           <p>When a new MMCA.Common release ships, upgrade in <strong>one pass</strong>: bump <strong>every</strong> <code>MMCA.Common.*</code> entry in
           <code>Directory.Packages.props</code> to the new version together. There is no phased rollout and no per-package
           skew, and <code>FrameworkVersionConsistencyTestsBase</code> fails the build if you miss an entry. See <a href="../adr/016-lockstep-versioning-masstransit-pin.html">ADR-016</a> and the
-          <a href="common-VERSIONING.html">versioning policy</a>.</p>
+          <a href="common-VERSIONING.html">versioning policy</a>. Read
+          <a href="https://github.com/ivanball/MMCA.Common/blob/main/UPGRADING.md" target="_blank" rel="noopener">UPGRADING.md</a> for the source changes each
+          version needs.</p>
           <p>If your app commits <code>packages.lock.json</code> files (the reference app deliberately does not), the pin bump
           is only half the upgrade: regenerate the locks with <code>dotnet restore &lt;your.slnx&gt; --force-evaluate</code> and
           commit them alongside the pins, with <code>local.props</code> set aside so the restore runs in package mode.</p>
@@ -1309,14 +1513,13 @@ builder.AddProject&lt;Projects.Contoso_Support_UI_Web&gt;(<span class="hljs-stri
           <hr>
           <h2 id="phase-8-extract-a-module-into-its-own-service-the-payoff">Phase 8: Extract a module into its own service (the payoff)</h2>
           <blockquote>
-          <p><strong>Not scaffolded.</strong> The generated solution carries the plumbing (the <code>.Contracts</code> proto
-          convention and the <code>.Service</code> OpenAPI block in <code>Directory.Build.props</code>), but the extraction itself
-          is a decision, not a rename.</p>
+          <p><strong>Not scaffolded.</strong> The generated solution carries one piece of the plumbing (the <code>.Service</code> OpenAPI
+          block in <code>Directory.Build.props</code>), but the extraction itself is a decision, not a rename.</p>
           </blockquote>
           <p>This phase is the documented next step beyond the reference app (which is build- and test-verified as
-          the monolith through Phase 6); the scaffold already carries the plumbing: the <code>.Contracts</code> proto
-          convention and the <code>.Service</code> OpenAPI block in <code>Directory.Build.props</code>. Now make the &quot;extract later,
-          without a rewrite&quot; promise concrete. We pull <strong>Orders</strong> out of the monolith into its own service
+          the monolith through Phase 6). MMCA.Store and MMCA.ADC run in production in the shape described here.
+          Now make the &quot;extract later, without a rewrite&quot; promise concrete. We pull <strong>Orders</strong> out of the monolith
+          into its own service
           behind a gateway. The Orders Domain, Application, Shared, Infrastructure, and API code is
           <strong>unchanged</strong>: only host wiring and transport are added. This works because the application talks to
           abstractions (<code>IUnitOfWork</code>, <code>IMessageBus</code>, gRPC service interfaces) and the framework keeps transport
@@ -1324,26 +1527,59 @@ builder.AddProject&lt;Projects.Contoso_Support_UI_Web&gt;(<span class="hljs-stri
           <strong>Identity</strong> module, since an extracted service needs a real JWKS issuer to validate tokens against.</p>
           <h3 id="8a-a-service-host-per-module">8a. A service host per module</h3>
           <p>Create <code>Source/Services/Contoso.Support.Orders.Service</code> (and one for Identity). Each boots exactly one
-          module (<code>Modules:Orders:Enabled=true</code>). Its <code>Program.cs</code> is the same DI sequence as the monolith host,
-          plus: <strong>Http2-only Kestrel</strong> on cleartext (h2c) for gRPC, <code>AddGrpcServiceDefaults()</code>, broker messaging,
-          and JWKS-validated auth. See <a href="../adr/012-grpc-host-transport.html">ADR-012</a> (Profile A). Pattern source:
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs</code>.</p>
-          <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs">builder.WebHost.ConfigureKestrel(k =&gt; k.ConfigureEndpointDefaults(o =&gt; o.Protocols = HttpProtocols.Http2));
-<span class="hljs-comment">// ...same AddInfrastructure/AddAPI/ModuleLoader sequence as the monolith host...</span>
-services.AddGrpcServiceDefaults();
-services.AddMmcaApplicationPipeline(pipeline =&gt; pipeline
-    .Register(s =&gt; moduleLoader.DiscoverAndRegister(<span class="hljs-comment">/* ...same arguments... */</span>))
-    .Register(s =&gt; s.AddBrokerMessaging(
-        builder.Configuration,
-        x =&gt; x.RegisterIntegrationEventConsumer&lt;SomeEvent&gt;())));</code></pre>
+          module (<code>Modules:Orders:Enabled=true</code>). <code>MMCA.Common.ServiceHost</code> packages the monolith host&#39;s DI sequence
+          as one call and adds what a service needs: <strong>Http2-only Kestrel</strong> on cleartext (h2c) for gRPC, a separate
+          HTTP/1.1 health-probe endpoint when its port is configured, <code>AddGrpcServiceDefaults()</code>, Serilog, the Redis
+          cache, and JWKS-validated auth. See <a href="../adr/012-grpc-host-transport.html">ADR-012</a> (Profile A). Pattern source:
+          <code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/</code> (<code>Program.cs</code>, the project file, and
+          <code>appsettings.json</code>).</p>
+          <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-keyword">var</span> builder = WebApplication.CreateBuilder(<span class="hljs-keyword">args</span>);
+builder.Services.AddOpenApi(); <span class="hljs-comment">// the host&#x27;s own call: startup fails without it</span>
+
+<span class="hljs-keyword">var</span> host = builder.AddMmcaServiceHost(<span class="hljs-keyword">new</span>()
+{
+    LogFilePath = <span class="hljs-string">&quot;logs/OrdersService.txt&quot;</span>,
+    ModuleAssemblies = [<span class="hljs-keyword">typeof</span>(OrdersModule).Assembly],
+    ConfigureServices = b =&gt;
+    {
+        b.Services.AddStronglyTypedIds(<span class="hljs-keyword">typeof</span>(OrderDTO).Assembly);
+        b.Services.AddErrorResources&lt;OrdersErrorResources&gt;();
+        b.Services.AddQueryCaching(); <span class="hljs-comment">// the caching decorators stay opt-in, as in the monolith host</span>
+    },
+    ConfigurePipeline = (pipeline, moduleHost) =&gt; pipeline
+        .Register(s =&gt; s.AddBrokerMessaging(
+            builder.Configuration,
+            x =&gt; x.RegisterIntegrationEventConsumer&lt;SomeEvent&gt;()))
+        .Register(moduleHost.RegisterModules),
+});
+
+<span class="hljs-keyword">var</span> app = builder.Build();
+<span class="hljs-keyword">await</span> app.UseMmcaServiceHostAsync(host); <span class="hljs-comment">// database init, middleware pipeline, health endpoints</span>
+<span class="hljs-keyword">await</span> app.RunAsync();</code></pre>
+          <p>The Identity host sets <code>Authentication = ServiceHostAuthentication.TokenIssuer</code> and carries the RSA
+          signing keys. Every service sets the same <code>Application:Namespace</code> in its <code>appsettings.json</code>: it prefixes
+          the broker topics, and a host with a broker configured refuses to start without it. Every service also
+          sets the same <code>Jwt:Audience</code>; the authority comes from the AppHost (8d). Pin
+          <code>MMCA.Common.ServiceHost</code>, <code>MMCA.Common.Gateway</code> (8c), and the third-party packages of Store&#39;s service
+          project in <code>Directory.Packages.props</code>.</p>
           <h3 id="8b-a-contracts-project-for-synchronous-calls">8b. A <code>.Contracts</code> project for synchronous calls</h3>
           <p>If Orders needs a synchronous answer from Identity (for example, the requester&#39;s display name),
-          define it in <code>Source/Services/Contoso.Support.Identity.Contracts</code> as a <code>.proto</code>. The <code>.Contracts</code>
-          convention (from <code>Directory.Build.props</code>) auto-compiles it into server + client stubs. The consumer
+          define it in <code>Source/Services/Contoso.Support.Identity.Contracts</code> as a <code>.proto</code> under <code>Protos/</code>. Add the
+          convention that compiles it into server + client stubs to <code>Directory.Build.props</code> (Store and ADC carry the
+          same block):</p>
+          <pre class="doc-pre" tabindex="0" data-lang="XML"><code class="language-xml hljs"><span class="hljs-tag">&lt;<span class="hljs-name">ItemGroup</span> <span class="hljs-attr">Condition</span>=<span class="hljs-string">&quot;$(MSBuildProjectName.EndsWith(&#x27;.Contracts&#x27;))&quot;</span>&gt;</span>
+  <span class="hljs-tag">&lt;<span class="hljs-name">PackageReference</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;Grpc.Tools&quot;</span> <span class="hljs-attr">PrivateAssets</span>=<span class="hljs-string">&quot;all&quot;</span> /&gt;</span>
+  <span class="hljs-tag">&lt;<span class="hljs-name">PackageReference</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;Google.Protobuf&quot;</span> /&gt;</span>
+  <span class="hljs-tag">&lt;<span class="hljs-name">PackageReference</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;Grpc.Net.ClientFactory&quot;</span> /&gt;</span>
+  <span class="hljs-tag">&lt;<span class="hljs-name">Protobuf</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;Protos\**\*.proto&quot;</span> <span class="hljs-attr">GrpcServices</span>=<span class="hljs-string">&quot;Both&quot;</span> /&gt;</span>
+<span class="hljs-tag">&lt;/<span class="hljs-name">ItemGroup</span>&gt;</span></code></pre>
+          <p>The consumer
           registers a typed client with <code>AddTypedGrpcClient&lt;TClient&gt;(serviceName)</code> (from <code>MMCA.Common.Grpc</code>),
           which resolves <code>http://identity</code> via Aspire service discovery over h2c, forwards the caller&#39;s JWT, and
           wraps calls in the standard Polly pipeline. Failures cross the wire as <code>Result</code> via
-          <code>GrpcResultExceptionInterceptor</code>. See <a href="../adr/007-grpc-extraction.html">ADR-007</a>.</p>
+          <code>GrpcResultExceptionInterceptor</code>. Wrap the generated client in an adapter that implements the module&#39;s own
+          interface, so application code never sees gRPC. The service maps its side with
+          <code>app.MapGrpcService&lt;T&gt;()</code>. See <a href="../adr/007-grpc-extraction.html">ADR-007</a>.</p>
           <h3 id="8c-a-yarp-gateway">8c. A YARP gateway</h3>
           <p><code>Source/Hosts/Contoso.Support.Gateway</code> is a pure reverse proxy (no DbContext, no controllers). The
           route table is <strong>configuration</strong>, not code: <code>appsettings.json</code>&#39;s <code>ReverseProxy</code> section owns every
@@ -1351,22 +1587,36 @@ services.AddMmcaApplicationPipeline(pipeline =&gt; pipeline
           hand-written forwarders. That section is the source of truth for which service owns which endpoint:</p>
           <pre class="doc-pre" tabindex="0" data-lang="JSON"><code class="language-json hljs"><span class="hljs-attr">&quot;ReverseProxy&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span>
   <span class="hljs-attr">&quot;Routes&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span>
-    <span class="hljs-attr">&quot;orders&quot;</span><span class="hljs-punctuation">:</span>              <span class="hljs-punctuation">{</span> <span class="hljs-attr">&quot;ClusterId&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;orders&quot;</span><span class="hljs-punctuation">,</span>   <span class="hljs-attr">&quot;Match&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span> <span class="hljs-attr">&quot;Path&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;/Orders/{**catch-all}&quot;</span> <span class="hljs-punctuation">}</span> <span class="hljs-punctuation">}</span><span class="hljs-punctuation">,</span>
-    <span class="hljs-attr">&quot;identity-auth&quot;</span><span class="hljs-punctuation">:</span>       <span class="hljs-punctuation">{</span> <span class="hljs-attr">&quot;ClusterId&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;identity&quot;</span><span class="hljs-punctuation">,</span> <span class="hljs-attr">&quot;Match&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span> <span class="hljs-attr">&quot;Path&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;/Auth/{**catch-all}&quot;</span> <span class="hljs-punctuation">}</span> <span class="hljs-punctuation">}</span><span class="hljs-punctuation">,</span>
-    <span class="hljs-attr">&quot;identity-well-known&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span> <span class="hljs-attr">&quot;ClusterId&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;identity&quot;</span><span class="hljs-punctuation">,</span> <span class="hljs-attr">&quot;Match&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span> <span class="hljs-attr">&quot;Path&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;/.well-known/{**catch-all}&quot;</span> <span class="hljs-punctuation">}</span> <span class="hljs-punctuation">}</span>
+    <span class="hljs-attr">&quot;orders&quot;</span><span class="hljs-punctuation">:</span>              <span class="hljs-punctuation">{</span> <span class="hljs-attr">&quot;ClusterId&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;orders&quot;</span><span class="hljs-punctuation">,</span>   <span class="hljs-attr">&quot;AuthorizationPolicy&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;anonymous&quot;</span><span class="hljs-punctuation">,</span> <span class="hljs-attr">&quot;Match&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span> <span class="hljs-attr">&quot;Path&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;/Orders/{**catch-all}&quot;</span> <span class="hljs-punctuation">}</span> <span class="hljs-punctuation">}</span><span class="hljs-punctuation">,</span>
+    <span class="hljs-attr">&quot;identity-auth&quot;</span><span class="hljs-punctuation">:</span>       <span class="hljs-punctuation">{</span> <span class="hljs-attr">&quot;ClusterId&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;identity&quot;</span><span class="hljs-punctuation">,</span> <span class="hljs-attr">&quot;AuthorizationPolicy&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;anonymous&quot;</span><span class="hljs-punctuation">,</span> <span class="hljs-attr">&quot;Match&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span> <span class="hljs-attr">&quot;Path&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;/Auth/{**catch-all}&quot;</span> <span class="hljs-punctuation">}</span> <span class="hljs-punctuation">}</span><span class="hljs-punctuation">,</span>
+    <span class="hljs-attr">&quot;identity-well-known&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span> <span class="hljs-attr">&quot;ClusterId&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;identity&quot;</span><span class="hljs-punctuation">,</span> <span class="hljs-attr">&quot;AuthorizationPolicy&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;anonymous&quot;</span><span class="hljs-punctuation">,</span> <span class="hljs-attr">&quot;Match&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span> <span class="hljs-attr">&quot;Path&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;/.well-known/{**catch-all}&quot;</span> <span class="hljs-punctuation">}</span> <span class="hljs-punctuation">}</span>
   <span class="hljs-punctuation">}</span><span class="hljs-punctuation">,</span>
   <span class="hljs-attr">&quot;Clusters&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span>
+    <span class="hljs-attr">&quot;orders&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span>
+      <span class="hljs-attr">&quot;Destinations&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span> <span class="hljs-attr">&quot;orders&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span> <span class="hljs-attr">&quot;Address&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;http://orders&quot;</span> <span class="hljs-punctuation">}</span> <span class="hljs-punctuation">}</span><span class="hljs-punctuation">,</span>
+      <span class="hljs-attr">&quot;HttpRequest&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span> <span class="hljs-attr">&quot;Version&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;2.0&quot;</span><span class="hljs-punctuation">,</span> <span class="hljs-attr">&quot;VersionPolicy&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;RequestVersionExact&quot;</span> <span class="hljs-punctuation">}</span>
+    <span class="hljs-punctuation">}</span><span class="hljs-punctuation">,</span>
     <span class="hljs-attr">&quot;identity&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span>
       <span class="hljs-attr">&quot;Destinations&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span> <span class="hljs-attr">&quot;identity&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span> <span class="hljs-attr">&quot;Address&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;http://identity&quot;</span> <span class="hljs-punctuation">}</span> <span class="hljs-punctuation">}</span><span class="hljs-punctuation">,</span>
       <span class="hljs-attr">&quot;HttpRequest&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span> <span class="hljs-attr">&quot;Version&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;2.0&quot;</span><span class="hljs-punctuation">,</span> <span class="hljs-attr">&quot;VersionPolicy&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;RequestVersionExact&quot;</span> <span class="hljs-punctuation">}</span>
     <span class="hljs-punctuation">}</span>
   <span class="hljs-punctuation">}</span>
 <span class="hljs-punctuation">}</span></code></pre>
-          <p>The host loads that section and layers the framework&#39;s gateway package on top:</p>
+          <p><code>&quot;anonymous&quot;</code> describes the proxy only: the services behind it validate the token and enforce their own
+          permissions. The host loads that section and layers the framework&#39;s gateway package on top:</p>
           <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs">builder.Services.AddReverseProxy()
     .LoadFromConfig(builder.Configuration.GetSection(<span class="hljs-string">&quot;ReverseProxy&quot;</span>))
-    .AddMmcaGateway(builder.Configuration)              <span class="hljs-comment">// MMCA.Common.Gateway</span>
-    .AddServiceDiscoveryDestinationResolver();          <span class="hljs-comment">// &quot;identity&quot; is a service name, not a DNS host</span></code></pre>
+    .AddMmcaGateway(builder.Configuration) <span class="hljs-comment">// MMCA.Common.Gateway</span>
+    .AddServiceDiscoveryDestinationResolver(); <span class="hljs-comment">// &quot;identity&quot; is a service name, not a DNS host</span>
+
+<span class="hljs-keyword">var</span> app = builder.Build();
+<span class="hljs-comment">// UseCommonForwardedHeaders() first, then correlation, security headers, CORS, and rate limiting</span>
+app.MapDefaultEndpoints();
+app.MapReverseProxy();
+<span class="hljs-keyword">await</span> app.RunAsync();</code></pre>
+          <p><code>MMCA.Common.Aspire</code> ships the edge pieces that comment names (<code>AddCommonGatewayCors</code>,
+          <code>AddGatewayRateLimiting</code>, <code>AddGatewayDownstreamHealthChecks</code>, and their <code>Use...</code> calls);
+          <code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/Program.cs</code> shows them in order.</p>
           <p>Which clusters speak HTTP/2 is expressed as the cluster&#39;s own request profile: the pair
           <code>Version: &quot;2.0&quot;</code> + <code>VersionPolicy: &quot;RequestVersionExact&quot;</code> is h2c prior knowledge, which is what the
           Http2-only cleartext services (gRPC, JWKS) require. A cluster that must stay on HTTP/1.1 (a SignalR
@@ -1380,22 +1630,31 @@ services.AddMmcaApplicationPipeline(pipeline =&gt; pipeline
           <p>Now wire the distributed topology with the <code>MMCA.Common.Aspire.Hosting</code> extensions:</p>
           <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-keyword">var</span> sql = builder.AddSqlServer(<span class="hljs-string">&quot;sql&quot;</span>).WithLifetime(ContainerLifetime.Persistent);
 <span class="hljs-keyword">var</span> identityDb = sql.AddDatabase(<span class="hljs-string">&quot;support-identity&quot;</span>, <span class="hljs-string">&quot;Support_Identity&quot;</span>);
-<span class="hljs-keyword">var</span> ordersDb  = sql.AddDatabase(<span class="hljs-string">&quot;support-orders&quot;</span>,  <span class="hljs-string">&quot;Support_Orders&quot;</span>);
-<span class="hljs-keyword">var</span> redis  = builder.AddRedis(<span class="hljs-string">&quot;redis&quot;</span>).WithLifetime(ContainerLifetime.Persistent);
-<span class="hljs-keyword">var</span> broker = builder.AddMessageBroker().WithLifetime(ContainerLifetime.Persistent);   <span class="hljs-comment">// RabbitMQ</span>
+<span class="hljs-keyword">var</span> ordersDb = sql.AddDatabase(<span class="hljs-string">&quot;support-orders&quot;</span>, <span class="hljs-string">&quot;Support_Orders&quot;</span>);
+<span class="hljs-keyword">var</span> redis = builder.AddRedis(<span class="hljs-string">&quot;redis&quot;</span>).WithLifetime(ContainerLifetime.Persistent);
+<span class="hljs-keyword">var</span> broker = builder.AddMessageBroker().WithLifetime(ContainerLifetime.Persistent); <span class="hljs-comment">// RabbitMQ</span>
 
-<span class="hljs-keyword">var</span> identity = builder.AddProject&lt;Projects.Contoso_Support_Identity_Service&gt;(<span class="hljs-string">&quot;identity&quot;</span>)
-    .WithSQLServerDataSource(identityDb, <span class="hljs-string">&quot;Identity&quot;</span>).WithReference(redis).WithBroker(broker).WithExternalHttpEndpoints();
+<span class="hljs-keyword">var</span> identity = builder.AddDotnetProject(
+        <span class="hljs-string">&quot;identity&quot;</span>,
+        <span class="hljs-string">&quot;../../Services/Contoso.Support.Identity.Service/Contoso.Support.Identity.Service.csproj&quot;</span>,
+        options =&gt; options.LaunchProfileName = <span class="hljs-string">&quot;https&quot;</span>)
+    .WithSQLServerDataSource(identityDb, <span class="hljs-string">&quot;Identity&quot;</span>).WithReference(redis).WithBroker(broker).WithH2cHealthCheck();
 
-<span class="hljs-keyword">var</span> orders = builder.AddProject&lt;Projects.Contoso_Support_Orders_Service&gt;(<span class="hljs-string">&quot;orders&quot;</span>)
-    .WithSQLServerDataSource(ordersDb, <span class="hljs-string">&quot;Orders&quot;</span>).WithReference(redis).WithBroker(broker)
-    .WithReference(identity).WaitFor(identity).WithExternalHttpEndpoints();
+<span class="hljs-keyword">var</span> orders = builder.AddDotnetProject(
+        <span class="hljs-string">&quot;orders&quot;</span>,
+        <span class="hljs-string">&quot;../../Services/Contoso.Support.Orders.Service/Contoso.Support.Orders.Service.csproj&quot;</span>,
+        options =&gt; options.LaunchProfileName = <span class="hljs-string">&quot;https&quot;</span>)
+    .WithSQLServerDataSource(ordersDb, <span class="hljs-string">&quot;Orders&quot;</span>).WithReference(redis).WithBroker(broker).WithH2cHealthCheck();
 
-<span class="hljs-keyword">var</span> gateway = builder.AddProject&lt;Projects.Contoso_Support_Gateway&gt;(<span class="hljs-string">&quot;gateway&quot;</span>)
-    .WithReference(identity).WithReference(orders).WithExternalHttpEndpoints()
-    .WithEndpoint(<span class="hljs-string">&quot;https&quot;</span>, e =&gt; e.Port = <span class="hljs-number">6001</span>);
+<span class="hljs-comment">// References and waits for both services, probes /alive, and pins the https endpoint to port 6001.</span>
+<span class="hljs-keyword">var</span> gateway = builder.AddDotnetProject(<span class="hljs-string">&quot;gateway&quot;</span>, <span class="hljs-string">&quot;../../Hosts/Contoso.Support.Gateway/Contoso.Support.Gateway.csproj&quot;</span>)
+    .WithMmcaGateway(<span class="hljs-number">6001</span>, identity, orders);
 
-orders.WithJwksDiscovery(identity, gateway);   <span class="hljs-comment">// two-arg gateway form: orders validates Identity&#x27;s JWKS through the gateway</span></code></pre>
+orders.WithJwksDiscovery(identity, gateway); <span class="hljs-comment">// two-arg gateway form: orders validates Identity&#x27;s JWKS through the gateway</span>
+identity.WithIssuer(gateway); <span class="hljs-comment">// the issuer written into the tokens is the gateway&#x27;s address</span></code></pre>
+          <p>The AppHost also needs the <code>Aspire.Hosting.Redis</code> package. <code>WithMmcaServiceInfrastructure</code> packages the
+          database, cache, mail server, broker, and probe calls into one, and <code>AddSelectedBroker</code> picks RabbitMQ or
+          the Azure Service Bus emulator from an environment variable; Store&#39;s AppHost uses both.</p>
           <blockquote>
           <p>Use the <strong>two-argument</strong> <code>WithJwksDiscovery(identity, gateway)</code> form. The single-argument form points
           the backchannel directly at the Http2-only Identity HTTPS endpoint and fails the local ALPN
@@ -1412,15 +1671,16 @@ orders.WithJwksDiscovery(identity, gateway);   <span class="hljs-comment">// two
           <ol>
           <li><strong>Build green:</strong> <code>dotnet build Contoso.Support.slnx</code> with no warnings (TreatWarningsAsErrors + five
           analyzers). This is the primary automatable gate.</li>
-          <li><strong>Unit + architecture tests pass:</strong> <code>dotnet test --solution Contoso.Support.slnx</code> (all three
+          <li><strong>Unit + architecture tests pass:</strong> <code>dotnet test --solution Contoso.Support.slnx</code> (all four
           projects, no DB needed). The <code>IArchitectureMap</code> rules must be green, including your own frozen
           integration-event contract (Phase 6).</li>
           <li><strong>Migrations:</strong> <code>dotnet ef migrations add InitialCreate ...</code> succeeds for each migrations project
-          (generates the <code>Order</code>, <code>OrderComment</code>, and per-DB <code>OutboxMessages</code> tables).</li>
+          (generates the <code>Order</code> and <code>OrderComment</code> tables in the <code>Orders</code> schema, plus the framework&#39;s own
+          <code>OutboxMessages</code>, <code>InboxMessages</code>, and <code>InternalCommands</code> tables).</li>
           <li><strong>Run (interactive):</strong> <code>dotnet run --project ...AppHost</code>; the dashboard shows <code>sql</code>, <code>web</code>, and <code>ui</code>
           healthy. Open <code>ui</code> to use the app, or hit <code>POST /Orders</code> then <code>GET /Orders</code> on <code>web</code>; confirm
-          201/200, stamped audit fields, soft-delete filtering, and an outbox row for the
-          <code>OrderOpenedIntegrationEvent</code>. (Issuer-less, so no token is needed.)</li>
+          201/200, stamped audit fields, soft-delete filtering, and the <code>OrderOpenedHandler</code> line in the <code>web</code>
+          log. (Issuer-less, so no token is needed.)</li>
           <li><strong>Extraction smoke:</strong> after Phase 8, the dashboard shows Identity + Orders + Gateway healthy; a
           request through the gateway to Orders succeeds and JWKS-validates; the integration event is
           delivered over the broker.</li>
@@ -1432,15 +1692,15 @@ orders.WithJwksDiscovery(identity, gateway);   <span class="hljs-comment">// two
           6 for you. If you are starting a new solution rather than adding the framework to an existing one,
           that is the page you want.</li>
           <li><strong><a href="common-TEMPLATES.html">Templates</a></strong>: every parameter of <code>mmca-app</code>, <code>mmca-module</code>,
-          <code>mmca-command</code>, and <code>mmca-query</code>, plus the two one-time fixups a rename makes unavoidable.
+          <code>mmca-command</code>, <code>mmca-query</code>, and <code>mmca-page</code>.
           <a href="../adr/065-scaffolding-templates.html">ADR-065</a> explains why the pack is derived from the reference
           app rather than maintained beside it.</li>
-          <li><strong><a href="https://github.com/ivanball/MMCA.Helpdesk" target="_blank" rel="noopener">MMCA.Helpdesk</a></strong>: the minimal, build- and test-verified
+          <li><strong><a href="https://github.com/ivanball/MMCA.Helpdesk" target="_blank" rel="noopener">MMCA.Helpdesk</a></strong>: the build- and test-verified
           monolith this walkthrough is the companion to: every step above maps to real code there, under the
-          names <code>Helpdesk</code> / <code>Tickets</code> / <code>Ticket</code>. Read its <code>README.md</code> and <code>CLAUDE.md</code> for the
-          Helpdesk-specific picture (issuer-less auth, the two event paths, the abstract module DbContext).</li>
+          names <code>Helpdesk</code> / <code>Tickets</code> / <code>Ticket</code>. Read its <code>README.md</code> and <code>AGENTS.md</code> for the
+          Helpdesk-specific picture (sign-in, tenancy, the two event paths, the optional features).</li>
           <li><strong>The ADRs</strong> (<a href="../adr/index.html">index</a>): the <em>why</em> behind every pattern you just used.</li>
-          <li><strong><code>MMCA.Common/CLAUDE.md</code></strong>: the framework&#39;s layer rules, DI sequence, and extension points in depth.</li>
+          <li><strong><a href="https://github.com/ivanball/MMCA.Common/blob/main/AGENTS.md" target="_blank" rel="noopener"><code>MMCA.Common/AGENTS.md</code></a></strong>: the framework&#39;s layer rules, DI sequence, and extension points in depth.</li>
           <li><strong>The <a href="../onboarding/index.html">onboarding guide</a></strong>: a type-by-type tour of the framework internals.</li>
           <li><strong>MMCA.ADC and MMCA.Store</strong>: two complete, production apps to copy patterns from. ADC is the richer
           template (four modules, OAuth social login, SignalR notifications); Store is the simpler one.</li>
