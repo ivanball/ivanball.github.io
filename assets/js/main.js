@@ -204,6 +204,37 @@
     sync();
   }
 
+  /* ----- Keyboard access to wide tables -----
+     A table wider than its column scrolls inside .table-wrap, and a scroll region a
+     keyboard cannot reach fails WCAG 2.1.1. Only the ones that overflow right now
+     become focusable: one guide has over a hundred tables, and a Tab stop on each
+     would be worse than the problem. Re-checked whenever a wrapper or table resizes. */
+  function initScrollableTables() {
+    var wraps = document.querySelectorAll(".table-wrap");
+    if (!wraps.length) { return; }
+    function sync(wrap) {
+      if (wrap.scrollWidth > wrap.clientWidth) {
+        wrap.setAttribute("tabindex", "0");
+        wrap.setAttribute("role", "group");
+        wrap.setAttribute("aria-label", "Scrollable table");
+      } else {
+        wrap.removeAttribute("tabindex");
+        wrap.removeAttribute("role");
+        wrap.removeAttribute("aria-label");
+      }
+    }
+    var observer = window.ResizeObserver ? new ResizeObserver(function (entries) {
+      entries.forEach(function (entry) { sync(entry.target.closest(".table-wrap")); });
+    }) : null;
+    wraps.forEach(function (wrap) {
+      sync(wrap);
+      if (observer) {
+        observer.observe(wrap);
+        if (wrap.firstElementChild) { observer.observe(wrap.firstElementChild); }
+      }
+    });
+  }
+
   document.addEventListener("DOMContentLoaded", function () {
     initThemeToggle();
     initNavToggle();
@@ -214,5 +245,6 @@
     initDocToc();
     initRailToggle();
     initCitations();
+    initScrollableTables();
   });
 })();
