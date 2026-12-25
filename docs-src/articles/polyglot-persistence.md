@@ -79,8 +79,9 @@ enum value. The four mappings:
   included, so an entity moves between the two engines by changing its configuration base class and
   nothing else (ADR-113). PostgreSQL house style (snake_case, the public schema) is a consumer's
   naming-convention plugin, not a framework decision.
-- **SQLite**: `ToTable(Name)` with no schema, `HasKey(Id)`, and an identity column
-  (`ValueGeneratedOnAdd().UseIdentityColumn(1, 1)`).
+- **SQLite**: `ToTable(Name)` with no schema, `HasKey(Id)`, and for a store-generated
+  key `ValueGeneratedOnAdd()`, plus `UseAutoincrement()` when the id is stored as a whole number,
+  directly or through a strongly typed identifier.
 - **Cosmos DB**: `ToContainer(moduleName).HasPartitionKey(Id)`, one container per module so a module's
   entities and their relationships co-locate, `HasKey(Id)`, and `ValueGeneratedNever()` for the key.
   Cosmos has no server-side `IDENTITY`, and a client-side counter cannot be unique across instances,
@@ -494,8 +495,8 @@ The contract is `IDataSourceEngine`
 fifth-engine comment at `:15-20` lists the full set the body follows). Per-engine mappings (all in `.../DataSources/Engines/`):
 `SQLServerDataSourceEngine.cs:94-107` (table + module schema `:101`, "Shared verbatim with PostgreSQL"
 `:100`, `ValueGeneratedOnAdd` `:104`), `PostgreSQLDataSourceEngine.cs:98-105` ("Deliberately identical
-to SQL Server" `:98`, `ValueGeneratedOnAdd` `:103`), `SqliteDataSourceEngine.cs:97-102` (no schema,
-`UseIdentityColumn(1, 1)` `:100`), `CosmosDataSourceEngine.cs:92-114` (no generator, see (1) of the
+to SQL Server" `:98`, `ValueGeneratedOnAdd` `:103`), `SqliteDataSourceEngine.cs:92-114` (no schema,
+`UseAutoincrement()` for a whole-number key), `CosmosDataSourceEngine.cs:92-114` (no generator, see (1) of the
 2026-12-11 pass).
 Capabilities: SQL Server `MigrationPolicy.Always` / `StoreGenerated` (`SQLServerDataSourceEngine.cs:42`,
 `:46`), PostgreSQL and SQLite `WhenAssemblyConfigured` / `ClientStamped`

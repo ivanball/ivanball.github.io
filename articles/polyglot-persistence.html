@@ -227,8 +227,9 @@
           included, so an entity moves between the two engines by changing its configuration base class and
           nothing else (ADR-113). PostgreSQL house style (snake_case, the public schema) is a consumer&#39;s
           naming-convention plugin, not a framework decision.</li>
-          <li><strong>SQLite</strong>: <code>ToTable(Name)</code> with no schema, <code>HasKey(Id)</code>, and an identity column
-          (<code>ValueGeneratedOnAdd().UseIdentityColumn(1, 1)</code>).</li>
+          <li><strong>SQLite</strong>: <code>ToTable(Name)</code> with no schema, <code>HasKey(Id)</code>, and for a store-generated
+          key <code>ValueGeneratedOnAdd()</code>, plus <code>UseAutoincrement()</code> when the id is stored as a whole number,
+          directly or through a strongly typed identifier.</li>
           <li><strong>Cosmos DB</strong>: <code>ToContainer(moduleName).HasPartitionKey(Id)</code>, one container per module so a module&#39;s
           entities and their relationships co-locate, <code>HasKey(Id)</code>, and <code>ValueGeneratedNever()</code> for the key.
           Cosmos has no server-side <code>IDENTITY</code>, and a client-side counter cannot be unique across instances,

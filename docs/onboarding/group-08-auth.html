@@ -12402,7 +12402,9 @@
           revokes sessions<span class="cite"><span> (<code>:138-144</code>)</span></span>; when the marker write reported failure it logs the change and returns
           the <code>LockMarkerNotWritten()</code> failure, built with <code>Error.Unavailable</code> and the source
           <code>SetLockedAsync</code><span class="cite"><span> (<code>:146-150</code>, <code>:278-288</code>)</span></span>. An unlock clears the marker only when the account was
-          actually locked<span class="cite"><span> (<code>:152-155</code>)</span></span>. Otherwise it logs the change and returns success<span class="cite"><span> (<code>:157-158</code>)</span></span>.</li>
+          actually locked<span class="cite"><span> (<code>:152-155</code>)</span></span>. Otherwise it logs the change and returns success<span class="cite"><span> (<code>:157-158</code>)</span></span>.
+          Locking an account that is already locked skips <code>ApplyLockState</code> and the save, but writes the marker
+          and revokes the sessions again, so repeating the call finishes a lock that answered 503.</li>
           <li><code>SetRolesAsync</code><span class="cite"><span> (<code>:169-215</code>)</span></span> refuses anything but exactly one role with the app&#39;s
           <code>CreateExactlyOneRoleError</code><span class="cite"><span> (<code>:174-177</code>)</span></span>, runs <code>ValidateRequestedRole</code> before the account is loaded<span class="cite"><span>
           (<code>:179-183</code>)</span></span>, loads it, applies the role, and compares <code>GetRole</code> before and after ordinally. An

@@ -11637,6 +11637,8 @@ live in later groups; this chapter is the engine those endpoints call into.
     the `LockMarkerNotWritten()` failure, built with `Error.Unavailable` and the source
     `SetLockedAsync` (`:146-150`, `:278-288`). An unlock clears the marker only when the account was
     actually locked (`:152-155`). Otherwise it logs the change and returns success (`:157-158`).
+    Locking an account that is already locked skips `ApplyLockState` and the save, but writes the marker
+    and revokes the sessions again, so repeating the call finishes a lock that answered 503.
   - `SetRolesAsync` (`:169-215`) refuses anything but exactly one role with the app's
     `CreateExactlyOneRoleError` (`:174-177`), runs `ValidateRequestedRole` before the account is loaded
     (`:179-183`), loads it, applies the role, and compares `GetRole` before and after ordinally. An

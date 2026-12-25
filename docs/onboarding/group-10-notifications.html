@@ -1569,8 +1569,10 @@
           registration instead of failing every send.
           <code>[Rubric §3, Clean Architecture]</code> assesses whether wiring stays out of the domain: all of it is one
           static class in the Application layer, and nothing below Application knows these types exist.</li>
-          <li><strong>Walkthrough</strong>: <code>AddNotificationApplicationServices()</code> (line 46), inside
-          <code>extension(IServiceCollection services)</code> (line 31), registers in reading order:<ul>
+          <li><strong>Walkthrough</strong>: <code>AddNotificationApplicationServices()</code> (line 51), inside
+          <code>extension(IServiceCollection services)</code>, first refuses a call made after the decorator pipeline is
+          closed (<code>ThrowIfPipelineSealed</code>, line 53), because its handlers would run undecorated. It then
+          registers in reading order:<ul>
           <li>The <a href="#pushnotification">PushNotification</a> aggregate&#39;s
           <a href="group-03-querying-specifications.html#entityqueryservicetentity-tentitydto-tidentifiertype"><code>EntityQueryService&lt;TEntity, TEntityDTO, TIdentifierType&gt;</code></a>
           closed over <code>PushNotification</code> / <code>PushNotificationDTO</code> / <code>PushNotificationIdentifierType</code>
