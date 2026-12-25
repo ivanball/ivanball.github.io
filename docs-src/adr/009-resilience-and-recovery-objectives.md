@@ -64,7 +64,7 @@ corrected, and anchors are refreshed. See the Revision (2026-12-06) at the end.
 
 Revised 2026-12-08: anchors refreshed after the v1.340.0 release.
 
-Revised 2026-12-18: anchors refreshed after the v1.346.0 release.
+Revised 2026-12-18: anchors refreshed after the v1.346.0 release. Revised 2026-12-24: the Rationale names the MassTransit ban of ADR-118 instead of the retired v8 pin.
 
 ## Context
 The framework already supplies the *mechanisms* for surviving partial failure: a standard Polly
@@ -171,7 +171,7 @@ restore is drilled.
 
 ## Rationale
 - **Invariant over discipline.** A fitness function turns "remember to add resilience" into a build
-  gate: the same approach the framework already uses for the layer rules and the MassTransit-v8 pin.
+  gate: the same approach the framework already uses for the layer rules and the MassTransit ban ([ADR-118](118-message-transport-library-policy.md)).
 - **Objectives belong to the deployer.** RTO/RPO depend on the data and the business, which the
   framework can't know; it can only require that consumers decide and record them.
 - **Drilled, not assumed.** The single most common DR failure is discovering at 2 a.m. that the

@@ -30,7 +30,7 @@ Speaker analytics cross-service reads are the only deferred item.
     `Tests/Integration/MMCA.ADC.CrossService.IntegrationTests` (`CrossServiceFixture` over the shared
     `CrossServiceFixtureBase`) boots the Identity, Conference and Engagement REST hosts plus two
     Notification replicas in one process (extern-alias `Program` access) against real Testcontainers
-    SQL Server, RabbitMQ and Redis. It proves the genuine **MassTransit broker round-trip**
+    SQL Server, RabbitMQ and Redis. It proves the genuine **RabbitMQ broker round-trip**
     (`UserRegistered` -> auto-link and `SpeakerLinked/Unlinked` transit outbox -> broker -> consumer, not
     just handler logic), the **Conference -> Engagement bookmark-count gRPC** read (Engagement on a real
     Kestrel socket), and the Notification **Redis backplane fan-out** across replicas

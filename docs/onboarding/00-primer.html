@@ -803,7 +803,7 @@ Shared            (Result pattern, errors, DTOs, value objects)</code></pre>
           </tr>
           <tr>
           <td>086</td>
-          <td>Process manager deferred (relates to 054): a documented deferral shipping no code; records the shape a durable coordinator would take (MassTransit v8 saga state machine, per-instance state + deadlines) and the build trigger (3+ steps across 2+ services, state that fits no aggregate, a per-instance deadline); ADR-054&#39;s compensation + sweep suffice until then</td>
+          <td>Process manager deferred (relates to 054): a documented deferral shipping no code; records the shape a durable coordinator would take (framework code over <code>IMessageBus</code> and ADR-114&#39;s internal-command queue, per-instance state + deadlines) and the build trigger (3+ steps across 2+ services, state that fits no aggregate, a per-instance deadline); ADR-054&#39;s compensation + sweep suffice until then</td>
           <td><a href="group-04-events-outbox.html">g04</a></td>
           </tr>
           <tr>

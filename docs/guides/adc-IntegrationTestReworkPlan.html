@@ -158,7 +158,7 @@
           <code>Tests/Integration/MMCA.ADC.CrossService.IntegrationTests</code> (<code>CrossServiceFixture</code> over the shared
           <code>CrossServiceFixtureBase</code>) boots the Identity, Conference and Engagement REST hosts plus two
           Notification replicas in one process (extern-alias <code>Program</code> access) against real Testcontainers
-          SQL Server, RabbitMQ and Redis. It proves the genuine <strong>MassTransit broker round-trip</strong>
+          SQL Server, RabbitMQ and Redis. It proves the genuine <strong>RabbitMQ broker round-trip</strong>
           (<code>UserRegistered</code> -&gt; auto-link and <code>SpeakerLinked/Unlinked</code> transit outbox -&gt; broker -&gt; consumer, not
           just handler logic), the <strong>Conference -&gt; Engagement bookmark-count gRPC</strong> read (Engagement on a real
           Kestrel socket), and the Notification <strong>Redis backplane fan-out</strong> across replicas
