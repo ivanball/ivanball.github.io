@@ -225,6 +225,10 @@ html[data-rail="hidden"] .doc-aside { display: none; }
 .doc-content :is(h1, h2, h3, h4, h5, h6)[id] { scroll-margin-top: 84px; }
 
 /* Inline code */
+/* A bare URL or a long type name in a heading has no break opportunity and would widen the
+   page on a phone. break-word, not anywhere: it leaves min-content alone, so table columns
+   keep their widths. */
+.doc-content { overflow-wrap: break-word; }
 .doc-content code {
   font-family: var(--font-mono);
   font-size: 0.86em;

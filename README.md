@@ -41,7 +41,7 @@ assets/
   js/writing.js      Filters the generated article cards in place
   js/mermaid.min.js  Vendored by the build; lazy-loaded only on pages with diagrams
   data/articles.js   window.ARTICLES  (the single edit point for the Writing page)
-  data/adr-cards.js  window.ADR_CARDS (optional better copy per ADR number)
+  data/adr-cards.js  window.ADR_CARDS (the decisions featured on the Platform page)
 tools/            build-docs.mjs generator (Node; not served)
 sitemap.xml  feed.xml  robots.txt  .nojekyll   (the first two are generated)
 ```
