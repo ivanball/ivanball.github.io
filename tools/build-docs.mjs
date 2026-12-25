@@ -1023,6 +1023,14 @@ function articleJsonLd(a, doc) {
   };
 }
 
+/* The same three next steps under every article: run it, read it, or bring it to a team. */
+function articleNextHtml() {
+  return `        <aside class="callout article-next" aria-label="Next steps">
+          <p><strong>Try it:</strong> <code>dotnet new install MMCA.Templates</code>, then <code>dotnet new mmca-app -n Contoso.Support</code> creates a complete app. The framework is <a href="https://github.com/ivanball/MMCA.Common" target="_blank" rel="noopener">open source on GitHub</a>.</p>
+          <p class="mb-0"><strong>Bring it to your team:</strong> assessments, workshops and advisory run through <a href="https://cleavestack.com/start/" target="_blank" rel="noopener">Cleavestack</a>.</p>
+        </aside>\n`;
+}
+
 function docFootHtml(col, doc) {
   const prefix = assetPrefix(doc.outRel);
   const parts = [`<a class="btn btn--ghost" href="${prefix}${col.outDir}/index.html">← Back to ${escapeHtml(col.title)}</a>`];
@@ -1265,7 +1273,7 @@ ${sidebarHtml(col, doc.outRel)}
         <article class="doc-content">
           <p class="eyebrow doc-kicker">${escapeHtml(a ? `${catLabels.get(a.cat) || col.kicker} · No. ${a.n}` : col.kicker)}</p>
 ${indentedBody}
-${a ? articlePagerHtml(col, doc) : ""}${docFootHtml(col, doc)}
+${a ? articleNextHtml() + articlePagerHtml(col, doc) : ""}${docFootHtml(col, doc)}
         </article>
 ${aside}
       </div>

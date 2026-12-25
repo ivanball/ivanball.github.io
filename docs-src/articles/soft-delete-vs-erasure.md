@@ -4,8 +4,8 @@
 > Status: grounded in `Website/docs-src/adr/005-soft-delete-vs-erasure.md`,
 > `Website/docs-src/adr/047-soft-deleted-user-session-revocation.md`,
 > `Website/docs-src/adr/095-soft-delete-unique-indexes.md`,
-> `Website/docs-src/adr/119-restrict-delete-by-default.md`, `Website/docs-src/governance/common-ArchitectureScorecard.md:94`
-> (§30, Maturity 3 / Implementation 8), `Website/docs-src/onboarding/00-primer.md:193`, and
+> `Website/docs-src/adr/119-restrict-delete-by-default.md`, `Website/docs-src/governance/common-ArchitectureScorecard.md`
+> (§30, Maturity 3 / Implementation 8), `Website/docs-src/onboarding/00-primer.md`, and
 > `Website/docs-src/onboarding/group-24-identity-module.md`.
 > No em dashes.
 
@@ -143,10 +143,10 @@ the rest of the system reacts to. That is a destructive default nobody wrote dow
 underneath every privacy story above.
 
 ADR-119 inverts it. `RestrictDeleteByDefaultConvention`
-(`Source/Core/MMCA.Common.Infrastructure/Persistence/Conventions/RestrictDeleteByDefaultConvention.cs:42`)
+(`Source/Core/MMCA.Common.Infrastructure/Persistence/Conventions/RestrictDeleteByDefaultConvention.cs`)
 is an `IModelFinalizingConvention` that makes `DeleteBehavior.Restrict` the default for every
 relationship nobody configured, registered per engine by the shared `ApplicationDbContext` at model
-finalization (`Persistence/DbContexts/ApplicationDbContext.Model.cs:141`). A delete that would orphan rows
+finalization (`Persistence/DbContexts/ApplicationDbContext.Model.cs`). A delete that would orphan rows
 fails loudly instead of quietly taking the children with it, and a genuine cascade becomes a decision
 somebody recorded with `.OnDelete(DeleteBehavior.Cascade)` in an entity configuration. Two things are
 deliberately left alone: an ownership foreign key keeps the cascade EF requires, and any behavior a
@@ -163,9 +163,9 @@ configurationBuilder.Conventions.Add(_ => new RestrictDeleteByDefaultConvention(
 ```
 
 That stamp is the point as much as the restrict is. Each foreign key carries a
-`MMCA:DeleteBehaviorSource` annotation (`:48`) holding `Explicit` (`:51`), `Convention` (`:54`) or
-`Ownership` (`:57`), and `DeleteBehaviorConventionTestsBase`
-(`Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Domain/DeleteBehaviorConventionTestsBase.cs:21`)
+`MMCA:DeleteBehaviorSource` annotation holding `Explicit`, `Convention` or
+`Ownership`, and `DeleteBehaviorConventionTestsBase`
+(`Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Domain/DeleteBehaviorConventionTestsBase.cs`)
 reads exactly that annotation to assert every cascading relationship was opted into on purpose. The
 convention is a no-op on Cosmos, which has no foreign key constraints to restrict.
 
@@ -183,18 +183,18 @@ the email's unique index keeps refusing a new speaker with that email, with an e
 act on, because the conflicting row is invisible to them.
 
 ADR-095 makes the fix a convention rather than a per-index habit. `SoftDeleteUniqueIndexConvention`
-(`Source/Core/MMCA.Common.Infrastructure/Persistence/Conventions/SoftDeleteUniqueIndexConvention.cs:34`)
+(`Source/Core/MMCA.Common.Infrastructure/Persistence/Conventions/SoftDeleteUniqueIndexConvention.cs`)
 is a model-finalizing convention registered once by the shared `ApplicationDbContext`
-(`Persistence/DbContexts/ApplicationDbContext.Model.cs:134`), so it reaches every module, every database and
+(`Persistence/DbContexts/ApplicationDbContext.Model.cs`), so it reaches every module, every database and
 every consumer with nothing to opt into. At finalization it walks every non-owned `IAuditableEntity`
-type (`:46-47`) and filters every unique index on it (`:61-64`) on that engine's soft-delete
+type and filters every unique index on it on that engine's soft-delete
 predicate (`= false` on PostgreSQL, `= 0` on the other relational engines), built by the same
-`SoftDeleteFilterSql.Build` that the opt-in `HasSoftDeleteFilter` uses (`:55-57`), so the automatic
+`SoftDeleteFilterSql.Build` that the opt-in `HasSoftDeleteFilter` uses, so the automatic
 and the manual path cannot disagree about quoting or column name. An index that already declares its
-own filter keeps it and gains the soft-delete clause with `AND` (`:80`); a filter that already
-constrains the soft-delete column is left exactly as it is (`:73-76`), so a second model build never
+own filter keeps it and gains the soft-delete clause with `AND`; a filter that already
+constrains the soft-delete column is left exactly as it is, so a second model build never
 appends the clause twice. SQL Server, PostgreSQL and SQLite are covered, and Cosmos is a no-op
-(`:29-30`, the relational check at `:43-44`).
+(the relational check).
 
 Privacy and uniqueness meet here. An erased `User` already frees its real address, because
 `Anonymize()` rewrites the email to a per-row `deleted-{Id}@anonymized.invalid` placeholder; for every
@@ -229,7 +229,7 @@ production.
 Anonymizing the aggregate and committing the soft-delete shuts two doors: no future logins, and no
 silent re-mint of a fresh access token, because the refresh flow re-fetches the account through the
 same soft-delete query filter, and the erasure's own save revokes every live refresh session besides
-(`Source/Core/MMCA.Common.Application/Users/UseCases/DeleteUser/DeleteUserHandlerBase.cs:171-178`).
+(`Source/Core/MMCA.Common.Application/Users/UseCases/DeleteUser/DeleteUserHandlerBase.cs`).
 There is a third door, though, and stateless auth
 holds it open by design. Authentication is stateless JWT (ADR-004): every service validates an access
 token by signature and expiry, with no per-request lookup against the account store. That is exactly
@@ -238,50 +238,50 @@ already issued. A bearer credential keeps passing validation until it expires on
 can be minutes after the account was deactivated.
 
 ADR-047 closes that door. `SoftDeletedUserMiddleware`
-(`Source/Presentation/MMCA.Common.API/Middleware/SoftDeletedUserMiddleware.cs:41`, business rule
-BR-133 named in its class doc at `:11`) runs in the shared pipeline **after authentication and before authorization**.
+(`Source/Presentation/MMCA.Common.API/Middleware/SoftDeletedUserMiddleware.cs`, business rule
+BR-133 named in its class doc) runs in the shared pipeline **after authentication and before authorization**.
 That ordering is a declarative step list (ADR-079):
-`Startup/Pipeline/MiddlewarePipelineBuilder.cs` registers `UseAuthentication()` at `:95-97`, the
-`SoftDeletedUserFilter` step that adds the middleware at `:115-117`, and `UseAuthorization()` at `:128-130`
-(with the read-only view-as guard of ADR-137 between them, at `:119-126`).
+`Startup/Pipeline/MiddlewarePipelineBuilder.cs` registers `UseAuthentication()`, the
+`SoftDeletedUserFilter` step that adds the middleware, and `UseAuthorization()`
+(with the read-only view-as guard of ADR-137 between them).
 So `HttpContext.User` is already populated and the check
 gates every downstream endpoint. For an authenticated caller whose account has been soft-deleted, it
 returns HTTP 401 mid-flight, before the endpoint runs.
 
 The check reads a shared deleted-user marker first. The erasure handler writes that marker itself,
 right after the erasure is saved, through an injected `ISoftDeletedUserMarkerWriter`
-(`DeleteUserHandlerBase.cs:207`), and the marker lasts at least 20 minutes
-(`SoftDeletedUserCache.MarkerDuration`, `Source/Core/MMCA.Common.Application/Auth/SoftDeletedUserCache.cs:44`):
+(`DeleteUserHandlerBase.cs`), and the marker lasts at least 20 minutes
+(`SoftDeletedUserCache.MarkerDuration`, `Source/Core/MMCA.Common.Application/Auth/SoftDeletedUserCache.cs`):
 the default 15-minute access-token lifetime plus the 5-minute default JWT clock skew, because it has to
 outlive every token issued before the delete, and a token is accepted until its expiry plus that skew.
 A host that raises the token lifetime writes a correspondingly longer marker
-(`SoftDeletedUserCache.MarkerDurationFor`, `:54-58`, called by
-`Source/Core/MMCA.Common.Application/Auth/SoftDeletedUsers/SoftDeletedUserMarkerWriter.cs:16-21`).
-Every host honors it (`SoftDeletedUserMiddleware.cs:109-116`), so on any host that shares that cache
+(`SoftDeletedUserCache.MarkerDurationFor`, called by
+`Source/Core/MMCA.Common.Application/Auth/SoftDeletedUsers/SoftDeletedUserMarkerWriter.cs`).
+Every host honors it (`SoftDeletedUserMiddleware.cs`), so on any host that shares that cache
 the deleted user's token is refused on its next request, not at its own expiry. On a cache miss, a
 host that runs Identity falls back to `ISoftDeletedUserValidator`
-(`Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Auth/ISoftDeletedUserValidator.cs:8`,
-one `IsUserSoftDeletedAsync` method at `:16`), which the framework implements once as
-`SoftDeletedUserValidator<TUser>` (`Source/Core/MMCA.Common.Application/Users/SoftDeletedUserValidator.cs:20`),
+(`Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Auth/ISoftDeletedUserValidator.cs`,
+one `IsUserSoftDeletedAsync` method), which the framework implements once as
+`SoftDeletedUserValidator<TUser>` (`Source/Core/MMCA.Common.Application/Users/SoftDeletedUserValidator.cs`),
 a single filter-bypassing existence query that an Identity module closes over its own `User` at
 registration. Only a "deleted" answer is ever cached, written back as a marker with the same lifetime rule
-(`SoftDeletedUserMiddleware.cs:147-168`, duration at `:154-155`). A "not deleted" answer is never cached (`:128-130`, class
-doc `:20-22`): every replica keeps its own local copy of a cached value, so a cached live answer would
+(`SoftDeletedUserMiddleware.cs`, duration). A "not deleted" answer is never cached (class
+doc): every replica keeps its own local copy of a cached value, so a cached live answer would
 outlive a delete made on another replica. The price is paid on the Identity host: one shared-store
 read plus one validator query per authenticated request.
 
 The marker write is best effort: a failure is logged and the erasure still succeeds
-(`DeleteUserHandlerBase.cs:209-212`). That failure is the one case with a residual window, and only
+(`DeleteUserHandlerBase.cs`). That failure is the one case with a residual window, and only
 one kind of host feels it. An Identity host finds no marker, queries the validator on the next
-request and rejects the deleted account there (`SoftDeletedUserMiddleware.cs:128-168`); a host with
+request and rejects the deleted account there (`SoftDeletedUserMiddleware.cs`); a host with
 no validator has nothing to fall back to, so the existing access token stays usable until it expires,
-which is exactly what the logged warning says (`DeleteUserHandlerBase.cs:258-259`).
+which is exactly what the logged warning says (`DeleteUserHandlerBase.cs`).
 
 Two honest edges. Anonymous requests pass straight through with no lookup
-(`SoftDeletedUserMiddleware.cs:76-84`), so unauthenticated traffic pays nothing. And the validator is
-resolved lazily (`SoftDeletedUserMiddleware.cs:118`) rather than injected as a parameter, so a host that
+(`SoftDeletedUserMiddleware.cs`), so unauthenticated traffic pays nothing. And the validator is
+resolved lazily (`SoftDeletedUserMiddleware.cs`) rather than injected as a parameter, so a host that
 does not register one (a non-Identity extracted service, or MMCA.Helpdesk's single Tickets host) still
-honors the marker and passes a cache miss, or an unreachable cache, through (`:119-126`): Identity is the source of truth,
+honors the marker and passes a cache miss, or an unreachable cache, through: Identity is the source of truth,
 and the marker carries what it decided. Lazy
 resolution is what keeps one pipeline correct in both Identity-hosting and non-Identity hosts without a
 per-host variant.

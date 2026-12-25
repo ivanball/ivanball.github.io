@@ -87,19 +87,19 @@ layer that answers per-line ones on every compile, and it rests on the same conv
 does not fail the build is a comment nobody has to act on (ADR-132).
 
 **Warnings are errors.** Each repo's root `Directory.Build.props` sets `TreatWarningsAsErrors` and
-`CodeAnalysisTreatWarningsAsErrors` (`MMCA.Common/Directory.Build.props:19`, `:25`), pins `AnalysisLevel`
-to `latest` with `AnalysisMode` `All` (`:23-24`), and turns on `EnforceCodeStyleInBuild` (`:26`), so the
+`CodeAnalysisTreatWarningsAsErrors` (`MMCA.Common/Directory.Build.props`), pins `AnalysisLevel`
+to `latest` with `AnalysisMode` `All`, and turns on `EnforceCodeStyleInBuild`, so the
 IDE-only style rules run in the command-line build too. Five third-party analyzer packages, Meziantou,
 Microsoft.VisualStudio.Threading, Roslynator, SonarAnalyzer and StyleCop, ride into every project except
-a Docker Compose `.dcproj` (`:153-170`), with their versions pinned through Central Package Management
-(`MMCA.Common/Directory.Packages.props:325`, `:331-334`). The shared `.editorconfig` then sets
+a Docker Compose `.dcproj`, with their versions pinned through Central Package Management
+(`MMCA.Common/Directory.Packages.props`). The shared `.editorconfig` then sets
 `dotnet_analyzer_diagnostic.severity = error` (`MMCA.Common/.editorconfig:314`): every diagnostic
 starts as an error, and a rule that does not apply here is turned off by name with its reason beside
 it, so the exception list is something a reviewer can read rather than something implied by silence.
 
 **One baseline, shared above a marker.** Everything above the `# REPO-SPECIFIC DELTAS` line
 (`MMCA.Common/.editorconfig:798`, the same line in all four repos) is meant to be identical across
-MMCA.Common, MMCA.Store, MMCA.ADC and MMCA.Helpdesk, as the file's own header says (`:5-8`); per-repo
+MMCA.Common, MMCA.Store, MMCA.ADC and MMCA.Helpdesk, as the file's own header says; per-repo
 overrides go below it. Code that moves from a consumer into the framework meets the same rules on
 arrival, and a workspace script compares the four shared slices so a drifted line is an exit code
 rather than something a reader has to spot in an 800-line file. An edit above the marker is therefore
@@ -108,9 +108,8 @@ a four-repo change.
 **An empty run is a failure.** A green test step proves only that the tests which ran passed, and a
 broken filter or a discovery failure can turn a suite into zero tests and still report success. So the
 solution-wide unit runs carry `--minimum-expected-tests`: 11250 per framework leg in MMCA.Common
-(`MMCA.Common/.github/workflows/ci.yml:193`), set about 10 percent under one framework's measured suite
-(`:178`), 6800 in MMCA.ADC (`MMCA.ADC/.github/workflows/deploy.yml:507`) and 3800 in MMCA.Store
-(`MMCA.Store/.github/workflows/deploy.yml:429`). That is the same vacuity guard the form-count floor
+(`MMCA.Common/.github/workflows/ci.yml`), set about 10 percent under one framework's measured suite, 6800 in MMCA.ADC (`MMCA.ADC/.github/workflows/deploy.yml`) and 3800 in MMCA.Store
+(`MMCA.Store/.github/workflows/deploy.yml`). That is the same vacuity guard the form-count floor
 below applies to a single gate, applied to the whole run. The line-coverage floor that sits beside it
 belongs to the test pyramid and is covered in Article 35
 (`Website/docs-src/articles/test-pyramid.md`).
@@ -345,64 +344,63 @@ against the previous generation is now wrong. Nothing in a single repository's b
 everything the change breaks lives in another process.
 
 The framework freezes both halves of that surface. `IntegrationEventContractTestsBase`
-(`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Contracts/IntegrationEventContractTestsBase.cs:18`)
+(`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Contracts/IntegrationEventContractTestsBase.cs`)
 pins every integration-event payload against a committed contract. `ProtoContractTestsBase`
-(`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Contracts/ProtoContractTestsBase.cs:27`) does
+(`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Contracts/ProtoContractTestsBase.cs`) does
 the same for the synchronous half, the gRPC protos, so a renumbered field, a retyped one, a renamed rpc
 or a flipped streaming flag fails a build instead of reaching a release on code review alone. Both ship
 in the `MMCA.Common.Testing.Architecture` package (ADR-015).
 
-The subclass is three declarations: the solution file that marks the repo root (`:30`), the `.proto`
-files to pin as repo-root-relative paths (`:36`), and the committed snapshot itself (`:41`). It inherits
-three `[Fact]`s. The first, `ProtoContracts_ShouldMatch_TheFrozenSnapshot` (`:57-59`), runs the rule
+The subclass is three declarations: the solution file that marks the repo root, the `.proto`
+files to pin as repo-root-relative paths, and the committed snapshot itself. It inherits
+three `[Fact]`s. The first, `ProtoContracts_ShouldMatch_TheFrozenSnapshot`, runs the rule
 body, `ArchitectureRules.ProtoContractsMatchFrozenList`
-(`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Contracts/ArchitectureRules.Protos.cs:38`), which
-resolves the repo root (`:46`), re-reads the real files from the working tree and hands them to
-`AssertProtoContract` (`:117`). That rebuilds the contract and diffs it against the frozen list **in both
+(`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Contracts/ArchitectureRules.Protos.cs`), which
+resolves the repo root, re-reads the real files from the working tree and hands them to
+`AssertProtoContract`. That rebuilds the contract and diffs it against the frozen list **in both
 directions**: a line present in the protos but not frozen, and a line frozen but no longer present, are
-each a violation with its own prefix (`:126-129`). That is the same both-directions discipline the
+each a violation with its own prefix. That is the same both-directions discipline the
 navigation-doc gate uses below, aimed at a wire format instead of a table. The second,
-`ProtoFiles_ShouldList_EveryContractsProto` (`ProtoContractTestsBase.cs:65-67`), fails when a
+`ProtoFiles_ShouldList_EveryContractsProto` (`ProtoContractTestsBase.cs`), fails when a
 `*.Contracts` project compiles a `.proto` the list omits, so a new contract file cannot escape the
 snapshot. The third exists because a snapshot regenerated in the same commit as the change cannot tell
-an addition from a removal (`:16-18`): `ProtoContracts_ShouldNotBreak_ThePublishedContract` (`:73-97`)
+an addition from a removal: `ProtoContracts_ShouldNotBreak_ThePublishedContract`
 reads the published contract from git, `origin/<base>` in a pull-request job and `PublishedContractRef`
-(default `origin/main`, `:47`) elsewhere, and fails on any removed, renumbered, retyped or renamed rpc,
+(default `origin/main`) elsewhere, and fails on any removed, renumbered, retyped or renamed rpc,
 field or enum value. In a pull-request job an unreadable base fails closed; elsewhere the fact skips and
-names the reason (`:20-25`).
+names the reason.
 
 What gets pinned is exactly what a peer can observe: the `package`, every rpc with its name, request and
-response types and **both** streaming flags (`ArchitectureRules.Protos.cs:351-362`), every message field
-with its name, declared type, label and **number** (`:372-380`), and every enum value with its number
-(`:364-370`). Nested messages and enums are qualified under their parent, while a `oneof` contributes no
-name segment because on the wire it does not (`:329-331`). Deliberately not pinned: `syntax`, `import` and every `option`,
-`csharp_namespace` included (`:28-31`). The line is drawn at "would a deployed peer notice." Pin the
+response types and **both** streaming flags (`ArchitectureRules.Protos.cs`), every message field
+with its name, declared type, label and **number**, and every enum value with its number. Nested messages and enums are qualified under their parent, while a `oneof` contributes no
+name segment because on the wire it does not. Deliberately not pinned: `syntax`, `import` and every `option`,
+`csharp_namespace` included. The line is drawn at "would a deployed peer notice." Pin the
 file-level options and a reordered import turns into a red build, which is the fastest way to teach a
 team to regenerate the snapshot without reading it.
 
 Adoption is the shape this tier always uses. MMCA.ADC's subclass pins the eleven protos its four
 `*.Contracts` projects compile, against 144 frozen lines
-(`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Contracts/ProtoContractTests.cs:9-22`, list at `:24-170`);
+(`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Contracts/ProtoContractTests.cs`, list);
 MMCA.Store's pins four
-(`MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Contracts/ProtoContractTests.cs:13-19`). MMCA.Common
+(`MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Contracts/ProtoContractTests.cs`). MMCA.Common
 ships no `.proto` of its own, because it supplies the gRPC plumbing and not the contracts, so it
 deliberately does not subclass. It drives the rule through a matched fixture pair instead, a clean proto
 and a deliberately drifted twin, which is the only way a repo can test a rule whose subject lives
 somewhere else: the clean file proves the parser accepts a real contract, and the drifted one proves the
 rule actually fails, reporting both sides of a renumbered field
-(`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Contracts/ProtoContractFitnessTests.cs:53-65`) and
-naming a missing file explicitly rather than silently pinning an empty contract (`:77-88`).
+(`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Contracts/ProtoContractFitnessTests.cs`) and
+naming a missing file explicitly rather than silently pinning an empty contract.
 
 Two honest costs. The frozen list is another committed baseline, the same obligation as the performance
 baseline further down: an intended contract change means regenerating the snapshot by printing
 `ArchitectureRules.BuildProtoContract(...)` for the same files, coordinating the peer rollout, and
 committing the new list in that same change, never editing one line to turn a red test green. MMCA.Store's
 file says precisely that in a comment above its list
-(`MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Contracts/ProtoContractTests.cs:21-24`). A
+(`MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Contracts/ProtoContractTests.cs`). A
 deliberate removal, renumbering or retyping also needs an `AcceptedBreakingChanges` entry naming the
 published line with its written reason, and the entry stays after the removal ships as the record of
 the decision
-(`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Contracts/ProtoContractTestsBase.cs:49-55`). And the
+(`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Contracts/ProtoContractTestsBase.cs`). And the
 unpinned options are not entirely harmless: changing `csharp_namespace` breaks the generated client code
 in every consumer while the wire stays byte-identical, and this gate passes it. The rule protects the
 protocol, not the compile, and that distinction is easy to misread as "protos are gated."
@@ -450,45 +448,44 @@ The newest member of that family points the idea at your on-call rotation. An al
 steps is a page with no next step, and a runbook section for an alert that no longer exists is worse
 than useless: it is stale guidance somebody follows at 3am. Both directions rot quietly, because
 nothing compares the two files. `ObservabilityConventionTestsBase`
-(`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/ObservabilityConventionTestsBase.cs:30`)
+(`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/ObservabilityConventionTestsBase.cs`)
 ships in the same `MMCA.Common.Testing.Architecture` package and turns the pairing into a build
 failure (ADR-062).
 
 It fails in four distinct ways. An SLO alert declared in the consumer's Bicep template with no `###`
 section in `infra/OPERATIONS.md` whose heading names it as a whole `-alert-<key>` token is a
 violation, and so is a heading that does name the key but not the alert's current severity as
-`(sev N)` (`:91-117`), which means re-tiering an alert without moving its triage steps is a red build
+`(sev N)`, which means re-tiering an alert without moving its triage steps is a red build
 rather than a surprise at 3am. The match is whole-token, an optional `-v<N>` version suffix aside, so
-the section for `server-response-time-p99` cannot answer for `server-response-time` (`:168-178`). In
+the section for `server-response-time-p99` cannot answer for `server-response-time`. In
 the other direction, an orphan runbook section whose alert the template no longer provisions is a
-violation too (`:119-131`). Discovering fewer than `MinimumAlertSpecs` specs, default 3 (`:39`), is
-itself a failure (`:81-89`). And the template must declare an Azure Monitor workbook or a portal
-dashboard, so the signals the alerts fire on have somewhere an operator can look at them (`:67-79`):
-`RequireWorkbook` is on by default (`:60`), and a subclass overrides it to `false` only for a
-deployment that deliberately has no operator-facing view, saying why in the override (`:53-59`).
+violation too. Discovering fewer than `MinimumAlertSpecs` specs, default 3, is
+itself a failure. And the template must declare an Azure Monitor workbook or a portal
+dashboard, so the signals the alerts fire on have somewhere an operator can look at them:
+`RequireWorkbook` is on by default, and a subclass overrides it to `false` only for a
+deployment that deliberately has no operator-facing view, saying why in the override.
 
 That floor rule is the same fail-closed property the forms floor and the cost gate below both rely
 on, and it earns its keep here more than anywhere: discovery parses the template between two literal
-anchors, `var sloAlertSpecs` and `resource sloAlerts` (`:137-138`), and a rename would otherwise leave
+anchors, `var sloAlertSpecs` and `resource sloAlerts`, and a rename would otherwise leave
 a gate that pairs zero alerts against zero runbook sections and reports success. A key count that
-disagrees with the severity count fails for the same reason (`:145`).
+disagrees with the severity count fails for the same reason.
 
 Adoption is the shape the rest of this tier already uses. MMCA.ADC and MMCA.Store each embed their
 real `infra/main.bicep` and `infra/OPERATIONS.md` as manifest resources
-(`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/MMCA.ADC.Architecture.Tests.csproj:25-30`)
+(`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/MMCA.ADC.Architecture.Tests.csproj`)
 and declare a subclass whose only body is a raised floor matching the specs that repo provisions:
 MMCA.Store's `protected override int MinimumAlertSpecs => 5;`
-(`MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Governance/ObservabilityConventionTests.cs:13`),
+(`MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Governance/ObservabilityConventionTests.cs`),
 and MMCA.ADC's `=> 6`, the five request and resilience SLOs plus the AI scoring token ceiling
-(`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Governance/ObservabilityConventionTests.cs:14`).
+(`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Governance/ObservabilityConventionTests.cs`).
 Leaving the shipped default of 3 in place would let the gate pass on three discovered specs if the
 parse anchors ever drifted, which is the vacuity trap one level up. The
-base reads those resources from `ResourceAssembly`, which defaults to the *derived* type's assembly
-(`:51`), because resolving against its own would look for the consumer's template inside the
+base reads those resources from `ResourceAssembly`, which defaults to the *derived* type's assembly, because resolving against its own would look for the consumer's template inside the
 framework package and always throw. MMCA.Common, which deploys nothing, runs the base against its
 framework deployment sample through `SampleDeploymentObservabilityTests`, with a floor of 6, one per
 alert the sample provisions
-(`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/SampleDeploymentObservabilityTests.cs:44`), and
+(`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/SampleDeploymentObservabilityTests.cs`), and
 `RequireWorkbook` stated as true explicitly, because the sample is the deployment consumers copy. The
 two consumers inherit the default, so the workbook fact runs for both. MMCA.Helpdesk declares no subclass at all: an
 inapplicable gate rather than an unadopted one. The honest limits are two. This is a text gate over

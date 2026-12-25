@@ -301,14 +301,13 @@ That filtering only matters because of where the telemetry actually flows, and t
 that by environment, not by code. `AddServiceDefaults()` enables the OTLP exporter when
 `OTEL_EXPORTER_OTLP_ENDPOINT` is set, which is exactly the variable the Aspire dashboard injects into
 every process, so the dashboard on your laptop lights up with no configuration. OTLP is the one built-in,
-vendor-neutral exporter (`Extensions.Telemetry.cs:206-226`). A vendor exporter is an adapter package's
+vendor-neutral exporter (`Extensions.Telemetry.cs`). A vendor exporter is an adapter package's
 single call made after `AddServiceDefaults()`: `AddAzureMonitorExporter()` from the
 `MMCA.Common.Azure.Startup` adapter (namespace `MMCA.Common.Azure`, also reachable through
 `MMCA.Common.Azure`, which references it) enables Azure Monitor (through `UseAzureMonitor`) when
 `APPLICATIONINSIGHTS_CONNECTION_STRING` is set, which the cloud deployment supplies, so production ships
-to workspace-based Application Insights (`AzureMonitorExporterExtensions.cs:55`, `:86`), and it refuses
-to run ahead of the service defaults, whose filter processors must sit before its batch processor
-(`:57-64`). Both exporters can run at once, each
+to workspace-based Application Insights (`AzureMonitorExporterExtensions.cs`), and it refuses
+to run ahead of the service defaults, whose filter processors must sit before its batch processor. Both exporters can run at once, each
 shipping its own copy, so the same pipeline feeds the local dashboard and the cloud with no code change
 between them ([how the adapters work](cloud-neutral-vendor-adapters.md)).
 

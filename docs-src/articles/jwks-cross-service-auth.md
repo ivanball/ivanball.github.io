@@ -119,7 +119,7 @@ own doc comment names it the "untracked-then-tracked dual-fetch", and the sign-i
 the framework's (`UserEmailLookup`, over the app's `IEmailIdentifiedUser.Email`). The ADC and Store
 Identity modules are thin sealed subclasses that supply the app-specific hooks (the claim set in
 `CreateAccessToken`, the user factory, extra login gates, the post-registration side effect) and
-re-label it "dual-fetch pattern" in their class doc comments (`AuthenticationService.cs:23` in ADC,
+re-label it "dual-fetch pattern" in their class doc comments (`AuthenticationService.cs` in ADC,
 `:21` in Store). It is shared framework login code, not a
 per-app copy, but it is not part of ADR-004's cross-service validation design.
 
@@ -286,7 +286,7 @@ The JWKS layer is the right model, but it is not free, and the rough edges are w
   overlay cookie, the culture switcher offering the pseudo-locale, and the MiniProfiler results
   routes) read a nullable environment and treat null as not Development. One mapping carries a
   configuration escape: the OpenAPI document maps only in Development or when
-  `OpenApi:ExposeOutsideDevelopment` is true (default false, `OpenApiEndpointExtensions.cs:71-72`), so
+  `OpenApi:ExposeOutsideDevelopment` is true (default false, `OpenApiEndpointExtensions.cs`), so
   Staging and Production answer 404 unless a host opts in, and that opt-in is a bare boolean that
   logs no startup warning (it exposes API description, not data). And the inventory is manual:
   nothing fails a build when a new environment-conditional branch skips the rule.

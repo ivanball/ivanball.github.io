@@ -41,7 +41,7 @@ and without a stable delivery id it cannot tell your retry from a second event.
 
 **ADR-142** is the record of answering all four: stored subscriptions, HMAC-signed delivery scheduled as
 internal commands the framework already had, an outbound address policy enforced at validation time and
-again at connect time, and a dedicated delivery lane (`ADR-142:39-41`). It is the outbound twin of
+again at connect time, and a dedicated delivery lane (`ADR-142`). It is the outbound twin of
 the inbound webhook edge in Article 49 (`Website/docs-src/articles/saga-compensation-reconciliation.md`),
 and it builds directly on the durable internal commands of Article 51
 (`Website/docs-src/articles/durable-internal-commands.md`), which this article assumes rather than
@@ -51,18 +51,18 @@ re-teaches.
 
 The whole feature is opt-in, and registering it turns nothing on by itself.
 
-`AddWebhooks(configuration)` (`WebhookServiceCollectionExtensions.cs:69`) binds the `Webhooks` section
-with data-annotation validation at startup (`:73-76`), adds the subscription table's model contributor
-(ADR-148, `:80`) and registers the subscription store, the administration service, the target validator,
-the signed sender, the secret protector, the DNS resolver and the event catalog (`:82-88`), plus data
-protection (`:91`), the hardened `MMCA.Webhooks` HTTP client (`:94-109`), a startup notice for an ignored
-development switch (`:111`) and the delivery lane (`:113`).
+`AddWebhooks(configuration)` (`WebhookServiceCollectionExtensions.cs`) binds the `Webhooks` section
+with data-annotation validation at startup, adds the subscription table's model contributor
+(ADR-148) and registers the subscription store, the administration service, the target validator,
+the signed sender, the secret protector, the DNS resolver and the event catalog, plus data
+protection, the hardened `MMCA.Webhooks` HTTP client, a startup notice for an ignored
+development switch and the delivery lane.
 Its own remarks spell out what else turning it on needs: `pipeline.AddWebhookDelivery()` inside
 `AddMmcaApplicationPipeline`, one `AddWebhookEvent<TEvent>(name)` per published event, the migration on
 the `Webhooks:DataSourceName` database, and a controller deriving from `WebhookSubscriptionsControllerBase`
-granted `webhooks:manage` (`:37-41`). With `Webhooks:Enabled` false, which is the default
-(`WebhookSettings.cs:16-17`), the fan-out stays inert, every administration endpoint answers 404 and no
-context maps the subscription table (`WebhookServiceCollectionExtensions.cs:35-37`).
+granted `webhooks:manage`. With `Webhooks:Enabled` false, which is the default
+(`WebhookSettings.cs`), the fan-out stays inert, every administration endpoint answers 404 and no
+context maps the subscription table (`WebhookServiceCollectionExtensions.cs`).
 
 MMCA.Helpdesk is the one adopter, and its wiring is the shape:
 
@@ -85,56 +85,53 @@ One integration event, published under one webhook type name, to whatever subscr
 created. That is the entire adopter surface. Said plainly, because it matters for how much weight to put
 on the rest of this article: Helpdesk is the only adopter, and the record states that nothing has been
 exercised against a real third-party receiver or a Standard Webhooks library on the receiving side; the
-evidence is the framework's unit and integration tiers (`ADR-142:357-359`).
+evidence is the framework's unit and integration tiers (`ADR-142`).
 
 ## Fan-out: one event, one durable row per subscriber
 
 When the event arrives, `WebhookFanOutHandler<TEvent>` does four things in order
-(`WebhookFanOutHandler.cs:60-123`). It returns at once unless webhooks are enabled and the event type is
-registered in the catalog (`:62-67`). It lists the enabled subscriptions of the event's tenant and keeps
-the ones that subscribe to this event type (`:69-78`). It serializes the event once and skips the whole
-event with one warning when the payload is over `MaxPayloadBytes` (`:80-86`), default 65536, range 1024
-to 1048576 (`WebhookSettings.cs:52-57`). And it schedules one `DeliverWebhookInternalCommand` per
-matching subscription, all inside **one** transaction (`WebhookFanOutHandler.cs:88-115`).
+(`WebhookFanOutHandler.cs`). It returns at once unless webhooks are enabled and the event type is
+registered in the catalog. It lists the enabled subscriptions of the event's tenant and keeps
+the ones that subscribe to this event type. It serializes the event once and skips the whole
+event with one warning when the payload is over `MaxPayloadBytes`, default 65536, range 1024
+to 1048576 (`WebhookSettings.cs`). And it schedules one `DeliverWebhookInternalCommand` per
+matching subscription, all inside **one** transaction (`WebhookFanOutHandler.cs`).
 
-The failure branch is the part worth copying. If any schedule fails, the handler **throws**
-(`:117-123`), and the exception message says why: "The event will be redelivered." A thrown handler is
+The failure branch is the part worth copying. If any schedule fails, the handler **throws**, and the exception message says why: "The event will be redelivered." A thrown handler is
 the outbox's (or the broker's) cue to redeliver the event, so a fan-out that could not record its rows
 gets another chance instead of silently delivering to half the subscribers.
 
 Each row carries a `webhook-id` computed by `WebhookDeliveryId.For(eventId, subscriptionId)`: the first
 16 bytes of SHA-256 over the event's `MessageId` followed by the subscription id, returned as a `Guid`
-(`WebhookDeliveryId.cs:11-27`). That determinism is what makes at-least-once delivery survivable on the
+(`WebhookDeliveryId.cs`). That determinism is what makes at-least-once delivery survivable on the
 other side. The outbox can redeliver an event, so the fan-out can run twice, but the same (event,
-subscription) pair always produces the same id (`:5-8`), and a receiver that dedupes on `webhook-id` sees
+subscription) pair always produces the same id, and a receiver that dedupes on `webhook-id` sees
 one delivery. It is the receiver-side equivalent of the consumer inbox (ADR-021).
 
 From here a delivery is an ordinary internal command, so it inherits everything Article 51 describes:
 the durable row, the claim lease, the jittered backoff, the attempt ceiling, the dead letter and the
 operator console. Retries come from the `InternalCommands:*` settings, not from a webhook-specific policy
-(`WebhookSettings.cs:8-9`).
+(`WebhookSettings.cs`).
 
 ## Signing: Standard Webhooks, with a rotation window
 
-`WebhookSignature` implements the Standard Webhooks scheme (`WebhookSignature.cs:8-13`). A secret is
-`whsec_` plus Base64 of 32 random bytes (`:16`, `:28`, `GenerateSecret` `:32-33`). A signature is `v1,`
-plus the Base64 HMAC-SHA256 over `{id}.{timestamp}.{body}` (`Compute`, `:61-69`), and the three values
-travel in the `webhook-id`, `webhook-timestamp` (Unix seconds) and `webhook-signature` headers
-(`:18-25`).
+`WebhookSignature` implements the Standard Webhooks scheme (`WebhookSignature.cs`). A secret is
+`whsec_` plus Base64 of 32 random bytes (`GenerateSecret`). A signature is `v1,`
+plus the Base64 HMAC-SHA256 over `{id}.{timestamp}.{body}` (`Compute`), and the three values
+travel in the `webhook-id`, `webhook-timestamp` (Unix seconds) and `webhook-signature` headers.
 
-The signature header is a **space-separated list** (`:24-25`), and that is what makes rotation painless.
+The signature header is a **space-separated list**, and that is what makes rotation painless.
 After a secret rotates, the previous secret keeps signing beside the new one for
-`PreviousSecretGraceHours`, default 24, range 0 to 168 (`WebhookSettings.cs:59-61`); the delivery
-handler asks the subscription for its signing secrets as of now (`DeliverWebhookInternalCommandHandler.cs:64`).
+`PreviousSecretGraceHours`, default 24, range 0 to 168 (`WebhookSettings.cs`); the delivery
+handler asks the subscription for its signing secrets as of now (`DeliverWebhookInternalCommandHandler.cs`).
 A receiver that still holds the old secret keeps verifying during the window, and one that already holds
 the new secret verifies too.
 
 The framework also ships the receiver's half. `WebhookSignature.Verify` accepts a delivery when the
 timestamp lies within a tolerance of the receiver's clock and any `v1,` entry in the header matches,
-compared in constant time (`:71-108`, `CryptographicOperations.FixedTimeEquals` at `:107`). The tolerance
-check saturates at the `long` range, so a hostile timestamp cannot wrap the comparison or throw
-(`:110-124`). A malformed secret is a `Webhooks.SecretUnreadable` `Result` failure from `DecodeSecret`,
-never an exception (`:38-53`, `:126-130`).
+compared in constant time (`CryptographicOperations.FixedTimeEquals`). The tolerance
+check saturates at the `long` range, so a hostile timestamp cannot wrap the comparison or throw. A malformed secret is a `Webhooks.SecretUnreadable` `Result` failure from `DecodeSecret`,
+never an exception.
 
 A receiver written against this contract looks like this:
 
@@ -157,61 +154,58 @@ if (!ok) return Results.Unauthorized();
 ```
 
 The secrets are stored protected by the host's data-protection key ring (`DataProtectionWebhookSecretProtector`
-registered at `WebhookServiceCollectionExtensions.cs:86`, data protection at `:91`), which is why the
+registered at `WebhookServiceCollectionExtensions.cs`, data protection), which is why the
 registration remarks say a multi-replica host needs the shared key ring of ADR-069 to read a secret
-another replica wrote (`:46-47`). A replica that cannot read the secret does not throw: the outcome is
-`SecretUnreadable`, the row fails and retries (`DeliverWebhookInternalCommandHandler.cs:113-120`).
+another replica wrote. A replica that cannot read the secret does not throw: the outcome is
+`SecretUnreadable`, the row fails and retries (`DeliverWebhookInternalCommandHandler.cs`).
 
 ## SSRF: the check that counts is the one where the socket opens
 
-`OutboundAddressPolicy` is the rule. `IsPublicAddress` (`OutboundAddressPolicy.cs:68`) denies the
+`OutboundAddressPolicy` is the rule. `IsPublicAddress` (`OutboundAddressPolicy.cs`) denies the
 private, loopback, link-local, shared, benchmarking, multicast and reserved IPv4 ranges plus the single
-cloud host endpoint `168.63.129.16` (`:15`), and judges an IPv4-mapped IPv6 address as its IPv4 form
-(`:72`). For IPv6 it is an **allow-list**: only global unicast `2000::/3` can be public (`:35`, `:60`),
+cloud host endpoint `168.63.129.16`, and judges an IPv4-mapped IPv6 address as its IPv4 form. For IPv6 it is an **allow-list**: only global unicast `2000::/3` can be public,
 so a range nobody listed, including one added to the address architecture later, is refused by default.
-`IsAcceptableTargetUri` (`:100`) adds the URI rules: https only, and never `localhost` or `*.localhost`
-(`:124-125`).
+`IsAcceptableTargetUri` adds the URI rules: https only, and never `localhost` or `*.localhost`.
 
 The obvious place to apply that rule is when the subscription is saved, and MMCA does: the registered
-target validator is `DnsWebhookTargetValidator` (`WebhookServiceCollectionExtensions.cs:84`), which
+target validator is `DnsWebhookTargetValidator` (`WebhookServiceCollectionExtensions.cs`), which
 applies the URI rule, resolves the host and refuses when the answer is empty or any address is not public
-(`DnsWebhookTargetValidator.cs:31-34`, `:45`, `:52-54`), and the record places it at create and update
-(`ADR-142:142-145`). But the record is explicit that this answer is **early feedback only**
-(`ADR-142:145`; the validator's own summary says the same, `DnsWebhookTargetValidator.cs:14-15`), because
+(`DnsWebhookTargetValidator.cs`), and the record places it at create and update
+(`ADR-142`). But the record is explicit that this answer is **early feedback only**
+(`ADR-142`; the validator's own summary says the same, `DnsWebhookTargetValidator.cs`), because
 a validation-time check is defeated by DNS rebinding: the name resolves to a public address when you
 check it and to `10.0.0.5` when you connect.
 
 So the authoritative check lives in the HTTP client's `ConnectCallback`, wired into the primary
-`SocketsHttpHandler` (`WebhookServiceCollectionExtensions.cs:102-106`). `WebhookConnectCallback` resolves
-the host **itself** (`WebhookConnectCallback.cs:37-40`), refuses with `WebhookTargetRefusedException`
-**before opening a socket** when any resolved address is not public (`:48-53`), and then dials only the
-addresses it just checked, in order, returning the first that connects (`:55-70`). It never dials an
-address it did not check (`:11-12`), which is what makes the policy hold against DNS rebinding and
-against any handler earlier in the pipeline that rewrites the request URI (`:12-14`).
+`SocketsHttpHandler` (`WebhookServiceCollectionExtensions.cs`). `WebhookConnectCallback` resolves
+the host **itself** (`WebhookConnectCallback.cs`), refuses with `WebhookTargetRefusedException`
+**before opening a socket** when any resolved address is not public, and then dials only the
+addresses it just checked, in order, returning the first that connects. It never dials an
+address it did not check, which is what makes the policy hold against DNS rebinding and
+against any handler earlier in the pipeline that rewrites the request URI.
 
 One small judgement in that callback is worth noticing. An **empty** DNS answer is not a refusal: it
 throws a `SocketException` with `HostNotFound`, because an empty answer may be transient, so the
-delivery is retried (`:42-46`). A non-public answer, by contrast, is final. The delivery handler records
+delivery is retried. A non-public answer, by contrast, is final. The delivery handler records
 a fixed reason ("Target refused: not a public address.") and **completes** the row, because retrying
 cannot change the answer, while the detail that can name the resolved address goes only to a server-side
 Warning, since a tenant admin API reads the last-failure column
-(`DeliverWebhookInternalCommandHandler.cs:33-34`, `:92-98`, `:133-140`). A stored target that is not
-https is refused by the sender before anything is sent, under its own fixed reason (`:133-140`).
+(`DeliverWebhookInternalCommandHandler.cs`). A stored target that is not
+https is refused by the sender before anything is sent, under its own fixed reason.
 
 `AllowInsecureTargetsInDevelopment` lifts the scheme, localhost and private-address rules for local
 work, honoured only when the environment is Development and otherwise ignored with one startup warning
-(`WebhookSettings.cs:70-74`; the notice service at `WebhookServiceCollectionExtensions.cs:111`).
-Helpdesk sets it in its Development file only (`appsettings.Development.json:10-11`).
+(`WebhookSettings.cs`; the notice service at `WebhookServiceCollectionExtensions.cs`).
+Helpdesk sets it in its Development file only (`appsettings.Development.json`).
 
 ## A client that does exactly one thing
 
 The `MMCA.Webhooks` client's primary handler sets `AllowAutoRedirect = false`, `UseProxy = false`,
-`UseCookies = false` and `ActivityHeadersPropagator = null` (`WebhookServiceCollectionExtensions.cs:96-101`),
-then clears every additional handler a host default adds and removes the client's default loggers
-(`:108-109`). Each of those is a deliberate refusal, and the remarks give the reasons (`:44-56`):
+`UseCookies = false` and `ActivityHeadersPropagator = null` (`WebhookServiceCollectionExtensions.cs`),
+then clears every additional handler a host default adds and removes the client's default loggers. Each of those is a deliberate refusal, and the remarks give the reasons:
 
 - **No redirect.** A 3xx is not followed; the handler treats it as a failed status that retries
-  (`DeliverWebhookInternalCommandHandler.cs:113-114`), so the only address ever dialled is the stored one.
+  (`DeliverWebhookInternalCommandHandler.cs`), so the only address ever dialled is the stored one.
 - **No second retry policy.** A host-wide resilience pipeline would retry beside the internal-command
   queue; clearing the handlers leaves the queue as the only retry and the only failure policy.
 - **No URL in the logs.** The target URL often carries the receiver's token in its path, and the client
@@ -219,17 +213,17 @@ then clears every additional handler a host default adds and removes the client'
 - **No trace context to a third party.** No `traceparent`, `tracestate` or `baggage` header leaves the
   host.
 
-The request timeout is `TimeoutSeconds` (`:94-95`), default 10, range 1 to 30 (`WebhookSettings.cs:25-34`).
+The request timeout is `TimeoutSeconds`, default 10, range 1 to 30 (`WebhookSettings.cs`).
 
-The outcome mapping is short and every branch is a decision (`DeliverWebhookInternalCommandHandler.cs:79-125`).
-A 2xx completes the row (`:85-90`). A 410 Gone records the failure, **disables the subscription** and
-completes the row (`:101-111`). A refused target completes the row (`:92-98`). Anything else (any other
+The outcome mapping is short and every branch is a decision (`DeliverWebhookInternalCommandHandler.cs`).
+A 2xx completes the row. A 410 Gone records the failure, **disables the subscription** and
+completes the row. A refused target completes the row. Anything else (any other
 status, redirects included, a transport failure, timeouts included, or an unreadable secret) fails the
-row so the processor retries with backoff and dead-letters after `MaxAttempts` (`:113-124`). A missing,
-deleted or disabled subscription completes the row without sending (`:52-57`), and a host where
+row so the processor retries with backoff and dead-letters after `MaxAttempts`. A missing,
+deleted or disabled subscription completes the row without sending, and a host where
 `Webhooks:Enabled` is false fails the row before reading anything, so a row queued before webhooks were
-switched off retries, dead-letters and stays requeue-able (`:41-50`). The handler is deliberately not
-`ITransactional`: the outcome is recorded on its own save (`:12-16`, `:69`).
+switched off retries, dead-letters and stays requeue-able. The handler is deliberately not
+`ITransactional`: the outcome is recorded on its own save.
 
 ## The lane: a dead receiver cannot delay anything else
 
@@ -239,75 +233,74 @@ deliveries, is 10 seconds of every cycle your business commands do not run.
 
 So delivery rows get a lane of their own. `WebhookDeliveryLane` routes them to their own
 `InternalCommandLaneProcessor`, never the shared loop, so a slow or failing receiver cannot delay the
-other internal commands (`WebhookDeliveryLane.cs:14-19`). It registers the lane only when both
-`Webhooks:Enabled` and `InternalCommands:Enabled` are true (`:51-67`). The lane is named `webhooks`, the
-value of its `lane` metric tag (`:22-23`), and it is built from three settings (`:36-49`): the cooldown
-is `ReceiverCooldownSeconds` (`:43`), the concurrency is `DeliveryConcurrency` (`:47`), default 4,
-range 1 to 16 (`WebhookSettings.cs:36-41`), and the batch start budget is `TimeoutSeconds` (`:48`). The
-receiver key is the subscription id (`:44-46`).
+other internal commands (`WebhookDeliveryLane.cs`). It registers the lane only when both
+`Webhooks:Enabled` and `InternalCommands:Enabled` are true. The lane is named `webhooks`, the
+value of its `lane` metric tag, and it is built from three settings: the cooldown
+is `ReceiverCooldownSeconds`, the concurrency is `DeliveryConcurrency`, default 4,
+range 1 to 16 (`WebhookSettings.cs`), and the batch start budget is `TimeoutSeconds`. The
+receiver key is the subscription id.
 
 Inside a claimed batch up to that many rows run at once per replica, two rows of one receiver never run
-at the same time, and the earliest allowed row starts first (`InternalCommandLaneProcessor.cs:28-30`).
+at the same time, and the earliest allowed row starts first (`InternalCommandLaneProcessor.cs`).
 No row starts once the start budget has elapsed since the batch's first start, and the rows that never
-started are released **uncharged**, so they are due again at once (`:31-33`, `ReleaseAsync` `:542-558`).
+started are released **uncharged**, so they are due again at once (`ReleaseAsync`).
 
 ### The cooldown charges an attempt without sending
 
 This is the part of the design that is easiest to get wrong, so it is worth reading slowly.
 
-A receiver whose real attempt failed cools down on this replica (`:36-37`). While it cools down, each of
+A receiver whose real attempt failed cools down on this replica. While it cools down, each of
 its rows whose turn comes is **not sent and its handler is not invoked**; it is charged one failed
 attempt through the unchanged failure path, with the error code `InternalCommands.ReceiverCoolingDown`
-and the message "Receiver cooling down after a failed delivery." (`:37-39`, `:60-64`, `ChargeAsync`
-`:519-540`). The first row whose turn comes after the cooldown ends runs for real; a success closes the
-cooldown, a failure reopens it (`:39-41`, `ApplyOutcome` `:502-517`). A cooldown opens from the instant
-the attempt failed, not from when the scheduler got round to it (`:495-500`, `OpenCooldown` `:564-576`).
+and the message "Receiver cooling down after a failed delivery." (`ChargeAsync`). The first row whose turn comes after the cooldown ends runs for real; a success closes the
+cooldown, a failure reopens it (`ApplyOutcome`). A cooldown opens from the instant
+the attempt failed, not from when the scheduler got round to it (`OpenCooldown`).
 
 Why charge? Because the alternative, deferring a cooling receiver's rows for free, lets a permanently
 dead receiver cost one real attempt per cooldown per replica forever, and a subscription receiving
-events faster than that accumulates pending rows without bound (`ADR-142:310-317`). Charging keeps each
+events faster than that accumulates pending rows without bound (`ADR-142`). Charging keeps each
 row on the normal retry timeline, so a dead receiver's backlog dead-letters on the normal attempt budget.
 
 The obvious objection is that charging could dead-letter a row without ever really trying it. The clamp
-answers that. `ReceiverCooldownSeconds` (default 60, range 5 to 120, `WebhookSettings.cs:43-50`) is not
+answers that. `ReceiverCooldownSeconds` (default 60, range 5 to 120, `WebhookSettings.cs`) is not
 applied as configured: the effective cooldown is `min(configured, S - attemptTimeout - 1 s)`, never below
 1 second, where `S` is the shortest possible span from a row's first attempt to its last under the
-queue's backoff settings, and the cooldown is off when `S` is zero (`InternalCommandLaneProcessor.cs:89-116`).
+queue's backoff settings, and the cooldown is off when `S` is zero (`InternalCommandLaneProcessor.cs`).
 Leaving room for one attempt in flight is what guarantees, on any number of replicas, that a receiver
 answering from the moment a row is scheduled gets at least one real attempt on that row before it can
-dead-letter, unless the 1-second floor applied (`:93-96`).
+dead-letter, unless the 1-second floor applied.
 
 ## Trade-offs, honestly
 
-- **It has not met a real receiver.** Helpdesk is the only adopter (`Program.cs:118`, `:153`;
-  `DependencyInjection.cs:58`), and nothing has been exercised against a real third-party receiver or a
-  Standard Webhooks library on the receiving side (`ADR-142:357-359`). The signature format follows the
+- **It has not met a real receiver.** Helpdesk is the only adopter (`Program.cs`;
+  `DependencyInjection.cs`), and nothing has been exercised against a real third-party receiver or a
+  Standard Webhooks library on the receiving side (`ADR-142`). The signature format follows the
   scheme as the source documents it; interoperability is asserted, not observed.
 - **The whole event is the payload.** There is no projection step: the fan-out serializes the event as
-  it is (`WebhookFanOutHandler.cs:80`), so registering an event publishes every member of its contract to
+  it is (`WebhookFanOutHandler.cs`), so registering an event publishes every member of its contract to
   a third party. Register only terminal contracts you would be comfortable printing.
-- **The cooldown is per replica.** It is held on each replica (`WebhookSettings.cs:44-46`), so R replicas
+- **The cooldown is per replica.** It is held on each replica (`WebhookSettings.cs`), so R replicas
   each spend a real attempt per window on a failing receiver.
 - **Recovery after an outage costs a window.** Because cooling rows are charged, a row whose receiver
   comes back too close to the row's last attempt can dead-letter without another real try. That is the
-  stated price of the charged fail-fast (`ADR-142:277-279`), and the dead letter is requeue-able from the
+  stated price of the charged fail-fast (`ADR-142`), and the dead letter is requeue-able from the
   internal-command console.
-- **Only 410 disables a subscription** (`DeliverWebhookInternalCommandHandler.cs:106-111`). A receiver
+- **Only 410 disables a subscription** (`DeliverWebhookInternalCommandHandler.cs`). A receiver
   that fails forever with a 500 keeps being retried and dead-lettered event by event, bounded by the
   charged cooldown rather than by a circuit that turns the subscription off.
 - **A slow but succeeding receiver never cools down.** A success closes the cooldown
-  (`InternalCommandLaneProcessor.cs:513-516`), and one receiver never runs two rows at once (`:28-30`), so
+  (`InternalCommandLaneProcessor.cs`), and one receiver never runs two rows at once, so
   its backlog drains at one row per response time per replica.
 - **Many distinct failing receivers still fill the lane.** A hanging receiver holds a slot for up to
   `TimeoutSeconds`, so `DeliveryConcurrency` or more of them can occupy every slot; one tenant can hold up
-  to `MaxSubscriptionsPerTenant` subscriptions (default 25, a soft limit, `WebhookSettings.cs:63-68`). One
+  to `MaxSubscriptionsPerTenant` subscriptions (default 25, a soft limit, `WebhookSettings.cs`). One
   tenant can delay other tenants' deliveries. It cannot delay the shared queue.
 - **Every replica needs the same `Webhooks:Enabled`.** A replica that drains the queue with webhooks off
-  registers no lane (`WebhookDeliveryLane.cs:64-67`), and its handler fails delivery rows without sending
-  (`DeliverWebhookInternalCommandHandler.cs:41-50`), spending attempts toward the dead letter.
+  registers no lane (`WebhookDeliveryLane.cs`), and its handler fails delivery rows without sending
+  (`DeliverWebhookInternalCommandHandler.cs`), spending attempts toward the dead letter.
 - **The client trace still records the URL path.** Loggers and trace headers are removed, but the HTTP
   client span is not, so a host exporting traces to a shared backend filters the `MMCA.Webhooks` spans
-  itself (`WebhookServiceCollectionExtensions.cs:55-56`).
+  itself (`WebhookServiceCollectionExtensions.cs`).
 
 ## Apply this even without MMCA
 
