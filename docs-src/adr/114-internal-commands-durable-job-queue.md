@@ -41,6 +41,8 @@ view-as, and Decision 1 lists the current decorator chain, applied by the framew
 Revised 2026-12-24 (MMCA.Common v1.353.0): the shared loop and a dedicated lane read their due rows
 through one method, and the explicit commit that skipped the pre-commit flush is gone; see Revision
 (2026-12-24).
+Revised 2026-12-25 (MMCA.Common v1.356.0): a process timeout can be armed in the data source that owns its
+process (Decision, "Process timeouts are internal commands").
 
 ## Context
 The framework has had two ways to move work off the request thread and neither of them is a job
@@ -285,7 +287,8 @@ budget) are recorded in [ADR-142](142-outbound-webhooks-and-delivery-lane.md).
 **Process timeouts are internal commands.** A process manager's timeout is an
 `IProcessTimeoutCommand<TProcessId>`, which derives from `IInternalCommand`
 (`MMCA.Common/Source/Core/MMCA.Common.Application/ProcessManagers/IProcessTimeoutCommand.cs`).
-`ProcessTimeoutScheduler` arms it with one `IInternalCommandScheduler.ScheduleAsync` call at the
+`ProcessTimeoutScheduler` arms it with one `IInternalCommandScheduler` call, `ScheduleAsync` from `ArmAsync`
+or `ScheduleForAsync<TOwner>` from `ArmForAsync`, which writes the row to the data source that owns `TOwner`, at the
 injected clock's now plus the delay, refusing a delay that is not strictly positive
 (`MMCA.Common/Source/Core/MMCA.Common.Application/ProcessManagers/ProcessTimeoutScheduler.cs`), and a consumer handles it with a subclass of `ProcessTimeoutHandlerBase`, an ordinary
 `ICommandHandler<TCommand, Result>`

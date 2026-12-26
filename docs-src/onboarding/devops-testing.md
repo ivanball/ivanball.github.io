@@ -1025,7 +1025,7 @@ reusable rule library, **70 `ArchitectureRules.*` partial-class files** filed by
 The package adds a `CallGraphIndex` for the rules that must follow a call chain rather than a type reference, and
 **90 abstract `*TestsBase` classes** in `Bases/`, most of them parameterized by an `IArchitectureMap`. It
 declares **226 test methods across those 90 bases**, and MMCA.Common's own build executes
-**1,140** architecture tests: the methods of the bases its arch-tests subclass, plus its Common-only direct tests
+**1,146** architecture tests: the methods of the bases its arch-tests subclass, plus its Common-only direct tests
 (`MMCA.Common/FACTS.md`, which is generated from source and CI-gated, so it is the number to
 quote rather than a hand count).
 

@@ -58,7 +58,10 @@ blobs carry their own `catalog:product-images` tag, and Store Sales registers it
 policy, `BestSellersCache` (see the Revision (2026-12-17)). Revised 2026-12-18: the Decision and
 Trade-offs now count Store Sales as the third host on the Redis output-cache store and the public
 policy, the Trade-offs say the eviction filter's successful-write unit tests also resolve their
-recording store from a provider, and anchors are refreshed (see the Revision (2026-12-18)).
+recording store from a provider, and anchors are refreshed (see the Revision (2026-12-18)). Revised
+2026-12-25 (MMCA.Common v1.356.0): the cache key leaves out the host name, the startup warm-up asks for each
+path under both schemes, and ADC's session materials list has a policy of its own with a speaker rule, so ADC
+has twelve public policies with eleven passing the bypass audience (see the Revision (2026-12-25)).
 
 ## Context
 
@@ -103,14 +106,18 @@ authenticated caller (mobile hosts, cross-service calls, curl with a token) unca
 ## Decision
 
 `MMCA.Common.API` ships `PublicEndpointOutputCachePolicy`, an `IOutputCachePolicy` that mirrors the built-in
-default policy with four deliberate departures: a relaxation, two tightenings (tenant and API version) and no
-request coalescing. The relaxation: it does not disable cache lookup or storage when the request carries an
+default policy with five deliberate departures: two relaxations (the caller's identity and the host name), two
+tightenings (tenant and API version) and no request coalescing. The first relaxation: it does not disable cache lookup or storage when the request carries an
 `Authorization` header or an authenticated identity
 (`MMCA.Common/Source/Presentation/MMCA.Common.API/Caching/PublicEndpointOutputCachePolicy.cs`). It enforces
 the same response-side guards (GET/HEAD only; never store `Set-Cookie` responses or non-200s), varies the
 cache key by every query-string parameter (`CacheVaryByRules.QueryKeys = "*"`, the same rule as the default
 policy; a raw `IOutputCachePolicy` registration replaces the whole default chain, so the policy must restate
-it), and takes the expiration and eviction tags as constructor arguments. The first tightening, which the
+it), and takes the expiration and eviction tags as constructor arguments. The second relaxation: the policy sets
+`CacheVaryByRules.VaryByHost = false`, where the default policy keeps one entry per host name. The key is the
+scheme, the path and the query, plus the tenant and API version below. A server-rendered UI that calls by an
+internal name, a phone that calls by the public name and the warm-up that calls `localhost` therefore share one
+entry; `http` and `https` callers hold an entry each. The first tightening, which the
 default policy lacks: when a tenant has been resolved for the request, the key varies by
 `ITenantContext.TenantId` under `VaryByValues["t"]`, so one tenant's rows are never served to another from the
 shared entry (`PublicEndpointOutputCachePolicy.cs`, the key constant). An unresolved tenant (a single-tenant
@@ -123,11 +130,18 @@ spelling, so all three share one entry (`TryResolveApiVersionKey`; `NormalizeApi
 version is named but unparseable, or ambiguous, is neither served from nor stored into the cache. All three
 consuming hosts (ADC Conference, Store Catalog and Store Sales) get this rule, because the composed service
 host always calls `AddCommonApiVersioning`
-(`MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs`). The fourth departure:
+(`MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs`). The fifth departure:
 the policy sets `AllowLocking = false`, where the default policy enables locking. With locking on, concurrent
 misses for one key wait on the first request's execution, which runs under that request's `RequestAborted`
 token, so one client disconnecting cancels the shared query and every waiter answers 500. The cost is that
 simultaneous misses each run the query once.
+
+The startup warm-up fills the entries real callers read. `SelfHttpWarmupTaskBase`
+(`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Warmup/SelfHttpWarmupTaskBase.cs`,
+[ADR-025](025-startup-warmup-readiness.md)) asks `localhost` for each warm-up path twice, plain and with
+`X-Forwarded-Proto: https`, because the scheme is part of the key and callers arrive with both: another service by
+its internal `http` name, a browser or a phone through an ingress that ended TLS. Under a policy that keeps the
+host in the key, the same requests fill an entry no real caller reads.
 
 Hosts register it per named policy via the `OutputCacheOptions.AddPublicEndpointPolicy(name,
 expiration, tags)` extension and reference it from `[OutputCache(PolicyName = ...)]` exactly like
@@ -150,7 +164,9 @@ upload, image delete and product delete add a method-level
 The contract for applying it is strict: ONLY endpoints that are `[AllowAnonymous]` AND whose
 response does not vary by caller identity. A cached response is served verbatim to every
 subsequent caller, so a user-dependent payload behind this policy is an information-disclosure
-bug, not a perf tweak.
+bug, not a perf tweak. The response must not depend on the host name either: an absolute link built
+from the request, or a brand per host, would be replayed to callers of every other host. Such an
+endpoint leaves the policy, or uses one of its own that keeps the host in the key.
 
 One bounded relaxation exists for role-elevated payloads: the `AddPublicEndpointPolicy(name,
 expiration, bypassRoles, tags)` overload makes callers in a bypass role skip the cache entirely
@@ -176,9 +192,16 @@ extension the permission handler grants the payload by
 so a holder by claim, by role or by stored grant
 skips the cache the same way. The `AddPublicEndpointPolicy` extension has no permission overload
 (`MMCA.Common/Source/Presentation/MMCA.Common.API/Caching/OutputCacheOptionsExtensions.cs`), so a host registers that form directly with `AddPolicy(name, new
-PublicEndpointOutputCachePolicy(...))`. ADC's sessions policy does, passing
+PublicEndpointOutputCachePolicy(...))`. ADC's session materials policy, `SessionAssetsCache`, does, passing
 `ConferencePermissions.SessionAssetsManage` beside the role audience
-(`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs`).
+(`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs`). It wraps that policy in
+`SessionAssetsOutputCachePolicy`
+(`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Caching/SessionAssetsOutputCachePolicy.cs`),
+which adds one rule: a caller whose token carries a speaker id (`ClaimNames.SpeakerId`) is neither answered
+from the cache nor stored into it, because a speaker sees the materials of their own session before the public
+does. Only the materials list (`SessionAssetsController.GetBySessionAsync`) uses it. The session reads stay on
+`SessionsCache`, which passes the role audience alone, so a speaker is served those from the cache like any
+other attendee.
 
 That audience is declared ONCE and shared, never restated per policy. ADC keeps it in
 `ConferenceReadAudience.PrivilegedRoles`
@@ -187,10 +210,10 @@ and the API-layer visibility check reads the same list
 (`CurrentUserServiceExtensions.IsPrivilegedConferenceReader`, `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Authorization/CurrentUserServiceExtensions.cs`).
 Two lists naming different roles would put a privileged payload in the shared public entries and
 serve it to everyone, so the single declaration is the guard, not a convention. Nor is the bypass a
-narrow exception in practice: ten of ADC's eleven public policies pass it
+narrow exception in practice: eleven of ADC's twelve public policies pass it
 (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs`, the array),
 the exception being `NowNextCache`, whose published-data payload is identical for every
-role. Those eleven are every named policy the host registers (`ConfigureOutputCache`).
+role. Those twelve are every named policy the host registers (`ConfigureOutputCache`).
 Breadth has a second driver that role-shaped variance does not cover: the admin surfaces read
 back right after mutating, and a write that never touches a controller (the BR-207 speaker
 auto-link, an Engagement bookmark) evicts only by publishing `OutputCacheEvictionRequested`, a
@@ -671,3 +694,26 @@ two passages that still counted two consuming hosts and the description of the e
    past the 2xx-write gate that the read and failed-write tests never pass. Most
    remaining test references are Moq mocks used directly. Trade-offs updated.
 3. The code references in this ADR were re-checked against the source.
+
+## Revision (2026-12-25)
+
+Re-verified against MMCA.Common v1.356.0 and the ADC release that adopts it. The decision is unchanged: the
+payload, not the caller's auth state, decides what is cached. What changed is the key, the warm-up and one ADC
+policy.
+
+1. **The host name is out of the key.** `PublicEndpointOutputCachePolicy` sets
+   `CacheVaryByRules.VaryByHost = false`
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Caching/PublicEndpointOutputCachePolicy.cs`). Before, an
+   entry the warm-up stored for `localhost` was never served to a caller who used another name, and the same
+   payload was held once per name. This is a fifth departure from the default policy, beside the four the
+   earlier Revisions count. The price is a second condition on applying the policy: the response must not depend
+   on the host name. Decision updated.
+2. **The warm-up asks for each path twice.** `SelfHttpWarmupTaskBase.ExecuteAsync`
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Warmup/SelfHttpWarmupTaskBase.cs`) sends each path plain and
+   then with `X-Forwarded-Proto: https`, so both entries of a path are primed. Decision updated.
+3. **ADC's session materials list has its own policy.** `ConferenceCacheTags.SessionAssetsPolicy`
+   (`"SessionAssetsCache"`,
+   `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Caching/ConferenceCacheTags.cs`) takes the
+   `ConferencePermissions.SessionAssetsManage` bypass over from `SessionsCache` and adds the speaker rule of
+   `SessionAssetsOutputCachePolicy`. It keeps the five-minute TTL and the Conference and Sessions tags. ADC
+   therefore registers twelve public policies, and eleven pass the bypass audience. Decision updated.

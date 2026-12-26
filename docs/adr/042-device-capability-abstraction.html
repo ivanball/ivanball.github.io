@@ -281,7 +281,8 @@
           app-switcher snapshot protection, so a head with no lifecycle notifier is no longer a no-op. Revised
           2026-12-08: <code>AddMauiDeviceCapabilities</code> also registers the MAUI-only <code>IStagedFileViewer</code> (a further
           non-capability service, outside the 27 contracts). Revised 2026-12-18: the package-reference bullet names
-          every MAUI package reference, not only two.</p>
+          every MAUI package reference, not only two. Revised 2026-12-25 (MMCA.Common v1.356.0): <code>ExternalLink</code> opens a
+          page once on a phone and has a button form, and the bullet on it now states the allowed address schemes.</p>
           <h2 id="context">Context</h2>
           <p>The consumer apps ship the same Blazor component set through three heads: MAUI Blazor Hybrid
           (Android/iOS/MacCatalyst/Windows), Blazor Server SSR, and WebAssembly. Native device capabilities
@@ -407,9 +408,18 @@
           the extension twice still reports each crash once.</p>
           </li>
           <li><p><strong>Shared components adapt, never branch on platform.</strong> <code>ExternalLink</code> renders a real new-tab
-          anchor on web heads and intercepts the click into the system browser where
-          <code>IExternalLinkService.InterceptsLinks</code> is true, because <code>target=&quot;_blank&quot;</code> silently dead-ends
-          inside a BlazorWebView. <code>OfflineBanner</code> renders only when <code>IConnectivityStatusService</code> reports
+          anchor on web heads and opens the system browser where
+          <code>IExternalLinkService.InterceptsLinks</code> is true
+          (<code>Source/Presentation/MMCA.Common.UI/Components/Capabilities/ExternalLink.razor</code>). On such a head it
+          also prevents the click&#39;s default action, because the phone&#39;s web view opens a <code>target=&quot;_blank&quot;</code>
+          anchor too and one tap would open the page twice. <code>Variant</code> picks the form: null is a text link, a
+          value gives the anchor the look of a <code>MudButton</code>, with <code>Color</code>, <code>Size</code> and <code>StartIcon</code>. A page&#39;s own
+          attributes (<code>aria-label</code>, <code>data-testid</code>) land on the anchor, except <code>target</code> and <code>rel</code>, which the
+          component sets itself. Only <code>http</code>, <code>https</code>, <code>mailto</code>, <code>tel</code>, <code>sms</code> and <code>otpauth</code> addresses, and
+          relative ones, become an anchor (<code>ExternalLinkScheme.IsSafeHref</code>,
+          <code>Source/Presentation/MMCA.Common.UI/Services/Capabilities/Interop/ExternalLinkScheme.cs</code>); any other
+          scheme, such as a stored <code>javascript:</code> value, renders the content as plain text. Shared components use
+          it instead of a raw <code>MudLink</code> or <code>MudButton</code> with <code>Target=&quot;_blank&quot;</code>. <code>OfflineBanner</code> renders only when <code>IConnectivityStatusService</code> reports
           offline. Permission flows live INSIDE each MAUI implementation (check, rationale, request,
           degrade, never throw); components never see permission state.</p>
           </li>
@@ -579,6 +589,25 @@
           bullet now names them.</li>
           <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
+          <h2 id="revision-2026-12-25">Revision (2026-12-25)</h2>
+          <p>Re-verified against MMCA.Common v1.356.0. The decision and the contract counts are unchanged. What changed is
+          <code>ExternalLink</code> (<code>Source/Presentation/MMCA.Common.UI/Components/Capabilities/ExternalLink.razor</code>).</p>
+          <ol>
+          <li><strong>One tap opens the page once.</strong> The component opened the system browser and left the anchor&#39;s own opening
+          alive, so Android opened the page twice. Where <code>InterceptsLinks</code> is true the anchor now sits in a wrapper
+          that prevents the click&#39;s default action. The Decision bullet said that <code>target=&quot;_blank&quot;</code> dead-ends inside a
+          BlazorWebView; the phone&#39;s web view opens it, and the bullet now says so.</li>
+          <li><strong>It has a button form.</strong> <code>Variant</code>, <code>Color</code>, <code>Size</code> and <code>StartIcon</code> give the anchor the look of a
+          <code>MudButton</code>, and other attributes pass through to the anchor, where they used to throw.</li>
+          <li><strong>The scheme list is now stated here.</strong> The rule itself is not new: <code>ExternalLinkScheme</code>
+          (<code>Source/Presentation/MMCA.Common.UI/Services/Capabilities/Interop/ExternalLinkScheme.cs</code>) is checked before the
+          component renders an anchor and again by <code>MauiExternalLinkService</code> and <code>BrowserExternalLinkService</code> before they
+          open an address.</li>
+          <li>An Android head needs an <code>https</code> entry under <code>&lt;queries&gt;</code> in its manifest to open web links outside the app
+          (<code>MMCA.Common/UPGRADING.md</code>). Both apps declare it
+          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/Platforms/Android/AndroidManifest.xml</code>,
+          <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/Platforms/Android/AndroidManifest.xml</code>).</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -601,6 +630,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2026-12-25">Revision (2026-12-25)</a></li>
             </ul>
           </nav>
         </aside>

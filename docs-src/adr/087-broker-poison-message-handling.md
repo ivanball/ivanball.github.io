@@ -20,6 +20,7 @@ Revised 2026-12-06: amended in place for the native transports ([ADR-118](118-me
 Revised 2026-12-08: anchors refreshed after `OutboxProcessor` was split into partial files (`Dispatch`, `Retry`, `Log`) and the MMCA.Common `DependencyInjection.cs`, Aspire `Extensions.cs` and MMCA.ADC `infra/main.bicep` lines moved.
 Revised 2026-12-18: the Trade-off on the duplicated meter name now records the architecture test that holds the two copies equal, the Decision states that messages refused before any handler runs (unknown event, poison body, unverified origin, past the inbox horizon) are dead-lettered without incrementing `broker.fault.count`, [ADR-150](150-authenticated-origin-on-background-hops.md) is linked for the unverified-origin case, a new Trade-off records that a refused origin matches both the outbox and the broker dead-letter alerts, and anchors are refreshed.
 Revised 2026-12-19: `broker.fault.count` counts every message the framework dead-letters, tagged with its `reason` (v1.347.0), so the Decision no longer says that a message refused before any handler runs is missing from it, and anchors are refreshed.
+Revised 2026-12-25 (v1.356.0): the signer's Error line for a refused origin no longer says "dead-lettered", so it no longer matches the outbox dead-letter alerts, and both applications alert on it with a rule of its own; the Trade-off is rewritten.
 
 ## Context
 Delivery in this workspace has always been at-least-once with retries on both legs: the outbox
@@ -275,14 +276,15 @@ provider default.
   `infra/OPERATIONS.md`, MMCA.Store `infra/OPERATIONS.md`; see
   [ADR-062](062-slo-alerting-as-code.md)), but `broker.fault.count` itself drives no alert and no
   automated replay path is provided. The gap moved from invisible to visible-and-hand-actioned.
-- **A refused origin matches both dead-letter alerts.** The signer's Error line for an
-  `origin-unverified` message contains "dead-lettered" but starts "The origin of"
+- **A refused broker message raises two alerts.** The signer's Error line for a refused
+  origin says "and origin signing is enforced" and stays clear of the word "dead-lettered"
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/OriginSigning/OriginSigner.cs`),
-  so the outbox queries' exclusion, which covers only lines starting "Integration event" (MMCA.ADC
-  `infra/main.bicep`, MMCA.Store `infra/main.bicep`), does not skip it. Both applications
-  configure `Enforce` (MMCA.ADC `infra/main.bicep`, MMCA.Store `infra/main.bicep`), so by the
-  query text one refused broker message matches the outbox dead-letter alert as well as the broker
-  dead-letter metric alert.
+  so it does not match the outbox dead-letter queries. Both applications configure `Enforce` and
+  alert on that text with an `origin-refused` rule (MMCA.ADC `infra/main.bicep`, MMCA.Store
+  `infra/main.bicep`). A refused broker message is also dead-lettered as `origin-unverified`, so it
+  matches the broker dead-letter metric alert as well: one alert says that an identity may be forged,
+  the other that a message waits in the dead-letter location. A refused outbox or internal-command row
+  still runs, so the `origin-refused` rule is the only one that shows it.
 - **`BrokerMetrics` is `internal` and its meter name is written twice.** A consumer cannot reference
   the class to add its own instruments to the meter, and the `MMCA.Common.Aspire` copy of the name
   (`Extensions.Telemetry.cs`) can drift from the Infrastructure declaration with no
@@ -562,6 +564,16 @@ covers.
 3. **An alert on the counter sees more than before.** A renamed event or a breaking contract now raises
    it. Neither application alerts on the counter, so the Trade-off that says so stands.
 4. The code references in this ADR were re-checked against the source.
+
+## Revision (2026-12-25)
+Re-verified against MMCA.Common v1.356.0. No decision changed. The wording of one Error line did, and with it
+which alert a refused origin raises.
+
+1. **A refused origin no longer reads as a dead letter.** `OriginSigner.LogRejected`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/OriginSigning/OriginSigner.cs`) dropped
+   "dead-lettered" from its text: a refused origin is a possible forgery, not a delivery that ran out of attempts.
+   Both applications gained an `origin-refused` rule in the same release (MMCA.ADC `infra/main.bicep`, MMCA.Store
+   `infra/main.bicep`). This supersedes item 3 of the 2026-12-18 Revision.
 
 ## Related
 [ADR-003](003-outbox-dual-dispatch.md) (the outbox publish leg this breaker wraps, and the retry,

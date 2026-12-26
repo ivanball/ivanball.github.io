@@ -323,7 +323,9 @@
           <code>DeleteUserHandler</code>; see the Revision (2026-12-18) at the end. Revised 2026-12-24 (MMCA.Common v1.353.0):
           <code>IReadRepository</code> exposes one raw query, <code>TableNoTracking</code>; <code>GetByIdAsync</code> with includes has no default for
           <code>asTracking</code>; and the query service takes its specification inside a request object; see Revision
-          (2026-12-24).</p>
+          (2026-12-24).
+          Revised 2026-12-25 (MMCA.Common v1.356.0): the container no longer registers <code>IRepository&lt;,&gt;</code>, so the unit of
+          work is the only source of a repository; see the Revision (2026-12-25) at the end.</p>
           <h2 id="context">Context</h2>
           <p>Every read an application handler performs has to come from somewhere, and the shape of that contract
           decides whether the module can still be lifted into its own service later (ADR-007, ADR-008). The
@@ -524,18 +526,20 @@
           (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Application/Tickets/UseCases/GetById/GetTicketByIdHandler.cs</code>, with the reason written next to it), so the seed teaches the narrowing rather than only
           describing it in the comments its template staging script carries
           (<code>MMCA.Helpdesk/build/templates/stage.ps1</code>).</p>
-          <p>What has not changed is the wiring, and that is deliberate. <code>IUnitOfWork</code> hands out only the
+          <p>The wiring has one door, and that is deliberate. <code>IUnitOfWork</code> hands out only the
           composites (<code>IRepository</code> at
-          <code>Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IUnitOfWork.cs</code>, <code>IReadRepository</code>), and the container registers only the open generic <code>IRepository&lt;,&gt;</code>
-          (<code>Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs</code>). Every narrowed holder is
+          <code>Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IUnitOfWork.cs</code>, <code>IReadRepository</code>), and the container registers no repository type at all, only
+          <code>IRepositoryFactory</code> and <code>IUnitOfWork</code>
+          (<code>Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs</code>), because only the unit of work knows the
+          data source of an entity. Every narrowed holder is
           assigned from <code>IUnitOfWork.GetReadRepository&lt;,&gt;()</code> (or <code>GetRepository&lt;,&gt;()</code> where the same handler
           also writes) and narrows by an implicit reference conversion at the assignment, because
           <code>IReadRepository</code> derives from both narrow interfaces (<code>IRepository.cs</code>). Nothing
-          constructor-injects <code>IEntityReader</code> or <code>IEntityQuerier</code>, and nothing should: the unit of work is
+          constructor-injects a repository or one of its narrow interfaces, and nothing can: the unit of work is
           where an entity&#39;s physical data source resolves to the right context and where the repository
-          instance is cached for the scope, so a narrow interface resolved straight from the container would
+          instance is cached for the scope, so a repository resolved straight from the container would
           bypass both. The ISP split is therefore the declared dependency shape at read-only call sites in all
-          three consumer applications, sitting on an unchanged registration surface
+          three consumer applications, with the unit of work as the only source of a repository
           (<code>IRepository.cs</code>).</p>
           <h2 id="rationale">Rationale</h2>
           <ul>
@@ -1086,6 +1090,13 @@
           list, so five files remain there and eleven across Common and ADC. ADC&#39;s narrowing is seventy-five sites
           across forty-two files, still with one outside its Application projects.</li>
           </ol>
+          <h2 id="revision-2026-12-25">Revision (2026-12-25)</h2>
+          <p>The contract is unchanged. MMCA.Common v1.356.0 removes the open generic <code>IRepository&lt;,&gt;</code> registration the
+          earlier Revisions record
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs</code>): it handed out a repository outside
+          the unit of work. A handler takes <code>IUnitOfWork</code> and calls <code>GetRepository&lt;TEntity, TIdentifierType&gt;()</code>. The compiler
+          does not see a constructor that still takes <code>IRepository&lt;,&gt;</code>; it fails when the service is resolved
+          (<code>MMCA.Common/UPGRADING.md</code>).</p>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -1116,6 +1127,7 @@
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#revision-2026-12-24">Revision (2026-12-24)</a></li>
+            <li><a href="#revision-2026-12-25">Revision (2026-12-25)</a></li>
             </ul>
           </nav>
         </aside>
