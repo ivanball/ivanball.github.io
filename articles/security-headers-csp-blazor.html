@@ -278,7 +278,7 @@ headers[<span class="hljs-string">&quot;Permissions-Policy&quot;</span>] = _sett
 <span class="hljs-keyword">return</span> _next(context);</code></pre>
           <p>The default provider is <code>StaticCspPolicyProvider</code>, registered with
           <code>TryAddSingleton</code> so a host can override it. It computes its policy once in the constructor and returns the cached value for every request. The baseline itself lives on
-          <code>SecurityHeadersSettings.ContentSecurityPolicy</code>: <code>default-src &#39;self&#39;; script-src &#39;self&#39; &#39;wasm-unsafe-eval&#39;; style-src &#39;self&#39; &#39;unsafe-inline&#39;; object-src &#39;none&#39;; base-uri &#39;self&#39;; form-action &#39;self&#39;; frame-ancestors &#39;none&#39;</code>. Nothing is left out, including the two directives that blank a Blazor page when they
+          <code>SecurityHeadersSettings.ContentSecurityPolicy</code>: <code>default-src &#39;self&#39;; script-src &#39;self&#39; &#39;wasm-unsafe-eval&#39;; style-src &#39;self&#39; &#39;unsafe-inline&#39;; img-src &#39;self&#39; data:; object-src &#39;none&#39;; base-uri &#39;self&#39;; form-action &#39;self&#39;; frame-ancestors &#39;none&#39;</code>. Nothing is left out, including the two directives that blank a Blazor page when they
           are wrong: the XML doc on the setting calls it a complete hardened baseline that ships <code>script-src</code> and
           <code>style-src</code> at exactly the strength Blazor (<code>&#39;wasm-unsafe-eval&#39;</code>) and MudBlazor (<code>&#39;unsafe-inline&#39;</code> styles)
           require. An HTML host that never registers its own provider gets a functional policy instead of

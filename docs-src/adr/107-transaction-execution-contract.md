@@ -42,6 +42,8 @@ that fails is logged and its transaction closed so a retry cannot commit two att
 for both checkouts; see Revision (2026-12-24).
 Revised 2026-12-24 (MMCA.Common v1.354.0): a context that holds an inbox row is saved and committed last; see
 Revision (2026-12-24): commit order.
+Revised 2026-12-26 (MMCA.Common v1.358.0): transactions start asynchronously, and a start that fails no longer leaves
+the scope marked as transactional; see Decision item 1.
 
 ## Context
 Explicit transactional writes in this workspace funnel through one method, with the two framework exceptions
@@ -92,9 +94,10 @@ work, the commit phase is deliberately outside the retry, and a commit whose out
    (`.../Infrastructure/DependencyInjection.cs`), and the transaction flag is an instance property of the
    factory's own context set (`TransactionActive`, `.../Factory/ScopedContextSet.cs`; `DbContextFactory.cs`), so
    the whole contract below is per request scope. Neither interface offers begin, commit or rollback on its own:
-   those are private steps of `TransactionRunner`. Its `BeginTransaction` enlists every
+   those are private steps of `TransactionRunner`. Its `BeginTransactionAsync` enlists every
    transaction-capable context and skips one already carrying a transaction (`TransactionRunner.cs`); a
-   context materialized later in the same scope is enlisted on creation (`DbContextFactory.cs`).
+   context materialized later in the same scope is enlisted on creation (`DbContextFactory.cs`). That second start is
+   synchronous, because `GetDbContext` is; the first waits for its connection without blocking and can be cancelled.
 
 2. **A re-entrant call joins the ambient transaction instead of nesting.** When the flag is already set, the method
    awaits the operation and returns its result directly (`TransactionRunner.cs`). Begin, commit, rollback and the

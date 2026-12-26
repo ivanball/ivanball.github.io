@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 150 ADRs</summary>
+        <summary>All 151 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -251,6 +251,7 @@
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
         <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
+        <li><a href="151-holding-background-work-back-after-a-restore.html">151 · Holding Background Work Back After a Restore</a></li>
           </ol>
         </nav>
       </details>
@@ -279,7 +280,9 @@
           model-contributor selection moved into partial-class files. Revised 2026-12-18: the Decision and the
           lease trade-off now describe lease renewal while a job runs (v1.282.0) and the outcome-stamp retry and
           per-job failure guard (v1.331.0), and no longer claim that an occurrence can never run twice or that
-          start lag is bounded by one polling interval. The implementation lands in the MMCA.Common &quot;enterprise capability wave&quot; release
+          start lag is bounded by one polling interval. Revised 2026-12-26 (MMCA.Common v1.358.0): an expression
+          or a job name longer than its column stops only its own job, where it used to stop every job of the host, and the
+          scheduler can be held back after a restore (<a href="151-holding-background-work-back-after-a-restore.html">ADR-151</a>). The implementation lands in the MMCA.Common &quot;enterprise capability wave&quot; release
           and is opt-in: a host calls <code>AddScheduledJobs(configuration)</code> and sets <code>Scheduler:Enabled</code>. Until it does,
           the framework creates no table and starts no runner.</p>
           <h2 id="context">Context</h2>
@@ -513,7 +516,9 @@
           on a cycle (<code>ScheduledJobRunner.cs</code>), the first one after a 15-second startup delay, not at host
           startup, and the override setting carries no validation attribute (<code>SchedulerSettings.cs</code>). A malformed
           expression such as <code>* * * * ? ?</code> does not stop the host: it is logged and its row is parked at
-          <code>DateTime.MaxValue</code> with <code>LastOutcome</code> <code>Skipped</code> (<code>ScheduledJobRunner.cs</code>). Parsing cannot catch <code>0 3 * * 1</code>
+          <code>DateTime.MaxValue</code> with <code>LastOutcome</code> <code>Skipped</code> (<code>ScheduledJobRunner.cs</code>). An expression longer than its
+          column (128 characters) is parked the same way, and a job whose name is longer than that is left out; both are
+          logged as errors (<code>ScheduledJobRunner.Registrations.cs</code>). Parsing cannot catch <code>0 3 * * 1</code>
           written when <code>0 3 * * *</code> was meant. An expression that parses but has <strong>no next occurrence</strong>, such as
           <code>0 0 31 2 *</code> (31 February), parks the job the same way and more quietly: Cronos returns no occurrence
           rather than an error (<code>ScheduledJobRunner.cs</code>), so the row&#39;s <code>NextRunOn</code> becomes

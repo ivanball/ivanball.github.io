@@ -8918,8 +8918,9 @@
           calling <code>ResetForRetry</code> before every attempt after the first. A commit failure is thrown only after
           the strategy has finished, because an exception that reaches the strategy is judged for a retry, and a
           retry would run the operation again after a commit whose outcome is unknown.</li>
-          <li><strong><code>BeginTransaction</code></strong>: sets <code>TransactionActive</code>, then opens a transaction on every context that
-          supports one and has none. EF throws on a second <code>BeginTransaction</code> for the same connection.</li>
+          <li><strong><code>BeginTransactionAsync</code></strong>: sets <code>TransactionActive</code>, then opens a transaction on every context that
+          supports one and has none. EF throws on a second one for the same connection. It runs inside the attempt&#39;s
+          <code>try</code>, so a start that fails or is cancelled does not leave the scope marked as transactional.</li>
           <li><strong><code>RunTransactionalAttemptAsync</code></strong>: one attempt, begin to commit. A failed
           <a href="group-01-result-error-handling.html#result"><code>Result</code></a> rolls back and is returned, which is what makes
           <a href="https://ivanball.github.io/docs/adr/013-result-pattern.html" target="_blank" rel="noopener">ADR-013</a>&#39;s Result-over-exceptions rule

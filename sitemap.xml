@@ -42,7 +42,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/index.html</loc>
-    <lastmod>2026-12-18</lastmod>
+    <lastmod>2026-12-26</lastmod>
     <priority>0.8</priority>
   </url>
   <url>
@@ -162,7 +162,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/023-security-response-headers.html</loc>
-    <lastmod>2026-12-25</lastmod>
+    <lastmod>2026-12-26</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -417,7 +417,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/074-recurring-job-scheduler.html</loc>
-    <lastmod>2026-12-25</lastmod>
+    <lastmod>2026-12-26</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -582,7 +582,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/107-transaction-execution-contract.html</loc>
-    <lastmod>2026-12-25</lastmod>
+    <lastmod>2026-12-26</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -798,6 +798,11 @@
   <url>
     <loc>https://ivanball.github.io/docs/adr/150-authenticated-origin-on-background-hops.html</loc>
     <lastmod>2026-12-25</lastmod>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://ivanball.github.io/docs/adr/151-holding-background-work-back-after-a-restore.html</loc>
+    <lastmod>2026-12-26</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -1122,7 +1127,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/guides/common-TEMPLATES.html</loc>
-    <lastmod>2026-12-25</lastmod>
+    <lastmod>2026-12-26</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -1387,7 +1392,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/articles/security-headers-csp-blazor.html</loc>
-    <lastmod>2026-12-25</lastmod>
+    <lastmod>2026-12-26</lastmod>
     <priority>0.6</priority>
   </url>
   <url>

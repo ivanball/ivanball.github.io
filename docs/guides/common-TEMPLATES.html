@@ -823,7 +823,16 @@ dotnet new mmca<span class="hljs-literal">-module</span> <span class="hljs-liter
           <td></td>
           <td>finish a run that died part-way: rerun the same command with it to keep the module as it is on disk and run every step after generation again</td>
           </tr>
+          <tr>
+          <td><code>-KeepShared</code></td>
+          <td></td>
+          <td>complete a module of which only the <code>.Shared</code> project exists, keeping every file of it (1.109.0)</td>
+          </tr>
           </tbody></table></div>
+          <p><code>-Aggregate</code>, <code>-Child</code> and <code>-Title</code> must not be a reserved word of C# in lower case (<code>Event</code>, <code>Case</code>,
+          <code>Operator</code>): the generated code uses that form as a variable name. Since 1.109.0 the script refuses such a
+          name before it writes anything. <code>dotnet new mmca-app</code> and <code>mmca-module</code> cannot check a value, so
+          choose another name there too (<code>EventEntry</code>).</p>
           <p>Run it with <code>-?</code> for the full help, and run it <strong>from the solution root</strong>: it refuses to run anywhere
           else, and everything else it discovers there at run time (the solution file, which is also the app&#39;s
           root namespace, the modules already present, the relational engine the solution runs on, and the web
@@ -854,7 +863,9 @@ dotnet new mmca<span class="hljs-literal">-module</span> <span class="hljs-liter
           The steps before it have landed: make the edit, then finish with <code>-Resume</code>.</li>
           <li><strong>A rerun is safe.</strong> Every step after generation detects its own work and skips it with a note.
           Generating over a module that already exists is refused, so a run that died part-way is finished
-          with <code>-Resume</code>, which keeps the module as it is on disk and runs the remaining steps again.</li>
+          with <code>-Resume</code>, which keeps the module as it is on disk and runs the remaining steps again. A module
+          that exists as its messages alone (its <code>.Shared</code> project, because another module already consumes them)
+          is completed with <code>-KeepShared</code>; until then it owns no database, so it gets no <code>DataSources</code> entry.</li>
           <li><strong>It follows the solution&#39;s options with no parameter of its own.</strong> In a solution generated with
           <code>--sign-in</code> it passes <code>--sign-in</code> to <code>mmca-module</code>, in one generated with <code>--no-tenancy</code> it passes
           <code>--no-tenancy</code>, in one with no Spanish resource it passes <code>--no-spanish</code>, and in one generated with

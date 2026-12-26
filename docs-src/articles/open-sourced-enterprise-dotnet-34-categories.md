@@ -3,7 +3,7 @@
 > Series: MMCA.Common · Article #1 (cornerstone) · Pillar P1/P4 · Rubric: all
 > Status: grounded in `MMCA.Common/README.md`, `MMCA.Common/AGENTS.md`, `MMCA.Common/FACTS.md`,
 > `MMCA.Common/build/Frameworks.props`, `Website/docs-src/governance/common-ArchitectureScorecard.md`,
-> `Website/docs-src/onboarding/00-index.md`. No em dashes. Current facts (30 packages, 150 ADRs, two-axis index
+> `Website/docs-src/onboarding/00-index.md`. No em dashes. Current facts (30 packages, 151 ADRs, two-axis index
 > M 97.3% / I 85.2%).
 
 **Subtitle:** A .NET 10 and .NET 11 framework for DDD, Clean Architecture, and CQRS, built as a modular monolith
@@ -234,7 +234,7 @@ why that extraction point is something you build now, not a migration you surviv
 
 *Tags: .NET, C Sharp, Software Architecture, Microservices, Open Source*
 
-*Notes / honest gaps: 2026-12-24: fitness 226 / 90 / 1,140 (`MMCA.Common/FACTS.md:98,101`); 150 ADRs
+*Notes / honest gaps: 2026-12-24: fitness 226 / 90 / 1,140 (`MMCA.Common/FACTS.md:98,101`); 151 ADRs
 (`Website/docs-src/adr/README.md:6`); Implementation 85.2% (`common-ArchitectureScorecard.md:10`); about 16,700 tests per
 leg (16,719 `net11.0`, 16,714 `net10.0`, Common CI run 51640491030); ten service types through 12 calls
 (`ApplicationDbContext.Model.cs:26-214`, `ApplicationDbContext.Logging.cs:16`); outbox on under a broker, opt-in

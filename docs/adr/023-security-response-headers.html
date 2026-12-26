@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 150 ADRs</summary>
+        <summary>All 151 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -251,6 +251,7 @@
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
         <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
+        <li><a href="151-holding-background-work-back-after-a-restore.html">151 · Holding Background Work Back After a Restore</a></li>
           </ol>
         </nav>
       </details>
@@ -290,7 +291,9 @@
           <code>AddCommonSecurityHeaders</code>; anchors refreshed.
           Revised 2026-12-18: the ADC and Store Blazor heads turn off the interactive server render mode&#39;s own
           second CSP header (the Helpdesk head does not), and the composed UI pipeline runs response compression
-          right after the security headers outside Development; anchors refreshed.</p>
+          right after the security headers outside Development; anchors refreshed.
+          Revised 2026-12-26 (MMCA.Common v1.358.0): the static baseline names <code>img-src &#39;self&#39; data:</code>. Without it the
+          QR code of the two-factor setup was blocked on a host that uses the default policy.</p>
           <h2 id="context">Context</h2>
           <p>Every client-facing host (the YARP Gateway and the Blazor UI web host in each app) must stamp the same
           hardened HTTP response headers: <code>X-Content-Type-Options</code>, <code>X-Frame-Options</code>, <code>Referrer-Policy</code>,
@@ -321,9 +324,10 @@
           <code>CspNonce.Get</code>) before the rest of the pipeline runs, so a layout can stamp it onto its own tags.</li>
           <li><strong>The default provider (<code>StaticCspPolicyProvider</code>) returns a complete hardened baseline</strong> from
           <code>SecurityHeadersSettings.ContentSecurityPolicy</code>:
-          <code>default-src &#39;self&#39;; script-src &#39;self&#39; &#39;wasm-unsafe-eval&#39;; style-src &#39;self&#39; &#39;unsafe-inline&#39;; object-src &#39;none&#39;; base-uri &#39;self&#39;; form-action &#39;self&#39;; frame-ancestors &#39;none&#39;</code>.
+          <code>default-src &#39;self&#39;; script-src &#39;self&#39; &#39;wasm-unsafe-eval&#39;; style-src &#39;self&#39; &#39;unsafe-inline&#39;; img-src &#39;self&#39; data:; object-src &#39;none&#39;; base-uri &#39;self&#39;; form-action &#39;self&#39;; frame-ancestors &#39;none&#39;</code>.
           It ships <code>script-src</code> and <code>style-src</code> at exactly the strength Blazor (<code>&#39;wasm-unsafe-eval&#39;</code>) and
-          MudBlazor (<code>&#39;unsafe-inline&#39;</code> styles) need, so an HTML host that never registers a fuller provider gets
+          MudBlazor (<code>&#39;unsafe-inline&#39;</code> styles) need, and <code>img-src</code> allows <code>data:</code> because the framework&#39;s own
+          <code>QrCodeImage</code> renders a <code>data:</code> picture, so an HTML host that never registers a fuller provider gets
           a functional policy rather than one silently missing both directives, while the JSON, WebSocket and
           static responses of API and Gateway hosts are unaffected. A host wanting a stricter or looser policy
           configures the <code>&quot;SecurityHeaders&quot;</code> section or registers its own provider.</li>

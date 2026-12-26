@@ -33,6 +33,8 @@ after that call (the composed call's own plain `AddSingleton` would otherwise wi
 Revised 2026-12-18: the ADC and Store Blazor heads turn off the interactive server render mode's own
 second CSP header (the Helpdesk head does not), and the composed UI pipeline runs response compression
 right after the security headers outside Development; anchors refreshed.
+Revised 2026-12-26 (MMCA.Common v1.358.0): the static baseline names `img-src 'self' data:`. Without it the
+QR code of the two-factor setup was blocked on a host that uses the default policy.
 ## Context
 Every client-facing host (the YARP Gateway and the Blazor UI web host in each app) must stamp the same
 hardened HTTP response headers: `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`,
@@ -64,9 +66,10 @@ with `AddCommonSecurityHeaders(configuration?, configure?)` and inserted early w
   `CspNonce.Get`) before the rest of the pipeline runs, so a layout can stamp it onto its own tags.
 - **The default provider (`StaticCspPolicyProvider`) returns a complete hardened baseline** from
   `SecurityHeadersSettings.ContentSecurityPolicy`:
-  `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`.
+  `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`.
   It ships `script-src` and `style-src` at exactly the strength Blazor (`'wasm-unsafe-eval'`) and
-  MudBlazor (`'unsafe-inline'` styles) need, so an HTML host that never registers a fuller provider gets
+  MudBlazor (`'unsafe-inline'` styles) need, and `img-src` allows `data:` because the framework's own
+  `QrCodeImage` renders a `data:` picture, so an HTML host that never registers a fuller provider gets
   a functional policy rather than one silently missing both directives, while the JSON, WebSocket and
   static responses of API and Gateway hosts are unaffected. A host wanting a stricter or looser policy
   configures the `"SecurityHeaders"` section or registers its own provider.
