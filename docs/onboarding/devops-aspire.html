@@ -215,8 +215,8 @@
           resource.</p>
           <p>Building the project needs the matching Aspire CLI bundle (ASPIRE013): the build finds the CLI on <code>PATH</code>
           or fetches the paired <code>aspire.cli</code> package through <code>dnx</code>. CI installs the CLI first
-          through MMCA.Common&#39;s <code>aspire-cli</code> composite action, in both <code>MMCA.ADC/.github/workflows/e2e.yml</code> and
-          <code>deploy.yml</code>.</p>
+          through MMCA.Common&#39;s <code>aspire-cli</code> composite action, in <code>MMCA.ADC/.github/workflows/e2e.yml</code>,
+          <code>deploy.yml</code> and <code>apphost-tests.yml</code>.</p>
           <h3 id="infrastructure-containers">Infrastructure containers</h3>
           <p><strong>SQL Server</strong> is declared as a persistent container named <code>&quot;sql&quot;</code>. The
           <code>ContainerLifetime.Persistent</code> option keeps the container alive across AppHost restarts, preserving
@@ -253,7 +253,8 @@ adc-notification -&gt;  ADC_Notification  (Notification service)</code></pre>
           to the wrong broker. See <a href="group-16-aspire-orchestration.html#brokerselection"><code>BrokerSelection</code></a> for the
           per-type entry.</p>
           <p><code>AddMessageBroker()</code> wraps <code>builder.AddRabbitMQ(name).WithManagementPlugin()</code> with the resource name
-          defaulting to <code>&quot;rabbitmq&quot;</code> (<code>DefaultBrokerResourceName</code>); the management plugin exposes the admin UI at <code>http://localhost:15672</code>.
+          defaulting to <code>&quot;rabbitmq&quot;</code> (<code>DefaultBrokerResourceName</code>); the management plugin exposes the admin UI on a host port Aspire picks,
+          because no port is passed, so open it from its link in the dashboard.
           <code>AddServiceBusEmulatorBroker(sqlServer)</code> provisions the official emulator image
           <code>mcr.microsoft.com/azure-messaging/servicebus-emulator:2.0.1</code> and points it at
           the <strong>existing</strong> SQL Server resource rather than starting a second engine, because the emulator stores
@@ -289,8 +290,8 @@ adc-notification -&gt;  ADC_Notification  (Notification service)</code></pre>
           <li><strong>Identity, Conference and Engagement</strong> pass <code>ServiceEndpointProfile.Http2Only</code> and so take
           <code>WithH2cHealthCheck()</code>.
           Those three run Kestrel <code>Http2</code>-only on cleartext (h2c prior knowledge) so gRPC clients negotiate
-          HTTP/2 without TLS. A stock HTTP/1.1 probe is answered with GOAWAY <code>HTTP_1_1_REQUIRED</code> rather than the
-          health payload, so it would never turn healthy, and since the gateway and the UI <code>WaitFor</code> all four
+          HTTP/2 without TLS. A stock HTTP/1.1 probe is answered with a 400 (&quot;An HTTP/1.x request was sent to an
+          HTTP/2 only endpoint&quot;) rather than the health payload, so it would never turn healthy, and since the gateway and the UI <code>WaitFor</code> all four
           services an always-failing check would deadlock the whole stack at startup.</li>
           </ul>
           <p><code>WithH2cHealthCheck</code> lives in the framework (<code>H2cHealthCheckExtensions</code>). It issues the same GET over HTTP/2
@@ -489,7 +490,8 @@ notificationService.WithReference(conferenceService);</code></pre>
           omit <code>WaitFor</code> too, each for its own reason: Engagement&#39;s live-channel publish is
           fire-and-forget-with-logging; Engagement, Notification and Conference already depend
           on Identity, so a reciprocal wait for the export aggregation would deadlock startup, and an unreachable
-          peer degrades only its own section of the export; and the live-channel join gate
+          peer degrades only its own section of the export (the Engagement edge also carries the pending-invitation
+          lookup of Identity&#39;s sign-in link request, where a failed call is logged and no mail is sent); and the live-channel join gate
           fails the join closed when the Conference lookup fails, so a join that finds Conference not up yet costs a
           retry and never a wedged host. These are stock <code>WithReference</code> calls: MMCA.Common.Aspire.Hosting adds no gRPC-specific helper.</p>
           <p>One more edge sits outside this list. <code>WithJwksDiscovery</code> (below) adds a reference to and a wait on
@@ -731,7 +733,7 @@ gateway.WithE2eGatewayRateLimitLift();</code></pre>
           pattern. The gate is <code>DataProtection:BlobStorageUri</code>, and like the
           vault call it registers the tripwire marker only once past that gate, so the URI set
           without the call fails startup instead of leaving every replica on its own key ring. A second,
-          deliberately <strong>separate</strong> gate, <code>DataProtection:KeyVaultKeyUri</code>, encrypts that key ring at rest
+          deliberately <strong>separate</strong> gate, <code>DataProtection:KeyVaultKeyUri</code>, encrypts the master key of each entry in that ring at rest
           (rationale in the code comment beside the gate): the two are not folded together because blob persistence is what
           fixes cross-replica decryption and has to work on its own, since the Key Vault Crypto User role is
           granted out of band and can lag a deployment, so coupling them would turn a missing role assignment
@@ -851,7 +853,7 @@ gateway.WithE2eGatewayRateLimitLift();</code></pre>
           because the UI service base classes own the user-facing retries and stacking a full budget at every hop
           turns a backend brownout into an up-to-16x request storm.</p>
           <h3 id="health-check-tags-the-vocabulary-the-endpoints-filter-on">Health-check tags, the vocabulary the endpoints filter on</h3>
-          <p><code>HealthCheckTags.cs</code> defines the three tag literals every check in the framework is classified with:
+          <p><code>HealthCheckTags.cs</code> defines the framework&#39;s three health-check tag literals:
           <code>Live</code>, <code>Ready</code> and <code>Optional</code>. Reading the doc comment on <code>Optional</code> is the fastest way to understand the whole health model: a distributed cache
           sitting behind an in-memory fallback, or a broker behind a retrying outbox, can fail without the app
           losing the ability to serve, and gating readiness on it converts a partial degradation into a <strong>total</strong>
@@ -859,9 +861,11 @@ gateway.WithE2eGatewayRateLimitLift();</code></pre>
           genuinely cannot serve correct responses without it, its own database being the standard example. See
           <a href="group-16-aspire-orchestration.html#healthchecktags"><code>HealthCheckTags</code></a>.</p>
           <p>The endpoint <strong>paths</strong> are declared once alongside the tags, in <code>HealthEndpointPaths</code>, with an <code>IsProbePath</code> predicate that also matches anything
-          below <code>/health/</code>. That single declaration is what keeps the mapping, the
-          probe-telemetry filters described below and any host bypass list from drifting apart: a probe route
-          added to <code>MapDefaultEndpoints</code> is automatically a probe route everywhere else.</p>
+          below <code>/health/</code>. That single declaration is what keeps the mapping and the
+          probe-telemetry filters described below from drifting apart: a probe route added below <code>/health/</code> is
+          filtered automatically, while one at any other path also needs a line in <code>IsProbePath</code>. The gateway&#39;s edge
+          limiter does not read it: <code>GatewayRateLimitingExtensions</code> lists its own always-exempt prefixes
+          (<code>/health</code>, <code>/alive</code> and <code>/.well-known</code>).</p>
           <h3 id="warmup-infrastructure">Warmup infrastructure</h3>
           <p><code>AddWarmupReadiness&lt;TBuilder&gt;</code> registers:</p>
           <ul>
@@ -897,7 +901,8 @@ gateway.WithE2eGatewayRateLimitLift();</code></pre>
           of one outbound call; this warms the inbound path, which is where an idle CPU-throttled replica&#39;s
           cold-start cost actually sits. Conference replays anonymous reads, so its warm-up runs the full path
           (Kestrel, output cache, routing, authentication, controller, EF Core, SQL); Identity and Engagement replay
-          one protected path each, which stops at the expected 401 after routing and authentication. Two details are load-bearing. The request version defaults to HTTP/2
+          one protected path each, which stops at the expected 401 after routing and authentication. Three details are load-bearing. Each path is asked for twice, plain and with <code>X-Forwarded-Proto: https</code>, because the
+          scheme is part of every output-cache key and callers arrive with both. The request version defaults to HTTP/2
           with <code>RequestVersionExact</code>, because these hosts serve h2c only and
           an <code>OrLower</code> policy would downgrade to HTTP/1.1 and fail the warm-up on every startup; and the whole task is skipped under the <code>Testing</code> environment, where <code>WebApplicationFactory</code>&#39;s in-memory <code>TestServer</code> opens no
           socket for a self-request to reach. The derived class contributes its name and path list (Identity and Engagement also
@@ -917,16 +922,16 @@ gateway.WithE2eGatewayRateLimitLift();</code></pre>
           <ol>
           <li><p><strong>MMCA.Common meters, thirteen of them, from one list</strong> (<code>FrameworkMeterNames</code>, subscribed in a single <code>AddMeter</code> call). <code>&quot;MMCA.Common.Outbox&quot;</code>
           (outbox counters and dispatch lag), <code>&quot;MMCA.Common.Cqrs&quot;</code> (RED histograms for command/query handlers
-          plus query cache hit/miss), <code>&quot;MMCA.Common.Idempotency&quot;</code> (the idempotency filter&#39;s replay, conflict
+          plus query cache hit/miss, authorization denials and expired timeout budgets), <code>&quot;MMCA.Common.Idempotency&quot;</code> (the idempotency filter&#39;s replay, conflict
           and degraded counters), <code>&quot;MMCA.Common.Scheduler&quot;</code> (the recurring runner&#39;s run outcomes, duration and
           schedule lag, inert in a host that never sets <code>Scheduler:Enabled</code>), <code>&quot;MMCA.Common.Broker&quot;</code> (every
-          dead-lettered message tagged by reason, failed settles, and publishes the outbox circuit breaker
-          refused, all inert on the in-process bus),
+          dead-lettered message tagged by reason, failed settles, publishes the outbox circuit breaker
+          refused, and a dead-letter depth gauge, all inert on the in-process bus),
           <code>&quot;MMCA.Common.OutputCache&quot;</code> (the eviction consumer&#39;s failed tag evictions),
           <code>&quot;MMCA.Common.BestEffort&quot;</code> (swallowed failures of best-effort side effects),
           <code>&quot;MMCA.Common.InternalCommands&quot;</code> (the internal-command queue&#39;s completions, dead letters, latency and
           backlog), <code>&quot;MMCA.Common.Persistence&quot;</code> (the optimistic-concurrency conflicts the API answers),
-          <code>&quot;MMCA.Common.Auth&quot;</code> (password sign-in outcomes), <code>&quot;MMCA.Common.Mcp&quot;</code> (MCP tool calls and refusals),
+          <code>&quot;MMCA.Common.Auth&quot;</code> (password sign-in outcomes, lockouts, refresh-token reuse and administrative actions), <code>&quot;MMCA.Common.Mcp&quot;</code> (MCP tool calls and refusals),
           <code>&quot;MMCA.Common.OriginSigning&quot;</code> (origin signature verifications) and <code>&quot;MMCA.Common.AI&quot;</code> (the optional AI package&#39;s
           token spend plus call duration, inert until a host adds that package and enables <code>Ai:Enabled</code>). They are literal names because the Aspire package references
           none of the defining assemblies, and a meter with no publisher in a host is inert, so subscribing all
@@ -965,9 +970,10 @@ gateway.WithE2eGatewayRateLimitLift();</code></pre>
           line item while unsampled; once sampled, metrics can outweigh them (ADR-041). Under Azure Monitor the same ratio
           governs by another route: the distro installs its own sampler, so <code>AddAzureMonitorExporter()</code> hands it
           the ratio as <code>SamplingRatio</code>. A value outside the open interval (0,1), or one
-          that fails to parse, falls back to &quot;sample everything&quot; rather than silently blinding the host
+          that fails to parse, counts as no ratio at all rather than silently blinding the host
           (<code>TryGetTraceSampleRatio</code>; the same defensive shape in
-          <code>IsInstrumentationDisabled</code>). The fourth,
+          <code>IsInstrumentationDisabled</code>): every trace is sampled, or, under Azure Monitor, the distro&#39;s own
+          rate-limited default sampler applies. The fourth,
           <code>Telemetry:FilterProbeTelemetry</code>, is the first of the two that default <strong>on</strong> and is covered on its
           own below (<code>IsProbeTelemetryFilterEnabled</code>). A fifth,
           <code>Telemetry:DisableAspNetCoreMetrics</code>, drops the ASP.NET Core meter family (<code>http.server.*</code>,
@@ -995,7 +1001,8 @@ gateway.WithE2eGatewayRateLimitLift();</code></pre>
           aggregates, so a 5x longer interval drops roughly 80% of the remaining datapoints, and every
           alert window in the file is 15 minutes or longer, so each one still sees several exports. The Bicep sets no
           <code>Telemetry__EnablePollyDurationMetrics</code>, so production keeps the Polly histograms dropped. An unset
-          host keeps every other metric family, samples every trace and exports on the SDK&#39;s 60 second default.</p>
+          host keeps every other metric family, samples every trace (under Azure Monitor, as many as the distro&#39;s
+          rate-limited default lets through) and exports on the SDK&#39;s 60 second default.</p>
           </li>
           </ol>
           <h3 id="mapdefaultendpoints"><code>MapDefaultEndpoints</code></h3>
@@ -1041,8 +1048,8 @@ gateway.WithE2eGatewayRateLimitLift();</code></pre>
           <li><strong>Redis</strong>, via the framework&#39;s own <code>RedisPingHealthCheck</code>, tagged <code>&quot;optional&quot;</code>.
           The comment beside the registration is the postmortem: the <code>AspNetCore.HealthChecks.Redis</code> check this
           replaced issued <code>CLUSTER INFO</code> against any server it detected as clustered, which is how
-          StackExchange.Redis 3.x sees Azure Managed Redis (Enterprise tier), and the server refuses that command
-          outside admin mode, so every probe threw against a healthy cache. The replacement issues PING only and
+          StackExchange.Redis 3.x sees Azure Managed Redis (Enterprise tier), and the client library refuses that
+          command outside admin mode, so every probe threw against a healthy cache. The replacement issues PING only and
           is registered as a singleton so the fallback multiplexer is built once rather than per probe. See
           <a href="group-16-aspire-orchestration.html#redispinghealthcheck"><code>RedisPingHealthCheck</code></a>.</li>
           <li><strong>RabbitMQ</strong>, also tagged <code>&quot;optional&quot;</code>, when a <code>rabbitmq</code> or <code>messaging</code>
@@ -1124,7 +1131,7 @@ gateway.WithE2eGatewayRateLimitLift();</code></pre>
           <code>/alive</code>) for most of the <code>AppDependencies</code> rows. None of it carries end-user signal, and none of it is
           touched by <code>Telemetry:TracesSampleRatio</code>, because proportional sampling keeps a proportion of exactly the
           traffic you did not want (<code>MMCA.Common.Aspire/Extensions.Telemetry.cs</code>).</p>
-          <p>The knob is <code>Telemetry:FilterProbeTelemetry</code> and it is the one that defaults to <strong>on</strong>: absent, blank or
+          <p>The knob is <code>Telemetry:FilterProbeTelemetry</code> and its value defaults to <strong>on</strong>: absent, blank or
           unparseable all mean &quot;filter&quot;, and only an explicit <code>false</code> turns it off, for a host debugging its own
           probes (<code>IsProbeTelemetryFilterEnabled</code>). Enabled, it
           installs two halves:</p>
@@ -1142,9 +1149,11 @@ gateway.WithE2eGatewayRateLimitLift();</code></pre>
           children are sampled independently of the request the predicate just refused.</li>
           </ul>
           <p>The load-bearing detail is how the two halves talk to each other. When <code>ShouldCollectRequest</code> refuses a
-          request, the ASP.NET Core instrumentation returns before writing <code>url.path</code>, so the descendants would have
-          no way to recognize their own probe ancestor. The predicate therefore stamps a <code>mmca.probe</code> tag on the
-          server activity on its way out, and that tag is the processor&#39;s first match test. It falls back to
+          request, the ASP.NET Core instrumentation returns before writing <code>url.path</code>. On the <code>net10.0</code> line that
+          would leave the descendants no way to recognize their own probe ancestor (on <code>net11.0</code>, which ADC runs,
+          ASP.NET Core writes the tag itself). The predicate therefore stamps a <code>mmca.probe</code> tag on the
+          server activity on its way out, and that tag, which does not depend on the framework line, is the
+          processor&#39;s first match test. It falls back to
           <code>url.path</code> and <code>http.route</code>, and to the route portion of the display name for the case where an
           exporter-side enricher has already consumed the tags. That fallback matches <strong>server-kind spans only</strong>, so a
           normal request never loses its whole subtree because one dependency happened to be a probe. The pass runs at
@@ -1162,7 +1171,7 @@ gateway.WithE2eGatewayRateLimitLift();</code></pre>
           <h3 id="security-headers">Security headers</h3>
           <p><code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Security/SecurityHeaders.cs</code> provides
           <code>SecurityHeadersMiddleware</code> and <code>SecurityHeadersExtensions</code>. The middleware sets
-          <code>X-Content-Type-Options: nosniff</code>, <code>X-Frame-Options</code> (default <code>DENY</code>, and settings), <code>Referrer-Policy</code>
+          <code>X-Content-Type-Options: nosniff</code>, <code>X-Frame-Options</code> (default <code>DENY</code>, configurable), <code>Referrer-Policy</code>
           (<code>strict-origin-when-cross-origin</code>), <code>Permissions-Policy</code>, HSTS outside Development, and a
           Content-Security-Policy resolved from <code>ICspPolicyProvider</code>. On the pages a credential arrives on
           (<code>CredentialPathPrefixes</code>, by default <code>/reset-password</code> and <code>/auth/oauth-complete</code>) it sends
@@ -1280,8 +1289,8 @@ object-src &#39;none&#39;; base-uri &#39;self&#39;; form-action &#39;self&#39;; 
           <p><code>H2cHealthCheckExtensions.cs</code>, covered in full in the health-gating section above. The point to
           carry away is that it is the AppHost-side counterpart of the <code>Http2</code>-only Kestrel profile: without it,
           a <code>WaitFor</code> edge into an h2c service silently degrades to &quot;the process started&quot;, which is precisely the
-          condition that lets a dependent resource race a service that has not finished migrating, seeding or
-          warming up. See
+          condition that lets a dependent resource race a service that has not finished migrating or seeding
+          (the probe reads <code>/alive</code>, which does not wait for warm-up). See
           <a href="group-16-aspire-orchestration.html#h2chealthcheckextensions"><code>H2cHealthCheckExtensions</code></a>.</p>
           <h3 id="the-data-source-helpers">The data-source helpers</h3>
           <p><code>WithSQLServerDataSource</code>, its PostgreSQL peer <code>WithPostgreSQLDataSource</code>, <code>WithCosmosDataSource</code> and
@@ -1341,7 +1350,7 @@ object-src &#39;none&#39;; base-uri &#39;self&#39;; form-action &#39;self&#39;; 
           <code>MmcaNet</code> property, so restore and publish need no <code>-p:</code> flag. The stage restores the <code>MMCA.Common.*</code>
           packages from GitHub Packages, and the token is a <strong>BuildKit secret</strong>, never a build argument: each restore
           step is <code>RUN --mount=type=secret,id=github_token</code> and reads <code>/run/secrets/github_token</code> into <code>GITHUB_TOKEN</code>
-          for that one command. The header comment says why: an <code>ARG</code> promoted to <code>ENV</code> lands in image layers, the
+          for that one command. The comment in that stage says why: an <code>ARG</code> promoted to <code>ENV</code> lands in image layers, the
           build cache, and <code>docker history</code>. CI therefore hands it over as a <code>github_token</code> secret, not a
           <code>--build-arg</code>.</p>
           <p><strong>Restore runs in locked mode wherever a lock file exists.</strong> The gateway copies <strong>both</strong> lock files
@@ -1383,7 +1392,7 @@ object-src &#39;none&#39;; base-uri &#39;self&#39;; form-action &#39;self&#39;; 
           <code>APP_UID</code> (1654) and its matching non-root <code>app</code> user come from the aspnet base image. Nothing in these
           images writes to the container filesystem at runtime: the Gateway, for one, registers no Serilog file sink
           at all, because unlike the service hosts it never calls <code>AddCommonSerilog</code> and logs through the default
-          console and OpenTelemetry providers; the UI&#39;s Serilog rolling file sink is skipped in Production; and the
+          console and OpenTelemetry providers; the Serilog rolling file sink of the UI and the four services is skipped in Production; and the
           DataProtection key ring, where configured, lives in blob storage. Read and execute on the root-owned <code>/app</code>
           payload is all the runtime needs. Every port the hosts bind is 8080 or higher, outside the privileged range
           a non-root user cannot bind. The line is kept <strong>last</strong> in the final stage on purpose: the build and publish
@@ -1521,7 +1530,7 @@ object-src &#39;none&#39;; base-uri &#39;self&#39;; form-action &#39;self&#39;; 
           </tr>
           <tr>
           <td>MailDev container (fixed ports 1080/1025)</td>
-          <td>Not provisioned; a real SMTP relay via <code>Smtp__Host</code> / <code>Smtp__Port</code> / <code>Smtp__From</code> on Identity and Notification</td>
+          <td>Not provisioned; a real SMTP relay via <code>Smtp__Host</code> / <code>Smtp__Port</code> / <code>Smtp__From</code> on Identity, the one service that sends mail</td>
           </tr>
           <tr>
           <td><code>MessageBus__Provider=RabbitMq</code> (AppHost default)</td>
@@ -1545,7 +1554,7 @@ object-src &#39;none&#39;; base-uri &#39;self&#39;; form-action &#39;self&#39;; 
           </tr>
           <tr>
           <td><code>WaitFor</code> gates on <code>/alive</code>; only the UI gates on <code>/health/ready</code></td>
-          <td>The ACA probe block splits the same two paths by job: startup and liveness on <code>/alive</code>, readiness on <code>/health/ready</code>, all three against the probe port. Readiness polls every 30 s rather than 10 s, because the DB-aware check issues a <code>SELECT 1</code> per probe; the probe request and its dependency row are kept out of trace export by the probe filter, which is on by default</td>
+          <td>The ACA probe block splits the same two paths by job: startup and liveness on <code>/alive</code>, readiness on <code>/health/ready</code>, all three against the probe port on the four services and against the main port 8080 on the UI. The gateway is the exception: its readiness probe also targets <code>/alive</code> (see <a href="#readiness-that-reflects-the-edges-job">Readiness that reflects the edge&#39;s job</a>). Readiness polls every 30 s rather than 10 s, because the DB-aware check issues a <code>SELECT 1</code> per probe; the probe request and its dependency row are kept out of trace export by the probe filter, which is on by default</td>
           </tr>
           <tr>
           <td>Outbox poll interval: framework default 2 s</td>
@@ -1715,8 +1724,8 @@ object-src &#39;none&#39;; base-uri &#39;self&#39;; form-action &#39;self&#39;; 
           <li>Removal of a client-supplied tenant header (<code>X-Tenant-Id</code> unless <code>Tenancy:HeaderName</code> names another)
           from every proxied request, because this host leaves <code>MmcaGateway:ForwardTenantHeader</code> unset. A service
           that trusts the header would otherwise let any caller choose its tenant.</li>
-          <li>A Kestrel header-encoding selector that reads the correlation header as Latin-1, so a non-ASCII value
-          reaches the correlation middleware (which replaces it) instead of an empty 400.</li>
+          <li>A Kestrel header-encoding selector that reads the correlation header as Latin-1, so a value that is not
+          valid UTF-8 reaches the correlation middleware (which replaces it) instead of an empty 400.</li>
           </ol>
           <h3 id="the-gateways-own-pipeline">The gateway&#39;s own pipeline</h3>
           <p>The middleware order in <code>Gateway/Program.cs</code> is itself the documentation, and each position is
@@ -1825,8 +1834,10 @@ object-src &#39;none&#39;; base-uri &#39;self&#39;; form-action &#39;self&#39;; 
           <li><p><strong>TLS termination.</strong> The three REST backends (Identity, Conference, Engagement) run HTTP/2 cleartext
           (h2c) for gRPC; Notification keeps <code>Http1AndHttp2</code> defaults for the SignalR WebSocket Upgrade and serves
           gRPC on a separate <code>Http2</code>-only endpoint. The gateway terminates TLS (in Azure the Container Apps ingress
-          in front of it does) and forwards to services over cleartext, avoiding TLS overhead on the internal
-          network. Locally the JWKS discovery routing exploits this: JwtBearer&#39;s HTTP/1.1 backchannel hits the
+          in front of it does) and forwards to services over cleartext, so no service handles a certificate for
+          the internal hop. In Azure the platform encrypts that hop itself: <code>infra/main.bicep</code> turns on the
+          Container Apps environment&#39;s peer traffic encryption (<code>peerTrafficEncryptionEnabled</code>, on by default).
+          Locally the JWKS discovery routing exploits this: JwtBearer&#39;s HTTP/1.1 backchannel hits the
           gateway over HTTPS, the gateway forwards to Identity over h2c, and the JWKS document is returned
           transparently. In Azure the services&#39; authority is the Identity app&#39;s internal address instead, so that
           fetch does not pass through the gateway (see
@@ -1956,10 +1967,11 @@ object-src &#39;none&#39;; base-uri &#39;self&#39;; form-action &#39;self&#39;; 
           <hr>
           <h2 id="not-determinable-from-source">Not determinable from source</h2>
           <ul>
-          <li>The specific integration events that flow over the broker (<code>UserRegistered</code>, <code>SpeakerLinkedToUser</code>,
-          <code>SpeakerUnlinkedFromUser</code>) are cited from AppHost inline comments, not from
-          the handler implementations. The comments name the publisher and consumer handler on each side; whether
-          those handlers still match the comment is a question for the messaging chapter, not this one.</li>
+          <li>The full set of integration events that flow over the broker is not in the AppHost. Its inline comments
+          name three (<code>UserRegistered</code>, <code>SpeakerLinkedToUser</code>, <code>SpeakerUnlinkedFromUser</code>) and their handlers;
+          <code>MMCA.ADC/infra/main.bicep</code> declares one topic for each of the ten published events
+          (<code>brokerTopicNames</code>), and <code>BrokerTopologyBicepTests</code> holds that list equal to the code. The handlers
+          themselves belong to the messaging chapter, not this one.</li>
           <li>The headless-AppHost stall is an operational fact recorded in <code>MMCA.ADC/AGENTS.md</code> and the workspace
           <code>CLAUDE.md</code>, not something any source file asserts. There is no code path or config key to cite for it.</li>
           <li>The AppHost declares the Service Bus emulator&#39;s endpoints and connection string. How the transport

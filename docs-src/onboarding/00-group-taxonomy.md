@@ -1,6 +1,6 @@
 # Phase 1b - Functional Group Taxonomy
 
-This is the **primary axis** of the guide. Every one of the **9,406** distinct first-party type
+This is the **primary axis** of the guide. Every one of the **9,492** distinct first-party type
 nodes from [`00-inventory.md`](00-inventory.md) is assigned to **exactly one** functional group -
 its primary *home*: the capability or cross-cutting concern it most exists to serve. A type used
 across many groups (e.g. `Result<T>`, the entity base) lives in the one foundational group that
@@ -23,7 +23,7 @@ disclosure) and is cross-linked in the chapter.
 
 ## Design notes (boundary decisions worth stating up front)
 
-- **Cycles stay together where they can.** The manifest lists 91 dependency cycles (SCCs), and 3 of
+- **Cycles stay together where they can.** The manifest lists 91 dependency cycles (SCCs), and 4 of
   them cross a group boundary. The `ApplicationDbContext` cycle (the contexts, the save interceptors,
   the data-source engines) lives in **G07 Persistence**, including the domain-event interceptor, which
   conceptually belongs to events; its two outbox helpers, `InProcessDispatch` and `OutboxFinalizer`,
@@ -61,12 +61,12 @@ disclosure) and is cross-linked in the chapter.
 | G04 | **Domain & Integration Events + Outbox Dual-Dispatch**<br/>group-04-events-outbox.md | 100 | L0-L17 | Event contracts, the domain-event dispatcher, the transactional outbox/inbox, and the in-process + broker message buses. |
 | G05 | **CQRS: Commands, Queries & the Decorator Pipeline**<br/>group-05-cqrs-pipeline.md | 84 | L0-L12 | The command/query handler abstraction and the cross-cutting decorator pipeline (view-as, feature gate, authorization, logging, caching, validation, timeout, transaction) wrapping it. |
 | G06 | **Validation**<br/>group-06-validation.md | 23 | L0-L9 | The FluentValidation-based validation contracts and failure mapping that gate commands before they execute. |
-| G07 | **Persistence & EF Core**<br/>group-07-persistence-ef-core.md | 214 | L0-L15 | One sealed context per engine (SQL Server, PostgreSQL, SQLite, Cosmos) over the abstract ApplicationDbContext, interceptors, repositories, specifications evaluation, data-source routing (database-per-service), conventions, value generators, encryption, factories and design-time. |
-| G08 | **Authentication & Authorization**<br/>group-08-auth.md | 289 | L0-L12 | JWT validation through JWKS and OIDC discovery, current-user/claims, password hashing, cookie sessions, and policy/authorization plumbing. |
+| G07 | **Persistence & EF Core**<br/>group-07-persistence-ef-core.md | 216 | L0-L15 | One sealed context per engine (SQL Server, PostgreSQL, SQLite, Cosmos) over the abstract ApplicationDbContext, interceptors, repositories, specifications evaluation, data-source routing (database-per-service), conventions, value generators, encryption, factories and design-time. |
+| G08 | **Authentication & Authorization**<br/>group-08-auth.md | 288 | L0-L12 | JWT validation through JWKS and OIDC discovery, current-user/claims, password hashing, cookie sessions, and policy/authorization plumbing. |
 | G09 | **Caching**<br/>group-09-caching.md | 16 | L0-L4 | The cache abstraction and its decorator-driven, invalidation-aware integration into the query pipeline. |
 | G10 | **Notifications (Push + In-App Inbox + Email)**<br/>group-10-notifications.md | 64 | L0-L10 | The notification subsystem: push (SignalR), the in-app inbox, email sending, recipient providers, and the thin ADC Notification module host. |
 | G11 | **Navigation Metadata & Populators (EF-decoupled eager loading)**<br/>group-11-navigation-populators.md | 14 | L0-L9 | INavigationMetadata/INavigationPopulator and the loader that hydrate cross-container/cross-source relationships without EF Include coupling ([ADR-002](https://ivanball.github.io/docs/adr/002-navigation-populators.html)). |
-| G12 | **API Hosting, Middleware, Idempotency & DTO/Contract Mapping**<br/>group-12-api-hosting-mapping.md | 173 | L0-L14 | The ASP.NET Core edge: controller bases, middleware, startup, model binders, JSON converters, feature management, idempotency, correlation, and manual DTO/request mapping. |
+| G12 | **API Hosting, Middleware, Idempotency & DTO/Contract Mapping**<br/>group-12-api-hosting-mapping.md | 174 | L0-L14 | The ASP.NET Core edge: controller bases, middleware, startup, model binders, JSON converters, feature management, idempotency, correlation, and manual DTO/request mapping. |
 | G13 | **gRPC & Inter-Service Contracts**<br/>group-13-grpc-contracts.md | 21 | L0-L4 | Typed gRPC clients/servers, interceptors, Result-over-the-wire, and the ServiceContract marker for synchronous inter-service calls ([ADR-007](https://ivanball.github.io/docs/adr/007-grpc-extraction.html)). |
 | G14 | **Module System, Composition & Configuration**<br/>group-14-module-system-composition.md | 174 | L0-L17 | IModule discovery + Kahn-ordered ModuleLoader, the DI composition roots, assembly markers, data-source/database attributes, options/settings binding, and the infrastructure the composition roots wire up (broker transports, internal commands, scheduling, shared user use cases). |
 | G15 | **Common UI Framework (MudBlazor components, theme, base pages)**<br/>group-15-common-ui-framework.md | 346 | L0-L15 | Reusable Blazor building blocks: the data-grid list page base, theme, common pages/services, and UI extensions shared by every consumer app. |
@@ -74,7 +74,7 @@ disclosure) and is cross-linked in the chapter.
 | G17 | **ADC Conference - Domain Model & Module Contracts**<br/>group-17-conference-domain.md | 121 | L0-L9 | The Conference bounded context: Event/Session/Speaker/Category/Question aggregates, their domain events and invariants, plus the Shared identifiers/DTOs/integration-event contracts. |
 | G18 | **ADC Conference - Application & Use Cases**<br/>group-18-conference-application.md | 360 | L0-L13 | Conference CQRS handlers, validators, DTOs, specifications, the Sessionize import, and the session-selection decision-support analytics. |
 | G19 | **ADC Conference - Infrastructure & Persistence**<br/>group-19-conference-infrastructure.md | 28 | L0-L12 | The Conference module DbContext registration, EF entity configurations, database seeding, and infrastructure services. |
-| G20 | **ADC Conference - API, gRPC Contracts & Service Host**<br/>group-20-conference-api-grpc.md | 74 | L0-L15 | Conference REST controllers, the .Contracts gRPC surface, the extractable service host, and the gRPC adapter. |
+| G20 | **ADC Conference - API, gRPC Contracts & Service Host**<br/>group-20-conference-api-grpc.md | 75 | L0-L15 | Conference REST controllers, the .Contracts gRPC surface, the extractable service host, and the gRPC adapter. |
 | G21 | **ADC Conference - UI**<br/>group-21-conference-ui.md | 172 | L0-L11 | The Conference Blazor pages (home, events, sessions, session assets, speakers, categories, questions, rooms, activities, sponsors, partners, feedback, public, session-selection) and their UI services. |
 | G22 | **ADC Engagement Module (Session Bookmarks)**<br/>group-22-engagement-module.md | 372 | L0-L15 | The attendee-activity side of the Engagement bounded context end-to-end: session bookmarks, check-ins, points and leaderboard, tickets, and feedback, from aggregates and use cases to persistence, API/contracts/service and UI. |
 | G26 | **ADC Engagement Live Layer (Real-Time Polls & Session Q&A)**<br/>group-23-engagement-live-layer.md | 83 | L0-L10 | Real-time audience interaction in the Engagement bounded context: event-wide live polls with voting and moderated per-session Q&A with upvoting, over the SignalR hub-channel transport ([ADR-039](https://ivanball.github.io/docs/adr/039-live-channel-push.html)) and the cross-service gRPC live-channel adapter. |
@@ -83,9 +83,9 @@ disclosure) and is cross-linked in the chapter.
 | G27 | **Device Capability Abstraction Layer (Native Contracts, MAUI, Browser & Fallback Adapters)**<br/>group-26-device-capability-layer.md | 133 | L0-L6 | Per-capability interface contracts (biometric, geocoding/geolocation, speech, push registration, media/clipboard/screenshot, haptics, share, external auth/links, local cache/notifications, connectivity/battery/accessibility, deep links) plus their MAUI-native, browser-JS-interop, and inert fallback implementations, selected per host at DI composition time ([ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html)/043/044/045). |
 | G28 | **Common AI Integration**<br/>group-27-common-ai-integration.md | 57 | L0-L10 | The AI provider settings and adapters, the bounded and metered chat client, prompt contracts, guardrails, the AI testing package and the MCP server package used to integrate LLM calls into Common-based apps. |
 | G29 | **Common Cloud Provider Adapters (AWS, Azure, GCP)**<br/>group-28-common-cloud-provider-adapters.md | 123 | L0-L16 | Vendor-specific cloud adapters in MMCA.Common.Aws, .Azure and .Gcp (messaging transports, native push, file storage, secrets, database IAM auth, data protection, telemetry) that implement the provider-neutral Common abstractions. |
-| G25 | **Testing & Quality Infrastructure**<br/>group-29-testing-infrastructure.md | 6013 | L0-L19 | All test projects + the reusable Testing/Testing.E2E/Testing.UI bases, architecture-fitness tests, and the component Gallery harness; individual [Fact]s are rolled up by project (logged exception). |
+| G25 | **Testing & Quality Infrastructure**<br/>group-29-testing-infrastructure.md | 6096 | L0-L19 | All test projects + the reusable Testing/Testing.E2E/Testing.UI bases, architecture-fitness tests, and the component Gallery harness; individual [Fact]s are rolled up by project (logged exception). |
 
-**Reconciliation:** 3393 production types across 28 groups + 6013 test/testing types in G25 = **9406** (matches the inventory's distinct-node count). No type appears twice; none dropped.
+**Reconciliation:** 3396 production types across 28 groups + 6096 test/testing types in G25 = **9492** (matches the inventory's distinct-node count). No type appears twice; none dropped.
 
 ---
 
@@ -440,7 +440,7 @@ disclosure) and is cross-linked in the chapter.
 
 ### G07 - Persistence & EF Core
 
-> `group-07-persistence-ef-core.md` | 214 types | One sealed context per engine (SQL Server, PostgreSQL, SQLite, Cosmos) over the abstract ApplicationDbContext, interceptors, repositories, specifications evaluation, data-source routing (database-per-service), conventions, value generators, encryption, factories and design-time.
+> `group-07-persistence-ef-core.md` | 216 types | One sealed context per engine (SQL Server, PostgreSQL, SQLite, Cosmos) over the abstract ApplicationDbContext, interceptors, repositories, specifications evaluation, data-source routing (database-per-service), conventions, value generators, encryption, factories and design-time.
 
 | Level | Type | Kind | Namespace |
 |-------|------|------|-----------|
@@ -484,6 +484,7 @@ disclosure) and is cross-linked in the chapter.
 | 0 | `NativePushDeliveryUnit` | enum | MMCA.Common.Application.Interfaces.Infrastructure.Notifications |
 | 0 | `NativePushPlatformCounts` | record struct | MMCA.Common.Application.Interfaces.Infrastructure.Notifications |
 | 0 | `OutboxDeadLetter` | record | MMCA.Common.Application.Interfaces.Infrastructure.Persistence |
+| 0 | `OwnedNavigation` | record struct | MMCA.Common.Infrastructure.Persistence.AuditTrail |
 | 0 | `PersistenceSettings` | class | MMCA.Common.Infrastructure.Persistence |
 | 0 | `ProfilingHelper` | class | MMCA.Common.Infrastructure.Persistence |
 | 0 | `ReceiverCooldowns` | class | MMCA.Common.Infrastructure.Persistence.InternalCommands.Processing |
@@ -500,7 +501,6 @@ disclosure) and is cross-linked in the chapter.
 | 0 | `WakeUpSignal` | class | MMCA.Common.Infrastructure.Persistence.Polling |
 | 1 | `AuditTrailSettings` | class | MMCA.Common.Infrastructure.Persistence.AuditTrail |
 | 1 | `BatchedDelete` | class | MMCA.Common.Infrastructure.Persistence.Retention |
-| 1 | `CaptureContext` | record struct | MMCA.Common.Infrastructure.Persistence.AuditTrail |
 | 1 | `DataSourceEngineCapabilities` | record | MMCA.Common.Infrastructure.Persistence.DataSources.Engines |
 | 1 | `DataSourceKey` | record struct | MMCA.Common.Application.Interfaces.Infrastructure.Persistence |
 | 1 | `DataSourcesSettings` | class | MMCA.Common.Infrastructure.Persistence.DataSources |
@@ -518,7 +518,7 @@ disclosure) and is cross-linked in the chapter.
 | 1 | `NamespaceConventions` | class | MMCA.Common.Infrastructure.Persistence |
 | 1 | `NativePushOutcome` | record | MMCA.Common.Application.Interfaces.Infrastructure.Notifications |
 | 1 | `NpgsqlDataSources` | class | MMCA.Common.Infrastructure.Persistence.DbContexts |
-| 1 | `PendingEntityKey` | record | MMCA.Common.Infrastructure.Persistence.AuditTrail |
+| 1 | `OwnedColumn` | record struct | MMCA.Common.Infrastructure.Persistence.AuditTrail |
 | 1 | `SensitiveDataLoggingGate` | class | MMCA.Common.Infrastructure.Persistence |
 | 1 | `SqlServerUniqueConstraintViolationDetector` | class | MMCA.Common.Infrastructure.Persistence |
 | 1 | `StagedCapture` | class | MMCA.Common.Infrastructure.Persistence.AuditTrail |
@@ -532,11 +532,13 @@ disclosure) and is cross-linked in the chapter.
 | 2 | `InternalCommandsSettings` | class | MMCA.Common.Infrastructure.Persistence.InternalCommands.Administration |
 | 2 | `NullDomainEventDispatcher` | class | MMCA.Common.Infrastructure.Persistence.DbContexts.Design |
 | 2 | `OwnedDependents` | class | MMCA.Common.Infrastructure.Persistence.Interceptors |
+| 2 | `PendingKey` | record | MMCA.Common.Infrastructure.Persistence.AuditTrail |
 | 2 | `PermissionGrantRefreshService` | class | MMCA.Common.Infrastructure.Persistence.Auth |
 | 2 | `QueryTags` | class | MMCA.Common.Infrastructure.Persistence.Repositories |
 | 2 | `Snapshot` | record | MMCA.Common.Infrastructure.Persistence.DataSources |
 | 2 | `TenancySettings` | class | MMCA.Common.Infrastructure.Persistence.Tenancy |
 | 2 | `TenantDataSourceTarget` | record struct | MMCA.Common.Infrastructure.Persistence.DataSources |
+| 3 | `CaptureContext` | record struct | MMCA.Common.Infrastructure.Persistence.AuditTrail |
 | 3 | `CapturedState` | record | MMCA.Common.Infrastructure.Persistence.Interceptors |
 | 3 | `IFileStorageService` | interface | MMCA.Common.Application.Interfaces.Infrastructure.Storage |
 | 3 | `IOutboxAdministration` | interface | MMCA.Common.Application.Interfaces.Infrastructure.Persistence |
@@ -661,7 +663,7 @@ disclosure) and is cross-linked in the chapter.
 
 ### G08 - Authentication & Authorization
 
-> `group-08-auth.md` | 289 types | JWT validation through JWKS and OIDC discovery, current-user/claims, password hashing, cookie sessions, and policy/authorization plumbing.
+> `group-08-auth.md` | 288 types | JWT validation through JWKS and OIDC discovery, current-user/claims, password hashing, cookie sessions, and policy/authorization plumbing.
 
 | Level | Type | Kind | Namespace |
 |-------|------|------|-----------|
@@ -903,8 +905,6 @@ disclosure) and is cross-linked in the chapter.
 | 4 | `RefuseMachineClientsAttribute` | class | MMCA.Common.API.Authorization |
 | 4 | `RegisterRequest` | record struct | MMCA.Common.Shared.Auth.Requests |
 | 4 | `SessionCookieStore` | class | MMCA.Common.API.SessionCookies |
-| 4 | `SetRolePermissionsRequestValidator` | class | MMCA.Common.Application.Auth.Validation |
-| 4 | `SetUserRolesRequestValidator` | class | MMCA.Common.Application.Auth.Validation |
 | 4 | `StronglyTypedIdJsonConverterFactory` | class | MMCA.Common.Shared.Identifiers |
 | 4 | `TwoFactorAuthenticator` | class | MMCA.Common.Infrastructure.Auth.TwoFactor |
 | 4 | `UserAdministrationRules` | class | MMCA.Common.Application.Auth.Administration |
@@ -937,6 +937,7 @@ disclosure) and is cross-linked in the chapter.
 | 6 | `TokenService` | class | MMCA.Common.Infrastructure.Auth |
 | 7 | `LoginRequestValidator` | class | MMCA.Common.Application.Auth.Validation |
 | 7 | `RefreshSessionRevocation` | class | MMCA.Common.Application.Auth |
+| 7 | `SignedInDevices` | class | MMCA.Common.Application.Auth.Sessions |
 | 7 | `SignInHistory` | class | MMCA.Common.Application.Auth.Sessions |
 | 8 | `AccountClaimService` | class | MMCA.Common.Application.Auth.EmailConfirmation |
 | 8 | `AuthenticationServiceBase<TUser>` | class | MMCA.Common.Application.Auth |
@@ -1072,7 +1073,7 @@ disclosure) and is cross-linked in the chapter.
 
 ### G12 - API Hosting, Middleware, Idempotency & DTO/Contract Mapping
 
-> `group-12-api-hosting-mapping.md` | 173 types | The ASP.NET Core edge: controller bases, middleware, startup, model binders, JSON converters, feature management, idempotency, correlation, and manual DTO/request mapping.
+> `group-12-api-hosting-mapping.md` | 174 types | The ASP.NET Core edge: controller bases, middleware, startup, model binders, JSON converters, feature management, idempotency, correlation, and manual DTO/request mapping.
 
 | Level | Type | Kind | Namespace |
 |-------|------|------|-----------|
@@ -1096,6 +1097,7 @@ disclosure) and is cross-linked in the chapter.
 | 0 | `FeatureFlagOverrideMode` | enum | MMCA.Common.Shared.FeatureFlags |
 | 0 | `FeatureFlagOverrideSettings` | class | MMCA.Common.Application.FeatureFlags |
 | 0 | `FeatureFlagValueKind` | enum | MMCA.Common.Shared.FeatureFlags |
+| 0 | `Findings` | class | MMCA.Common.API.Startup.Auth |
 | 0 | `IBaseDTO<TIdentifierType>` | interface | MMCA.Common.Shared.DTOs |
 | 0 | `IConcurrencyAware` | interface | MMCA.Common.Shared.DTOs |
 | 0 | `ICorrelationContext` | interface | MMCA.Common.Application.Interfaces |
@@ -2443,7 +2445,7 @@ disclosure) and is cross-linked in the chapter.
 
 ### G20 - ADC Conference - API, gRPC Contracts & Service Host
 
-> `group-20-conference-api-grpc.md` | 74 types | Conference REST controllers, the .Contracts gRPC surface, the extractable service host, and the gRPC adapter.
+> `group-20-conference-api-grpc.md` | 75 types | Conference REST controllers, the .Contracts gRPC surface, the extractable service host, and the gRPC adapter.
 
 | Level | Type | Kind | Namespace |
 |-------|------|------|-----------|
@@ -2467,6 +2469,7 @@ disclosure) and is cross-linked in the chapter.
 | 1 | `BatchAddSessionQuestionAnswersRequest` | record | MMCA.ADC.Conference.API.Controllers.Sessions |
 | 2 | `ConferenceModule` | class | MMCA.ADC.Conference.API |
 | 2 | `ServiceInfoController` | class | MMCA.ADC.Conference.API.Controllers |
+| 2 | `SessionAssetsOutputCachePolicy` | class | MMCA.ADC.Conference.API.Caching |
 | 3 | `EventScope` | record | MMCA.ADC.Conference.API.Mcp |
 | 4 | `ConferenceBrokerConsumers` | class | MMCA.ADC.Conference.Service |
 | 4 | `McpUntrustedText` | record | MMCA.ADC.Conference.API.Mcp |
@@ -3682,14 +3685,14 @@ disclosure) and is cross-linked in the chapter.
 
 ### G25 - Testing & Quality Infrastructure
 
-> `group-29-testing-infrastructure.md` | 6013 types | All test projects + the reusable Testing/Testing.E2E/Testing.UI bases, architecture-fitness tests, and the component Gallery harness; individual [Fact]s are rolled up by project (logged exception).
+> `group-29-testing-infrastructure.md` | 6096 types | All test projects + the reusable Testing/Testing.E2E/Testing.UI bases, architecture-fitness tests, and the component Gallery harness; individual [Fact]s are rolled up by project (logged exception).
 
 Rolled up by project (individual `[Fact]`s not sectioned - logged exception). Reusable test
 infrastructure assemblies (sectioned in full in the chapter) are marked **(infra)**.
 
 | Test project (assembly) | Types | Levels | Kind |
 |--------------------------|-------|--------|------|
-| `MMCA.ADC.Architecture.Tests` **(infra)** | 102 | L0-L14 |  |
+| `MMCA.ADC.Architecture.Tests` **(infra)** | 111 | L0-L14 |  |
 | `MMCA.ADC.Conference.API.Tests`  | 40 | L0-L13 |  |
 | `MMCA.ADC.Conference.Application.Tests`  | 189 | L0-L14 |  |
 | `MMCA.ADC.Conference.Domain.Tests`  | 42 | L2-L10 |  |
@@ -3697,7 +3700,7 @@ infrastructure assemblies (sectioned in full in the chapter) are marked **(infra
 | `MMCA.ADC.Conference.IntegrationTests`  | 65 | L0-L19 |  |
 | `MMCA.ADC.Conference.Scoring.Evaluation.Tests`  | 10 | L0-L4 |  |
 | `MMCA.ADC.Conference.Shared.Tests`  | 8 | L0-L10 |  |
-| `MMCA.ADC.Conference.UI.Tests`  | 191 | L0-L12 |  |
+| `MMCA.ADC.Conference.UI.Tests`  | 194 | L0-L12 |  |
 | `MMCA.ADC.CrossService.IntegrationTests`  | 13 | L1-L18 |  |
 | `MMCA.ADC.E2E.Tests`  | 126 | L0-L8 |  |
 | `MMCA.ADC.Engagement.API.Tests`  | 18 | L1-L12 |  |
@@ -3719,12 +3722,12 @@ infrastructure assemblies (sectioned in full in the chapter) are marked **(infra
 | `MMCA.ADC.Notification.Application.Tests`  | 4 | L2-L13 |  |
 | `MMCA.ADC.Notification.IntegrationTests`  | 14 | L0-L18 |  |
 | `MMCA.ADC.ServiceBusEmulator.IntegrationTests`  | 3 | L15-L17 |  |
-| `MMCA.ADC.Services.Tests`  | 37 | L0-L16 |  |
+| `MMCA.ADC.Services.Tests`  | 43 | L0-L16 |  |
 | `MMCA.ADC.UI.Web.Tests`  | 12 | L14-L15 |  |
 | `MMCA.Common.AI.Tests`  | 57 | L0-L14 |  |
 | `MMCA.Common.API.Tests`  | 478 | L0-L18 |  |
-| `MMCA.Common.Application.Tests`  | 668 | L0-L15 |  |
-| `MMCA.Common.Architecture.Tests` **(infra)** | 736 | L0-L16 |  |
+| `MMCA.Common.Application.Tests`  | 671 | L0-L15 |  |
+| `MMCA.Common.Architecture.Tests` **(infra)** | 751 | L0-L16 |  |
 | `MMCA.Common.Aspire.Hosting.Tests`  | 18 | L0-L9 |  |
 | `MMCA.Common.Aspire.Tests`  | 72 | L0-L16 |  |
 | `MMCA.Common.Aws.LocalStack.Tests`  | 19 | L0-L14 |  |
@@ -3733,7 +3736,7 @@ infrastructure assemblies (sectioned in full in the chapter) are marked **(infra
 | `MMCA.Common.Azure.Startup.Tests`  | 9 | L0-L14 |  |
 | `MMCA.Common.Azure.Tests`  | 36 | L0-L14 |  |
 | `MMCA.Common.Benchmarks`  | 15 | L0-L12 |  |
-| `MMCA.Common.Domain.Tests`  | 84 | L0-L8 |  |
+| `MMCA.Common.Domain.Tests`  | 87 | L0-L8 |  |
 | `MMCA.Common.Gateway.Tests`  | 24 | L0-L4 |  |
 | `MMCA.Common.Gcp.Emulator.Tests`  | 7 | L0-L14 |  |
 | `MMCA.Common.Gcp.Tests`  | 33 | L0-L15 |  |
@@ -3742,11 +3745,11 @@ infrastructure assemblies (sectioned in full in the chapter) are marked **(infra
 | `MMCA.Common.Infrastructure.RabbitMq.Tests`  | 10 | L0-L14 |  |
 | `MMCA.Common.Infrastructure.Redis.Tests`  | 9 | L0-L7 |  |
 | `MMCA.Common.Infrastructure.SQLServer.Tests`  | 35 | L0-L17 |  |
-| `MMCA.Common.Infrastructure.Tests`  | 1015 | L0-L19 |  |
+| `MMCA.Common.Infrastructure.Tests`  | 1047 | L0-L19 |  |
 | `MMCA.Common.LoadTests`  | 18 | L0-L15 |  |
 | `MMCA.Common.Mcp.Tests`  | 13 | L0-L12 |  |
 | `MMCA.Common.Passkeys.Tests`  | 13 | L0-L12 |  |
-| `MMCA.Common.ServiceHost.Tests`  | 18 | L0-L14 |  |
+| `MMCA.Common.ServiceHost.Tests`  | 22 | L0-L17 |  |
 | `MMCA.Common.Shared.Tests`  | 75 | L0-L7 |  |
 | `MMCA.Common.Testing` **(infra)** | 50 | L0-L12 |  |
 | `MMCA.Common.Testing.Architecture` **(infra)** | 134 | L0-L8 |  |
@@ -3758,11 +3761,11 @@ infrastructure assemblies (sectioned in full in the chapter) are marked **(infra
 | `MMCA.Common.Testing.Azure.Tests`  | 6 | L3-L17 |  |
 | `MMCA.Common.Testing.E2E` **(infra)** | 41 | L0-L4 |  |
 | `MMCA.Common.Testing.E2E.Tests`  | 12 | L0-L5 |  |
-| `MMCA.Common.Testing.Tests`  | 96 | L0-L13 |  |
+| `MMCA.Common.Testing.Tests`  | 97 | L0-L13 |  |
 | `MMCA.Common.Testing.UI` **(infra)** | 34 | L0-L5 |  |
 | `MMCA.Common.Tests.Shared` **(infra)** | 31 | L0-L14 |  |
 | `MMCA.Common.UI.E2E.Tests`  | 49 | L0-L14 |  |
 | `MMCA.Common.UI.Gallery` **(infra)** | 14 | L0-L9 |  |
-| `MMCA.Common.UI.Tests`  | 518 | L0-L10 |  |
+| `MMCA.Common.UI.Tests`  | 525 | L0-L12 |  |
 | `MMCA.Common.UI.Web.Tests`  | 70 | L0-L17 |  |
 

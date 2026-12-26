@@ -35,8 +35,8 @@ chapters and the ADRs that recorded the underlying decisions.
 > `lint-workflows` action, not a script here). The other,
 > `bootstrap-identities.ps1`, is operational: the out-of-band bootstrap for one identity per app. It
 > creates the six per-app identities and every grant they need: AcrPull, Key Vault Secrets User on
-> each secret an app reads, Storage Blob Data Contributor on the containers an app writes (Identity,
-> Conference and the UI write to one), and for the four services Service Bus Data Sender and Receiver
+> each secret an app reads, Storage Blob Data Contributor on the containers an app writes (two for
+> Identity, one each for Conference and the UI), and for the four services Service Bus Data Sender and Receiver
 > plus a Redis access-policy assignment. With `-IncludeDataProtectionKek` it also grants Key Vault
 > Crypto User on the key-ring encryption key to Identity and the UI. It prints the T-SQL for the
 > per-database SQL users (`-ApplySql` runs it) and reads every role assignment back at the end. Its
@@ -142,7 +142,7 @@ create the GitHub environment. Then set:
   k6 load tests run inside that window and fail on 429s, so the `load-freshness` gate goes stale and
   blocks deploys.
 - **Optional secrets and variables:** the OAuth client ids and secrets (`OAUTH_GITHUB_*`,
-  `OAUTH_GOOGLE_*`, `OAUTH_APPLE_*`; each provider stays off until its client id is set),
+  `OAUTH_GOOGLE_*`, `OAUTH_APPLE_*`; a provider turns on only when all of its values are set),
   `ANTHROPIC_API_KEY` and `SMTP_PASSWORD`, plus the variables `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`
   and `SMTP_USERNAME`.
 
@@ -563,8 +563,8 @@ with margin, and the status block quotes that slowest number. A ledger that keep
 makes a claim like "restores take about two minutes" falsifiable, and this one falsified it.
 
 The proof is gated, not remembered. `dr-freshness` fails a deploy on either of two conditions: the
-newest successful `dr-drill.yml` run is older than 8 days, or a drill job concluded failure and no
-newer run of the same job name succeeded (`failure-key-job-prefix: 'drill ('`). The drill job is named
+newest successful `dr-drill.yml` run is older than 8 days, or a drill job concluded `failure` or
+`timed_out` and no newer run of the same job name succeeded (`failure-key-job-prefix: 'drill ('`). The drill job is named
 `drill (<database>)`, so the failure key is per database: a red `drill (ADC_Notification)` keeps the
 gate red until a newer `drill (ADC_Notification)` goes green, and a green run against another database
 (next week's rotation, or a default `ADC_Identity` dispatch) cannot clear it. The rotation itself is
@@ -791,7 +791,7 @@ documented in the [CI/CD chapter](devops-cicd.md); the decision is
 
 ## infra/OPERATIONS.md, day-2 alert triage runbook
 
-**File:** `MMCA.ADC/infra/OPERATIONS.md` (1190 lines)
+**File:** `MMCA.ADC/infra/OPERATIONS.md` (1224 lines)
 
 **What it is.** The alert-to-action companion to the provisioned observability: what to do when each
 alert fires, how to read the SLO workbook, how to run conference day, the standard recovery moves,
@@ -876,13 +876,13 @@ answer for who reacts to it.
 
 ### The operational alerts, and why their headings use four hashes
 
-Nineteen further alerts are provisioned outside the gated window: the ten entries of
+Twenty further alerts are provisioned outside the gated window: the eleven entries of
 `scheduledQueryAlertSpecs` in `main.bicep`, materialized by one loop (`scheduledQueryAlerts`); seven
 standalone scheduled query rules, for the log-ingestion cap, the auth-failure spike, the 403 burst,
 key-ring access, and three behind the opt-in `enableSecuritySignalAlerts` flag (default `false`):
 failed SQL sign-ins, Key Vault secret reads and registry pushes; and two metric alerts, the broker
 dead-letter rule over the Service Bus namespace and the Sev 1 gateway-availability rule. The
-runbook's preamble counts the same nineteen and lists them by name. It also explains the heading
+runbook's preamble counts the same twenty and lists them by name. It also explains the heading
 depth, and it is worth understanding rather than copying: the gate's heading regex
 (`RunbookHeadingRegex` in `ObservabilityConventionTestsBase`) matches only a line that starts with
 exactly three hashes followed by whitespace, so a `####` heading does not match it at all. That
@@ -951,11 +951,11 @@ misses the other half.
   spent. Its blind spot is written down rather than hidden: the gauge is sampled at the start of
   each processing cycle, so a processor that stops cycling freezes it, and a dead host is left to
   the availability and SQL rules.
-- **`adc-prod-alert-outbox-broker-circuit-open`** (sev 2) fires on the first opening counted on
-  `broker.circuit.open.count`. The outbox publishes to Service Bus through its own broker circuit
+- **`adc-prod-alert-outbox-broker-circuit-open`** (sev 2) fires on the first refused publish counted
+  on `broker.circuit.open.count`. The outbox publishes to Service Bus through its own broker circuit
   breaker, built without Polly telemetry, so the `resilience-circuit-open` SLO rule cannot see it.
-  Read it as the cause and backlog age as the effect: an opening means publishes are failing fast
-  and every service's outbox is backing up behind it.
+  Read it as the cause and backlog age as the effect: a count means one service's publishes are
+  failing fast and its outbox is backing up behind them (each host has its own breaker).
 - **`adc-prod-alert-live-broadcast-dropped`** (sev 2) fires on any Warning-or-above `AppTraces` line
   containing "Live channel broadcast dropped under backpressure". Engagement's
   `LiveChannelPublishQueue` drops a live broadcast (poll results, question updates) under
@@ -981,6 +981,18 @@ misses the other half.
   rate limit, or a tool that keeps failing, and the `mmca.mcp.tool.calls` counter splits them by
   tool and outcome. The line names the caller by subject claim or as `anonymous` and never records
   the tool arguments, so the audit trail does not become a second copy of personal data.
+- **`adc-prod-alert-origin-refused`** (sev 2) fires on the first Error line that contains "and origin
+  signing is enforced". A service checked the identity that travels with a broker message, an outbox
+  row or an internal-command row, found its signature missing or wrong, and refused it: a row still
+  runs, but with no user and no tenant, and a broker message is refused without running its handlers
+  and waits in the dead-letter sub-queue, so the broker dead-letter alert fires too. The runbook sets
+  the order of the two causes. Check first that the four services carry the same
+  `MessageBus__OriginSigning__*` settings and the same vault secret, because a key changed in the
+  vault reaches an app only with a new revision. If the keys are equal, assume a forged identity: find
+  the message or row by the id in the line, and contain and rotate as in "Credential compromise and
+  rotation". The line's outcome word is `unsigned`, `unknown-key`, `mismatch` or `malformed`. Until the
+  key check explains the alert, nobody clears it by replaying the dead letter or by setting `Mode` to
+  anything but `Enforce`.
 - **`adc-prod-alert-log-ingestion-cap-reached`** (sev 2) is the alert that keeps the rest honest.
   The workspace carries a daily ingestion cap (`dailyQuotaGb` in `infra/foundation.bicep`), and when
   the cap is reached Log Analytics stops ingesting for the rest of the UTC day, so every other
@@ -1090,11 +1102,13 @@ session without touching the request path at all.
 
 The pairing gate covers the six SLO specs, not the alert surface as a whole, and the governance note
 says so: the operational alerts sit outside `sloAlertSpecs` by design (ADR-062) and are "on the
-honour system: keep them in step by hand". Nothing fails the build when the prose and the bicep
-disagree, so their agreement is a fact about today and not a guarantee: the preamble, the governance
-note, the `####` headings and the template all count nineteen. When you add a rule, count from the
-bicep, not the prose: ten `scheduledQueryAlertSpecs` entries, seven standalone scheduled-query rules
-(three of them off by default) and two metric alerts.
+honour system: keep them in step by hand". One part has a check in ADC's own test project:
+[`OriginRefusedAlertTests`](group-29-testing-infrastructure.md#originrefusedalerttests)`.EveryLogAlert_HasARunbookSection`
+fails the build when an entry of `scheduledQueryAlertSpecs` has no `####` section with `(sev 2)` in its
+heading. Nothing checks the seven standalone rules, the two metric alerts or the counts in the prose:
+the preamble, the governance note, the `####` headings and the template all count twenty. When you add a
+rule, count from the bicep, not the prose: eleven `scheduledQueryAlertSpecs` entries, seven standalone
+scheduled-query rules (three of them off by default) and two metric alerts.
 
 ### Conference day
 
@@ -1140,7 +1154,7 @@ against a 2026 peak of about 67:
   database over Basic, so about $9.20 a day for the four and about $83 for a nine-day window, and
   notes that the $200 monthly budget only alerts and never blocks.
 
-One gateway rule matters on the day: since MMCA.Common v1.313.0 the gateway counts the calls the
+One gateway rule matters on the day: the gateway counts the calls the
 server-rendered UI host makes for a visitor in that visitor's own per-IP window
 (`GatewayRateLimiting:TrustedCallerMode`, default `PerVisitor`), so venue traffic that reaches the
 gateway through the UI host draws on the same NAT window as direct calls. The k6 rehearsal calls the
@@ -1200,8 +1214,9 @@ The two surge entries are worth reading as a pair. The routine revert is the con
 deploy once `CONFERENCE_MODE_UNTIL` has passed, then delete the variable. The other is a deadlock
 breaker: if someone surged by hand with `az` and the variable is unset, `cost-guard` blocks every
 deploy and a plain re-run cannot clear it, because the deploy job needs `cost-guard` to pass. The
-way out is to set the variable to yesterday, because an expired window is the one state in which the
-gate lets a surged footprint through, and the deploy it allows applies `main.bicep` at baseline;
+way out is to set the variable to yesterday, because with an expired window the gate lets a
+surged footprint through and the deploy it allows applies `main.bicep` at baseline (inside the window
+the gate also passes, but the deploy keeps the surge);
 then delete the variable and re-run `cost-guard.yml` to confirm.
 
 The last entry answers the first instinct of anyone used to VMs: the runtime images are chiseled,
@@ -1271,7 +1286,7 @@ without lengthening the interactive window that holds personal data in other tab
 Cost/FinOps] assesses whether spend is a deliberate choice; the archive tier is billed per GB
 stored, far below interactive retention, and ingestion is unchanged.
 
-**Origin-signing key.** MMCA.Common 1.343.0's `MessageBus:OriginSigning` has the Identity,
+**Origin-signing key.** MMCA.Common's `MessageBus:OriginSigning` has the Identity,
 Conference, Engagement and Notification services share one key, and `infra/main.bicep` only
 references its vault secret as an `existing` resource, so the secret must be in the vault before
 `arm-deploy` runs. The deploy's "Ensure the origin-signing key exists" step creates it once and
@@ -1410,8 +1425,8 @@ in them is a repository variable mapped to a bicep parameter, with its own rollb
   and the Service Bus SAS off. The template honours a keys-off flag only on top of its identity
   flag, and the rollback runs in reverse order, one deploy each: clear the keys-off flag first.
 - **Key-ring storage: Shared Key off (AI-4)**. `STORAGE_ALLOW_SHARED_KEY_ACCESS` drives
-  `storageAllowSharedKeyAccess`, which defaults to `false`, so the variable exists only to turn the
-  account key back on for a restore that needs it.
+  `storageAllowSharedKeyAccess`, which defaults to `false`, so the variable exists only as the
+  rollback: it turns the account key back on, for example for a restore that needs it.
 
 ---
 
@@ -1443,7 +1458,7 @@ still billing as a Basic database.
 estate's last legacy member happened in recorded steps, and the later deletion of the export is
 recorded with its date, its reason and its consequence rather than performed silently.
 
-[Rubric §30, Compliance & Privacy] assesses whether personal data is kept only as long as it has a
+[Rubric §30, Compliance, Privacy & Data Governance] assesses whether personal data is kept only as long as it has a
 purpose. The archive was deleted as personal data with no remaining purpose, by the owner's
 decision, and the runbook states plainly that no copy remains. Writing down that the deletion is
 irreversible is what makes it auditable.
@@ -1469,11 +1484,9 @@ example `01-home`, `02-sessions`) on a device or emulator that is showing the co
 slots exist: the script's `-Slug` `ValidateSet` accepts only those, and the companion compose
 script's lineup defines the same eight.
 
-[Rubric §30, Compliance/Privacy] assesses whether the app store presence is maintained. These scripts
-are the mechanism for maintaining Play Store assets; without them the screenshots drift from the
-current UI. The `raw/` directory is gitignored because a capture can contain the signed-in test
-user's data; only the composed `screenshots/` set is committed
-(`store-assets/play-store/README.md`).
+[Rubric §30, Compliance/Privacy] assesses how personal data is handled across its lifecycle. The
+`raw/` directory is gitignored because a capture can contain the signed-in test user's data; only the
+composed `screenshots/` set is committed (`store-assets/play-store/README.md`).
 
 ### Walkthrough
 
@@ -1489,9 +1502,8 @@ check before a composing session.
 error when neither exists.
 
 **`exec-out` not `shell screencap`.** Uses `adb exec-out` to stream the PNG binary straight into the
-output file. Plain `adb shell screencap` on Windows applies CRLF translation to the binary stream,
-corrupting the PNG. This is the kind of platform detail that is invisible until every capture is
-broken, which is why the comment sits directly above the call. A capture smaller than 1024 bytes is
+output file. The comment directly above the call gives the reason: plain `adb shell screencap` on
+Windows applies CRLF translation to the binary stream, which corrupts the PNG. A capture smaller than 1024 bytes is
 deleted and reported as an error rather than kept: the error asks whether the device is awake and
 unlocked.
 
@@ -1517,9 +1529,9 @@ no raw capture matches). Run with `-NoCaption` for a plain brand-framed variant 
 also shrinks the reserved caption band from 280 px to 80 px. The canvas stays 1080x1920 either way,
 so the script does not produce the 1024x500 feature graphic.
 
-[Rubric §30, Compliance/Privacy] assesses app store compliance. Play Console has strict aspect-ratio
-rules for phone screenshots; this script enforces compliance mechanically rather than relying on
-manual cropping.
+[Rubric §30, Compliance/Privacy] assesses how personal data is handled. The composed images are
+public, so the README tells the operator to capture the signed-in slots with a seeded demo account,
+never a real customer account. The script checks none of this: it only frames what was captured.
 
 ### Walkthrough
 
@@ -1539,10 +1551,10 @@ comment names Windows PowerShell 5.1 as the reason, which the script's own `#Req
 already rules out.
 
 **Fit-inside scaling.** Each raw capture is scaled to fit inside the available image area
-(`imageMaxW` by `imageMaxH`, computed from the canvas minus the caption band and the footer),
-preserving aspect ratio, then centered horizontally and vertically. Captures taller than 9:16 (the
-9:20 Pixel emulator case) are letterboxed on the teal background rather than cropped, so nothing in
-the UI is lost.
+(`imageMaxW` is the canvas width minus 80 px, `imageMaxH` the canvas height minus the caption band and
+the footer), preserving aspect ratio, then centered horizontally and vertically. Captures taller than
+9:16 (the 9:20 Pixel emulator case) get the teal background at their sides rather than being cropped,
+so nothing in the UI is lost.
 
 **Soft shadow and cyan border.** A black rectangle offset 10 px right and 14 px down at alpha 80 of
 255 produces a drop shadow; a 2-px cyan border makes the screenshot pop against the teal background.
@@ -1618,10 +1630,12 @@ reading against the template rather than the prose:
   lacks `Microsoft.Authorization/roleAssignments/write`, so `main.bicep` declares no role assignment
   for it. For the shared apps identity the grant is the runbook's by-hand step (section 6, in the
   `az rest` form because `az role assignment create` can misreport on this tenant); until it is
-  applied, avatar uploads fail cleanly with `FileStorage.UploadFailed` and nothing else breaks.
-  Under per-app identities, `scripts/security/bootstrap-identities.ps1` makes the equivalent grant:
-  Storage Blob Data Contributor on the `avatars` and `dataprotection-keys` containers for the
-  Identity app's own identity.
+  applied, avatar uploads fail cleanly with `FileStorage.UploadFailed`. More than avatars depends on
+  it: the grant covers the whole storage account, which also holds the DataProtection key ring that
+  Identity and the UI host share and the session files that Conference uploads. Under per-app
+  identities, `scripts/security/bootstrap-identities.ps1` makes the equivalent grants per container:
+  Storage Blob Data Contributor on `avatars` and `dataprotection-keys` for the Identity app's own
+  identity, on `session-assets` for Conference and on `dataprotection-keys` for the UI.
 
 **Play target API level.** A recurring annual deadline: from 2026-08-31 an update must target API 36
 (Android 16) or higher. The store build comes from the default `net11.0` line, so it targets API 37.
@@ -1648,7 +1662,7 @@ The surviving artifacts form one story that starts at bootstrap and ends at day-
 | **Disaster recovery**, restore a database, roll back a deploy | On-call operator | `infra/DISASTER-RECOVERY.md` |
 | **Day-2 alert triage**, answer a page and pick the recovery move | On-call operator | `infra/OPERATIONS.md` |
 | **Credential compromise**, contain, rotate, revoke | On-call operator | `infra/OPERATIONS.md` |
-| **Passwordless SQL and identity hardening**, advance or roll back each stage | Operator plus one deploy per stage | `infra/SQL-MANAGED-IDENTITY.md` |
+| **Passwordless SQL and identity hardening**, advance or roll back each stage | Operator, plus a deploy for each stage that sets a repository variable | `infra/SQL-MANAGED-IDENTITY.md` |
 | **Store assets and submission**, capture, compose, upload | Developer on a device or emulator | `scripts/play-store-*.ps1`, `Docs/MobileReleaseRunbook.md` |
 
 The `AtlDevCon` database is the thread that runs through the database half of that table, and that

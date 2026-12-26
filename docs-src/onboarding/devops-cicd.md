@@ -8,7 +8,7 @@ secret scan, the weekly NuGet advisory sweep and the weekly MAUI audit. (Five mo
 MMCA.Common's `load-tests.yml`, are covered in the cross-workflow summary at the end rather than given
 their own sections.) For each workflow you
 will learn the triggers, the job/step sequence by name, and, critically, *why* each gate exists and what would break without it. Rubric categories are tagged inline so you can connect each
-pipeline decision to its architecture-quality axis. Cross-links to the primer and other tier chapters are
+pipeline decision to its architecture-quality axis. Cross-links to the primer and the group chapters are
 included throughout.
 
 Two hardening conventions run through every workflow below and are not repeated in each section: every
@@ -219,7 +219,7 @@ dotnet build MMCA.Common.slnx -c Release --no-restore -p:TargetFramework="$TFM"
 `Release` is the configuration that is tested, packed and published. Five analyzers (Meziantou,
 SonarAnalyzer, StyleCop, Roslynator, Microsoft.VisualStudio.Threading) run in the build, plus the
 public-API analyzer on the packaged projects, and `TreatWarningsAsErrors` is globally enabled, so a single
-analyzer finding fails it. The `--no-restore` flag re-uses the locked packages
+analyzer warning fails it. The `--no-restore` flag re-uses the locked packages
 from Step 4.
 
 [Rubric §15, Best Practices & Code Quality] (quality enforcement via analyzers at error severity) is
@@ -260,10 +260,10 @@ the action honors the same accepted-advisory list itself: it extracts the suppre
 rows (the `>`-prefixed lines), and fails only if a *non-suppressed* vulnerable row remains.
 
 Note how narrowly the extraction is scoped: it matches
-only real `<NuGetAuditSuppress ... Include="..."` elements (a bare GHSA id or its
+only the text of a `<NuGetAuditSuppress ... Include="..."` element (a bare GHSA id or its
 `https://github.com/advisories/` URL), not every `GHSA-` string in the file,
 so a GHSA id merely *mentioned in a comment* about a non-accepted advisory cannot silently suppress it
-here. A looser grep would have turned prose into policy.
+here. The match is textual, so a whole element left inside a comment would still count. A looser grep would have turned prose into policy.
 
 Why this gate exists and why it blocks the merge: a vulnerable dependency that reaches the published
 packages is a supply-chain liability for every downstream consumer. Catching it before the release
@@ -294,8 +294,9 @@ configuration from a JSON file takes an inotify instance for its reload watcher,
 eight `MMCA.Common.Aspire.Tests` to the default limit of 128.
 
 `--minimum-expected-tests 11250` is the load-bearing number. It is a Microsoft Testing Platform (MTP) flag
-that fails the run when fewer than N tests are discovered, and the floor sits about 10 percent under one
-framework's measured suite of 12,579 (25,161 across both frameworks). A
+that fails the run when fewer than N tests are discovered. The comment sets the floor about 10 percent under
+one framework's suite as measured on 2026-11-22 (12,579 tests); a leg runs about 17,000, so the real slack is
+about a third of the suite until the floor is raised. A
 floor of 1 would only catch a project that discovered nothing
 at all; a floor near the true count catches the far more common and far more dangerous failure, a
 discovery or filter regression that silently drops thousands of tests and reports green with a handful
@@ -441,8 +442,9 @@ means the unit/arch job stays fast while accessibility remains enforced.
    `E2E_HEADLESS: true` runs the browser without a display server (no Xvfb needed). `E2E_BROWSER` selects
    the engine; `MMCA.Common.Testing.E2E`'s `PlaywrightFixture` reads this env var. The
    `--` separates the MTP options, and `--minimum-expected-tests 145` is the same class of guard as in
-   `build-and-test`: the floor sits about 5 percent under the measured per-engine total of 153, so a
-   discovery fault that runs a fraction of the gallery fails instead of passing on one test.
+   `build-and-test`: the comment sets it about 5 percent under the 153 tests per engine measured on
+   2026-12-05 (an engine runs 191), so a discovery fault that runs a fraction of the gallery fails
+   instead of passing on one test.
 
    The suite self-hosts the gallery (`MMCA.Common.UI.Gallery`) in-process, then scans its pages with
    **axe-core** (via `Deque.AxeCore.Playwright`) at WCAG 2.1 AA conformance level. `AxeSweepE2ETests` covers
@@ -465,8 +467,9 @@ means the unit/arch job stays fast while accessibility remains enforced.
      path: Tests/Presentation/MMCA.Common.UI.E2E.Tests/bin/Release/net11.0/playwright-traces/**
      if-no-files-found: ignore
    ```
-   `GalleryAxeTestBase` records a Playwright trace (screenshots and DOM snapshots) for every test and writes
-   it to `playwright-traces/`; the folder is uploaded, as a per-browser GitHub artifact, only when the job
+   `GalleryAxeTestBase` records a Playwright trace (screenshots and DOM snapshots) for every test of the
+   classes that derive from it and writes it to `playwright-traces/` (a few classes, the keyboard-operability
+   ones among them, do not derive from it and leave no trace there); the folder is uploaded, as a per-browser GitHub artifact, only when the job
    fails. `if-no-files-found: ignore` prevents the upload step from failing if no
    trace was recorded (e.g. the failure occurred before any browser interaction). This is a
    developer-experience detail: without traces, diagnosing a flaky E2E failure in CI requires reproducing
@@ -490,8 +493,8 @@ dotnet run -c Release --project Tests/Performance/MMCA.Common.Benchmarks --no-la
 ```
 
 `--filter "*"` selects every benchmark non-interactively, and without it BenchmarkDotNet prompts for a
-selection and hangs in CI. `--job Short` (3 warmup + 3 iterations) produces real measurements in under a
-minute instead of a full multi-iteration timing run. `--no-launch-profile` keeps it deterministic on
+selection and hangs in CI. `--job Short` (3 warmup + 3 iterations) produces real measurements in a
+few minutes, BenchmarkDotNet's own builds included, instead of a full multi-iteration timing run. `--no-launch-profile` keeps it deterministic on
 hosted runners. `--buildTimeout 600` replaces BenchmarkDotNet's 120-second default for building its
 generated project, a build the comment measured at 80 to 117 seconds before it started timing out; a
 timed-out build yields no results at all.
@@ -521,10 +524,10 @@ confusing secondary coverage failure.
 
 Two decisions are encoded in that number. Generated code is excluded because source generators (for
 example Microsoft.AspNetCore.OpenApi) emit large uncovered files that otherwise tank the figure: 45.3% raw
-versus 61.9% hand-written, measured 2026-06-19. And the floor sits about 2 points below the 70.3% measured
-after the July 2026 coverage program (session auth, broker bus, Grpc/OAuth/JWKS, UI services), leaving
-just enough slack to avoid false reds while still catching a real regression. It is meant to be ratcheted
-up as coverage grows.
+versus 61.9% hand-written, measured 2026-06-19. And the floor was set about 2 points below the 70.3% measured
+after the July 2026 coverage program (session auth, broker bus, Grpc/OAuth/JWKS, UI services), just enough
+slack to avoid false reds. It is meant to be ratcheted up as coverage grows. The job reports about 90%, so at
+this value the floor catches a collapse, not a gradual slide.
 
 [Rubric §14, Testability & Test Strategy] is served: the coverage floor is a mechanical regression
 backstop on top of the `--minimum-expected-tests` guard.
@@ -543,8 +546,9 @@ It is a separate job for a branch-protection reason. Its `needs` lists the integ
 tiers, several of them non-required. A failed job in `needs` skips its dependents unless their `if` uses a
 status function such as `always()`, and a skipped required check posts green. Had this logic gone into the
 `coverage` job, only that job's `if: always()` would stand between one red integration tier and a silently
-passed line floor. So `coverage` keeps `needs: [changes, build-and-test]`, and `coverage-risk` runs with `if: always()` on code changes. The consequence to know when it goes red: a red tier in its `needs` removes that tier's
-coverage, so this required check can fail along with a tier that is not itself required. Fix or re-run the
+passed line floor. So `coverage` keeps `needs: [changes, build-and-test]`, and `coverage-risk` runs with `if: always()` on code changes. The consequence to know when it goes red: a red tier in its `needs` still uploads its report, but that
+report can lack coverage (or be missing when the run wrote none), so this required check can fail along with
+a tier that is not itself required. Fix or re-run the
 tier first.
 
 [Rubric §14, Testability & Test Strategy] assesses whether coverage is measured where risk actually lives. A ratchet on
@@ -564,14 +568,16 @@ minimal: a two-module app (Tickets and Identity) that needs no database and no G
 committed `local.props` that swaps the `MMCA.Common.*` `PackageReference`s for `ProjectReference`s into
 `../MMCA.Common/Source`. The sibling checkout layout is what makes that relative path resolve to the PR's
 own checkout. Its test step carries the same discovery floor idea as `build-and-test`,
-set to 40 against a suite of about 91. Promoted to a required gate on 2026-07-16 after
+set to 40. That is far below the suite, which runs about 500 tests (the comment's "about 91" is out of date), so it
+catches an empty run, not a lost test project. Promoted to a required gate on 2026-07-16 after
 9 consecutive green runs.
 
 Two details are worth reading closely. First, the job resolves which Helpdesk ref to build: if a branch with the **same name** as this PR's head branch exists on
 `ivanball/MMCA.Helpdesk`, the canary builds that pair together; otherwise it builds Helpdesk `main`. That
-convention is what makes a deliberate breaking framework change landable at all. Helpdesk's own CI builds
-against MMCA.Common `main`, so neither repo can adapt first while the canary pins the other's `main`: a
-mutual deadlock, resolved by letting one PR name its counterpart branch.
+convention is what makes a deliberate breaking framework change landable at all. If each repo's CI built only
+against the other's `main`, neither could adapt first: a mutual deadlock. Helpdesk's own CI resolves its
+MMCA.Common ref the same way (same-name branch, else `main`), so two branches with one name are tested as a
+pair from both sides.
 
 Second, the job runs the consumer's **real EF migrations against a real SQL Server**. An ephemeral
 SQL Server container starts *before* the build so it warms up while the solution compiles. Its image is the job-level `SQLSERVER_IMAGE`, pinned to one cumulative update,
@@ -624,9 +630,10 @@ rather than guessing one. Off CI the consumer lands in
 
 The throwaway consumer lives in `RUNNER_TEMP`, **outside the repo checkout**, and that placement is the
 whole point: inside the checkout it would inherit `Directory.Build.props` and `Directory.Packages.props`
-and stop resembling a real downstream app. It references the meta set (`API` + `Infrastructure` +
-`Testing.Architecture`) to pull the full package graph transitively, and compiles one smoke type against
-`Result` to prove the references actually bind rather than merely resolve.
+and stop resembling a real downstream app. It references `API`, `Infrastructure` and
+`Testing.Architecture`, which bring in `Application`, `Domain` and `Shared` transitively, and compiles one
+smoke type against `Result` to prove the references actually bind rather than merely resolve. The other
+packages (UI, gRPC, Gateway, Aspire, the cloud adapters) are packed here, but nothing in this job restores them.
 
 The job's last step, **Layer rules ship with the packages**, proves something a
 successful consumer build cannot. `MMCA.Common.Shared` carries a `buildTransitive` targets file
@@ -682,17 +689,18 @@ that cannot fail against a fake is not a test of the thing you care about.
 
 Its heavy step is code-guarded like every other job so a docs-only PR does not pull a
 Redis image, while the job itself still runs and posts its context green, which is what keeps a required
-check safe on a docs-only PR. The test step carries `--minimum-expected-tests 18`, and the comment says
-why the number is exact: it is the project's test-case count per framework (the `HybridCacheService`
-tests, cross-instance invalidation, the rate limiter, the counter store and the live-delivery backplane), so
-a tier that silently discovers
-fewer tests fails, and adding a test means raising the floor in the same PR. `dotnet-coverage` wraps the run
+check safe on a docs-only PR. The test step carries `--minimum-expected-tests 36`, and the comment says
+why the number is exact: one run covers `net10.0` and `net11.0` and the minimum counts them together, so it
+is twice the project's 18 test cases (the `HybridCacheService`
+tests, cross-instance invalidation, the rate limiter, the counter store and the live-delivery backplane). A
+tier that silently discovers
+fewer tests, or loses a whole framework, fails, and adding a test means raising the floor by two in the same PR. `dotnet-coverage` wraps the run
 and returns its exit code, so a failing test still fails the step, and the Cobertura file it writes feeds
 the `coverage-risk` job. The hand-off is the job's last step,
 `Upload integration coverage`: it runs on `always()` so a red test run still passes
 its report on, and it publishes under `integration-coverage-redis`, which matches the
 `integration-coverage-*` pattern `coverage-risk` downloads and deliberately not the
-`coverage-*` name the required `coverage` job reads. Every other engine and emulator tier below carries the same kind of floor, exact in all of them except `aws-integration` and `azure-integration`, whose floors leave out the six shared broker conformance scenarios those projects also run.
+`coverage-*` name the required `coverage` job reads. Every other engine and emulator tier below carries the same kind of floor: the exact test-case count of its project over both frameworks. The one exception is `apphost-testing`, whose floor is 1.
 
 ### Jobs: `postgresql-integration`, `sqlserver-integration` and `apphost-testing`
 
@@ -705,8 +713,8 @@ and are rejected by the server. The job runs `MMCA.Common.Infrastructure.Postgre
 PostgreSQL over Testcontainers, built and run by path for the same reason the Redis
 tier is: the project sits outside `MMCA.Common.slnx` so the fast unit loop never requires Docker. The same
 container also exercises the built-in PostgreSql broker transport, the framework's own Npgsql transport
-(`PostgreSqlBrokerTransport`). Its floor is `--minimum-expected-tests 41`, the project's test-case count per
-framework, of which 21 are the enumeration filter cases shared through `Tests/Shared/Persistence`. The rest
+(`PostgreSqlBrokerTransport`). Its floor is `--minimum-expected-tests 82`: 41 test cases on each of the two
+frameworks, of which 21 are the enumeration filter cases shared through `Tests/Shared/Persistence`. The rest
 cover persistence, the internal command lane, the broker transport and lease renewal. It is not a required
 check.
 
@@ -720,8 +728,8 @@ Testcontainers. Its timeout is 20 minutes, the PostgreSQL tier's 15 plus headroo
 and slower engine start, and the image tag is the same pinned `2022-CU27-ubuntu-22.04`
 the `consumer-source-build` canary uses, which is why the canary's comment says to bump both. The heavy step is code-guarded with the job still posting green,
 the project is outside `MMCA.Common.slnx` and run by path, and the floor is
-`--minimum-expected-tests 37`, the project's test-case count per framework: persistence, enumeration
-filtering, owner-routed messaging over two databases, the webhook lane and the integration-test fixture base.
+`--minimum-expected-tests 74`, 37 test cases on each of the two frameworks: persistence, enumeration
+filtering (21 of the 37), owner-routed messaging over two databases, the webhook lane and the integration-test fixture base.
 It is **not a required check**: the comment records that promoting it is a branch-protection setting,
 not a workflow change.
 
@@ -736,9 +744,9 @@ runs a SQL Server and a RabbitMQ container and stops and starts them, so the job
 image pulls and stop-start cycles are what its 40-minute budget pays for. Neither scenario needs a
 development certificate; the comment names the step a consumer stack with an `https` launch profile adds,
 `dotnet dev-certs https --trust`, since a resource probed over untrusted TLS never turns healthy. And the test step opts in through `MMCA_APPHOST_TESTS`, the
-environment gate the fixture reads, so a developer machine and every other CI job skip the collection with
-a named reason instead of paying for an orchestrator. `--minimum-expected-tests 1` keeps a run that
-discovered no tests at all red, but it does not catch skips, which count toward the floor: with the opt-in set, only a missing Docker or developer certificate skips a test here.
+environment gate the fixtures read, so a run without it, on a developer machine for example, skips both
+collections with a named reason instead of paying for an orchestrator. `--minimum-expected-tests 1` keeps a run that
+discovered no tests at all red, but it does not catch skips, which count toward the floor: with the opt-in set, only a missing Docker skips a test here, and only the outage ones (no fixture in this project asks for the developer certificate).
 
 [Rubric §14, Testability & Test Strategy] is served by these jobs the way the Redis tier serves it: each
 covers a failure class that is structurally invisible to a mock, to a model assertion, or to a build.
@@ -764,9 +772,11 @@ conditional deletes. FCM itself has no emulator, so the send side is a recording
 Both follow the shape of the other engine tiers. Each has a 20-minute timeout; the GCP comment attributes its budget to the roughly 1.7 GB google-cloud-cli emulators image. The test step is code-guarded while the job still posts green, so adding either check
 to branch protection stays safe on docs-only PRs. Each project sits
 outside `MMCA.Common.slnx` because it needs Docker, and each carries a discovery floor:
-`--minimum-expected-tests 18` for AWS (3 S3, 7 SQS, 2 Secrets Manager, 1 DataProtection, 5 SNS push) and 14 for Google Cloud (3 Cloud Storage, 3 DataProtection key ring, 8 FCM installation
-registry). The Google Cloud floor is the exact count; the AWS project also runs the six shared broker conformance
-scenarios (`AmazonSqsBrokerTransportConformanceTests`), which its floor does not count. Neither is a required check: the comments record that promoting them is a
+`--minimum-expected-tests 48` for AWS and 28 for Google Cloud, each the exact count over both frameworks. Per
+framework that is 24 for AWS (13 for the SQS/SNS transport, six of them the shared broker conformance scenarios
+in `AmazonSqsBrokerTransportConformanceTests`, 3 S3, 2 Secrets Manager, 1 DataProtection, 5 SNS push) and 14 for
+Google Cloud (3 Cloud Storage, 3 DataProtection key ring, 8 FCM installation registry). Neither is a required
+check: the comments record that promoting them is a
 branch-protection setting.
 
 [Rubric §14, Testability & Test Strategy] is the category: it assesses whether each layer is tested at the
@@ -781,7 +791,7 @@ fakes the broker, so these two tiers run the transports against real ones. `rabb
 (`Tests/Shared/Messaging`) against a real RabbitMQ in Testcontainers: that a fanout exchange fans out,
 that a delay queue's message TTL dead-letters the copy back to the host queue (redelivery with no
 plugin), that the error queue receives dead letters, and that competing consumers on one queue each get a
-message once. Its floor is the exact test-case count per framework, 10: the six shared
+message once. Its floor is 20, the exact count over both frameworks, 10 on each: the six shared
 conformance scenarios, two RabbitMQ-specific tests and two consumer cache eviction cases.
 
 `azure-integration` runs `MMCA.Common.Azure`'s native Service Bus transport against
@@ -790,7 +800,7 @@ and Store derive their own broker-parity tiers from. The unit tier asserts the m
 and dispositions the transport builds; only a real broker settles whether the management plane accepts
 the topology, whether a subscription forwards to the queue, whether a scheduled redelivery comes back
 with its count, and whether a dead-lettered message lands in the native dead-letter queue with its
-reason. Its floor, 6, counts the tests of `AzureServiceBusEmulatorTransportTests` only, not the six shared conformance scenarios the project also runs (`AzureServiceBusBrokerTransportConformanceTests`). Its 25-minute timeout budgets for the emulator and its companion SQL Server
+reason. Its floor is 24, the exact count over both frameworks, 12 on each: the six shared conformance scenarios (`AzureServiceBusBrokerTransportConformanceTests`) and the six tests of `AzureServiceBusEmulatorTransportTests`. Its 25-minute timeout budgets for the emulator and its companion SQL Server
 image, both pulled cold. It is not a required check.
 
 ---
@@ -805,7 +815,7 @@ The lockstep NuGet release workflow. When a maintainer pushes a `vX.Y.Z` git tag
 deterministically derives the version, packs every published package, generates a CycloneDX SBOM (a hard
 gate), and pushes to **both** GitHub Packages and nuget.org (ADR-053). Every package. One tag. One
 version. Every time. The authoritative package list and count live in
-[`MMCA.Common/FACTS.md`](https://github.com/ivanball/MMCA.Common/blob/main/FACTS.md), which CI regenerates
+[`MMCA.Common/FACTS.md`](https://github.com/ivanball/MMCA.Common/blob/main/FACTS.md), which CI recomputes
 from source and gates on (see the FACTS drift step in `ci.yml` above): read the count there rather than
 from any prose.
 
@@ -822,7 +832,7 @@ across the runner split.
 ### Why lockstep matters
 
 MMCA.Common's packages form a coherent framework layer. A consumer's `Directory.Packages.props`
-references all of them at the same version number. If they could release independently, a consumer bumping
+pins every one it uses at the same version number. If they could release independently, a consumer bumping
 only some of them would import incompatible API surfaces, for example, an `Application` handler
 interface that references a `Shared` type that was renamed in `Shared` v2 but not yet reflected in the
 old `Application` v1. Lockstep eliminates this class of dependency mismatch entirely. This policy is
@@ -881,8 +891,8 @@ permissions:
   attestations: write # build provenance attestations on the packed nupkgs (ADR-038)
 ```
 
-`packages: write` is required to push to GitHub Packages using `GITHUB_TOKEN`. `contents: read` is the
-minimum a job token holds; the job checks nothing out. `attestations: write` lets it store the build
+`packages: write` is required to push to GitHub Packages using `GITHUB_TOKEN`. `contents: read` lets the
+token read the repository and nothing more; the job checks nothing out. `attestations: write` lets it store the build
 provenance. `id-token: write` lets the job mint an OIDC token, which is what it trades for a
 short-lived nuget.org key in step 11. No other permissions are granted, least-privilege OAuth scope for
 the token.
@@ -1019,7 +1029,7 @@ upload (`if-no-files-found: error`). The action pins the CycloneDX tool by versi
 package, checks the download against that hash, and installs from the checked file alone, so a tampered
 tool never runs. Every published version must ship a verifiable SBOM.
 
-[Rubric §30, Compliance, Privacy & Data Governance] (assesses whether supply-chain and licensing
+[Rubric §32, Dependency & Supply-Chain Management] (assesses whether supply-chain and licensing
 obligations are tracked) is served: the SBOM is the machine-readable artifact that fulfills the
 "know your dependencies" requirement for regulated or commercially-distributed software, and gating on it
 guarantees no version ships without one.
@@ -1036,8 +1046,8 @@ workflow, it silently skips duplicates. This is important because `dotnet nuget 
 expands the glob before the push, so a partial push followed by a retry would otherwise fail on the
 packages that already uploaded.
 
-The key is `GITHUB_TOKEN`, which GitHub Actions provides automatically when `packages: write` is in the job
-permissions; the step maps it to `GITHUB_PACKAGES_TOKEN` through `env:` rather than splicing it into the
+The key is `GITHUB_TOKEN`, which GitHub Actions provides to every job and which `packages: write` in the job
+permissions allows to push; the step maps it to `GITHUB_PACKAGES_TOKEN` through `env:` rather than splicing it into the
 script text. No external secret is needed.
 
 **Steps 11 and 12, Push to nuget.org via trusted publishing**:
@@ -1064,12 +1074,12 @@ The interesting part is the auth. There is **no stored API key**: `NuGet/login` 
 token for a key that lives one hour, so there is no long-lived secret to leak or rotate. The exchange is
 governed by a policy on nuget.org pinned to this owner, this repository, and **this workflow file** by
 their permanent GitHub ids, which is why `release.yml` cannot be renamed without breaking publishing, and
-why a fork cannot publish. The key is requested immediately before the push because it is single-use and
-short-lived. The `if: github.repository_owner == 'ivanball'` guard keeps a fork's release run from
+why a fork cannot publish. The key is requested immediately before the push because it is
+short-lived: the OIDC token buys one key, and that one key pushes every package of the job until it expires. The `if: github.repository_owner == 'ivanball'` guard keeps a fork's release run from
 failing on an exchange it can never satisfy.
 
 [Rubric §11, Security] again: this is the strongest form of the "no long-lived credentials in CI"
-property: no publishing secret is stored anywhere, and the key a job receives is single-use and expires
+property: no publishing secret is stored anywhere, and the key a job receives expires
 within the hour.
 
 **Exact SDK on the push jobs**: `publish` installs the SDK it pushes with as the exact `global.json` pin `11.0.101`,
@@ -1093,11 +1103,10 @@ runners produce the same version string and lockstep survives the split.
 
 Two details are load-bearing, and the comments state them. The nuget.org trusted-publishing policy is
 keyed on the workflow **file**, so one policy covers both publish jobs, but each needs its own
-`id-token: write` and its own exchange: a short-lived key is
-single-use and cannot cross a job boundary. And the pushes run on ubuntu, where
-bash expands the `*.nupkg` glob: the windows runner's default PowerShell would
-pass the pattern through unexpanded, so on `pack-maui` `shell: bash` appears only on the tag and
-ancestry steps.
+`id-token: write` and its own exchange: the short-lived key stays in the job that asked for it. And the pushes
+run on ubuntu, because the package is specific to a target framework but the push is not, and bash expands the
+`*.nupkg` glob there. On `pack-maui` the default shell is PowerShell, so `shell: bash` is set on the tag and
+ancestry steps, the only two of its own scripts written for bash.
 
 The cost of the split is release surface: two runners must both succeed for a release to be whole.
 
@@ -1110,8 +1119,8 @@ The cost of the split is release surface: two runners must both succeed for a re
 ### What it is
 
 The primary CI/CD pipeline for the Atlanta Developers Conference application. It runs on every push to
-`main`, on every pull request targeting `main`, and on manual `workflow_dispatch`. On a push to `main` (or
-dispatch) it deploys to Azure unless the change is docs-only; on a pull request it runs the validation jobs
+`main`, on every pull request targeting `main`, and on manual `workflow_dispatch`. On a push to `main`
+it deploys to Azure unless the change is docs-only, and a dispatch always counts as a code change; on a pull request it runs the validation jobs
 only, as a merge gate.
 
 It is **sixteen jobs**, and the shape of the split is the interesting fact. A `changes` classifier that everything keys off; seven pull-request-only validation jobs, `build-and-test`, `build-and-test-net10`, `wasm-payload-budget` (which publishes with analyzers
@@ -1219,10 +1228,10 @@ infra-only or backend-only change cannot change what the browser renders, so it 
 run. The `img_*` flags let a build leg whose image is clean skip the build and push
 and re-tag the last published image instead.
 
-All nine outputs are fail-safe, with one deliberate exception noted below. An unknown push range (a new branch or a forced ref,
+All nine outputs are fail-safe, with one deliberate exception noted below. An unknown push range (a new branch or a manual dispatch,
 where `github.event.before` is empty or all zeros) sets `code`, `ui`, `scoring` and every image to true
 rather than
-guessing from a single commit, and a failed `git diff` does the same. Inside the classifier loop the default arm of each `case` is also `true`, so an unrecognized path counts as code, as UI-affecting, and as
+guessing from a single commit, and a failed `git diff` (a force push that rewrote the previous commit away, for example) does the same. Inside the classifier loop the default arm of each `case` is also `true`, so an unrecognized path counts as code, as UI-affecting, and as
 dirtying every image. Over-running CI wastes runner minutes; under-running it ships an unverified change.
 The exception is `scoring`, whose per-path default arm is empty rather than `true`:
 its only consumer is `ai-eval-gate`, which exists for the paid live judge, so a false positive there spends money
@@ -1295,7 +1304,8 @@ only through a reviewed change in ADC. The step rejects a value that is not a fu
 
 [Rubric §14, Testability & Test Strategy] (assesses whether the important behavior is pinned by automated
 tests) is served: the route and guard map a reader relies on in the navigation guide is checked against
-the code on every PR, so the document cannot silently drift from the `@page` attributes it describes.
+the code on every code PR, so a changed route or guard cannot merge without a matching document. The check
+reads the pinned copy, so a later edit on the Website's `main` is not seen until the pin moves.
 
 **Step 3, Unit and architecture tests with coverage**:
 ```bash
@@ -1307,8 +1317,10 @@ As in Common's CI, the run is wrapped in `dotnet-coverage collect` (it returns t
 failure still gates) and uploaded as the `coverage-unit` artifact (14-day retention) for the `coverage` and
 `coverage-risk` jobs. Coverage is not checked in this step: the two floor steps below fail the build. The
 `--minimum-expected-tests 6800` floor is solution-wide (`dotnet test` aggregates it across every test app):
-6800 is the `MMCA.ADC.CI.slnf` total of 6827 measured on one PR run, rounded down to the nearest 50 so a few
+6800 is the `MMCA.ADC.CI.slnf` total of 6827 measured on 2026-12-05, rounded down to the nearest 50 so a few
 deleted tests do not trip it while a discovery or filter breakage that silently drops a whole project does.
+The filter runs about 7,280 tests, so a lost project of fewer than about 480 tests would pass until
+the floor is raised.
 The same comment records why this step is the production test gate: branch protection enforces admins and
 requires an up-to-date branch, so this run covers the exact tree that merges and no post-merge job repeats
 it. The global tools behind these gates are pinned to an exact version (`dotnet-coverage` 18.11.0,
@@ -1477,8 +1489,8 @@ fails closed: a failed publish, a missing `_framework` folder or a publish with 
 never a pass. The budget is the 5915 KB measured when it was set plus 10 percent, and the comment asks for it
 to be raised deliberately in the PR that grows the bundle, never to make an unrelated change pass.
 
-It is a job of its own rather than a step of `build-and-test` because that job runs close to its timeout and
-the trimmed Release publish takes several minutes. It sets `RunAnalyzers=false`, which hides nothing: the
+It is a job of its own rather than a step of `build-and-test`, so the trimmed Release publish runs beside that
+job instead of adding to its time. It sets `RunAnalyzers=false`, which hides nothing: the
 seven projects in that closure are all in `MMCA.ADC.CI.slnf`, which `build-and-test` builds with analyzers on.
 It is a required check, and on a docs-only PR the job-level `if` skips it, which posts success.
 
@@ -1576,6 +1588,7 @@ three template and workflow gates and the SBOM run on the pull request only.
 - **Licence scan** calls the shared `license-scan` composite action, pinned the same way, over
   `MMCA.ADC.CI.slnf` with ADC's own reviewed allow-list `.github/license-allowlist.txt`. Every package of the
   restored graph, direct or transitive, must carry an allowed licence read from its `.nuspec` with no network,
+  or be listed by id (`package:<id>`) as a reviewed exception,
   and the action fails closed on a missing list, a missing nuspec or an empty graph. It is guarded only on the
   `code` flag, so unlike the SBOM it gates a code push as well as a pull request. One implementation in Common
   (ADR-038) means the framework and its consumers fail on the same rule, each against its own list.
@@ -1687,9 +1700,9 @@ run: |
   dotnet-coverage collect -f cobertura -o coverage.integration.cobertura.xml \
     "dotnet test --solution MMCA.ADC.Integration.slnf --no-build -c Release --minimum-expected-tests 650"
 ```
-The `ADC_TEST_SQL_BASE` server string is read by each project's fixture, built on
+The `ADC_TEST_SQL_BASE` server string is read by each project's fixtures (Identity has several), built on
 [`SqlServerIntegrationTestFixtureBase`](group-29-testing-infrastructure.md#sqlserverintegrationtestfixturebasetentrypoint):
-the fixture creates one database with a random name, applies the module's migrations to it, and drops it at
+each fixture creates one database with a random name, applies the module's migrations to it, and drops it at
 the end, and Respawn empties the data before each test. `MMCA.ADC.Integration.slnf` is a separate solution
 filter that includes only the four integration test projects; the restore and build steps before the run
 target the same filter, with the restore in `--locked-mode` like `build-and-test`. The run floors at 650
@@ -1791,7 +1804,7 @@ e2e-gate:
 The same reusable-workflow shape as `cost-guard`, pointed at `e2e.yml`, except that it passes no secrets at
 all: `e2e.yml` reads only the automatic `GITHUB_TOKEN`, which a called workflow always receives. This is the
 §28 merge-gate promotion of 2026-07-02: the Playwright suite runs against the full Aspire stack
-(SQL Server, Redis, RabbitMQ, four services, Gateway, UI) before a deploy is allowed to roll.
+(SQL Server, Redis, RabbitMQ, MailDev, four services, Gateway, UI) before a deploy is allowed to roll.
 
 Three scoping decisions carry it, and each is a cost or a correctness trade made explicit:
 
@@ -1845,7 +1858,7 @@ is the entire point: a stale proof blocks the production deploy.
 
 `dr-freshness` adds a second condition through the action's `failure-key-job-prefix` input.
 `dr-drill.yml` names its drill job `drill (<database>)`, and with the prefix `drill (` the action walks
-the newest completed runs and fails when a job of that name concluded failure or timed out with no
+the newest 25 completed runs and fails when a job of that name concluded failure or timed out with no
 success of the same job name in a newer run. A failed drill of one database therefore keeps the gate red
 until that database drills green again; a later green run of another database, from the weekly rotation
 or a default dispatch, cannot clear it.
@@ -1966,7 +1979,7 @@ One more resource rides along, and it is the reason the registry does not grow w
 scheduled ACR task named `purge-old-images` that runs daily at
 05:00 UTC. Basic-tier ACR has no retention-policy feature, that is
 Premium only, so image garbage collection has to be a task rather than a setting. Its encoded YAML runs `acr purge` three times. The first step deletes tags not updated for 3 days in the
-six `mmca-adc-*` image repositories, sparing the 3 most recently updated of those per repository, which is
+six `mmca-adc-*` image repositories, along with their untagged manifests, sparing the 3 most recently updated of those tags per repository, which is
 enough because a rollback only ever reaches the previous revision. The second deletes `buildcache` tags unused
 for 30 days; until 2026-12-02 the first step's filter matched `buildcache` too, and could purge a cache tag
 right before the next build needed it. The third, added 2026-09-02, targets the `buildcache` repository with
@@ -2161,10 +2174,12 @@ publishes `/.well-known/jwks.json` from those keys, there is no other signing pa
 declares both parameters without a default, so an unset `JWT_RSA_PRIVATE_KEY_PEM` or
 `JWT_RSA_PUBLIC_KEY_PEM` fails here rather than producing an Identity service that cannot mint a token.
 The keys are then appended unconditionally. The third is `GRPC_SERVICE_TOKEN_SIGNING_KEY`, which Engagement,
-Identity and Notification all validate on start: without it Engagement could not call the edges that admit
-only a user or service token.
+Identity and Notification all validate on start: it signs the service token each of them presents on the gRPC
+calls that carry no user token (Engagement's roster import lookup and live-channel publishes, Identity's
+ticket-invitation call for an anonymous sign-in link request, Notification's recipient lookup).
 Catching all three here turns an opaque
-Bicep validation error into an actionable one naming the variable or secret to set.
+Bicep validation error into an actionable one naming the variable or secret to set. `SQL_ADMIN_PASSWORD` is
+required by the template as well, but this step passes it through without such a check.
 
 **Conference mode is decided by date, on every deploy.** While today's UTC date is on or before the
 `CONFERENCE_MODE_UNTIL` repository variable (`yyyy-MM-dd`), the step sets the template's `conferenceMode`
@@ -2388,7 +2403,7 @@ deploy just produced.
 ### What it is
 
 The full-stack Playwright E2E test workflow. It brings up the complete Aspire stack (SQL Server + Redis +
-RabbitMQ + four services + Gateway + UI) inside the CI runner, then runs the Playwright suite against it
+RabbitMQ + MailDev + four services + Gateway + UI) inside the CI runner, then runs the Playwright suite against it
 across a `chromium`/`firefox`/`webkit` matrix.
 
 [Rubric §28, Front-End Testing & Quality] (assesses whether browser-level tests cover real user
@@ -2554,7 +2569,7 @@ from being turned into `aspire run`, which drops `-c Release` and starts a Debug
 
 Two further env exports in the same step shape how the suite runs.
 `E2E_LIFT_REGISTRATION_THROTTLE=true` lifts Identity's BR-213 registration throttle, which
-would otherwise 401 the suite's many register-from-one-IP accounts past the default of 10 per hour. The
+would otherwise answer 429 to the suite's many register-from-one-IP accounts past the default of 10 per hour. The
 AppHost reads the same flag to raise Identity's per-IP auth limiter and the Gateway's edge rate limiter,
 because the whole suite arrives from one loopback address.
 `E2E_FORCE_SERVER=true` pins the UI to InteractiveServer for the suite while production
@@ -2647,9 +2662,9 @@ run: |
 60000` gives the auth round-trip its own headroom. `--retry-failed-tests 2
 --retry-failed-tests-max-percentage 40` (MTP's retry extension) re-runs only the failed tests up to twice,
 but skips retry when more than 40% of tests fail (a real breakage, not a contention spike).
-`--minimum-expected-tests 223` fails the run when fewer tests execute: the step comment records 225 as the
-executed total on every engine in green runs, and the two of headroom are the two passkey tests
-that skip outside chromium. The console output is teed to `artifacts/e2e-test-output.log` so the
+`--minimum-expected-tests 223` fails the run when fewer tests are counted: the step comment records 225 as the
+total on every engine in green runs, and the two of headroom are the two passkey tests
+that skip outside chromium (a skipped test still counts toward the floor, so this is a spare margin). The console output is teed to `artifacts/e2e-test-output.log` so the
 report-only **Report retried tests** step, which runs on `always()`, can list in the
 step summary every test that failed at least one attempt: a green run that passed only on retry still
 names its flaky tests. No coverage is
@@ -3223,12 +3238,12 @@ takes the same never-cancelled group (Store's copy is `MMCA.Store/.github/workfl
 writes synthetic attendees to production. `deploy.yml`'s pull-request runs use a separate
 per-branch group that does cancel. All Azure access uses OIDC federated identity (no static client
 secrets), and every job that logs in declares `environment: production` because the federated
-credential's subject is scoped to it. The `.slnf`/`.slnx` test runs pass `--minimum-expected-tests` to
+credential's subject is scoped to it. The gating test runs, the paid live judge excepted, pass `--minimum-expected-tests` to
 prevent empty or silently-truncated test suites from passing: ADC's unit run floors at 6800
 on each of its two framework legs, its integration run at 650, its cross-service run at 11, its Service Bus
 emulator run at 3 and its Playwright run at 223, while MMCA.Common's `build-and-test` legs floor at 11250 per framework against about
-12,579 measured, its release run at 22500 for both frameworks
-together, and its Helpdesk canary at 40 against roughly 91, so a discovery regression that drops
+17,000 measured, its release run at 22500 for both frameworks
+together, and its Helpdesk canary at 40 against about 500, so a discovery regression that drops
 thousands of tests fails instead of reporting green. ADC adds coverage floors on top: 55.5% line on its
 own assemblies (service hosts and gRPC contracts excluded) and 77.5% branch on the four Application-layer assemblies in `build-and-test`,
 and 42.5% integration line coverage on Infrastructure and API in
@@ -3255,7 +3270,7 @@ run, or on it having run recently.
 | Category | Where primarily embodied |
 |---|---|
 | §8 Data Architecture | `deploy.yml` build-time EF model-drift gate (migrations applied by services at startup, not by `deploy.yml`); the expand/contract migration guard in `build-and-test` ([ADR-057](https://ivanball.github.io/docs/adr/057-expand-contract-schema-evolution-gate.html)); the real `dotnet ef database update` plus schema assertions in `ci.yml`'s Helpdesk canary |
-| §11 Security | OIDC in `deploy.yml`/`load-test.yml`/`cost-guard.yml`, each job scoped by `environment: production` to match the federated credential subject; the GitHub token as a BuildKit secret (never a layer) in `build-images`; ephemeral RSA key in `e2e.yml`; least-privilege tokens in `release.yml`; read-only permissions plus SHA-pinned actions in `secret-scan.yml` |
+| §11 Security | OIDC in `deploy.yml`, `load-test.yml`, `cost-guard.yml`, `dr-drill.yml` and `conference-day-load-test.yml`, each job scoped by `environment: production` to match the federated credential subject; the GitHub token as a BuildKit secret (never a layer) in `build-images`; ephemeral RSA key in `e2e.yml`; least-privilege tokens in `release.yml`; read-only permissions plus SHA-pinned actions in `secret-scan.yml` |
 | §12 Performance & Scalability | `load-test.yml` k6 baseline (40 VUs monthly, the observed peak on dispatch) with the synthetic-traffic bypass so it measures backend capacity rather than the rate limiter, kept current by the `load-freshness` deploy gate (35 days); client-side Web Vitals budgets measured by `WebVitalsTests` inside the deploy-gating chromium `e2e-gate` |
 | §13 Observability & Operability | Revision-activation polling output, six-endpoint smoke-gate output and rollback log (including the partial-rollback step summary) in `deploy.yml`; AppHost log and per-failed-test traces in `e2e.yml` |
 | §14 Testability & Test Strategy | `--minimum-expected-tests` floors on the test runs that gate a merge, a release or a deploy, the paid live judge excepted (11250 per framework leg for MMCA.Common's suite, 40 for the Helpdesk canary, 6800 for each framework leg of ADC's unit, architecture and bUnit run); the 68.3% unit coverage floor in `ci.yml` `coverage`, ADC's 55.5% line floor and 77.5% Application-layer branch floor in `deploy.yml` `build-and-test`; the PR's required `build-and-test` as the test gate for every deploy, since branch protection enforces admins and strict up-to-date checks so the PR run covers the exact merged tree; the golden replay and prompt-contract tiers in that PR pass, plus the paid live judge of `ai-eval-gate` on a scoring-code deploy, for the AI session scorer, whose behavior can move with no code change; architecture fitness functions in `build-and-test` |
@@ -3263,7 +3278,6 @@ run, or on it having run recently.
 | §21 Accessibility | `ci.yml` `ui-e2e` axe-core WCAG 2.1 AA gate on every MMCA.Common pull request that changes code, across all three browser engines |
 | §28 Front-End Testing & Quality | `ci.yml` `ui-e2e` render smoke; `e2e.yml` full Playwright suite, deploy-gating on chromium via `deploy.yml`'s `e2e-gate`, with the firefox/webkit legs of the alternating weekly matrix made mandatory by the `cross-browser-freshness` recency gate |
 | §29 Resilience & Business Continuity | `prod-azure` concurrency group; the revision-activation gate that proves the new code is actually serving, plus the two-guard rollback in `deploy.yml` (never undo a healthy activation, never copy back a deactivated revision), kept viable by the expand/contract migration guard (revision rollback does not revert schema); `dr-drill.yml` PITR restore drill ([ADR-009](https://ivanball.github.io/docs/adr/009-resilience-and-recovery-objectives.html) objectives) rotating across the four live databases and enforced fresh within 8 days by `dr-freshness` |
-| §30 Compliance & Privacy | SBOM generation as a component-count-asserting gate, through one shared action, in `release.yml` (both the ubuntu and windows pack jobs) and in `deploy.yml`'s `supply-chain` on the pull request |
 | §31 Cost / FinOps | `cost-guard.yml` surge-drift detection: daily notifications plus a blocking `deploy.yml` gate; the docs-only, `ui`-scoped, `scoring`-scoped and per-image short-circuits in the `changes` job; ACR-hosted layer cache in `build-images`, paired with the daily `purge-old-images` ACR task in `foundation.bicep` and the post-deploy `buildcache` purge that reclaims the manifests each deploy orphans; `maui-audit.yml` as a weekly sweep rather than a per-PR workload install |
 | §32 Dependency & Supply-Chain | Lock files, `--locked-mode` restores and package source mapping in both repositories; the licence scan against a reviewed allow-list in both; the Trivy scan of the images ADC deploys; suppress-aware vulnerability audit in `ci.yml`, as a deploy gate in ADC's `supply-chain`, and weekly over the deployed graph in `nuget-audit.yml` and the MAUI graph in `maui-audit.yml`; SBOM artifacts; SHA-pinned actions and env-passed shell inputs across both repositories |
 | §33 Developer Experience | Playwright trace upload on failure in `ci.yml` and `e2e.yml`; AppHost + service logs in `e2e.yml`; step summaries in `cost-guard.yml`, `maui-audit.yml` and the freshness gates; the same-name-branch canary convention that lets a breaking framework change land with its consumer adaptation |

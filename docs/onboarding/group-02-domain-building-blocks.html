@@ -203,9 +203,13 @@
           from, and <a href="https://ivanball.github.io/docs/adr/048-primitive-identifier-type-aliases.html" target="_blank" rel="noopener">ADR-048</a>
           (revisited with named re-open triggers in
           <a href="https://ivanball.github.io/docs/adr/085-identifier-type-aliases-revisited.html" target="_blank" rel="noopener">ADR-085</a>) for why they
-          are <code>global using</code> aliases over primitives rather than strongly-typed ID structs. <code>required init</code> is the
+          are <code>global using</code> aliases over primitives rather than strongly-typed ID structs (Helpdesk&#39;s
+          <code>TicketCommentId</code> is the one app identifier that opts in to a wrapper struct,
+          <a href="https://ivanball.github.io/docs/adr/115-strongly-typed-identifiers-opt-in.html" target="_blank" rel="noopener">ADR-115</a>). <code>required init</code> is the
           load-bearing choice: a factory method sets <code>Id</code> once at construction and it is immutable thereafter,
-          while EF Core still materializes the entity through the parameterless constructor.</p>
+          while EF Core still materializes the entity through its non-public constructor (parameterless on most
+          entities; Store&#39;s <code>Order</code> and Helpdesk&#39;s <code>Ticket</code> and <code>TicketComment</code> have only one with parameters, which
+          EF Core binds to mapped properties).</p>
           <p>The base rung also owns <strong>identity equality</strong>, which is the DDD definition of what makes two entity
           references the same thing. <code>Equals(object?)</code> is true for the same reference, or for another instance of
           the <em>same concrete type</em> whose <code>Id</code> is assigned and equal, with <code>==</code>/<code>!=</code> delegating to it and
@@ -221,7 +225,7 @@
           <code>RoleValue</code>.</p>
           <p><a href="#auditablebaseentitytidentifiertype"><code>AuditableBaseEntity&lt;TIdentifierType&gt;</code></a>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Entities/AuditableBaseEntity.cs</code>) adds the cross-cutting
-          facts every persisted row needs: <strong>soft-delete</strong> (<code>IsDeleted</code>, with <code>Delete()</code> refusing to double-delete
+          facts most business rows share: <strong>soft-delete</strong> (<code>IsDeleted</code>, with <code>Delete()</code> refusing to double-delete
           and returning <a href="group-01-result-error-handling.html#result"><code>Result</code></a>), <strong>audit fields</strong> (<code>CreatedOn/By</code>,
           <code>LastModifiedOn/By</code>) and the <strong>deletion stamp pair</strong> <code>DeletedOn</code> / <code>DeletedBy</code> that answers &quot;when was
           this deleted, and by whom&quot; without an audit-trail lookup, all with <em>private</em> setters, plus the
@@ -291,7 +295,7 @@
           named filters compose with AND, so a tenant sees neither another tenant&#39;s rows nor soft-deleted ones. On
           writes, <a href="group-07-persistence-ef-core.html#tenantsavechangesinterceptor"><code>TenantSaveChangesInterceptor</code></a>
           stamps the value on insert and refuses a cross-tenant save, which is why the property is read-only on the
-          domain type: the value is not a caller&#39;s to choose. The identifier is a 64-character <code>string</code> on purpose,
+          domain type: the value is not a caller&#39;s to choose. The identifier is a <code>string</code> of at most 64 characters on purpose,
           because it arrives from a claim, a header, or configuration, all of which are strings. Adopting tenancy
           is three things together: marking entities, calling <code>AddMultiTenancy(configuration)</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs</code>), and setting
@@ -301,11 +305,12 @@
           (<a href="https://ivanball.github.io/docs/adr/073-multi-tenancy-model.html" target="_blank" rel="noopener">ADR-073</a>).</p>
           <p><a href="#iauditedentity"><code>IAuditedEntity</code></a>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Interfaces/IAuditedEntity.cs</code>) is a pure marker, no members
-          at all, and it opts an entity into a field-level change history: every insert, update and delete recorded
-          as immutable rows by
+          at all, and it opts an entity into a change history: every insert, update and delete that goes through
+          <code>SaveChanges</code> is recorded (one row per changed property for an update, one summary row for an insert or a
+          hard delete) by
           <a href="group-07-persistence-ef-core.html#audittrailsavechangesinterceptor"><code>AuditTrailSaveChangesInterceptor</code></a>
           into <a href="group-07-persistence-ef-core.html#audittrailentry"><code>AuditTrailEntry</code></a> rows. The doc comment is the
-          best explanation of why it is a marker and not a default: a trail is one row per changed property per
+          best explanation of why it is a marker and not a default: an update costs one row per changed property per
           save, so trailing everything multiplies write volume without anyone asking for it. It composes with
           <a href="#iauditableentity"><code>IAuditableEntity</code></a> but does not require it, because the two answer different
           questions: <code>IAuditableEntity</code> stamps the CURRENT state, <code>IAuditedEntity</code> records the SEQUENCE that
@@ -337,17 +342,19 @@
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs</code>),
           serializes them into <a href="group-04-events-outbox.html#outboxmessage"><code>OutboxMessage</code></a> rows <strong>in the same
           transaction</strong> as the data, then after a successful save dispatches the local
-          <a href="group-04-events-outbox.html#idomainevent"><code>IDomainEvent</code></a>s in process, marks the rows of the delivered
-          ones processed (a failed one keeps its row, and the outbox processor retries it), and removes exactly the
-          captured events from each aggregate. That last step is why <code>IAggregateRoot</code> carries <code>RemoveDomainEvents</code>:
+          <a href="group-04-events-outbox.html#idomainevent"><code>IDomainEvent</code></a>s in process, removes exactly the captured events
+          from each aggregate, and marks the rows of the delivered ones processed (a failed one keeps its row, and
+          the outbox processor retries it). The removal is why <code>IAggregateRoot</code> carries <code>RemoveDomainEvents</code>:
           clearing wholesale would also discard anything a handler raised on the same aggregate during in-process
           dispatch, and those events would never dispatch and never reach the outbox. <code>ClearDomainEvents</code> stays on
           the contract, but the persistence pipeline does not call it. Integration events
           (<a href="group-04-events-outbox.html#iintegrationevent"><code>IIntegrationEvent</code></a>) deliberately get rows but no
           in-process dispatch; the <a href="group-04-events-outbox.html#outboxprocessor"><code>OutboxProcessor</code></a> publishes them.
-          Two cases skip that path: a local event nothing in the host handles gets no row and no dispatch, and with
-          no outbox table (Cosmos, for example) or an outbox the host turned off, no rows are written and every
-          event, integration events included, is dispatched in process. Inside a transactional command the whole
+          Three cases differ: a local event nothing in the host handles gets no row and no dispatch; with no outbox
+          table (Cosmos, for example) or with the outbox off (the default for the in-process transport), no rows are
+          written and every event, integration events included, is dispatched in process; and a synchronous
+          <code>SaveChanges</code> dispatches nothing: with the outbox on it writes the rows and leaves every one to the outbox
+          processor, and without one the events stay on the aggregate for a later asynchronous save. Inside a transactional command the whole
           flush is deferred until after commit: on an open transaction <code>DispatchAndFinalizeAsync</code> removes the
           captured events and queues the flush through <code>DeferUntilCommit</code> onto a per-context work list, which runs
           after a successful commit and is dropped on rollback (<code>FlushDeferredAsync</code>, <code>DropDeferred</code>), so a handler
@@ -382,7 +389,8 @@
           in the same data source (the shared <code>WhereNotBlocked</code> predicate in
           <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.Fetch.cs</code>,
           applied by the claim in <code>OutboxProcessor.Claim.cs</code>, which also keeps at most one row per key in a batch),
-          so ordering holds across batches and across scaled-out replicas rather than only within one batch. Read
+          so the processor&#39;s deliveries stay in order across batches and across scaled-out replicas rather than only
+          within one batch (the in-process dispatch right after a save does not look for an earlier pending row). Read
           the doc comment before adopting it, because the trade-off is explicit: this is head-of-line blocking by
           design, so keys must be as NARROW as the requirement really is (one key per aggregate serializes that
           aggregate, a constant key serializes the whole outbox), and a dead-lettered row stops blocking so one
@@ -402,8 +410,10 @@
           Value Object teaching is in <a href="00-primer.html#2-architectural-styles-this-codebase-commits-to">primer §2</a>).</p>
           <p><code>Address</code>, <code>Email</code>, and <code>Money</code> share the <strong>private-constructor + static <code>Create</code> factory returning
           <a href="group-01-result-error-handling.html#result"><code>Result&lt;T&gt;</code></a></strong> idiom (<code>Currency</code>, below, has no <code>Create</code> and
-          exposes fixed members plus <code>FromCode</code> instead): you cannot <code>new</code> one, and the only way in from
-          application code runs through validation, so code cannot build an invalid <code>Email</code>, <code>Money</code>, or <code>Address</code>.
+          exposes fixed members plus <code>FromCode</code> instead): you cannot <code>new</code> one, and application code
+          cannot build an invalid <code>Email</code> or <code>Address</code>, because <code>Create</code> validates and their properties have no
+          setter. <code>Money</code> is looser: its <code>Zero</code> factories and its operators do not go through <code>Create</code>, and its
+          <code>Amount</code> and <code>Currency</code> are <code>init</code> properties, so a <code>with</code> expression can set an amount <code>Create</code> would refuse.
           Each of the three also has a private <code>[JsonConstructor]</code> round-trip constructor that deserialization uses
           and that does not go through <code>Create</code>, so a <code>Money</code> read from JSON may carry excess scale
           (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/ValueObjects/Financial/Money.cs</code>; the guards that
@@ -415,8 +425,9 @@
           <a href="#emailinvariants"><code>EmailInvariants</code></a>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/ValueObjects/Contact/EmailInvariants.cs</code>), which also
           publish the length constants that EF entity configurations and FluentValidation validators reuse (<code>Email</code>
-          at 256 characters, plus the six address field limits), so the field-length rules have <strong>one source of
-          truth</strong>. <a href="#commoninvariants"><code>CommonInvariants</code></a>
+          at 256 characters, plus the six address field limits), so the value objects&#39; own length limits have <strong>one
+          source of truth</strong>. An app that stores an email in a narrower column adds its own limit on top (ADC&#39;s
+          <code>UserInvariants.EmailMaxLength</code> is 100). <a href="#commoninvariants"><code>CommonInvariants</code></a>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Invariants/CommonInvariants.cs</code>) is the reusable lower layer
           that Domain-level invariants delegate to (<code>AddressInvariants</code> and <code>EmailInvariants</code> sit below it in
           Shared and carry their own checks), and it has grown into a 27-method toolbox: the string/id basics
@@ -443,7 +454,7 @@
           (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/ValueObjects/Financial/Money.cs</code>) are stored by EF as
           <code>OwnsOne</code> nested columns; both carry <code>[DataContract]</code> with ordered <code>[DataMember(Order = n)]</code> properties,
           which set the XML formatter&#39;s member order only (<code>System.Text.Json</code> ignores them). <code>Address</code> requires only <code>AddressLine1</code> and leaves the other five fields
-          optional for international formats. <code>Money</code> is the richest: it pairs a <code>decimal Amount</code> with a
+          optional for international formats, and limits the length of all six. <code>Money</code> is the richest: it pairs a <code>decimal Amount</code> with a
           <a href="#currency"><code>Currency</code></a>, refuses in <code>Create</code> an amount whose value needs more decimal places than the
           currency&#39;s <code>MinorUnits</code> allows, with an <code>ExcessScale</code> failure, so the in-memory value equals what the
           <code>decimal(18,2)</code> column stores (trailing zeros do not count: 10.500 USD is accepted, 10.005 USD is not),
@@ -456,8 +467,9 @@
           <code>JsonException</code>, the same exception an EF value converter that yields <code>null</code> gets, because that is a
           broken contract rather than a value, and the type implements <code>IJsonOnDeserialized</code> to refuse a non-zero
           amount carrying the <code>Currency.None</code> sentinel, so a malformed payload becomes a 400 rather than a value
-          whose amount the arithmetic silently drops. That callback is JSON-only, so a stored row is never
-          refused on read. <code>Money</code> also asks to be mapped through the shipped <code>OwnsMoney</code> helper rather than a
+          whose amount the arithmetic silently drops. That callback is JSON-only, so it never refuses a
+          stored row; what a read from the database does refuse is a stored non-empty currency code outside
+          <code>Currency.All</code>, on which the <code>OwnsMoney</code> mapping throws <code>InvalidOperationException</code>. <code>Money</code> also asks to be mapped through the shipped <code>OwnsMoney</code> helper rather than a
           hand-rolled <code>OwnsOne</code> block, so the currency round-trip fallback is not re-typed per entity.</li>
           <li><strong>Closed enumeration</strong>: <a href="#currency"><code>Currency</code></a>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/ValueObjects/Financial/Currency.cs</code>) is a record with a
@@ -499,8 +511,8 @@
           declared fields on first use, then frozen into a <code>ReadOnlyCollection</code> plus two <code>FrozenDictionary</code> lookups
           keyed by value and by name; <code>All</code>, <code>FromValue</code>, and <code>FromName</code> read from those. The two resolvers return
           <a href="group-01-result-error-handling.html#result"><code>Result&lt;TEnumeration&gt;</code></a> with <code>Enumeration.UnknownValue</code> /
-          <code>Enumeration.UnknownName</code> codes rather than throwing, which is the same contract every value-object
-          factory in this group honors. Plain CLR enums stay the default, and this base is the documented opt-in
+          <code>Enumeration.UnknownName</code> codes rather than throwing, which is how the value-object
+          factories in this group answer an invalid value too (<code>Money.Create</code> throws only for a <code>null</code> currency). Plain CLR enums stay the default, and this base is the documented opt-in
           for the one case they cannot cover
           (<a href="https://ivanball.github.io/docs/adr/104-smart-enums-as-opt-in-capability.html" target="_blank" rel="noopener">ADR-104</a>).</p>
           <p>The interesting part is what it deliberately does <em>not</em> do. It does <strong>not</strong> derive from
@@ -530,8 +542,8 @@
           (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Attributes/PiiAttribute.cs</code>) tags a property as data-subject
           PII, and it is a sealed, property-only, inherited, single-use attribute. Several governance mechanisms
           rely on the marker, and two of them shape this part. First, an architecture fitness test asserts that any
-          entity declaring a <code>[Pii]</code> property also implements <a href="#ianonymizable"><code>IAnonymizable</code></a>, so every piece of
-          personal data has an erasure path (<code>PiiConventionTests</code>, driven by the shared <code>PiiConventionTestsBase</code>,
+          entity declaring a <code>[Pii]</code> property also implements <a href="#ianonymizable"><code>IAnonymizable</code></a>, so every marked
+          piece of personal data has an erasure path (<code>PiiConventionTests</code>, driven by the shared <code>PiiConventionTestsBase</code>,
           in <code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/PiiConventionTests.cs</code> over
           the rule body in
           <code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Governance/ArchitectureRules.Governance.cs</code>;
@@ -540,8 +552,8 @@
           trail masks the marked values, and <a href="#piiredactor"><code>PiiRedactor</code></a>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Privacy/PiiRedactor.cs</code>) is the small static helper that
           mechanism shares. It carries exactly two public members: the <code>RedactedToken</code> constant <code>&quot;[REDACTED]&quot;</code> and
-          the type probe <code>HasPii(Type)</code>, which answers whether a type declares any readable, non-indexer public
-          instance property marked <code>[Pii]</code>. The probe goes through <code>Attribute.IsDefined(..., inherit: true)</code> rather
+          the type probe <code>HasPii(Type)</code>, which answers whether a type has any readable, non-indexer
+          instance property marked <code>[Pii]</code>, whatever its visibility and base classes included. The probe goes through <code>Attribute.IsDefined(..., inherit: true)</code> rather
           than the <code>PropertyInfo</code> instance method, so an override of a marked base property counts even when it
           does not repeat the marker, and the answer per type is cached in a <code>ConcurrentDictionary&lt;Type, bool&gt;</code> so
           asking on a hot save path costs one dictionary read. A masked value is replaced wholesale, never
@@ -565,8 +577,10 @@
           property in that set is written as the same <code>RedactedToken</code> on both sides of the change regardless of
           whether the type carries any PII. The members an entity implements for <code>IAuthUser</code> (the password hash and
           salt, and the service-account flag), and the two-factor secret and recovery-code hashes of an
-          <code>ITwoFactorUserState</code> entity, are treated the same way without any marker, so the attribute is for the
-          secrets the framework cannot recognize on its own (the built-in set is the members of
+          <code>ITwoFactorUserState</code> entity, are treated the same way without any marker, so at run time the attribute is for the
+          secrets the framework cannot recognize on its own, although the fitness rule still asks for it (or <code>[Pii]</code>) on an
+          audited entity&#39;s <code>string</code> or <code>byte[]</code> property whose name ends in <code>Hash</code>, <code>Secret</code>, <code>Token</code>, <code>Salt</code> or
+          <code>Password</code> (the built-in set is the members of
           <code>CredentialInterfaces = [typeof(IAuthUser), typeof(ITwoFactorUserState)]</code>, resolved through the interface
           map, with <code>IsTwoFactorEnabled</code> kept readable as audited state). A column mapped through
           <code>EncryptedStringConverter</code> is masked as well.</p>
@@ -574,9 +588,9 @@
           (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Interfaces/IAnonymizable.cs</code>) defines the erasure contract
           itself: an idempotent <code>Anonymize()</code> returning <a href="group-01-result-error-handling.html#result"><code>Result</code></a> that
           an application-layer handler invokes to overwrite personal fields in place while keeping the row for
-          referential integrity and audit history. Fields that must remain retrievable are persisted through the
-          AES-256-GCM <code>EncryptedStringConverter</code> instead. Together these are the [Rubric §11, Security] and [Rubric
-          §30, Compliance/Privacy/Data Governance] story, and they are why soft-delete and erasure are <em>different</em>
+          referential integrity and audit history. For fields that must remain retrievable the framework ships the
+          AES-256-GCM <code>EncryptedStringConverter</code> instead; no app maps a column through it.
+          Together these are the [Rubric §11, Security] and [Rubric §30, Compliance/Privacy/Data Governance] story, and they are why soft-delete and erasure are <em>different</em>
           mechanisms (<a href="https://ivanball.github.io/docs/adr/005-soft-delete-vs-erasure.html" target="_blank" rel="noopener">ADR-005</a>): soft-delete
           hides a row but keeps its data, anonymize destroys the data but keeps the row.</p>
           <p><a href="#idvaluegeneratedattribute"><code>IdValueGeneratedAttribute</code></a>
@@ -617,7 +631,7 @@
           <li><strong>Why it&#39;s built this way</strong>: explicit numeric values make the enum stable across serialization (a
           reordering will not change the wire meaning), relevant since these values travel inside events. The
           enum also collapses what would otherwise be three near-identical event types per entity
-          (<code>Added</code>/<code>Updated</code>/<code>Deleted</code>) into one, which is exactly the rationale recorded on
+          (<code>{Entity}Created</code>/<code>{Entity}Changed</code>/<code>{Entity}Deleted</code>) into one, which is exactly the rationale recorded on
           <a href="group-04-events-outbox.html#entitychangedeventtidentifiertype"><code>EntityChangedEvent&lt;TIdentifierType&gt;</code></a>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/DomainEvents/EntityChangedEvent.cs</code>, taxonomy
           recorded in <a href="https://ivanball.github.io/docs/adr/083-crud-lifecycle-event-taxonomy.html" target="_blank" rel="noopener">ADR-083</a>).</li>
@@ -625,8 +639,13 @@
           <a href="group-04-events-outbox.html#entitychangedeventtidentifiertype"><code>EntityChangedEvent&lt;TIdentifierType&gt;</code></a>,
           so every derived per-entity change event carries it; the base&#39;s own usage note spells out the
           convention: raise <code>Added</code> from factories, <code>Updated</code> from mutation methods, <code>Deleted</code> from <code>Delete()</code>.
-          Aggregates follow it literally (for example <a href="group-17-conference-domain.html#category"><code>Category</code></a>, for
-          the root and for its child items, in
+          Events about a child entity, and some aggregate-root events that carry several ids, derive from
+          <a href="group-04-events-outbox.html#basedomainevent"><code>BaseDomainEvent</code></a> directly and declare the same first
+          member themselves, for example <a href="group-17-conference-domain.html#categoryitemchanged"><code>CategoryItemChanged</code></a>
+          and <a href="group-23-engagement-live-layer.html#sessionquestionchanged"><code>SessionQuestionChanged</code></a>.
+          Aggregates follow the convention (for example <a href="group-17-conference-domain.html#category"><code>Category</code></a>, whose
+          <code>Create</code>, <code>Update</code> and <code>Delete</code> raise the root&#39;s event and whose <code>AddCategoryItem</code>,
+          <code>UpdateCategoryItem</code> and <code>RemoveCategoryItem</code> raise the child&#39;s, in
           <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Categories/Category.cs</code>), and handlers
           short-circuit on it (for example
           <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/Points/DomainEventHandlers/SessionQuestionSubmittedPointsHandler.cs</code>).</li>
@@ -690,7 +709,7 @@
           and <code>UpcastingIntegrationEventConsumer</code> (<code>.../UpcastingIntegrationEventConsumer.cs</code>), for diagnostics
           only, since the row&#39;s key is the message id plus the consumer; and <code>FindTypeByDeclaredName</code>, the
           reverse lookup that scans loaded assemblies when a stored name is not a CLR type name, reached from
-          <code>OutboxMessage</code>&#39;s cached type resolution and degrading gracefully past an unloadable assembly. The
+          <code>OutboxMessage</code>&#39;s cached type resolution and skipping any type that fails to load. The
           second reader, <code>InboxConsumer</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/DomainEvents/InboxConsumer.cs</code>), applies the
           <code>GetInboxName</code> rule itself because the Application layer cannot reach the resolver. Applied today to
@@ -717,8 +736,12 @@
           Covered by <code>OutboxMessageTests</code>
           (<code>MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Outbox/OutboxMessageTests.cs</code>)
           and <code>IntegrationEventConsumerTests</code>
-          (<code>MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Messaging/Consumers/IntegrationEventConsumerTests.cs</code>).</li>
-          <li><strong>Caveats / not-in-source</strong>: uniqueness of the declared name is a documented requirement enforced at
+          (<code>MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Messaging/Consumers/IntegrationEventConsumerTests.cs</code>);
+          <code>InboxEventNameParityTests</code> (<code>.../Persistence/Inbox/InboxEventNameParityTests.cs</code>) checks that the two
+          writers of an inbox row store the same name.</li>
+          <li><strong>Caveats / not-in-source</strong>: the runtime treats the attribute as optional, but the architecture rule
+          <code>IntegrationEventsDeclareEventName</code> (run as <code>IntegrationEvents_ShouldDeclare_EventName</code>, same two files as
+          the uniqueness rule below) fails on any concrete integration event without it. Uniqueness of the declared name is a documented requirement enforced at
           test time, not at runtime. The architecture rule <code>EventNamesAreUnique</code>
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Contracts/ArchitectureRules.Events.cs</code>)
           groups every concrete class in the assemblies of a repo&#39;s architecture map by declared name, ordinally,
@@ -749,9 +772,10 @@
           <li><strong>Walkthrough</strong>: seven getter-only properties. <code>CreatedBy</code> is <code>UserIdentifierType</code>; the other two
           identifier members (<code>LastModifiedBy</code>, <code>DeletedBy</code>) are <code>UserIdentifierType?</code>. The interceptor stamps
           <code>LastModifiedOn</code>/<code>By</code> on insert as well as on every update, while <code>DeletedOn</code>/<code>By</code> stay null until the
-          entity is soft-deleted. Each identifier pairs with its nullable timestamp, so &quot;when was this deleted,
+          entity is soft-deleted. Each identifier pairs with its timestamp, so &quot;when was this deleted,
           and by whom&quot; is answerable from the row itself. No setters at all: the domain can <em>read</em> audit state
-          but only infrastructure writes it.</li>
+          but only infrastructure writes the stamps; <code>IsDeleted</code> is the one the domain changes, through the base
+          class&#39;s <code>Delete()</code> and <code>Undelete()</code>.</li>
           <li><strong>Why it&#39;s built this way</strong>: making audit a contract (not a base-class detail) lets the EF interceptor
           recognize &quot;any <code>IAuditableEntity</code>&quot; and stamp it uniformly; centralizing it is exactly the discipline
           §8/§15 reward. The identifier alias keeps &quot;who&quot; strongly named.</li>
@@ -773,9 +797,10 @@
           <p>MMCA.Common.Domain · <code>MMCA.Common.Domain.Interfaces</code> · <code>MMCA.Common/Source/Core/MMCA.Common.Domain/Interfaces/IAuditedEntity.cs</code> · Level 0 · interface (marker)</p>
           </blockquote>
           <ul>
-          <li><strong>What it is</strong>: an opt-in marker. An entity that carries it has every insert, update and delete
-          recorded as an immutable field-level change history (who changed which field, from what to what,
-          and when).</li>
+          <li><strong>What it is</strong>: an opt-in marker. An entity that carries it has every insert, update and delete that
+          goes through <code>SaveChanges</code> recorded as a change history. An update writes one row per changed property
+          (who changed which field, from what to what, and when); an insert or a hard delete writes a single
+          summary row with no property values, and a soft delete is recorded as an update of <code>IsDeleted</code>.</li>
           <li><strong>Depends on</strong>: nothing first-party. The declaration is a bodyless interface,
           <code>public interface IAuditedEntity;</code>; all of the behavior lives in
           infrastructure that recognizes the marker.</li>
@@ -783,7 +808,7 @@
           <code>[Rubric §30, Compliance, Privacy &amp; Data Governance]</code> (assesses whether a system can answer &quot;who
           changed this, and when&quot; for the records where someone will actually ask) and
           <code>[Rubric §31, Cost/FinOps]</code> (assesses whether a capability&#39;s running cost is a decision rather than a
-          default). The doc comment makes the trade-off explicit: a trail is <strong>one row per changed property per
+          default). The doc comment makes the trade-off explicit: an update costs <strong>one row per changed property per
           save</strong>, so trailing every entity multiplies write volume and storage without anyone asking for it.
           Marking entities one at a time makes that volume deliberate: trail the aggregates whose history will be
           demanded (an order, a ticket) and leave high-churn bookkeeping tables alone. This is also
@@ -812,13 +837,13 @@
           <a href="group-07-persistence-ef-core.html#audittrailsavechangesinterceptor"><code>AuditTrailSaveChangesInterceptor</code></a>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailSaveChangesInterceptor.cs</code>),
           whose <code>ShouldAudit</code> predicate is <code>entry.Entity is IAuditedEntity</code> plus a framework-entity exclusion and
-          a &quot;being written&quot; state check (an unchanged owner counts when one of its owned values changed); it
+          a &quot;being written&quot; state check (an unchanged owner counts when an owned value or an owned collection item changed); it
           writes <a href="group-07-persistence-ef-core.html#audittrailentry"><code>AuditTrailEntry</code></a> rows and is registered
           last, after the audit and domain-event interceptors, so it diffs final values. The host gate is
           <code>AddAuditTrail</code> (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Jobs.cs</code>) plus
           <a href="group-07-persistence-ef-core.html#audittrailsettings"><code>AuditTrailSettings</code></a><code>.Enabled</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailSettings.cs</code>, an
-          uninitialized <code>bool</code> and therefore <code>false</code> unless configured). Marked aggregates today: ADC&#39;s
+          uninitialized <code>bool</code> and therefore <code>false</code> unless configured). Marked entities today: ADC&#39;s
           <a href="group-24-identity-module.html#user"><code>User</code></a>
           (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs</code>), <code>Event</code>
           (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Events/Event.cs</code>), <code>Session</code>
@@ -842,7 +867,8 @@
           services (<code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs</code>,
           <code>MMCA.Store.Identity.Service/Program.cs</code>, <code>MMCA.Store.Sales.Service/Program.cs</code>) and the Helpdesk web
           host (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs</code>).</li>
-          <li><strong>Caveats / not-in-source</strong>: retention is not automatic. <code>AuditTrailSettings.RetentionDays</code> defaults to
+          <li><strong>Caveats / not-in-source</strong>: the set-based <code>ExecuteUpdateAsync</code> and <code>ExecuteDeleteAsync</code> of the
+          repository bypass the save pipeline, so they write no trail rows. Retention is not automatic. <code>AuditTrailSettings.RetentionDays</code> defaults to
           90, but the doc comment states the purge only happens if the host also runs the scheduler; without it
           the trail still records and the table grows until an operator prunes it. A value of <code>0</code> turns the purge
           off, and the rows stay until an operator removes them.</li>
@@ -862,7 +888,9 @@
           <li><strong>Walkthrough</strong>: one <code>init</code> property. <code>init</code> (set at construction, immutable
           after) encodes &quot;an entity&#39;s identity is assigned once and never changes&quot;, and the doc comment says exactly this.</li>
           <li><strong>Why it&#39;s built this way</strong>: generic id type so each entity binds its own identifier alias
-          (<a href="https://ivanball.github.io/docs/adr/048-primitive-identifier-type-aliases.html" target="_blank" rel="noopener">ADR-048</a>); the
+          (<a href="https://ivanball.github.io/docs/adr/048-primitive-identifier-type-aliases.html" target="_blank" rel="noopener">ADR-048</a>) or, by opt-in, a
+          strongly typed wrapper (Helpdesk&#39;s <code>TicketComment</code> uses <code>TicketCommentId</code>,
+          <a href="https://ivanball.github.io/docs/adr/115-strongly-typed-identifiers-opt-in.html" target="_blank" rel="noopener">ADR-115</a>); the
           contract is intentionally tiny so the concrete base classes
           (<a href="#baseentitytidentifiertype"><code>BaseEntity&lt;TIdentifierType&gt;</code></a> to
           <a href="#auditablebaseentitytidentifiertype"><code>AuditableBaseEntity&lt;TIdentifierType&gt;</code></a> to
@@ -921,9 +949,10 @@
           <li><strong>Concept introduced, per-key ordered delivery over an at-least-once outbox.</strong>
           <code>[Rubric §6, CQRS &amp; Event-Driven]</code> (assesses whether event delivery guarantees are explicit) and
           <code>[Rubric §29, Resilience &amp; Business Continuity]</code> (assesses what happens when one message keeps
-          failing). The outbox&#39;s default is unordered and fully parallel: rows are claimed and dispatched
-          independently, which is what makes it fast and horizontally scalable, but it means two events raised
-          from the same aggregate can reach the bus out of order. This interface buys ordering back <strong>per
+          failing). By default the outbox promises no order. One processor works through its batch row by row,
+          oldest first, but a row that fails is retried on a later cycle while the rows behind it go ahead, and
+          a second replica can claim later rows at the same time, so two events raised from the same aggregate
+          can reach the bus out of order. This interface buys ordering back <strong>per
           key</strong>, and the doc comment is unusually explicit about the price: a
           keyed row that is failing and backing off blocks every later row with the same key until it succeeds
           or exhausts its retries. That is head-of-line blocking by design. Keys must therefore be as <strong>narrow</strong>
@@ -957,20 +986,25 @@
           key loses on the row rather than on a check made before the race (the guard&#39;s <code>DeadLetteredOn == null</code>
           conjunct is what lets a dead-lettered predecessor stop blocking). The key-aware fetch,
           <code>UnblockedCandidates</code>, applies the same guard to skip blocked rows early, but the claim is what
-          enforces the order. The storage side is configured on
+          enforces the order. The in-process path reads the key too:
+          <a href="group-04-events-outbox.html#inprocessdispatch"><code>InProcessDispatch</code></a> stops dispatching later events of a
+          key once an event of that key has failed in the same batch, and hands them to the processor. The storage side is configured on
           <a href="group-07-persistence-ef-core.html#applicationdbcontext"><code>ApplicationDbContext</code></a>: a 200-character
           non-Unicode column (<code>.../Persistence/DbContexts/ApplicationDbContext.FrameworkTables.cs</code>) and the
           filtered <code>IX_OutboxMessages_Ordering</code> index over <code>(OrderingKey, OccurredOn)</code>, which stays empty for
           hosts that never declare a key. Covered by <code>OutboxProcessorOrderingTests</code>
           (<code>MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Outbox/Processing/OutboxProcessorOrderingTests.cs</code>)
-          and <code>OutboxMessageTests</code> (<code>.../OutboxMessageTests.cs</code>).</li>
+          and <code>OutboxMessageTests</code> (<code>.../OutboxMessageTests.cs</code>), and for the in-process hold-back by
+          <code>DomainEventSaveChangesInterceptorPerEventTests</code> and <code>InProcessEventBusOutboxTests</code>.</li>
           <li><strong>Caveats / not-in-source</strong>: no event in ADC, Store or Helpdesk implements this interface today; the
           only implementors in the workspace are test doubles in MMCA.Common&#39;s infrastructure tests
           (<code>MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Outbox/OutboxMessageTests.cs</code>,
           <code>MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Interceptors/DomainEventSaveChangesInterceptorOutboxRoutingTests.cs</code>,
           <code>.../Interceptors/DomainEventSaveChangesInterceptorPerEventTests.cs</code> and
           <code>MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Messaging/InProcessEventBusOutboxTests.cs</code>).
-          The capability is shipped and tested, not exercised by an application event. Ordering is also <strong>not</strong>
+          The capability is shipped and tested, not exercised by an application event. The in-process path compares
+          keys only within one save or one published batch: it does not check for an earlier row of the same key
+          that a previous save left pending, so the cross-batch guarantee belongs to the processor. Ordering is also <strong>not</strong>
           total under a timestamp tie: the predecessor test is on <code>OccurredOn</code> alone, so two rows sharing a key
           and an exact timestamp are ordered within a cycle by <code>Id</code> but neither blocks the other in SQL, which
           the code states as a deliberate non-guarantee.</li>
@@ -992,7 +1026,8 @@
           Optimistic concurrency means the database does not lock a row while a user edits it; instead every row
           carries a version token, the client sends back the token it last read, and the <code>UPDATE</code> includes it in
           the <code>WHERE</code> clause. If someone else changed the row in between, zero rows match, EF Core raises
-          <code>DbUpdateConcurrencyException</code>, and the API answers it as <code>412</code> through <code>SupportsIfMatchAttribute</code>. The
+          <code>DbUpdateConcurrencyException</code>, and the API answers it as <code>412</code> on an action that carries
+          <code>SupportsIfMatchAttribute</code> and as <code>409</code> on any other. The
           interesting design point is <em>why the token needs its own interface at all</em>: the repository&#39;s
           aggregate-typed overload <code>SetOriginalRowVersion(TEntity, byte[])</code> can only reach the aggregate
           <strong>root</strong>, because <code>TEntity</code> is the root type. A child entity edit (a <code>ProductVariant</code> under a
@@ -1082,7 +1117,9 @@
           enforcement (query filter) from write enforcement (interceptor) is deliberate: the interceptor&#39;s doc
           comment notes that a caller who bypasses the filter with EF&#39;s parameterless <code>IgnoreQueryFilters()</code>
           can read across tenants but still cannot write across them
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/TenantSaveChangesInterceptor.cs</code>).</li>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/TenantSaveChangesInterceptor.cs</code>).
+          That holds for writes made through <code>SaveChanges</code>: a set-based <code>ExecuteUpdate</code> or <code>ExecuteDelete</code> runs no
+          save interceptor, so there the query filter is the only guard.</li>
           <li><strong>Where it&#39;s used</strong>: the read side is
           <a href="group-07-persistence-ef-core.html#applicationdbcontext"><code>ApplicationDbContext</code></a><code>.ApplyTenantFilters</code>
           (<code>.../Persistence/DbContexts/ApplicationDbContext.QueryFilters.cs</code>, called from <code>OnModelCreating</code> in
@@ -1200,7 +1237,7 @@
           lives <strong>once</strong> in the shared <code>MMCA.Common.Testing.Architecture</code> package: the
           <code>EntitiesWithPiiImplementAnonymizable</code> rule
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Governance/ArchitectureRules.Governance.cs</code>)
-          scans every Domain-layer type for a <code>[Pii]</code> property via the <code>HasPiiProperty</code> helper (same file), which
+          scans every Domain-layer type for a public <code>[Pii]</code> property via the <code>HasPiiProperty</code> helper (same file), which
           matches by attribute type <em>name</em> (<code>a.GetType().Name == &quot;PiiAttribute&quot;</code>), not a typed
           <code>GetCustomAttribute&lt;PiiAttribute&gt;()</code>, because the rule library does not reference the Domain attribute
           type. The <code>IAnonymizable</code> side, by contrast, is matched on the <strong>full</strong> name
@@ -1209,11 +1246,12 @@
           (<code>.../Rules/Governance/ArchitectureRules.Anonymization.cs</code>), the personal-data naming rule
           (<code>.../Rules/Governance/ArchitectureRules.PiiMarking.cs</code>), and the two-way inventory pair
           <code>PiiMembersHaveInventoryRows</code> / <code>PiiInventoryRowsMapToPiiMembers</code>
-          (<code>.../Rules/Governance/ArchitectureRules.PiiInventory.cs</code>). Each repo then supplies a sealed subclass
+          (<code>.../Rules/Governance/ArchitectureRules.PiiInventory.cs</code>), which ADC and Store run through
+          <code>PiiInventoryTestsBase</code>. Each repo then supplies a sealed subclass
           of <code>PiiConventionTestsBase</code>
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/PiiConventionTestsBase.cs</code>)
           that passes its <code>IArchitectureMap</code> and may override the inputs of the other facts
-          (<code>AnonymizableSamples</code>, <code>PersonalDataTypes</code>, <code>MinimumPersonalDataMembers</code>):
+          (for example <code>AnonymizableSamples</code>, <code>PersonalDataTypes</code> and <code>UnmarkedPersonalDataAllowList</code>):
           <code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/PiiConventionTests.cs</code> (the
           <em>scan</em> is not vacuous there: the framework Domain ships <code>RefreshSession</code>, marked <code>[Pii]</code> and
           <code>IAnonymizable</code>),
@@ -1226,14 +1264,15 @@
           <a href="#piiredactor"><code>PiiRedactor</code></a><code>.HasPii</code>, then erased idempotently via
           <a href="#ianonymizable"><code>IAnonymizable</code></a>). Two reflective readers exist in shipped Domain and Infrastructure
           code: <code>PiiRedactor.HasPii</code> itself (<code>Attribute.IsDefined(p, typeof(PiiAttribute), inherit: true)</code>, so an
-          override of a marked base property still counts,
+          override of a marked base property still counts, and over properties of any visibility, a private one
+          declared on a base class included,
           <code>MMCA.Common/Source/Core/MMCA.Common.Domain/Privacy/PiiRedactor.cs</code>) and
           <a href="group-07-persistence-ef-core.html#audittrailsavechangesinterceptor"><code>AuditTrailSaveChangesInterceptor</code></a>,
           which short-circuits per type with <code>PiiRedactor.HasPii</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailSaveChangesInterceptor.cs</code>),
           caches the per-property verdict (<code>IsPiiMember</code>), and writes <code>PiiRedactor.RedactedToken</code> into <strong>both</strong>
-          the old and new value columns of a change row (the same for a column of an owned value object whose
-          owner navigation is marked).</li>
+          the old and new value columns of a change row (the same for a column of an owned value object or
+          owned collection item whose owner navigation is marked).</li>
           <li><strong>Caveats / not-in-source</strong>: the interceptor&#39;s per-property check only sees properties EF maps to a
           real CLR member. A shadow property or a field-only navigation has no <code>PropertyInfo</code> and therefore
           cannot carry the attribute, so it is never treated as personal data. Log redaction covers
@@ -1269,12 +1308,13 @@
           <a href="group-07-persistence-ef-core.html#audittrailsavechangesinterceptor"><code>AuditTrailSaveChangesInterceptor</code></a>,
           which collects the per-type set of redacted property names with
           <code>Attribute.IsDefined(property, typeof(SensitiveAttribute), inherit: true)</code>
+          over properties of any visibility, base classes included
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailSaveChangesInterceptor.cs</code>,
           computed once per type and cached). The same redaction rule is documented on <code>AuditTrailEntry</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailEntry.cs</code>) and
           exercised in <code>AuditTrailSaveChangesInterceptorTests</code>. The fitness rule <code>AuditedSecretsAreMarked</code>
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Governance/ArchitectureRules.AuditedSecrets.cs</code>)
-          also looks for the marker: a property named like a secret on an audited entity must carry <code>[Sensitive]</code>
+          also looks for the marker: a string or byte-array property of any visibility named like a secret on an audited entity must carry <code>[Sensitive]</code>
           or <code>[Pii]</code>. In the apps it marks <code>PasswordHash</code> and <code>PasswordSalt</code> on the <code>User</code> of ADC, Store and
           Helpdesk, <code>TwoFactorSecret</code> on Store&#39;s <code>User</code>, and <code>GuestAccessTokenHash</code> on Store&#39;s <code>Order</code>.</li>
           </ul>
@@ -1449,7 +1489,8 @@
           call <code>Undelete()</code>. The interface constrains the shape (a parameterless member returning <code>Result</code>), not
           the implementation; no fitness test asserts the delegation. A public <code>Reactivate</code> method alone is not
           the opt-in either: ADC&#39;s <code>UserSessionBookmark</code>, <code>SessionQuestionUpvote</code>, <code>LivePollVote</code> and
-          <code>LeaderboardOptIn</code> each have one without implementing the interface, and their own use cases call it.</li>
+          <code>LeaderboardOptIn</code>, and Store&#39;s <code>User</code> and <code>ShoppingCart</code>, each have one without implementing the
+          interface, and their own module&#39;s code calls it directly.</li>
           </ul>
           <h3 id="valueobject">ValueObject</h3>
           <blockquote>
@@ -1465,7 +1506,8 @@
           <strong>value object</strong> models a concept with <strong>no identity</strong>: two <code>Money(10, USD)</code> instances are equal
           because their <em>values</em> are equal, not because they are the same row. By inheriting from <code>record</code>,
           every value object gets compiler-generated <strong>structural equality</strong> (<code>Equals</code> / <code>GetHashCode</code> over
-          all declared properties) plus non-destructive <code>with</code> mutation for free; the doc comment states exactly that rationale. This is the cheapest possible base: it adds a
+          all declared properties) plus non-destructive <code>with</code> copies for free (a <code>with</code> can only change a
+          property that declares <code>init</code>); the doc comment states the structural equality half of that rationale. This is the cheapest possible base: it adds a
           <em>type</em> (so code and fitness tests can say &quot;this is a value object&quot;) without adding a single member.</li>
           <li><strong>Walkthrough</strong>: there are no members. The whole contract is &quot;be a record, be abstract, be named
           <code>ValueObject</code>&quot;. All the work happens in the derived types below.</li>
@@ -1489,8 +1531,11 @@
           its Shared projects: <code>RatingSummary</code> and <code>VariantDiscount</code>
           (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Shared/Products/</code>), and <code>Shipment</code> and
           <code>ShippingLabel</code> (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Shared/Orders/</code>). Each of Common&#39;s
-          four has a static factory returning <a href="group-01-result-error-handling.html#result"><code>Result&lt;T&gt;</code></a> so
-          application code cannot construct an invalid value object. Note the deliberate non-member:
+          four has a private constructor and a static factory returning
+          <a href="group-01-result-error-handling.html#result"><code>Result&lt;T&gt;</code></a>, so <code>new</code> cannot bypass the checks from
+          application code. A <code>with</code> expression still can on <code>Money</code> (<code>Amount</code>, <code>Currency</code>) and <code>Currency</code>
+          (<code>Code</code>), whose properties are public <code>init</code>; <code>Address</code> and <code>Email</code> are getter-only. Note the
+          deliberate non-member:
           <a href="#enumerationtenumeration"><code>Enumeration&lt;TEnumeration&gt;</code></a> does <strong>not</strong> derive from <code>ValueObject</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/ValueObjects/Enumeration.cs</code> explains why): deriving would
           pin every concrete enumeration to the Shared layer and to <code>sealed</code>, which is not where a consumer
@@ -1652,7 +1697,7 @@
           the checkout and profile pages render <code>All</code> as the state picker
           (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Pages/Checkout/Checkout.razor</code>,
           <code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.UI/Pages/Users/Profile/Profile.razor</code>); the
-          checkout form model normalizes a stored state with <code>ToCode</code> before binding it and calls <code>IsKnownCode</code>
+          checkout page&#39;s code-behind also calls <code>IsValidZipCode</code> for its ZIP field; the checkout form model normalizes a stored state with <code>ToCode</code> before binding it and calls <code>IsKnownCode</code>
           and <code>IsValidZipCode</code> to decide whether the address is complete
           (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Pages/Checkout/AddressFormModel.cs</code>); and the
           checkout mapper calls <code>ToCode</code> for a US address
@@ -1674,7 +1719,7 @@
           members: the <code>RedactedToken</code> constant and <code>HasPii(Type)</code>.</li>
           <li><strong>Depends on</strong>: <a href="#piiattribute"><code>PiiAttribute</code></a> (the marker it reads); BCL
           only (<code>System.Reflection</code>, <code>System.Collections.Concurrent</code>).</li>
-          <li><strong>Concept introduced, value-erasing PII masking in the change history.</strong> <code>[Rubric §13, Observability &amp; Operability]</code> (assesses keeping personal data out of operational records) and <code>[Rubric §30, Compliance, Privacy &amp; Data Governance]</code> (assesses a real data-minimization control, not just an
+          <li><strong>Concept introduced, value-erasing PII masking in the change history.</strong> <code>[Rubric §30, Compliance, Privacy &amp; Data Governance]</code> (assesses keeping personal data out of operational records through a real data-minimization control, not just an
           intent). Masking is deliberately <strong>value-erasing</strong> rather than truncating or hashing: even a value&#39;s length or hash can leak information about a data subject,
           so a masked value is replaced wholesale with <code>RedactedToken</code>. This is the record-side counterpart
           to <a href="#ianonymizable"><code>IAnonymizable</code></a>&#39;s storage-side erasure: together they are the two halves of the
@@ -1686,8 +1731,8 @@
           every masked value, so the audit trail and its tests assert against one constant.</li>
           <li><code>Cache</code>: a private <code>ConcurrentDictionary&lt;Type, bool&gt;</code> holding the per-type
           answer, so asking on a hot save path costs one dictionary read.</li>
-          <li><code>HasPii(Type)</code>: throws on a null <code>type</code>, then <code>Cache.GetOrAdd</code> runs a <code>static</code> lambda that reflects
-          public instance properties and returns whether any is readable, not an indexer, and carries the
+          <li><code>HasPii(Type)</code>: throws on a null <code>type</code>, then <code>Cache.GetOrAdd</code> runs a <code>static</code> lambda over
+          <code>DeclaredProperties(t)</code> and returns whether any is not an indexer and carries the
           marker via <code>Attribute.IsDefined(p, typeof(PiiAttribute), inherit: true)</code>. The static
           <code>Attribute.IsDefined</code> is used rather than the <code>PropertyInfo</code> instance method because the instance
           method ignores <code>inherit</code> for properties, while the static one walks an override back to its base
@@ -1696,6 +1741,11 @@
           This matches <a href="#piiattribute"><code>PiiAttribute</code></a>&#39;s <code>Inherited = true</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Attributes/PiiAttribute.cs</code>), and
           <code>AuditTrailSaveChangesInterceptor</code> resolves the per-property marker the same way.</li>
+          <li><code>DeclaredProperties(Type)</code>: a private iterator that yields every readable instance property a type
+          and its base classes declare, level by level, whatever the visibility. An internal property can be a
+          mapped column, and so can a private one declared on a base class, which no single reflection call on
+          the derived type reports (<code>PiiRedactorTests</code> covers internal, private and inherited private
+          markers).</li>
           </ul>
           </li>
           <li><strong>Why it&#39;s built this way</strong>: a <code>static</code> pure helper has no DI dependency, so it can be called from
@@ -1704,22 +1754,24 @@
           make the redaction policy auditable in one place (<a href="https://ivanball.github.io/docs/adr/005-soft-delete-vs-erasure.html" target="_blank" rel="noopener">ADR-005</a>).</li>
           <li><strong>Where it&#39;s used</strong>: both members have a production consumer.
           <a href="group-07-persistence-ef-core.html#audittrailsavechangesinterceptor"><code>AuditTrailSaveChangesInterceptor</code></a>
-          calls <code>HasPii</code> once per changed entity type and once per owned target
+          calls <code>HasPii</code> for each changed entry, for each owned target, and to decide whether an owned item&#39;s key
+          may be shown in the clear
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailSaveChangesInterceptor.cs</code>)
           and writes <code>RedactedToken</code> into both the <code>OldValue</code> and <code>NewValue</code> columns of a redacted property&#39;s
           change row; per the type&#39;s own summary that covers a <a href="#piiattribute"><code>PiiAttribute</code></a> or
           <a href="#sensitiveattribute"><code>SensitiveAttribute</code></a> property. That is how the change history avoids becoming a
           second copy of personal data (<a href="https://ivanball.github.io/docs/adr/075-audit-trail.html" target="_blank" rel="noopener">ADR-075</a>); the
           behavior is asserted in <code>AuditTrailSaveChangesInterceptorTests</code>
-          (<code>MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/AuditTrail/AuditTrailSaveChangesInterceptorTests.cs</code>)
-          and <code>AuditTrailOwnedAndTwoFactorRedactionTests</code> (same folder). It is unit-verified by
+          (<code>MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/AuditTrail/AuditTrailSaveChangesInterceptorTests.cs</code>),
+          <code>AuditTrailOwnedAndTwoFactorRedactionTests</code> (same folder) and <code>AuditTrailNonPublicRedactionTests</code>
+          (its <code>Redaction</code> subfolder). It is unit-verified by
           <code>PiiRedactorTests</code> (G25), and the <a href="#ianonymizable"><code>IAnonymizable</code></a> composition is exercised by
           <code>PiiErasureContractFitnessTests</code>
           (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/PiiErasureContractFitnessTests.cs</code>).</li>
           <li><strong>Caveats / not-in-source</strong>: there is no general-purpose object redaction API: the type answers a
           per-type yes/no and supplies the token, and masking an individual value is the caller&#39;s job (today only
           the audit trail). <code>PiiRedactorTests</code> pins the public surface to exactly <code>HasPii</code> and <code>RedactedToken</code>.
-          Only public instance, readable, non-indexer properties are inspected, so fields and non-public members
+          Readable, non-indexer instance properties of any visibility are inspected; fields and static properties
           are ignored. <code>HasPii</code> looks only at <a href="#piiattribute"><code>PiiAttribute</code></a>: a type whose only marked member is
           <a href="#sensitiveattribute"><code>SensitiveAttribute</code></a> answers <code>false</code>.</li>
           </ul>
@@ -1773,7 +1825,8 @@
           engines maps the key as <code>ValueGeneratedOnAdd()</code> or <code>ValueGeneratedNever()</code> accordingly (for example
           <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/Engines/SQLServerDataSourceEngine.cs</code>)
           and on Cosmos refuses a marked entity. In Store ten domain files call <code>TryResolveId</code>, the <code>OrderLine</code>
-          and <code>Customer</code> factories above among them. ADC&#39;s Conference factories use all three helpers:
+          and <code>Customer</code> factories above among them, and <code>CatalogModuleDbSeeder</code> reads the property directly
+          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Infrastructure/Persistence/DbContexts/Seeding/CatalogModuleDbSeeder.cs</code>). ADC&#39;s Conference factories use all three helpers:
           <code>TryResolveId</code> in most of them (for example
           <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Events/Event.cs</code>),
           <code>TryResolveImportedId</code> in <code>Category</code> and <code>CategoryItem</code>
@@ -1793,29 +1846,31 @@
           <ul>
           <li><strong>What it is</strong>: an immutable value object for a postal address. <code>AddressLine1</code> is required; the
           remaining five fields (<code>AddressLine2</code>, <code>City</code>, <code>State</code>, <code>ZipCode</code>, <code>Country</code>) are nullable to
-          accommodate international formats.</li>
+          accommodate international formats. Every field has a maximum length.</li>
           <li><strong>Depends on</strong>: <a href="#addressinvariants"><code>AddressInvariants</code></a> (mutual, see the cycle note),
           <a href="group-01-result-error-handling.html#result"><code>Result</code></a>, <a href="#valueobject"><code>ValueObject</code></a>, plus
           <code>System.Runtime.Serialization</code> and <code>System.Text.Json.Serialization</code> from the BCL.</li>
           <li><strong>Concept introduced, the value-object factory method returning <code>Result&lt;T&gt;</code>.</strong> <code>[Rubric §4, Domain-Driven Design]</code> (value objects with enforced invariants) and <code>[Rubric §15, Best Practices &amp; Code Quality]</code> (unconstructable invalid state). The pattern: the constructor is <code>private</code>, so nothing outside the type can call <code>new Address(...)</code>. The only public entry
           point is <code>static Result&lt;Address&gt; Create(...)</code>. Pass the invariants and you get
           <code>Result.Success(new Address(...))</code>; fail and you get <code>Result.Failure&lt;Address&gt;(result.Errors)</code>. An
-          <em>invalid <code>Address</code> is therefore unconstructable</em>. The <code>[JsonConstructor]</code> on the private constructor is the one sanctioned exception: <code>System.Text.Json</code> may round-trip an object whose
-          fields were already validated on the way in. <code>[DataContract]</code> plus
+          <em>invalid <code>Address</code> cannot be built through the public API</em>. The <code>[JsonConstructor]</code> on the private constructor is the one sanctioned exception: <code>System.Text.Json</code> builds an <code>Address</code> through it and it runs
+          no check, so an address in a request body is checked afterwards, by
+          <a href="group-06-validation.html#addressvalidator"><code>AddressValidator</code></a> and by
+          <code>AddressInvariants.EnsureAddressIsValid</code> in the aggregate. <code>[DataContract]</code> plus
           <code>[DataMember(Order = 1..6)]</code> on each property pin the wire shape and
           field order for the XML formatter, so the contract stays stable across releases. <code>[Rubric §9, API &amp; Contract Design]</code>.</li>
           <li><strong>Documented cycle, <code>Address</code> and <code>AddressInvariants</code>.</strong> Both types sit at Level 3 in the same strongly
-          connected component. <code>Address.Create</code> calls <code>AddressInvariants.EnsureAddressLine1IsValid</code>, while
+          connected component. <code>Address.Create</code> calls <code>AddressInvariants.EnsureFieldsAreValid</code>, while
           <code>AddressInvariants.EnsureAddressIsValid</code> takes an <code>Address?</code> parameter. This is deliberate: the
           invariant helper is the canonical home for the constraints (max-length constants, error codes), the
           value object owns construction. Because each references the other, the levelling algorithm assigns them
           the same level rather than an impossible ordering. <code>[Rubric §2, Design Patterns]</code> (mutual delegation is
           acceptable here; neither type owns the other&#39;s core identity).</li>
           <li><strong>Walkthrough</strong><ul>
-          <li><code>Create(...)</code>: wraps the single check in <code>Result.Combine(...)</code> so more invariants can be added without restructuring the method, then
-          returns <code>Result.Failure&lt;Address&gt;(result.Errors)</code> on failure. Only
-          <code>AddressLine1</code> is enforced at the value-object level; the optional fields are length-checked by
-          the FluentValidation rules in the Application layer.</li>
+          <li><code>Create(...)</code>: passes the six fields to <code>AddressInvariants.EnsureFieldsAreValid</code>, then
+          returns <code>Result.Failure&lt;Address&gt;(result.Errors)</code> on failure. That check requires
+          <code>AddressLine1</code> and limits the length of all six fields, and it reports every violated rule, not
+          only the first one.</li>
           <li><code>ToString()</code>: joins the non-empty parts with <code>&quot;, &quot;</code> via
           <code>string.Join</code> + <code>Where(part =&gt; !string.IsNullOrEmpty(part))</code>, producing a single human-readable
           line.</li>
@@ -1844,12 +1899,13 @@
           </blockquote>
           <ul>
           <li><strong>What it is</strong>: a static helper holding the address field <strong>max-length constants</strong> (shared by EF
-          configurations and FluentValidation validators) plus two invariant checks that return
+          configurations, FluentValidation validators and form fields) plus three invariant
+          checks, two public and one internal (the internal one reads the length limits), each returning
           <a href="group-01-result-error-handling.html#result"><code>Result</code></a>.</li>
           <li><strong>Depends on</strong>: <a href="#address"><code>Address</code></a> (mutual cycle, same SCC),
           <a href="group-01-result-error-handling.html#error"><code>Error</code></a>,
-          <a href="group-01-result-error-handling.html#result"><code>Result</code></a>.</li>
-          <li><strong>Concept introduced, the shared-constants invariant class.</strong> <code>[Rubric §34, Architecture Governance &amp; Documentation &amp; Evolvability]</code> (assesses whether a constraint has exactly one place to change). Six
+          <a href="group-01-result-error-handling.html#result"><code>Result</code></a>, and <code>System.Globalization</code> from the BCL.</li>
+          <li><strong>Concept introduced, the shared-constants invariant class.</strong> <code>[Rubric §34, Architecture Governance &amp; Documentation]</code> (assesses whether a constraint has exactly one place to change). Six
           <code>public static readonly int</code> constants are declared:
           <code>AddressLine1MaxLength = 200</code>, <code>AddressLine2MaxLength = 200</code>, <code>CityMaxLength = 100</code>,
           <code>StateMaxLength = 100</code>, <code>ZipCodeMaxLength = 20</code>, <code>CountryMaxLength = 100</code>. EF entity
@@ -1859,9 +1915,13 @@
           both the constraint value and the error identity.</li>
           <li><strong>Walkthrough</strong><ul>
           <li><code>EnsureAddressIsValid(Address? address, string source)</code>: returns <code>Result.Success()</code> for a <code>null</code>
-          address (an address is optional on many entities), otherwise delegates to the line-1 check through
-          <code>Result.Combine</code>. <code>AddressLine1</code> is the only field checked here; the other fields carry only the
-          max-length constants, enforced by schema and validators.</li>
+          address (an address is optional on many entities), otherwise passes its six fields to
+          <code>EnsureFieldsAreValid</code>.</li>
+          <li><code>EnsureFieldsAreValid(...)</code> (<code>internal</code>): the rules themselves, over the six fields and the
+          <code>source</code>. <code>Result.Combine</code> joins the line-1 check with one length check per field, so every
+          violated rule is reported. A field over its limit fails with <code>Error.Invariant</code> under
+          <code>Address.{Field}.MaxLength</code> (for example <code>Address.City.MaxLength</code>), the same code
+          <a href="group-06-validation.html#addressvalidator"><code>AddressValidator</code></a> answers under. The message quotes the limit, formatted with the invariant culture.</li>
           <li><code>EnsureAddressLine1IsValid(string addressLine1, string source)</code>: an
           expression-bodied conditional over <code>string.IsNullOrWhiteSpace</code>; on failure it returns
           <code>Error.Invariant(code: &quot;Address.Line1.Empty&quot;, ...)</code> carrying the
@@ -1872,7 +1932,7 @@
           <li><strong>Why it&#39;s built this way</strong>: keeping the constants out of the value object lets an EF configuration
           reference <code>AddressInvariants.AddressLine1MaxLength</code> without depending on <code>Address</code> itself, keeping
           the Infrastructure-to-Shared coupling thin. <code>[Rubric §3, Clean Architecture]</code>.</li>
-          <li><strong>Where it&#39;s used</strong>: <code>Address.Create</code> calls <code>EnsureAddressLine1IsValid</code>; Store&#39;s <code>Customer.Create</code> and
+          <li><strong>Where it&#39;s used</strong>: <code>Address.Create</code> calls <code>EnsureFieldsAreValid</code>; Store&#39;s <code>Customer.Create</code> and
           <code>Customer.ChangeAddress</code> call <code>EnsureAddressIsValid</code>
           (<code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Domain/Customers/Customer.cs</code>); every
           max-length constant is read by Common&#39;s <code>OwnsAddress</code>
@@ -1881,7 +1941,11 @@
           (<code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Infrastructure/Persistence/EntityConfiguration/CustomerConfiguration.cs</code>)
           and by the
           <a href="group-06-validation.html#addressline1rulest-addressline2rulest-cityrulest-countryrulest"><code>AddressLine1Rules&lt;T&gt;</code></a>
-          family in the Application layer.</li>
+          family in the Application layer. Store reads the constants in its forms too, as the <code>MaxLength</code> and
+          <code>Counter</code> of each address field
+          (<code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.UI/Pages/Customers/CustomerFormFields.razor</code>),
+          and in its checkout validator
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Checkout/CheckoutDeliveryRequestValidator.cs</code>).</li>
           </ul>
           <h3 id="emailinvariants">EmailInvariants</h3>
           <blockquote>
@@ -1909,10 +1973,16 @@
           <code>string.Create(CultureInfo.InvariantCulture, ...)</code> so the message never picks up an ambient locale, and <code>&quot;Email.InvalidFormat&quot;</code> on a regex miss. All three use <code>Error.Invariant</code> rather than <code>Error.Validation</code>,
           marking them as domain-level data-integrity rules.</li>
           <li><strong>Why it&#39;s built this way</strong>: <code>MaxLength = 256</code> is one <code>static readonly</code>
-          field referenced by EF <code>HasMaxLength</code> calls and FluentValidation rules alike, the same
-          single-source-of-truth idea as <a href="#addressinvariants"><code>AddressInvariants</code></a>.</li>
-          <li><strong>Where it&#39;s used</strong>: called by <a href="#email"><code>Email.Create</code></a> and by the email rule helpers in the
-          Application validation layer.</li>
+          field beside the check that reads it, the same single-source-of-truth idea as
+          <a href="#addressinvariants"><code>AddressInvariants</code></a>. <code>EmailRules&lt;T&gt;</code> lowers a caller&#39;s larger limit to it, and
+          ADC&#39;s <code>TicketInvariants.OrderEmailMaxLength</code> is an alias of it that <code>TicketConfiguration</code> passes to
+          <code>HasMaxLength</code>. Other email columns declare their own limit, so no EF configuration names
+          <code>EmailInvariants.MaxLength</code> directly.</li>
+          <li><strong>Where it&#39;s used</strong>: <code>EnsureEmailIsValid</code> is called by <a href="#email"><code>Email.Create</code></a>, by <code>EmailRules&lt;T&gt;</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Validation/CommonValidationRules.cs</code>) and by the UI&#39;s
+          <a href="group-15-common-ui-framework.html#optionalemailattribute"><code>OptionalEmailAttribute</code></a>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Validation/OptionalEmailAttribute.cs</code>). The last two
+          leave an over-long address to a length rule.</li>
           </ul>
           <h3 id="enumerationtenumeration">Enumeration&lt;TEnumeration&gt;</h3>
           <blockquote>
@@ -2075,14 +2145,19 @@
           </ul>
           </li>
           <li><strong>Why it&#39;s built this way</strong>: registering one factory in <code>JsonSerializerOptions.Converters</code> gives
-          uniform name-based JSON for every enumeration across the whole API surface, including the non-MVC
-          paths (cache entries, outbox payloads, integration events, typed <code>HttpClient</code> calls) that never see
-          MVC model binding. The <code>HandleNull</code> default of <code>false</code> is left alone on purpose so nullable members still deserialize to <code>null</code>.</li>
+          uniform name-based JSON for every enumeration serialized with those options. <code>AddAPI</code> adds it to the MVC
+          JSON options, so it covers controller requests and responses. A path with its own options (a cache
+          entry, an outbox payload, a typed <code>HttpClient</code> call) writes the name only when the concrete type
+          repeats the attribute, as Helpdesk&#39;s three enumerations do, or when those options add the factory. The <code>HandleNull</code> default of <code>false</code> is left alone on purpose so nullable members still deserialize to <code>null</code>.</li>
           <li><strong>Where it&#39;s used</strong>: registered in <code>AddAPI</code>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs</code>), named in that method&#39;s doc
           comment alongside <code>StronglyTypedIdJsonConverterFactory</code>, with a note that <code>Currency</code> carries its own
-          converter in Shared; also reachable via the <code>[JsonConverter]</code> attribute on
-          <a href="#enumerationtenumeration"><code>Enumeration&lt;TEnumeration&gt;</code></a> for a member typed as the base itself.</li>
+          converter in Shared. Helpdesk&#39;s <code>TicketLifecycle</code>, <code>UserLifecycle</code> and <code>UserRole</code> name it in a
+          <code>[JsonConverter]</code> attribute of their own.</li>
+          <li><strong>Caveats / not-in-source</strong>: the attribute on <a href="#enumerationtenumeration"><code>Enumeration&lt;TEnumeration&gt;</code></a>
+          itself does not serve a member typed as the base. <code>CanConvert</code> answers <code>false</code> for
+          <code>Enumeration&lt;Priority&gt;</code>, so System.Text.Json throws an <code>InvalidOperationException</code> for such a member.
+          Type the member as the concrete enumeration.</li>
           </ul>
           <h3 id="auditablebaseentitytidentifiertype">AuditableBaseEntity&lt;TIdentifierType&gt;</h3>
           <blockquote>
@@ -2101,11 +2176,14 @@
           <li><strong>Concept introduced, audit fields the domain reads but never writes.</strong> <code>[Rubric §3, Clean Architecture]</code> (assesses whether dependencies point inward and infrastructure concerns stay out of
           the domain): the clock and the current user both live in infrastructure, so this class exposes the
           audit fields with <code>private set</code> and lets <code>AuditSaveChangesInterceptor</code> write them through
-          <code>entry.Property(...).CurrentValue</code> during <code>SaveChangesAsync</code>. <code>[Rubric §9, API &amp; Contract Design]</code> (assesses whether such
+          <code>entry.Property(...).CurrentValue</code> during <code>SaveChangesAsync</code>. <code>[Rubric §8, Data Architecture]</code> (assesses whether such
           concerns are centralized rather than repeated per handler): no command handler anywhere sets
           <code>CreatedBy</code> or <code>LastModifiedOn</code>, because
           <a href="group-07-persistence-ef-core.html#auditsavechangesinterceptor"><code>AuditSaveChangesInterceptor</code></a> does
-          it for every tracked <code>IAuditableEntity</code>.
+          it for every <code>IAuditableEntity</code> a save adds or modifies, including an owner whose only change is an
+          edit or replacement of an owned value object (clearing an optional owned reference to null is not
+          detected, so that owner is not stamped). The set-based <code>EFRepository.ExecuteUpdateAsync</code> runs no interceptor and stamps the
+          last-modified pair itself.
           <br><strong>Soft delete</strong> is the other half. <code>[Rubric §8, Data Architecture]</code> (assesses retention and
           deletion semantics): a delete flips a flag rather than removing a row, so foreign keys stay intact
           and history survives; EF global query filters then hide deleted rows from ordinary reads. ADR-005
@@ -2117,7 +2195,7 @@
           <li><code>CreatedOn</code>, <code>CreatedBy</code>, <code>LastModifiedOn</code>, <code>LastModifiedBy</code>: the classic audit quartet, all
           <code>virtual</code> with private setters. The last-modified pair is stamped on insert as well as on every
           update. The pair of <code>#pragma warning disable S1144, CA1819</code> / <code>restore</code> lines that bracket the block
-          is scoped to exactly these members and justified inline: the setters look unused because only EF
+          is scoped to the stamped members (these four, <code>DeletedOn</code>, <code>DeletedBy</code> and <code>RowVersion</code>) and justified inline: the setters look unused because only EF
           calls them, and <code>byte[]</code> is required for the rowversion mapping.</li>
           <li><code>DeletedOn</code> and <code>DeletedBy</code>: nullable
           while the entity is active. Together they answer &quot;when was this deleted, and by whom&quot; without a
@@ -2153,7 +2231,7 @@
           keeps deletion on the same flow-control rail as everything else in the domain (see the Result
           pattern in the <a href="00-primer.html">primer</a>). Leaving the timestamps to the interceptor is what makes
           the stamps consistent: a single <code>now</code> and a single resolved user id per save, applied to every
-          entry.</li>
+          entry it stamps.</li>
           <li><strong>Where it&#39;s used</strong>: base of
           <a href="#auditableaggregaterootentitytidentifiertype"><code>AuditableAggregateRootEntity&lt;TIdentifierType&gt;</code></a> and,
           directly, of the child entities inside aggregates (ADC&#39;s <code>Room</code>, <code>EventSpeaker</code>, <code>CategoryItem</code>,
@@ -2204,12 +2282,17 @@
           (<code>.../EmailValueConverter.cs</code>) for an optional <code>Email?</code>.</li>
           <li><strong>Where it&#39;s used</strong>: the Store Identity <code>Customer</code> aggregate holds <code>public Email Email</code>
           (<code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Domain/Customers/Customer.cs</code>) and builds it
-          through <code>Email.Create</code> in both <code>Create</code> and <code>ChangeEmail</code>; its EF configuration applies
+          through <code>Email.Create</code> in <code>Create</code>, <code>ChangeEmail</code> and <code>Anonymize</code>; its EF configuration applies
           <code>.HasConversion(new EmailValueConverter())</code>
           (<code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Infrastructure/Persistence/EntityConfiguration/CustomerConfiguration.cs</code>).
-          Note the layering: <code>RegisterRequest</code> still carries a raw <code>string Email</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Requests/RegisterRequest.cs</code>), and the conversion
-          into the value object happens inside the domain factory. <code>[Rubric §9, API &amp; Contract Design]</code>.</li>
+          The <code>User</code> aggregates of MMCA.ADC, MMCA.Store and MMCA.Helpdesk hold a required <code>Email</code> the same way,
+          and ADC&#39;s <a href="group-17-conference-domain.html#speaker"><code>Speaker</code></a> and
+          <a href="group-17-conference-domain.html#event"><code>Event</code></a> hold an optional one through the nullable converter.
+          Note the layering: <code>RegisterRequest</code> carries a raw <code>string Email</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Requests/RegisterRequest.cs</code>), and the domain factory
+          converts it into the value object the aggregate stores; <code>AuthenticationServiceBase.RegisterAsync</code> also
+          parses it once with <code>Email.Create</code>, only to check whether the address is taken.
+          <code>[Rubric §9, API &amp; Contract Design]</code>.</li>
           </ul>
           <h3 id="auditableaggregaterootentitytidentifiertype">AuditableAggregateRootEntity&lt;TIdentifierType&gt;</h3>
           <blockquote>
@@ -2231,10 +2314,11 @@
           through methods on the root. The helpers on this class are the mechanics of that rule, so the
           aggregate method above them is left to express the <strong>meaning</strong>. <code>[Rubric §6, CQRS &amp; Event-Driven]</code> (assesses where events originate and when they are dispatched): the root
           accumulates <a href="group-04-events-outbox.html#idomainevent"><code>IDomainEvent</code></a> instances during the business
-          operation, and <code>DomainEventSaveChangesInterceptor</code> captures them during <code>SaveChangesAsync</code>,
-          dispatches them only after successful persistence (after commit inside a transaction), then
-          removes them from the aggregate, which is the entry point
-          ADR-003 (<code>Website/docs-src/adr/003-outbox-dual-dispatch.md</code>) builds the outbox on.</li>
+          operation, and <code>DomainEventSaveChangesInterceptor</code> captures them during <code>SaveChangesAsync</code> and
+          removes exactly those from the aggregate once the save succeeds. Local events are dispatched
+          in-process only after successful persistence (after the commit inside a transaction). When the
+          context writes an outbox, an integration event is saved as an outbox row and <code>OutboxProcessor</code>
+          publishes it later. This is the entry point ADR-003 (<code>Website/docs-src/adr/003-outbox-dual-dispatch.md</code>) builds the outbox on.</li>
           <li><strong>Walkthrough</strong><ul>
           <li><code>private readonly List&lt;IDomainEvent&gt; _domainEvents = []</code> with
           <code>IReadOnlyCollection&lt;IDomainEvent&gt; DomainEvents</code>: the accumulator, exposed only as a read-only view.</li>
@@ -2326,7 +2410,7 @@
           <li><strong>Concept introduced, the closed-set (type-safe enum) value object.</strong> <code>[Rubric §4, DDD]</code>
           (eliminates primitive obsession: no raw <code>&quot;USD&quot;</code> strings travelling through the domain). Instead of
           a <code>string</code>, all code holds <code>Currency.Usd</code>, a statically typed singleton. Validation happens once, at
-          the boundary, in <code>FromCode</code>; inside the domain you are guaranteed to hold a known currency. Adding
+          the boundary, in <code>FromCode</code>, which only ever returns a known currency. Adding
           a currency means adding a field (with its minor units) and listing it in <code>All</code>, which is the single extension point.</li>
           <li><strong>Walkthrough</strong><ul>
           <li><code>EmptyCurrency</code> / <code>InvalidCurrency</code>: pre-built <code>Error.Validation</code> singletons
@@ -2335,20 +2419,21 @@
           <li><code>None</code>: <code>internal static readonly Currency None = new(string.Empty, minorUnits: 2)</code>, the empty-code sentinel behind <code>Money.Zero()</code>; the doc comment states it crosses the wire only as the empty code of a zero amount, which
           <a href="#currencyjsonconverter"><code>CurrencyJsonConverter</code></a> reads back as the sentinel and
           <a href="#money"><code>Money</code></a>&#39;s JSON read refuses beside a non-zero amount.</li>
-          <li><code>Code</code>: <code>string</code> with an <code>init</code> accessor, the ISO three-letter code.</li>
+          <li><code>Code</code>: <code>string</code> with a public <code>init</code> accessor, the ISO three-letter code. The accessor leaves one
+          gap in the closed set: <code>Currency.Usd with { Code = &quot;XYZ&quot; }</code> compiles anywhere and is not checked.</li>
           <li><code>MinorUnits</code>: get-only <code>int</code>, the number of decimal places an amount in this
           currency may carry; the doc comment names <code>Money.Create</code> as the consumer
           that refuses an amount with more.</li>
           <li><code>FromCode(string code)</code>: empty-guard first, then a
           case-insensitive <code>FirstOrDefault</code> scan over <code>All</code>, returning the <em>singleton</em>
-          on success, so <code>Currency.Usd</code> is reference-identical everywhere.</li>
+          on success, so every <code>&quot;USD&quot;</code> it resolves is the same <code>Currency.Usd</code> reference.</li>
           <li><code>All</code>: <code>IReadOnlyCollection&lt;Currency&gt;</code> collection expression containing <code>Usd</code>
           and <code>Eur</code>.</li>
           </ul>
           </li>
           <li><strong>Why it&#39;s built this way</strong>: pre-constructed singletons mean no <code>Currency</code> or <code>Error</code> is built per
-          call and make comparison trivial; the closed set makes an unknown code representable only <em>outside</em>
-          the domain. <code>[Rubric §12, Performance &amp; Scalability]</code> for the reused instances.</li>
+          call and make comparison trivial; the closed set turns an unknown code away at <code>FromCode</code> and at the
+          JSON read. <code>[Rubric §12, Performance &amp; Scalability]</code> for the reused instances.</li>
           <li><strong>Where it&#39;s used</strong>: <a href="#money"><code>Money</code></a> holds a <code>Currency</code>;
           <a href="#currencyjsonconverter"><code>CurrencyJsonConverter</code></a> serializes it everywhere, MVC included: <code>AddAPI</code>
           registers no currency converter of its own, only the enumeration and strongly typed identifier
@@ -2382,7 +2467,7 @@
           returning a <code>Result</code>) is correct here: malformed JSON is a deserialization error, not a domain
           outcome.</li>
           <li><code>Write</code>: <code>writer.WriteStringValue(value.Code)</code>. The wire shape is just the
-          three-letter string.</li>
+          three-letter string, or the empty string for <code>Currency.None</code>.</li>
           <li>Null handling: <code>HandleNull</code> is left at its default <code>false</code>, so System.Text.Json short-circuits a JSON
           <code>null</code> before this converter runs and a <code>Currency?</code> or <code>Money?</code> member still deserializes to <code>null</code>
           rather than throwing.</li>
@@ -2408,8 +2493,10 @@
           <a href="group-01-result-error-handling.html#result"><code>Result&lt;T&gt;</code></a> (Level 2).</li>
           <li><strong>Concept introduced, behaviour on the value object (and a deliberate two-path API).</strong> <code>[Rubric §4, DDD]</code> (a rich value object encapsulates behaviour, not just data). <code>Money</code> is the most
           concept-dense type in this group:<ul>
-          <li><strong>Errors as named constants.</strong> <code>NoCurrency</code>, <code>CurrencyMismatch</code> and <code>ExcessScale</code> are <code>public static readonly Error</code> fields, so a caller can compare against
-          the constant instead of string-matching a message.</li>
+          <li><strong>Errors as named constants.</strong> <code>NoCurrency</code>, <code>CurrencyMismatch</code> and <code>ExcessScale</code> are <code>public static readonly Error</code> fields, so a caller can compare an error&#39;s <code>Code</code> with
+          the constant&#39;s instead of string-matching a message. Compare the code, not the whole record:
+          <code>CurrencyMismatch</code> and <code>ExcessScale</code> are returned with a source and a target added, so the returned
+          error does not equal the constant.</li>
           <li><strong>Two addition paths.</strong> <code>operator +</code> delegates to <code>Add</code>, unwraps the sum with
           <code>result.TryGetValue(out var sum)</code>, and otherwise <em>throws</em> <code>InvalidOperationException</code> carrying
           <code>result.Errors[0].Message</code> when the currencies clash; the doc comment above it tells you to &quot;prefer <code>Add</code> for
@@ -2435,8 +2522,11 @@
           surfaces as invalid JSON (a 400 on the MVC path). EF materialization does not run the callback, so
           a stored row is never refused here.</li>
           <li><strong>An assembly-private unchecked factory.</strong> <code>internal static Money CreateUnsafe(decimal, Currency)</code> builds a value without currency validation, and its doc comment states it is for callers inside <code>MMCA.Common.Shared</code> only: no
-          <code>InternalsVisibleTo</code> exposes it, so test assemblies cannot reach it and the illegal-value path
-          stays closed outside the assembly.</li>
+          <code>InternalsVisibleTo</code> exposes it, so test assemblies cannot reach it, and no code in the assembly
+          calls it. It is not the only unchecked path: <code>Amount</code> and <code>Currency</code> have public <code>init</code> accessors, so
+          a <code>with</code> expression builds an unvalidated copy from any assembly, as Store&#39;s <code>ProductService</code> does
+          with <code>Money.Zero(...) with { Amount = amount }</code>
+          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.UI/Services/ProductService.cs</code>).</li>
           </ul>
           </li>
           <li><strong>Walkthrough</strong><ul>
@@ -2450,7 +2540,7 @@
           enriched with <code>.WithSource(nameof(Create))</code> and <code>.WithTarget(currency.Code)</code>. The doc comment gives the reason, that the in-memory
           value must equal what the <code>decimal(18,2)</code> column stores, and the rule that trailing zeros do not
           count: 10.500 USD is accepted (it equals 10.50), 10.005 USD is refused. Only <code>Create</code> enforces this
-          check; the round-trip constructor, the operators and <code>CreateUnsafe</code> do not.</li>
+          check; the round-trip constructor, the operators, a <code>with</code> copy and <code>CreateUnsafe</code> do not.</li>
           <li><code>FitsScale(decimal amount, int minorUnits)</code> is that scale rule as a public predicate,
           <code>amount == Math.Round(amount, minorUnits, MidpointRounding.ToZero)</code>, for a caller that holds a bare
           amount and a minor-unit count rather than a <code>Money</code> (a configured threshold, a validator over a
@@ -2480,10 +2570,10 @@
           (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/Order.cs</code>) and seeds <code>Total</code>,
           <code>Subtotal</code>, <code>ShippingCost</code> and <code>TaxAmount</code> with <code>Money.Zero()</code> in its private constructor. Its derived
           <code>TotalSavings</code> shows both sides of the sentinel: it accumulates <code>Money.Add(total, line.Savings)</code> from
-          <code>Money.Zero(Total.Currency)</code>, and the comment above it explains why it does not seed with the
-          currency-less <code>Money.Zero()</code>: a read that does not load the lines would sum nothing and hand the client
-          a currency-less zero, whose empty code the JSON converter reads back only as the <code>Currency.None</code>
-          sentinel, never as the order&#39;s currency. A failed <code>Add</code> returns the running total rather than throwing.
+          <code>Money.Zero(Total.Currency)</code>, not from the currency-less <code>Money.Zero()</code>, because a read that does not
+          load the lines would sum nothing and hand the client a zero without the order&#39;s currency. (The comment
+          there says the JSON converter rejects such an empty code; <code>CurrencyJsonConverter</code> in fact reads it back
+          as the <code>Currency.None</code> sentinel.) A failed <code>Add</code> returns the running total rather than throwing.
           The Catalog module carries prices the same way, and the UI formats values through
           <a href="group-15-common-ui-framework.html#moneyextensions"><code>MoneyExtensions</code></a>.</li>
           </ul>
@@ -2665,7 +2755,7 @@
           framework, the module invariant classes in every consumer call it, MMCA.Helpdesk&#39;s included
           (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Domain/Tickets/TicketInvariants.cs</code> and
           <code>MMCA.Helpdesk/Source/Modules/Identity/MMCA.Helpdesk.Identity.Domain/Users/UserInvariants.cs</code>). In
-          MMCA.ADC alone there are 143 call lines, mostly in invariant classes and a few in Application-layer
+          MMCA.ADC alone there are 147 call lines, mostly in invariant classes and a few in Application-layer
           types, for example <a href="group-17-conference-domain.html#eventinvariants"><code>EventInvariants</code></a>
           (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Events/EventInvariants.cs</code>),
           <a href="group-17-conference-domain.html#sessioninvariants"><code>SessionInvariants</code></a> (the strict range check,

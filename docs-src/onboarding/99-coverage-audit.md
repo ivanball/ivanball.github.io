@@ -12,20 +12,20 @@ is now; the dated regeneration notes in section 1 are a log, and each one is tru
 
 | Quantity | Count | Source |
 |----------|------:|--------|
-| `.cs` files scanned | 6,593 | `00-inventory.md` |
-|, in-scope | 6,368 | |
+| `.cs` files scanned | 6,625 | `00-inventory.md` |
+|, in-scope | 6,400 | |
 |, generated/excluded | 225 | logged exception section 2.1 |
-| Type declaration rows (incl. partial-class fragments) | 9,746 | `00-inventory.md` |
-| **Distinct type nodes (partials collapsed)** | **9,406** | the master checklist |
-| -> mapped to a functional group | 9,406 | `classify.ps1` (0 unmapped) |
-| -> individually sectioned (named in a chapter) | 4,535 | `verify.ps1` |
-| -> rolled up by project (G25 test classes) | 4,871 | logged exception section 2.2 |
-| `###` sections written across 29 chapters | 4,421 | covering the 4,535 (sibling families share a section, section 2.3) |
+| Type declaration rows (incl. partial-class fragments) | 9,839 | `00-inventory.md` |
+| **Distinct type nodes (partials collapsed)** | **9,492** | the master checklist |
+| -> mapped to a functional group | 9,492 | `classify.ps1` (0 unmapped) |
+| -> individually sectioned (named in a chapter) | 4,562 | `verify.ps1` |
+| -> rolled up by project (G25 test classes) | 4,930 | logged exception section 2.2 |
+| `###` sections written across 29 chapters | 4,445 | covering the 4,562 (sibling families share a section, section 2.3) |
 | Chapter overviews written | 29 | one per group |
 
-**Cross-check result** (2026-12-25 pass): `verify.ps1` confirms **0** of the 4,535 individually-sectioned
+**Cross-check result** (2026-12-25 pass): `verify.ps1` confirms **0** of the 4,562 individually-sectioned
 types are missing from their group chapter: every one is named in a `###` heading or in a table cell of
-its own. 9,406 = 4,535 individually sectioned + 4,871 rolled up. Nothing is dropped and nothing is
+its own. 9,492 = 4,562 individually sectioned + 4,930 rolled up. Nothing is dropped and nothing is
 double-counted (each type maps to exactly one group).
 
 > **Caveat on what `verify.ps1` proves.** Its coverage check matches the bare type name, as a heading or
@@ -1632,6 +1632,31 @@ double-counted (each type maps to exactly one group).
 >   line-number failures, rubric 34/34.
 > - **Governance events:** none (no new group, no classifier rule).
 
+> **Regeneration note (2026-12-25, second full fact check, for the 1.356.0 release).** Regenerated at
+> MMCA.Common `a484aecf` (v1.356.0) + MMCA.ADC `7bbc79357` (both clean; prior pass `72be7248` /
+> `a8d2e610b`, no other Common release in between). Net change: **+86** distinct nodes (9,406 to **9,492**),
+> 89 added and 3 removed by name, 240 with a changed body, 0 regrouped; `classify.ps1` reports 0 unmapped.
+> Individually-sectioned types 4,535 to **4,562**, roll-ups 4,871 to **4,930**, `###` sections 4,421 to
+> **4,445**, cycles **91** before and after.
+> - **Why every page was read again.** A blind sample of 100 sections that the previous pass had checked
+>   still held 20 wrong statements, so the check was widened from the changed types to the whole guide.
+> - **What was read.** Every section of every chapter and every DevOps page was compared with the source
+>   (5,257 section readings, 4,386 statements corrected). A second, independent reading covered the changed
+>   text. The primer, the index, the concept maps, the per-project table and all 29 chapter overviews were
+>   then read in full once more: about 8,600 sentences, 749 corrected.
+> - **What to expect now.** At the end, four parts drawn at random were read in full: 17 of about 620
+>   sentences (2.8%) were still not exact. All were fine points of scope or wording, and all were corrected.
+>   The type sections outside that sample can be expected to hold a similar share.
+> - **What rests on something other than the source.** Some statements about vendor limits, platform
+>   behaviour and dated measurements were compared only with the code comments, templates or runbooks that
+>   record them.
+> - **Tooling.** `classify.ps1` now recognizes a cycle made only of same-named types whose members live in
+>   different groups, so the crossing cycles it reports went from three to four, and `verify.ps1` reads a type count
+>   with a thousands separator.
+> - **Verification:** `verify.ps1` exits 0: 0 missing types, 0 roll-up, path, link, file-name or
+>   line-number failures, rubric 34/34. `CONCEPT-MAPS.md`: 362 mechanical checks, 0 mismatches.
+> - **Governance events:** none (no new group, no classifier rule).
+
 ---
 
 ## 2. Exceptions log (every deliberate omission, with reason)
@@ -1644,17 +1669,17 @@ the `.proto`/gRPC contracts (see [group-07](group-07-persistence-ef-core.md),
 [group-13](group-13-grpc-contracts.md), and [devops-testing](devops-testing.md)). The full file list is
 in [`00-inventory.md`](00-inventory.md#generated--excluded-artifacts-no-type-sections-written).
 
-### 2.2 Per-`[Fact]` test classes, rolled up by project (4,871 types)
+### 2.2 Per-`[Fact]` test classes, rolled up by project (4,930 types)
 Per the guide's TESTS note, individual test classes are **not** given per-type sections. The
 [Testing chapter (group-29)](group-29-testing-infrastructure.md) instead:
-- sections the **reusable** test infrastructure in full, **1,142** types by assembly:
-  `MMCA.Common.Architecture.Tests` 736, `MMCA.Common.Testing.Architecture` 134,
-  `MMCA.ADC.Architecture.Tests` 102, `MMCA.Common.Testing` 50, `MMCA.Common.Testing.E2E` 41,
+- sections the **reusable** test infrastructure in full, **1,166** types by assembly:
+  `MMCA.Common.Architecture.Tests` 751, `MMCA.Common.Testing.Architecture` 134,
+  `MMCA.ADC.Architecture.Tests` 111, `MMCA.Common.Testing` 50, `MMCA.Common.Testing.E2E` 41,
   `MMCA.Common.Testing.UI` 34, `MMCA.Common.Tests.Shared` 31 and `MMCA.Common.UI.Gallery` 14, and
-- rolls the remaining **4,871** types of the test projects (including the `MMCA.Common.Benchmarks`
+- rolls the remaining **4,930** types of the test projects (including the `MMCA.Common.Benchmarks`
   perf-smoke project) into a **per-project table** (purpose + style:
   unit / integration / fitness / E2E / component / performance-smoke).
-Every one of the 4,871 remains individually listed with its file in
+Every one of the 4,930 remains individually listed with its file in
 [`00-inventory.md`](00-inventory.md). This is the only category of first-party type not given its own
 prose section.
 
@@ -1662,8 +1687,8 @@ prose section.
 Near-identical families (per-entity `Add*/Remove*/Update*` commands, `*DTOMapper`, `*CreateRequest`,
 `*Validator`, per-type filter strategies, etc.) are taught in one `### A, B, C` section that explains
 the shared shape once. **Every** grouped type is still named individually via the section's
-table, with its file, so coverage is complete (this is what `verify.ps1` checks). The 4,535
-individually-sectioned types are covered by 4,421 `###` sections. In the testing chapter a few types are
+table, with its file, so coverage is complete (this is what `verify.ps1` checks). The 4,562
+individually-sectioned types are covered by 4,445 `###` sections. In the testing chapter a few types are
 described both in a family section and in a section of their own; both descriptions were checked and kept,
 because other sections link to each.
 
@@ -1671,20 +1696,21 @@ because other sections link to each.
 
 ## 3. Grouping & ordering verification
 
-- **Every type in exactly one group.** `classify.ps1` assigns all 9,406 nodes via name-level overrides
+- **Every type in exactly one group.** `classify.ps1` assigns all 9,492 nodes via name-level overrides
   (for the grab-bag `MMCA.Common.*Interfaces*/Services` namespaces) + ordered namespace-prefix rules;
-  it reports **0 unmapped** and the per-group counts sum to 9,406. See
+  it reports **0 unmapped** and the per-group counts sum to 9,492. See
   [`00-group-taxonomy.md`](00-group-taxonomy.md).
 - **Within-group order.** The write-units were packed namespace by namespace, lower dependency levels
   first, with sibling types kept together. That is a reading order, not a proof: a section can come before
   one it depends on, and the text links to it. The strictly level-sorted list is the membership table in
   [`00-group-taxonomy.md`](00-group-taxonomy.md).
 - **Cycles kept together, with one deliberate split.** Checked mechanically at the 2026-12-25 pass (each
-  manifest cycle's members mapped to their groups through `out/00-assigned.csv`): **88 of the 91**
-  dependency cycles (SCCs) sit inside a single group. Of the three that cross a group line, two are not
-  real cycles: a test-local `Speaker` and `Session` (`G25`) are pulled into the Conference `Speaker` and
-  `Session` aggregate cycles (`G17`) by name, and the Conference domain cannot reference a test project.
-  The third is real: the 24-member persistence SCC (`ApplicationDbContext`, its four per-engine contexts
+  manifest cycle's members mapped to their groups through `out/00-assigned.csv`): **87 of the 91**
+  dependency cycles (SCCs) sit inside a single group. Of the four that cross a group line, three are not
+  real cycles but matches by name: a test-local `Speaker` and `Session` (`G25`) are pulled into the
+  Conference `Speaker` and `Session` aggregate cycles (`G17`), and the Conference domain cannot reference a
+  test project; and the `SelfHttpWarmupTask` classes of the Engagement and Identity services (chapters 22
+  and 24) share a name, not a reference. The fourth is real: the 24-member persistence SCC (`ApplicationDbContext`, its four per-engine contexts
   and engines, the save-changes interceptors, the conventions and `DataSourceModelCacheKeyFactory`) is
   taught in [group-07](group-07-persistence-ef-core.md), except `InProcessDispatch` and
   `OutboxFinalizer`, which belong to the outbox and are taught in [group-04](group-04-events-outbox.md).
@@ -1722,7 +1748,7 @@ category where there is one. Both columns were counted from the chapters at the 
 | §3 | Clean Architecture | [group-01](group-01-result-error-handling.md) | [group-07](group-07-persistence-ef-core.md), [group-18](group-18-conference-application.md), [group-29](group-29-testing-infrastructure.md) |
 | §4 | Domain-Driven Design | [group-02](group-02-domain-building-blocks.md) | [group-17](group-17-conference-domain.md), [group-18](group-18-conference-application.md), [group-29](group-29-testing-infrastructure.md) |
 | §5 | Vertical Slice Architecture | [group-03](group-03-querying-specifications.md) | [group-18](group-18-conference-application.md), [group-22](group-22-engagement-module.md), [group-29](group-29-testing-infrastructure.md) |
-| §6 | CQRS & Event-Driven | [group-02](group-02-domain-building-blocks.md) | [group-04](group-04-events-outbox.md), [group-17](group-17-conference-domain.md), [group-29](group-29-testing-infrastructure.md) |
+| §6 | CQRS & Event-Driven | [group-02](group-02-domain-building-blocks.md) | [group-04](group-04-events-outbox.md), [group-18](group-18-conference-application.md), [group-29](group-29-testing-infrastructure.md) |
 | §7 | Microservices Readiness | [group-01](group-01-result-error-handling.md) | [group-22](group-22-engagement-module.md), [group-24](group-24-identity-module.md), [group-29](group-29-testing-infrastructure.md), [devops-iac](devops-iac.md) |
 | §8 | Data Architecture | [group-02](group-02-domain-building-blocks.md) | [group-07](group-07-persistence-ef-core.md), [group-18](group-18-conference-application.md), [group-29](group-29-testing-infrastructure.md) |
 | §9 | API & Contract Design | [group-01](group-01-result-error-handling.md) | [group-12](group-12-api-hosting-mapping.md), [group-22](group-22-engagement-module.md), [group-29](group-29-testing-infrastructure.md) |
@@ -1765,14 +1791,14 @@ the chapters.)
    them, but every ADC entity is mapped to SQL Server and no ADC source file names another engine. The
    guide teaches the others as framework capability, not as something ADC runs in production.
 2. **Edge-resolution approximation.** The dependency graph is a *syntactic* (namespace-aware) resolve,
-   not a full semantic compiler bind: about 95% of edges bind by namespace visibility (35,929 at the
-   2026-12-25 pass), the rest by a globally-unique-name fallback (1,704 edges), and 329 references are
-   dropped as ambiguous. The approximation is also what produces the two phantom cross-group cycles in
+   not a full semantic compiler bind: about 95% of edges bind by namespace visibility (36,299 at the
+   2026-12-25 pass), the rest by a globally-unique-name fallback (1,730 edges), and 334 references are
+   dropped as ambiguous. The approximation is also what produces the three phantom cross-group cycles in
    section 3. It is accurate enough for the leveling spine
    ([manifest accuracy note](00-dependency-manifest.md#edge-resolution--accuracy)).
 3. **Whether a sentence is true is not mechanically checkable.** `verify.ps1` proves names, paths and
    links; a description of behaviour goes stale without failing any check. Only a reading of the source
-   finds that, and the last full one is described in the 2026-12-25 note in section 1.
+   finds that, and the last full one is described in the newest note in section 1.
 4. **Live state is outside the source.** What a chapter says about deployed Azure resources rests on the
    templates, the workflows and the private runbooks; measured figures (telemetry shares, memory, load)
    rest on the comments that record them. The repository settings the DevOps pages quote were read on

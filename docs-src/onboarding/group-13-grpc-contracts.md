@@ -12,7 +12,7 @@ per-consumer `*.Contracts` convention that together let a module be lifted out o
 called over **gRPC** *without rewriting a line of application or domain code*. The governing decision
 is [ADR-007 (gRPC extraction)](https://ivanball.github.io/docs/adr/007-grpc-extraction.html), with the
 supporting topology in [ADR-008](https://ivanball.github.io/docs/adr/008-service-extraction-topology.html)
-(YARP service mesh), auth in [ADR-004](https://ivanball.github.io/docs/adr/004-authentication-dual-fetch.html)
+(per-module services behind a YARP gateway), auth in [ADR-004](https://ivanball.github.io/docs/adr/004-authentication-dual-fetch.html)
 (JWKS token validation), the executable contract governance in
 [ADR-015](https://ivanball.github.io/docs/adr/015-architecture-fitness-functions.html), and the concrete
 Kestrel/HTTP-2 transport profiles in
@@ -152,7 +152,7 @@ with the calling member's name via `[CallerMemberName]`. Its type splits on the 
 `Unauthenticated`, `PermissionDenied`, and `Unimplemented` are faults in this service's own
 credentials, configuration, or deployment that waiting will not cure, so they become
 `ErrorType.Unexpected` (HTTP 500 at the edge, where the failure alerts watch); every other status
-means the peer was down, slow, or unreachable, so it becomes `ErrorType.Unavailable` (HTTP 503,
+is read as a peer that was down, slow, or unreachable, so it becomes `ErrorType.Unavailable` (HTTP 503,
 where a later retry can succeed). Neither is a 400-family type that would blame the caller, and the
 message is fixed text rather than the RPC status detail, which can name internal hosts and ports. A
 client adapter's catch block is therefore one line: `return ex.ToResult(cancellationToken);`
@@ -173,8 +173,8 @@ Warning on the server instead.
 as `BookmarkCountServiceGrpcAdapter`, has no `Result` to fill, so it lets the `RpcException`
 propagate. If nothing above it handles the exception,
 [`UnavailableDependencyExceptionHandler`](#unavailabledependencyexceptionhandler) answers the HTTP
-request with a 503 Problem Details when the peer was unavailable, too slow, or cut off by the
-resilience pipeline
+request with a 503 Problem Details when the peer was unavailable or too slow, or when the resilience
+pipeline refused or cut off the call (an open breaker, the concurrency limit, a timeout)
 (`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Middleware/UnavailableDependencyExceptionHandler.cs`).
 Any other status goes on to the framework's catch-all,
 [`GlobalExceptionHandler`](group-12-api-hosting-mapping.md#globalexceptionhandler), and becomes a 500.
@@ -213,8 +213,9 @@ a header that is present always wins
 (`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Interceptors/JwtForwardingClientInterceptor.cs`).
 It forwards nothing outside an HTTP request, for example in a background processor, and it refuses
 to overwrite or duplicate an `Authorization` entry a caller or prior interceptor already set. It
-forwards only the user's token; the service-token path below covers a call that has none. The
-downstream service validates that forwarded token against the issuer's **JWKS**, not a shared secret
+forwards only the user's token; the service-token path below covers a call that has none. A
+downstream service validates that forwarded token against the issuer's **JWKS**, not a shared secret,
+except Identity, the issuer itself, which checks it in process with its own configured public key
 ([ADR-004](https://ivanball.github.io/docs/adr/004-authentication-dual-fetch.html); see
 [`RsaJwksProvider`](group-08-auth.md#rsajwksprovider) /
 [`IJwksProvider`](group-08-auth.md#ijwksprovider)). The server half also sets
@@ -232,8 +233,9 @@ user token, and its call would otherwise arrive unauthenticated
 (`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Authentication/IServiceTokenProvider.cs`). The
 answer is a self-minted service token configured by [`ServiceTokenSettings`](#servicetokensettings)
 (`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Authentication/ServiceTokenSettings.cs`), bound
-from the one `Grpc:ServiceToken` section by both halves, so the key, issuer, and audience cannot
-drift between caller and receiver within a deployment. Its `Validate` fails the host on start unless
+from the one `Grpc:ServiceToken` section by both halves, so a host that runs both cannot give them
+different values. Each host reads its own configuration, so every service that mints or
+checks these tokens must be given the same key, issuer, and audience. Its `Validate` fails the host on start unless
 the Base64 `SigningKey` decodes to at least 32 bytes, `ServiceName` is set, and `LifetimeMinutes`
 lies between 2 and 60, two being the floor because the provider replaces a token in its last 60
 seconds and a one-minute token would never be reused; `Issuer` defaults to `mmca-service`,
@@ -292,7 +294,7 @@ Identity's verified-user lookup admits a service caller or a user holding `Ticke
 (`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Grpc/VerifiedUserLookupGrpcService.cs`). The
 shared symmetric key is a deliberate choice for east-west traffic inside one deployment, with no
 issuer service to call and a key rotation that is one configuration change on every service, in
-contrast to the JWKS validation of forwarded user tokens. Both consumer apps wire it. In ADC,
+contrast to the JWKS validation of forwarded user tokens. ADC and Store both wire it. In ADC,
 Engagement registers both halves (`MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs`)
 and maps `TicketInvitationGrpcService` under `ServiceCaller`, Identity registers both halves and
 maps `AttendeesGrpcService` and `VerifiedUserLookupGrpcService` under `InternalCaller`
@@ -320,8 +322,8 @@ suppressed in place as a deliberate in-cluster h2c transport. A deliberate `Sock
 override forces `EnableMultipleHttp2Connections` and re-applies the pooled-lifetime and keep-alive
 values from [`HttpResilienceDefaults`](group-16-aspire-orchestration.md#httpresiliencedefaults), so
 the handler opts into HTTP/2 whether or not the host applied the global
-`ConfigureHttpClientDefaults` from `MMCA.Common.Aspire`, which sets the same values for *all*
-`HttpClient`s (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs`).
+`ConfigureHttpClientDefaults` from `MMCA.Common.Aspire`, which sets the same values for every
+`HttpClient` the factory builds (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs`).
 `AddStandardResilienceHandler` then gives every gRPC client an explicit Polly pipeline, its only
 one, because the outbound-HTTP pipeline those global defaults add is removed from the client first.
 Every value it sets comes from
@@ -349,7 +351,7 @@ deadline case needs help because the client enforces a deadline by cancelling th
 signal a caller's own cancellation sends:
 [`GrpcDeadlineObserverHandler`](#grpcdeadlineobserverhandler), added after the resilience handler so
 it runs inside it once per attempt, reads the `grpc-timeout` request header and marks a request
-cancelled within 50 ms of that budget
+cancelled when no more than 50 ms of that budget is left, counted from the call's first attempt
 (`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Resilience/GrpcDeadlineObserverHandler.cs`),
 rethrowing the cancellation unchanged. A failure sent after a response message travels in the HTTP
 trailers and stays invisible to the breaker. An edge that is legitimately slower passes the optional
@@ -405,11 +407,13 @@ AppHost gives Engagement a `WithReference(conference).WaitFor(conference)` but t
 Conference to Engagement edge only a `WithReference` with **no `WaitFor`**
 (`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs`), because a reciprocal wait would deadlock
 startup with each service waiting for the other to be healthy. The same reasoning drops the
-`WaitFor` on the three Identity export edges and on Notification to Conference; Engagement to
-Notification carries none because the live-channel push is best-effort. Besides Engagement to
+`WaitFor` on the three Identity export edges, since each of those peers already waits for Identity.
+Notification to Conference carries none either, although no wait runs back from Conference to
+Notification, and Engagement to Notification carries none because the live-channel push is
+best-effort. Besides Engagement to
 Conference, only the two edges into Identity, a leaf that waits on no service, keep one:
 Notification to Identity and Engagement to Identity. The transient "peer not ready" errors that
-result self-heal through the resilience pipeline. This is the practical cost
+result clear once the peer is up: the resilience pipeline retries a failed connect once, and a later call succeeds. This is the practical cost
 [ADR-007](https://ivanball.github.io/docs/adr/007-grpc-extraction.html) calls out: mutual
 synchronous dependencies need care, and the retry plus circuit breaker is what makes them tolerable.
 
@@ -427,7 +431,7 @@ marked. In ADC ten interfaces carry it today (`ISessionBookmarkValidationService
 marks its own. Three fitness rules work from the attribute, matched by full name
 (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Contracts/ArchitectureRules.Contracts.cs`).
 The **purity** rule says a contract type must not reach into the producing service's Domain,
-Application, or Infrastructure. The **marker** rule says an interface declared in a module's
+Application, or Infrastructure, nor be declared in one of their namespaces. The **marker** rule says an interface declared in a module's
 `Shared` assembly and implemented by a class in a `*.Contracts` assembly must carry the attribute,
 because the other two rules select by the marker and would not see an unmarked one. Both are exposed
 through
@@ -519,7 +523,7 @@ are part of the contract surface by virtue of their `.proto`.
     example `1234.50`). `ParseDecimal(string)` parses with `NumberStyles.Number` under the
     invariant culture, and `TryParseDecimal(string?, out decimal)` is the non-throwing
     variant.
-- **Why it's built this way**: the doc remarks give three reasons. SQL Server hands
+- **Why it's built this way**: the doc comment gives three reasons. SQL Server hands
   `DateTime` columns back as `Unspecified`, and `"O"` omits the `Z` for that kind, so `FormatUtc`
   stamps `Utc` before formatting: the stored values are already UTC, so a value is relabelled, never
   converted. A `double` would round a price, and the invariant culture on both ends keeps `"1234.50"`
@@ -917,8 +921,8 @@ are part of the contract surface by virtue of their `.proto`.
   (`MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs`) and Sales calls
   `AddServiceTokenClient` (`MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs`). The
   tests `ServiceTokenAuthenticationTests`, `ServiceTokenDefaultSchemeGuardTests` and
-  `ServiceCallerPolicyTests`
-  (`MMCA.Common/Tests/Presentation/MMCA.Common.Grpc.Tests/Authentication/`) exercise it.
+  `ServiceCallerPolicyTests` exercise the receiving half and `ServiceTokenClientRegistrationTests`
+  the calling half (`MMCA.Common/Tests/Presentation/MMCA.Common.Grpc.Tests/Authentication/`).
 
 ### GrpcResultExceptionInterceptor
 > MMCA.Common.Grpc · `MMCA.Common.Grpc.Interceptors` · `MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Interceptors/GrpcResultExceptionInterceptor.cs` · Level 3 · class (sealed, partial)
@@ -932,13 +936,13 @@ are part of the contract surface by virtue of their `.proto`.
   `exception.Errors.ToRpcException()`); `Grpc.Core.Interceptors.Interceptor` and `Grpc.Core`
   (NuGet); `Microsoft.Extensions.Logging.ILogger<T>` (injected as a primary-constructor parameter).
 - **Concept reinforced, error translation as a cross-cutting concern, symmetric with the HTTP layer.**
-  `[Rubric §7, Microservices Readiness]` (assesses that error handling is symmetric across HTTP and gRPC)
+  `[Rubric §7, Microservices Readiness]` (assesses whether a module keeps the same failure contract once it is called over gRPC instead of in process)
   and `[Rubric §9, API & Contract Design]` (error translation lives in one interceptor, not re-coded in
   every service method). The doc comment names the parallel explicitly: this "mirrors the
   behavior of `ApiControllerBase.HandleFailure` for HTTP responses". `[Rubric §13, Observability &
   Operability]` also applies: every caught failure is logged with the gRPC method name before it is
-  translated, so a failing east-west call is visible on the producing side even though the caller only
-  sees a status code.
+  translated, so a failing east-west call is visible on the producing side as well as to the caller,
+  which gets the status code and the error trailers.
 - **Walkthrough**: four override methods, one per server-handler shape, then one shared translator.
   - `UnaryServerHandler`, `ServerStreamingServerHandler`, `ClientStreamingServerHandler`, and
     `DuplexStreamingServerHandler` all have an identical body: null-check `continuation` and
@@ -1013,7 +1017,9 @@ are part of the contract surface by virtue of their `.proto`.
   `ResourceExhausted`; `Unavailable` to `Unavailable`. A `FrozenDictionary` is the
   right tool: built once at static init, then read-only and lookup-optimized. The genuinely new idea in
   this type is that the encoding is **round-trippable**: the failure is written into trailers in a shape
-  the decoder can reverse, so a caller ends up holding the same `Result` it would have held in-process.
+  the decoder can reverse, so a caller ends up holding a failed `Result` with the same codes, messages,
+  types, sources and targets it would have held in-process. `Error.RetryAfter` is the one field that does
+  not travel: no trailer carries it, so it is `null` on every decoded error.
   `[Rubric §29, Resilience, Reliability & Business Continuity]` follows from that: both halves of the codec live here, so the
   wire shape has exactly one definition.
 - **Walkthrough**: the class is a set of C# `extension(T)` blocks (see
@@ -1034,7 +1040,7 @@ are part of the contract surface by virtue of their `.proto`.
     non-empty. Every key is built with `CultureInfo.InvariantCulture` so the wire form
     cannot vary by locale. The code, message, source, and target **values** pass through
     `EscapeTrailerValue`; only the type, an enum name, is written as is. It returns `new RpcException(new Status(statusCode, detail), trailers)`.
-  - `extension(Metadata? trailers)` contributes `ToErrors()`, the exact inverse.
+  - `extension(Metadata? trailers)` contributes `ToErrors()`, the inverse of those five fields.
     Null or empty trailers decode to `[]`. Otherwise it loops from index zero, reading
     and percent-decoding `error-{i}-code` and **stopping at the first missing code**,
     which matches the contiguous layout the encoder writes; message, source, and target are
@@ -1084,7 +1090,7 @@ are part of the contract surface by virtue of their `.proto`.
      `ErrorType.Unavailable` (HTTP 503, where retrying later can succeed). The message is fixed
      text, never `Status.Detail`, because the edge writes an error's message into the Problem
      Details a browser receives and a transport detail can name internal hosts and ports; the status
-     stays in the code and the detail on the client call's trace span. That is the
+     stays in the code and the detail is left out of the `Result`. That is the
      `[Rubric §29, Resilience & Business Continuity]` angle: the client-side programming model never
      changes shape because the network misbehaved, and a peer outage is not reported as the caller's
      mistake.
@@ -1222,8 +1228,9 @@ are part of the contract surface by virtue of their `.proto`.
      [ADR-012](https://ivanball.github.io/docs/adr/012-grpc-host-transport.html).
   2. **The explicit `SocketsHttpHandler`**. The global `ConfigureHttpClientDefaults` from
      `MMCA.Common.Aspire` applies to *all* `HttpClient` instances including this gRPC one. Setting
-     `SocketsHttpHandler` explicitly pins the gRPC client's primary handler to one that opts into
-     HTTP/2 whether or not the host applied those defaults, and it re-applies the pooled-lifetime
+     `SocketsHttpHandler` explicitly pins the gRPC client's primary handler to one that may open
+     more HTTP/2 connections when one runs out of streams (`EnableMultipleHttp2Connections`),
+     whether or not the host applied those defaults, and it re-applies the pooled-lifetime
      and keep-alive values from the same `HttpResilienceDefaults` source of truth, the values the
      global default sets too (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs`).
   3. **The east-west values are stated explicitly, not left at the library defaults**. The timeouts
@@ -1373,7 +1380,8 @@ are part of the contract surface by virtue of their `.proto`.
   scans every assembly the repo's architecture map registers, selects the types that carry the
   marker (`.HaveAttribute(ServiceContractAttributeFullName)`, matched by the full type name string
   held in `ServiceContractAttributeFullName`), and asserts none of them depends on a Domain,
-  Application, or Infrastructure namespace the map registers. A second rule,
+  Application, or Infrastructure namespace the map registers, and that none is declared in one,
+  whatever it exposes. A second rule,
   `ServiceContractImplementationsAreNotPublic`, walks the same marker in the other direction
   (through the private `CarriesServiceContractAttribute`): a concrete class implementing a
   `[ServiceContract]` interface must not itself be public unless the repo's allow-list names it
@@ -1394,14 +1402,14 @@ are part of the contract surface by virtue of their `.proto`.
   register one such assembly per extracted service in their architecture maps. The remarks on
   `ServiceContractPurityTestsBase`
   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Layering/ServiceContractPurityTestsBase.cs`)
-  record this split. They are also honest about the empty case: a repo that marks no type passes
+  record this split. A repo that marks no type and registers no `*.Contracts` assembly passes
   without asserting anything. MMCA.Common itself ships no `[ServiceContract]` type, so within the
   framework the rules are a **ratchet** that bites the moment a first contract type is marked. It
   complements, and does not replace, the transport- and layer-purity rules
   ([ADR-015](https://ivanball.github.io/docs/adr/015-architecture-fitness-functions.html)) that
   guard the same boundary from the layer side.
 - **Where it's used**: the marker is **applied in the consumer repos, not in shipped MMCA.Common
-  code** (two fixture interfaces in Common's architecture tests carry it), and only to interfaces
+  code** (five fixture interfaces in Common's architecture tests carry it), and only to interfaces
   (no integration-event record or DTO carries it). Fourteen interfaces carry it today. In ADC (ten):
   [`IAttendeeQueryService`](group-24-identity-module.md#iattendeequeryservice)
   (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Shared/Users/IAttendeeQueryService.cs`),
@@ -1447,11 +1455,12 @@ are part of the contract surface by virtue of their `.proto`.
 > MMCA.Common.Grpc · `MMCA.Common.Grpc.Middleware` · `MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Middleware/UnavailableDependencyExceptionHandler.cs` · Level 0 · class (internal sealed partial, `IExceptionHandler`)
 
 - **What it is**: an ASP.NET Core exception handler that answers **HTTP 503** with a Problem Details
-  body when a request failed because a service it calls did not answer. Without it, that request would
+  body when a request failed because a service it calls did not answer, or because the resilience
+  pipeline refused or cut off the call. Without it, that request would
   reach the framework's catch-all and answer 500.
 - **Depends on**: nothing first-party. `IExceptionHandler` and `IProblemDetailsService` (ASP.NET
-  Core), `RpcException` and `StatusCode` (`Grpc.Core`), `BrokenCircuitException` and
-  `TimeoutRejectedException` (Polly), and `ILogger<T>`.
+  Core), `RpcException` and `StatusCode` (`Grpc.Core`), `BrokenCircuitException`,
+  `RateLimiterRejectedException` and `TimeoutRejectedException` (Polly), and `ILogger<T>`.
 - **Concept introduced, a peer outage is not this service's bug.** `[Rubric §29, Resilience &
   Business Continuity]` (assesses how a failing dependency is reported and contained). A 500 says this
   service is broken; a 503 says a retry later can succeed. An adapter whose interface returns a
@@ -1466,9 +1475,10 @@ are part of the contract surface by virtue of their `.proto`.
     `IProblemDetailsService.TryWriteAsync` for a body titled "Service Unavailable" with a fixed detail
     text. It returns `true` even when no body could be written, for example for a client that does not
     accept JSON: the status is the answer, and the catch-all would turn it into a 500.
-  - `IsUnavailable` is true for a `BrokenCircuitException` or a `TimeoutRejectedException`, for an
-    `RpcException` with status `Unavailable` or `DeadlineExceeded`, and for an `RpcException` whose
-    `Status.DebugException` is one of those two Polly exceptions. The last case exists because a call
+  - `IsUnavailable` is true for a `BrokenCircuitException` (an open breaker), a
+    `RateLimiterRejectedException` (the pipeline's concurrency limit) or a `TimeoutRejectedException`,
+    for an `RpcException` with status `Unavailable` or `DeadlineExceeded`, and for an `RpcException` whose
+    `Status.DebugException` is one of those three Polly exceptions. The last case exists because a call
     the resilience pipeline refused or cut off surfaces as an `RpcException` with status `Internal`
     that carries the pipeline's exception.
   - `LogDependencyUnavailable` is a source-generated `[LoggerMessage]` method at `LogLevel.Error`; it
@@ -1483,11 +1493,10 @@ are part of the contract surface by virtue of their `.proto`.
   [`GlobalExceptionHandler`](group-12-api-hosting-mapping.md#globalexceptionhandler), whichever
   registration ran first. Covered by `UnavailableDependencyExceptionHandlingTests`
   (`MMCA.Common/Tests/Hosting/MMCA.Common.ServiceHost.Tests/Dependencies/UnavailableDependencyExceptionHandlingTests.cs`),
-  which checks the registration orders, and `UnavailableDependencyPipelineTests`
+  which checks the registration orders and the three pipeline exceptions, thrown plain and behind an
+  `RpcException`, and `UnavailableDependencyPipelineTests`
   (`MMCA.Common/Tests/Presentation/MMCA.Common.Grpc.Tests/Resilience/UnavailableDependencyPipelineTests.cs`),
-  which drives failures through the real client pipeline.
-- **Caveats / not-in-source**: a call refused by the pipeline's concurrency limiter is not one of the
-  cases `IsUnavailable` names, so this handler does not claim it on that ground.
+  which drives failures through the real client pipeline, a call over the concurrency limit included.
 
 ### GrpcCircuitBreakerPredicate
 > MMCA.Common.Grpc · `MMCA.Common.Grpc.Resilience` · `MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Resilience/GrpcCircuitBreakerPredicate.cs` · Level 1 · class (internal static)

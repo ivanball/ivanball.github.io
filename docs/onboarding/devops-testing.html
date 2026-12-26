@@ -149,11 +149,11 @@
           <p class="eyebrow doc-kicker">Onboarding guide</p>
           <h1 id="testing-architecture--solution-composition">Testing Architecture &amp; Solution Composition</h1>
           <blockquote>
-          <p><strong>Chapter scope note.</strong> The tier chapters (<code>tier-00</code> through the sweep) document every type
-          in the production codebase one by one. Test types are the logged exception: this chapter covers
-          the <strong>5,707</strong> types that live in test projects, grouped by project purpose and foundational
+          <p><strong>Chapter scope note.</strong> The group chapters (<code>group-01</code> through <code>group-29</code>) document the
+          types of the codebase one by one, with the testing types in <code>group-29</code>. This chapter covers
+          the <strong>5,790</strong> types that live in test projects from the other side, grouped by project purpose and foundational
           infrastructure, not written as one section per <code>[Fact]</code>. Individual test methods are cited only
-          as worked examples. Cross-reference the tier chapters for the production types being tested.
+          as worked examples. Cross-reference the group chapters for the production types being tested.
           The counts come from the Roslyn inventory (<code>00-inventory.md</code>), which scans
           <code>MMCA.Common/Source</code>, <code>MMCA.Common/Tests</code>, <code>MMCA.ADC/Source</code> and <code>MMCA.ADC/Tests</code> only.
           MMCA.Store and MMCA.Helpdesk test types are named in this chapter where
@@ -222,7 +222,7 @@
           <li><code>MMCA.ADC.AppHost.OutageTests</code>, which sits outside <code>MMCA.ADC.slnx</code> altogether</li>
           </ul>
           <p>Why: the integration tests need a real SQL Server (the <code>ADC_TEST_SQL_BASE</code> connection string points
-          to a CI SQL service container), the Testcontainers tiers need a Docker daemon, and the E2E tests need
+          to a SQL Server container that the CI job starts with <code>docker run</code>), the Testcontainers tiers need a Docker daemon, and the E2E tests need
           the full Aspire stack running. None of that is available in the fast build job, so each is gated by
           its own job with its own prerequisites.</p>
           <p><strong>Read the gating carefully, it is easy to state wrongly.</strong> ADC&#39;s <code>integration-tests</code> job is
@@ -250,7 +250,7 @@
           <code>foundation</code>, <code>build-images</code>, and two conditional gates: the chromium <code>e2e-gate</code> on a UI diff and
           <code>ai-eval-gate</code>, the paid live judge of the AI session scorer, on a scoring-code diff
           (<code>MMCA.ADC/.github/workflows/deploy.yml</code>). A backend-only
-          deploy runs no test job on the push, and that is safe by construction: the PR&#39;s <code>build-and-test</code> is the
+          deploy that touches no scoring code runs no test job on the push, and that is safe by construction: the PR&#39;s <code>build-and-test</code> is the
           test gate, because branch protection enforces admins and requires an up-to-date branch, so the PR run
           covers the exact tree that merges and no post-merge job re-runs those tiers (the workflow&#39;s own
           comments state this). The post-deploy smoke gate is the post-rollout
@@ -266,7 +266,8 @@
           <p><code>MMCA.ADC.Integration.slnf</code> (<code>MMCA.ADC/MMCA.ADC.Integration.slnf</code>) contains exactly four
           projects, one per service host: Identity, Conference, Engagement and Notification. These are the
           per-service <code>WebApplicationFactory</code> integration tests. The comment above the integration folder in
-          <code>MMCA.ADC/MMCA.ADC.slnx</code> records where each remaining tier runs.
+          <code>MMCA.ADC/MMCA.ADC.slnx</code> records where this tier and the two Docker tiers run, and that
+          the AppHost outage tier sits outside the solution.
           <code>MMCA.Store.Integration.slnf</code> is the same shape over Catalog, Sales and
           Identity (<code>MMCA.Store/MMCA.Store.Integration.slnf</code>).</p>
           <p><code>MMCA.Common.slnx</code> holds the framework&#39;s source projects (the published package list itself is owned
@@ -281,7 +282,8 @@
           <ul>
           <li><code>Tests/Presentation/MMCA.Common.UI.Gallery</code>, a backend-less Blazor host that renders the real
           sign-in, registration, role-administration and notification pages and a UI-primitives showcase; it
-          exists solely to give Playwright something to hit.</li>
+          exists solely to give Playwright something to hit, and has no job of its own: the browser suite
+          below starts it in process.</li>
           <li><code>Tests/Presentation/MMCA.Common.UI.E2E.Tests</code>, the axe-core + render-smoke suite that hits
           the Gallery.</li>
           <li><code>Tests/Core/MMCA.Common.Infrastructure.Redis.Tests</code>, which runs <code>HybridCacheService</code>, the Redis
@@ -365,33 +367,36 @@
           </tr>
           <tr>
           <td>Redis</td>
-          <td><code>18</code></td>
+          <td><code>36</code></td>
           </tr>
           <tr>
           <td>PostgreSQL</td>
-          <td><code>41</code></td>
+          <td><code>82</code></td>
           </tr>
           <tr>
           <td>RabbitMQ</td>
-          <td><code>10</code></td>
+          <td><code>20</code></td>
           </tr>
           <tr>
           <td>SQL Server</td>
-          <td><code>37</code></td>
+          <td><code>74</code></td>
           </tr>
           <tr>
           <td>AWS LocalStack</td>
-          <td><code>18</code></td>
+          <td><code>48</code></td>
           </tr>
           <tr>
           <td>Google Cloud emulator</td>
-          <td><code>14</code></td>
+          <td><code>28</code></td>
           </tr>
           <tr>
           <td>Azure Service Bus emulator</td>
-          <td><code>6</code></td>
+          <td><code>24</code></td>
           </tr>
           </tbody></table></div>
+          <p>The last seven are exact, not approximate. Each of those jobs runs its project on <code>net10.0</code> and <code>net11.0</code>
+          in one run and the minimum counts both together, so the number is twice the project&#39;s test cases and a run
+          that loses a whole framework fails.</p>
           <p>On the ADC side <code>deploy.yml</code> holds a solution-wide <code>6800</code> for the <code>CI.slnf</code> pass
           (the measured total rounded down, so a few deleted
           tests do not trip it while a breakage that drops a whole project does), <code>650</code>
@@ -419,17 +424,18 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
 <span class="hljs-comment"># Run a single test method</span>
 dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/MMCA.ADC.Identity.Domain.Tests/MMCA.ADC.Identity.Domain.Tests.csproj \
   -- --filter-method <span class="hljs-string">&quot;*Create_WithValidData_ReturnsSuccess*&quot;</span></code></pre>
-          <p>The flags are <code>--filter-class</code> and <code>--filter-method</code>, not the VSTest <code>--filter FullyQualifiedName~...</code>
-          form. Always target <code>--project &lt;csproj&gt;</code>, never a bare directory path. Passing the wrong flag is a
-          quiet failure mode: the run exits non-zero having discovered zero tests rather than telling you the
-          filter was unrecognized.</p>
+          <p>The flags are <code>--filter-class</code> and <code>--filter-method</code>; the VSTest form,
+          <code>--filter &quot;FullyQualifiedName~UserTests&quot;</code>, is accepted too. Always target <code>--project &lt;csproj&gt;</code>, never
+          a bare directory path. An unknown flag exits 5: the output names it (<code>Unknown option</code>), but it also
+          says that zero tests ran, so read past the summary. A filter that matches nothing exits 8.</p>
           </li>
           <li><p><strong>Running compiled test binaries directly.</strong> The integration tests need a reachable SQL Server. CI
           starts one as a container; on a developer machine without one they build but cannot run. The unit
           tests need nothing, and a compiled test binary is itself a runner, so you can start it directly:
-          <code>./bin/Release/net10.0/MMCA.Common.Shared.Tests.exe</code>.
+          <code>./bin/Release/net10.0/MMCA.Common.Shared.Tests.exe</code>. Started this way it takes xUnit&#39;s own flags
+          (<code>-class</code>, <code>-method</code>) and rejects <code>--filter-class</code>.
           [Rubric §33, Developer Experience &amp; Inner Loop]: §33 assesses the friction of the local
-          development cycle; MTP&#39;s self-hosted test binaries and the explicit <code>--minimum-expected-tests</code>
+          development cycle; self-running test binaries and the explicit <code>--minimum-expected-tests</code>
           guard both reduce &quot;tests silently went away&quot; surprises.</p>
           </li>
           </ol>
@@ -438,7 +444,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           <p>The inventory below is drawn from <code>00-inventory.md</code> (test-assembly counts) and the solution
           files above. Counts are distinct types per project as reported by the Roslyn inventory scan, not
           <code>[Fact]</code> counts.</p>
-          <h3 id="mmcacommon-4148-test-types-across-25-in-solution-projects--216-across-12-out-of-solution">MMCA.Common, 4,148 test types across 25 in-solution projects + 216 across 12 out-of-solution</h3>
+          <h3 id="mmcacommon-4213-test-types-across-25-in-solution-projects--216-across-12-out-of-solution">MMCA.Common, 4,213 test types across 25 in-solution projects + 216 across 12 out-of-solution</h3>
           <p><strong>Unit, Core layer</strong></p>
           <div class="table-wrap"><table>
           <thead>
@@ -455,17 +461,17 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           </tr>
           <tr>
           <td><code>MMCA.Common.Domain.Tests</code></td>
-          <td>84</td>
+          <td>87</td>
           <td>Unit tests for entity hierarchy, aggregate root, domain events, specifications, soft-delete, PII redaction</td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Application.Tests</code></td>
-          <td>668</td>
+          <td>671</td>
           <td>Unit tests for CQRS dispatcher, decorator pipeline, module loader, validators, query pipeline, the exportable-user-data handler base, tenant-scoped cache keys and the entity cache invalidator</td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Infrastructure.Tests</code></td>
-          <td>1015</td>
+          <td>1,047</td>
           <td>Unit/integration tests for EF base contexts, outbox processor, repository, caching, JWT generation, JWKS provider, data-source resolver, two-factor and email-confirmation token services, plus the <code>Scheduling/</code>, <code>Persistence/Tenancy/</code>, <code>Persistence/AuditTrail/</code>, <code>Persistence/InternalCommands/</code> and hybrid-cache subtrees</td>
           </tr>
           <tr>
@@ -476,7 +482,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           <tr>
           <td><code>MMCA.Common.AI.Tests</code></td>
           <td>57</td>
-          <td>The <code>MMCA.Common.AI</code> package&#39;s decorator chain over <code>IChatClient</code>: <code>BoundedChatClientTests</code>, <code>GuardrailChatClientTests</code>, <code>PromptTaggingChatClientTests</code>, <code>UsageRecordingChatClientTests</code>, <code>PromptContractTests</code>, <code>AiSettingsTests</code>, <code>AiProviderSelectionTests</code> and <code>AiServiceCollectionExtensionsTests</code>, plus three subtrees: <code>Providers/</code> (<code>AdapterFactoryTests</code>, <code>ProviderTagTests</code>), <code>Guardrails/</code> (request redaction, content policy, tool policy, streamed guardrails and their registration) and <code>Evaluation/</code> (<code>ReplayChatClientTests</code>, <code>RecordedResponsesTests</code> and the reference golden-replay and prompt-contract suites), driven by a <code>StubChatClient</code>/<code>StubGuardrail</code> pair in <code>Fixtures/</code> (<code>MMCA.Common/MMCA.Common.slnx</code>)</td>
+          <td>The <code>MMCA.Common.AI</code> package&#39;s decorator chain over <code>IChatClient</code>: <code>BoundedChatClientTests</code>, <code>GuardrailChatClientTests</code>, <code>PromptTaggingChatClientTests</code>, <code>UsageRecordingChatClientTests</code>, <code>PromptContractTests</code>, <code>AiSettingsTests</code>, <code>AiProviderSelectionTests</code> and <code>AiServiceCollectionExtensionsTests</code>, plus four subtrees: <code>Providers/</code> (<code>AdapterFactoryTests</code>, <code>ProviderTagTests</code>), <code>Guardrails/</code> (request redaction, content policy, tool policy, streamed guardrails and their registration), <code>Evaluation/</code> (<code>ReplayChatClientTests</code>, <code>RecordedResponsesTests</code> and the reference golden-replay and prompt-contract suites) and <code>Text/</code> (<code>InvisibleTextTests</code>), driven by <code>StubChatClient</code>, <code>StubGuardrail</code> and <code>StubToolPolicy</code> in <code>Fixtures/</code> (<code>MMCA.Common/MMCA.Common.slnx</code>)</td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Passkeys.Tests</code></td>
@@ -510,7 +516,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           </tr>
           <tr>
           <td><code>MMCA.Common.UI.Tests</code></td>
-          <td>518</td>
+          <td>525</td>
           <td>bUnit component tests for shared Blazor components (login/register forms, nav, theming, notification pages and the notification bell&#39;s polling)</td>
           </tr>
           <tr>
@@ -545,7 +551,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           </tr>
           <tr>
           <td><code>MMCA.Common.ServiceHost.Tests</code></td>
-          <td>18</td>
+          <td>22</td>
           <td>The tests of the <code>MMCA.Common.ServiceHost</code> package (<code>MMCA.Common/MMCA.Common.slnx</code>)</td>
           </tr>
           <tr>
@@ -555,8 +561,8 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           </tr>
           <tr>
           <td><code>MMCA.Common.Testing.Tests</code></td>
-          <td>96</td>
-          <td>The framework dogfooding its own shipped test bases and helpers: <code>DecoratorPipelineOrderTests</code> and <code>MiddlewarePipelineOrderTests</code>, <code>MmcaGatewayHardeningTestsBaseTests</code>, <code>HandlerTestBaseTests</code>, <code>CrossServiceFixtureBaseTests</code>, <code>DependencyInjectionAssertTests</code>, <code>JwtTokenGeneratorTests</code>, <code>RateLimiterTestExtensionsTests</code>, <code>RecordingHttpForwarderTests</code> and <code>TestPollingTests</code>, plus <code>CrossServiceHostIsolationTests</code>, the OpenAPI breaking-change detector (<code>OpenApiBreakingChangeDetectorTests</code>, <code>OpenApiBreakingChangeDetectorParameterTests</code>, <code>OpenApiContractTestsBaseBaselineTests</code>) and the tenant-resolution conformance pair (<code>TenantResolutionConformanceTests</code>, <code>TenantResolutionTestsBaseTests</code>)</td>
+          <td>97</td>
+          <td>The framework dogfooding its own shipped test bases and helpers: <code>DecoratorPipelineOrderTests</code> and <code>MiddlewarePipelineOrderTests</code>, <code>MmcaGatewayHardeningTestsBaseTests</code>, <code>HandlerTestBaseTests</code>, <code>CrossServiceFixtureBaseTests</code>, <code>DependencyInjectionAssertTests</code>, <code>JwtTokenGeneratorTests</code>, <code>RateLimiterTestExtensionsTests</code>, <code>RecordingHttpForwarderTests</code> and <code>TestPollingTests</code>, plus <code>CrossServiceHostIsolationTests</code>, the OpenAPI breaking-change detector (<code>OpenApiBreakingChangeDetectorTests</code>, <code>OpenApiBreakingChangeDetectorParameterTests</code>, <code>OpenApiBreakingChangeDetectorCompositionTests</code>, <code>OpenApiBreakingChangeDetectorSharedResponseTests</code>, <code>OpenApiContractTestsBaseBaselineTests</code>) and the tenant-resolution conformance pair (<code>TenantResolutionConformanceTests</code>, <code>TenantResolutionTestsBaseTests</code>)</td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Testing.Aspire.Tests</code></td>
@@ -566,7 +572,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           <tr>
           <td><code>MMCA.Common.Testing.Azure.Tests</code></td>
           <td>6</td>
-          <td>The container-free contract of the shipped <code>ServiceBusEmulatorFixtureBase</code>: the emulator image pin, the bounded-phase budgets, the admin-plane connection string, the transport host configuration, the not-started guards and the consumed-message recorder (<code>MMCA.Common/Tests/Hosting/MMCA.Common.Testing.Azure.Tests/Fixtures/ServiceBusEmulatorFixtureBaseTests.cs</code>)</td>
+          <td>The container-free contract of the shipped <code>ServiceBusEmulatorFixtureBase</code>: the emulator image pin, the bounded-phase budgets, the admin-plane connection string, the transport host configuration, the not-started guards and the consumed-message recorder (<code>MMCA.Common/Tests/Hosting/MMCA.Common.Testing.Azure.Tests/Fixtures/ServiceBusEmulatorFixtureBaseTests.cs</code>), plus the check that the vendor-boundary rule flags a type naming this adapter (<code>CloudVendorRulesTests</code>)</td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Testing.E2E.Tests</code></td>
@@ -600,7 +606,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           </thead>
           <tbody><tr>
           <td><code>MMCA.Common.Architecture.Tests</code></td>
-          <td>736</td>
+          <td>751</td>
           <td>Thin subclasses of the shared bases plus the Common-only <code>*FitnessTests</code> family, alongside <code>CommonArchitectureMap</code> and the fake modules, drifted probes and fixtures the adversarial suites drive (see section 4)</td>
           </tr>
           </tbody></table></div>
@@ -675,12 +681,12 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           </tr>
           </tbody></table></div>
           <p>The totals below cover all 37 MMCA.Common test projects.
-          Every out-of-solution row runs from its own CI job, or in the load tier&#39;s case its own weekly
-          workflow, and each is described in section 5 or section 7. Keeping them out of the <code>.slnx</code> is
-          deliberate: a tier that needs Docker, a trusted development certificate or a wall-clock budget must
+          Every out-of-solution row runs from its own CI job (the Gallery inside the browser suite&#39;s job), or in
+          the load tier&#39;s case its own weekly workflow, and each is described in section 5 or section 7. Keeping them out of the <code>.slnx</code> is
+          deliberate: a tier that needs Docker, a valid development certificate or a wall-clock budget must
           not be able to break or slow a plain <code>dotnet build</code> of the solution for an engineer who has none of
           those.</p>
-          <h3 id="mmcaadc-1340-test-types-across-32-in-solution-projects--3-in-one-out-of-solution-project">MMCA.ADC, 1,340 test types across 32 in-solution projects + 3 in one out-of-solution project</h3>
+          <h3 id="mmcaadc-1358-test-types-across-32-in-solution-projects--3-in-one-out-of-solution-project">MMCA.ADC, 1,358 test types across 32 in-solution projects + 3 in one out-of-solution project</h3>
           <p><strong>Unit, per-module, per-layer (Identity module)</strong></p>
           <div class="table-wrap"><table>
           <thead>
@@ -753,16 +759,16 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           <tr>
           <td><code>MMCA.ADC.Conference.Infrastructure.Tests</code></td>
           <td>14</td>
-          <td>EF entity configuration, module seeding, the Sessionize import, the AI session-scoring service, and the score-response guardrail and its registration (<code>SessionScoreResponseGuardrailTests</code>, <code>ConferenceAiGuardrailsRegistrationTests</code>)</td>
+          <td>EF entity configuration, module seeding, the Sessionize API client and its settings, the AI session-scoring service, and the score-response guardrail and its registration (<code>SessionScoreResponseGuardrailTests</code>, <code>ConferenceAiGuardrailsRegistrationTests</code>)</td>
           </tr>
           <tr>
           <td><code>MMCA.ADC.Conference.Scoring.Evaluation.Tests</code></td>
           <td>10</td>
-          <td>The AI session scorer&#39;s behavioural suite: <code>GoldenReplayTests</code>, <code>PromptContractTests</code>, <code>SessionScoringPromptContractPinTests</code> and the opt-in <code>LiveJudgeTests</code> (in <code>CI.slnf</code>). Its 10 types are inside the 1,340 below; the gate that runs it is in section 7</td>
+          <td>The AI session scorer&#39;s behavioural suite: <code>GoldenReplayTests</code>, <code>PromptContractTests</code>, <code>SessionScoringPromptContractPinTests</code> and the opt-in <code>LiveJudgeTests</code> (in <code>CI.slnf</code>). Its 10 types are inside the 1,358 below; the gate that runs it is in section 7</td>
           </tr>
           <tr>
           <td><code>MMCA.ADC.Conference.UI.Tests</code></td>
-          <td>191</td>
+          <td>194</td>
           <td>bUnit tests for session/speaker components and dashboards, the organizer pages (sponsors, partners, rooms, questions and others), the public pages and the UI services</td>
           </tr>
           </tbody></table></div>
@@ -837,8 +843,8 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           </thead>
           <tbody><tr>
           <td><code>MMCA.ADC.Architecture.Tests</code></td>
-          <td>102</td>
-          <td>Fitness-function classes plus <code>AdcArchitectureMap</code> and the <code>ServiceModels</code> fixture (see section 4)</td>
+          <td>111</td>
+          <td>Fitness-function classes plus <code>AdcArchitectureMap</code> and the <code>ServiceModels</code> fixture with its <code>OwnModel</code> contributors (see section 4)</td>
           </tr>
           </tbody></table></div>
           <p><strong>Hosts and services</strong></p>
@@ -857,8 +863,8 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           </tr>
           <tr>
           <td><code>MMCA.ADC.Services.Tests</code></td>
-          <td>37</td>
-          <td>The gRPC export services and their adapters, with a <code>FakeServerCallContext</code></td>
+          <td>43</td>
+          <td>The gRPC services and client adapters between the service hosts (exports, attendees, bookmarks, live channels, ticket invitations, verified users and participants), driven through a <code>FakeServerCallContext</code>, plus the broker consumers and their topology against the Bicep, the registration snapshots, output caching and the warmup tasks</td>
           </tr>
           <tr>
           <td><code>MMCA.ADC.UI.Web.Tests</code></td>
@@ -948,16 +954,16 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           </tbody></table></div>
           <h3 id="test-type-totals">Test-type totals</h3>
           <ul>
-          <li><strong>MMCA.Common:</strong> the 25 in-solution projects sum to 75 + 84 + 668 + 1,015 + 1 + 57 + 13 (Core) + 478 +
-          13 + 41 + 518 + 70 (Presentation) + 72 + 18 + 24 + 40 + 36 + 9 + 33 + 18 + 96 + 15 + 6 + 12 (Hosting) +
-          736 (architecture) = <strong>4,148</strong>; the 12 out-of-solution projects add 14 + 49 + 9 + 15 + 24 + 6 + 35 + 19 +
-          7 + 18 + 10 + 10 = <strong>216</strong>, for <strong>4,364</strong>.</li>
-          <li><strong>MMCA.ADC:</strong> 120 (Identity) + 494 (Conference, incl. the 10-type scoring evaluation suite) + 243 (Engagement) + 5 (Notification) + 102
-          (architecture) + 174 (four integration projects) + 16 (two Testcontainers tiers) + 11 (Gateway) + 37
-          (Services) + 12 (UI.Web) + 126 (E2E) = <strong>1,340</strong> in the solution. The one out-of-solution project,
+          <li><strong>MMCA.Common:</strong> the 25 in-solution projects sum to 75 + 87 + 671 + 1,047 + 1 + 57 + 13 (Core) + 478 +
+          13 + 41 + 525 + 70 (Presentation) + 72 + 18 + 24 + 40 + 36 + 9 + 33 + 22 + 97 + 15 + 6 + 12 (Hosting) +
+          751 (architecture) = <strong>4,213</strong>; the 12 out-of-solution projects add 14 + 49 + 9 + 15 + 24 + 6 + 35 + 19 +
+          7 + 18 + 10 + 10 = <strong>216</strong>, for <strong>4,429</strong>.</li>
+          <li><strong>MMCA.ADC:</strong> 120 (Identity) + 497 (Conference, incl. the 10-type scoring evaluation suite) + 243 (Engagement) + 5 (Notification) + 111
+          (architecture) + 174 (four integration projects) + 16 (two Testcontainers tiers) + 11 (Gateway) + 43
+          (Services) + 12 (UI.Web) + 126 (E2E) = <strong>1,358</strong> in the solution. The one out-of-solution project,
           <code>MMCA.ADC.AppHost.OutageTests</code> (3 types, run by <code>apphost-tests.yml</code>, section 5), brings MMCA.ADC to
-          <strong>1,343</strong>.</li>
-          <li><strong>Combined test projects: 5,707.</strong> Separately, the six shipped testing packages contribute
+          <strong>1,361</strong>.</li>
+          <li><strong>Combined test projects: 5,790.</strong> Separately, the six shipped testing packages contribute
           another <strong>277</strong> types (<code>MMCA.Common.Testing</code> 50, <code>.Testing.Architecture</code> 134, <code>.Testing.Aspire</code> 16, <code>.Testing.Azure</code> 2, <code>.Testing.E2E</code> 41, <code>.Testing.UI</code> 34; <code>00-inventory.md</code>): those are shipped product, not tests, which is why they are
           counted apart. The inventory also lists <code>MMCA.Common.AI.Testing</code> (10 types, <code>MMCA.Common/Source/Hosting/MMCA.Common.AI.Testing/</code>), which ships beside the AI package rather
           than in this family and is not in the 277.</li>
@@ -988,7 +994,8 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           <li><code>MMCA.Common.Testing.Architecture</code> (134 types), the shared architecture fitness-function rule library (on its own metadata-based engine)
           plus 90 abstract test bases (covered in section 4, where each repo&#39;s <code>*.Architecture.Tests</code> consumes it).</li>
           <li><code>MMCA.Common.Testing.Aspire</code> (16 types), the AppHost boot fixture, its readiness budget, the
-          Docker/certificate/environment preconditions and the wiring probes (this section).</li>
+          Docker/certificate/environment preconditions, the wiring probes and the dependency-outage test base
+          (this section).</li>
           <li><code>MMCA.Common.Testing.Azure</code> (2 types), chiefly <code>ServiceBusEmulatorFixtureBase</code>, the Azure Service Bus emulator
           fixture with its pinned 2.x emulator image
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Azure/Fixtures/ServiceBusEmulatorFixtureBase.cs</code>),
@@ -1010,7 +1017,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           <code>UseDatabasePerDataSource</code> is on, and calls <code>Respawner.ResetAsync</code>.</p>
           <h4 id="integrationtestbasetfixture"><code>IntegrationTestBase&lt;TFixture&gt;</code></h4>
           <p><code>MMCA.Common/Source/Hosting/MMCA.Common.Testing/Fixtures/IntegrationTestBase.cs</code></p>
-          <p>The abstract base class all integration test classes inherit from. Generic on <code>TFixture : IIntegrationTestFixture</code>. Implements xUnit v3&#39;s <code>IAsyncLifetime</code>:</p>
+          <p>The abstract base class for per-service integration tests. Generic on <code>TFixture : IIntegrationTestFixture</code>. Implements xUnit v3&#39;s <code>IAsyncLifetime</code>:</p>
           <ul>
           <li><code>InitializeAsync()</code> calls <code>Fixture.ResetDatabaseAsync()</code> before each test, so tests always start
           from a clean database state.</li>
@@ -1068,7 +1075,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           <tbody><tr>
           <td><code>ProblemDetailsContractTestsBase&lt;TFixture&gt;</code></td>
           <td><code>ProblemDetailsContractTestsBase.cs</code></td>
-          <td>Both error-shaping paths: ASP.NET Core model validation (400, <code>application/problem+json</code> with <code>type</code>/<code>traceId</code>/<code>errors</code>) and the framework&#39;s <code>HandleFailure</code> Result mapping (404), each driven by an abstract probe the subclass supplies</td>
+          <td>Two error-shaping paths: ASP.NET Core model validation (400, <code>application/problem+json</code> with <code>type</code>/<code>traceId</code>/<code>errors</code>) and the framework&#39;s <code>HandleFailure</code> Result mapping (404), each driven by an abstract probe the subclass supplies</td>
           </tr>
           <tr>
           <td><code>OpenApiContractTestsBase&lt;TFixture&gt;</code></td>
@@ -1111,14 +1118,14 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           fast unit tier with no database and no host. Its value
           is that several positions are load-bearing (forwarded headers before the HTTPS redirect,
           authentication immediately before tenant resolution, authentication before the
-          rate limiter per ADR-019, and authentication before the soft-deleted-user filter and the view-as guard)
-          and a reorder that breaks one
-          fails at runtime in ways that look like configuration bugs: a tenant that
+          rate limiter per ADR-019, authentication before the soft-deleted-user filter and the view-as guard,
+          and routing before the view-as guard). <code>Build()</code> refuses a reorder that breaks one while the host
+          starts, because at runtime it would look like a configuration bug: a tenant that
           never resolves, a per-user rate cap that never engages. The list it compares against is the framework&#39;s own 19-step default,
           declared once as data. <code>MmcaGatewayHardeningTestsBase</code> goes the other way and needs the real
           host, but it drives it through <code>TestServer.SendAsync</code> rather than an <code>HttpClient</code>, because the
           limiter partitions on <code>Connection.RemoteIpAddress</code>, which a <code>TestServer</code> request leaves null; the kit
-          deliberately fails open on an unresolvable IP, so a client-driven test could never observe a 429. Each of its tests uses its own RFC 5737 TEST-NET-3 client IP so the shared host gives
+          deliberately fails open on an unresolvable IP, so a client-driven test could never observe a 429. Each of its rate-limit tests uses its own RFC 5737 TEST-NET-3 client IP so the shared host gives
           every one a fresh window.</p>
           <p>Three of the eight (problem details, OpenAPI and ServiceInfo) reach the host through
           <code>IIntegrationTestFixture</code>. The security-headers base takes a bare <code>CreateClient()</code>, the
@@ -1168,8 +1175,8 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           ADC Conference extends the base with a 409 stale-<code>RowVersion</code> conflict test of its own.</li>
           <li><strong>ServiceInfo versioning</strong> is subclassed once per repo, on ADC Conference
           (<code>MMCA.ADC/Tests/Integration/MMCA.ADC.Conference.IntegrationTests/Contract/ApiVersioningTests.cs</code>)
-          and Store Catalog. That keeps the versioning machinery exercised but leaves the other five REST
-          hosts unguarded.</li>
+          and Store Catalog. That keeps the versioning machinery exercised but leaves the other five ADC
+          and Store REST hosts unguarded.</li>
           <li><strong>Security headers and graceful shutdown</strong> are subclassed on the ADC and Store Gateway hosts
           (<code>MMCA.ADC/Tests/Hosts/MMCA.ADC.Gateway.Tests/SecurityHeadersTests.cs</code>, <code>GracefulShutdownTests.cs</code>)
           and on their Blazor Web hosts. Helpdesk&#39;s UI host adopts the security-headers base, and
@@ -1177,7 +1184,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           service host asserts either of them.</li>
           <li><strong>Gateway hardening</strong> is subclassed on the two Gateway hosts only (<code>GatewayHardeningTests.cs</code>).</li>
           <li><strong>Decorator order and middleware order</strong> are subclassed in <strong>all four repos</strong>: ADC and Store from
-          their architecture suites (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Cqrs/DecoratorPipelineOrderTests.cs</code>, <code>MiddlewarePipelineOrderTests.cs</code>), Helpdesk from its own, and MMCA.Common dogfooding both against a synthetic
+          their architecture suites (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Cqrs/DecoratorPipelineOrderTests.cs</code>, <code>Api/MiddlewarePipelineOrderTests.cs</code>), Helpdesk from its own, and MMCA.Common dogfooding both against a synthetic
           <code>PingCommand</code>/<code>PingQuery</code> pair and the framework&#39;s own default pipeline
           (<code>MMCA.Common/Tests/Hosting/MMCA.Common.Testing.Tests/Conformance/DecoratorPipelineOrderTests.cs</code>, <code>MiddlewarePipelineOrderTests.cs</code>).</li>
           <li><strong>MMCA.Helpdesk adopts three of the eight</strong>: the two host-free order gates and the security headers.</li>
@@ -1478,7 +1485,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           <h4 id="webvitalscollector"><code>WebVitalsCollector</code></h4>
           <p><code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.E2E/Infrastructure/WebVitalsCollector.cs</code></p>
           <p>Collects Core Web Vitals from a live page so a budget can be asserted in the browser tier.
-          MMCA.Common&#39;s <code>WebVitalsE2ETests</code> and ADC&#39;s <code>WebVitalsTests</code> consume it through the
+          MMCA.Common&#39;s <code>WebVitalsE2ETests</code> and the <code>WebVitalsTests</code> of ADC and Store consume it through the
           <code>MeasureWebVitalsAsync</code> page extension. The collector treats largest contentful paint and layout shift as
           Chromium-only (its comment says so) and leaves those fields at 0 when an engine reports neither.</p>
           <h4 id="page-objects">Page objects</h4>
@@ -1500,8 +1507,8 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           concrete <code>[Fact]</code> methods that apply to any app using <code>MMCA.Common</code>&#39;s UI, and the login,
           register, profile and password-reset bases call
           <code>AssertNoAccessibilityViolationsAsync(AxeOptions.Wcag21Aa)</code> once the page is interactive.
-          [Rubric §21, Accessibility]: axe-core is called <strong>in the base</strong>, not in the consumer, so an app that
-          adopts the Identity workflow tests cannot accidentally adopt them without the a11y scan. Opting out
+          [Rubric §21, Accessibility]: in those four, axe-core is called <strong>in the base</strong>, not in the consumer, so an app that
+          adopts one cannot accidentally adopt it without the a11y scan. Opting out
           is visible, because it means not subclassing the base. MMCA.Store subclasses all eleven. MMCA.ADC
           subclasses all but one: its <code>ProfileManagementTests</code> derives from its own <code>AdcE2ETestBase</code>
           (<code>MMCA.ADC/Tests/E2E/MMCA.ADC.E2E.Tests/Workflows/Identity/ProfileManagementTests.cs</code>), because its
@@ -1535,13 +1542,14 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           <li>The supporting doubles and helpers are <code>TestPrincipal</code>, <code>MarkupSnapshot</code>,
           <code>BunitInteractionExtensions</code>, <code>ErrorSummaryExtensions</code>, <code>FieldErrorAccessibilityExtensions</code>, <code>HttpTestDoubles</code>,
           <code>CapturingHttpMessageHandler</code>, <code>StubTokenStorageService</code>, and <code>UiHttpServiceHarness</code>.</li>
-          <li>Shared test bases cover what every app&#39;s UI repeats: <code>Pages/</code> (<code>DataGridListPageTestsBase</code>,
+          <li>Shared test bases cover what more than one app&#39;s UI repeats: <code>Pages/</code> (<code>DataGridListPageTestsBase</code>,
           <code>DetailPageLoadStateTestsBase</code>, and the email-confirmation, sign-in-link and role-administration
           pages), <code>Navigation/</code> (<code>NavigationContractTestsBase</code>, <code>NavItemGuardContractTestsBase</code>) and
           <code>Theming/</code> (<code>MudPaletteVariableTestsBase</code>).</li>
           <li>The class remarks record the version pin worth knowing: it is written against bUnit v2
-          (the line compatible with xUnit v3 and Microsoft Testing Platform), and if a restore ever resolves
-          v1.x, this file is the only place that changes.</li>
+          (the line compatible with xUnit v3 and Microsoft Testing Platform). If a restore ever resolves
+          v1.x, this file changes, and so does <code>MudPaletteVariableTestsBase</code>, which creates a <code>BunitContext</code>
+          of its own.</li>
           </ul>
           <hr>
           <h3 id="mmcacommontestingaspire">MMCA.Common.Testing.Aspire</h3>
@@ -1554,19 +1562,20 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           <li><strong><code>Fixtures/</code></strong>: <code>AppHostFixtureBase</code> (<code>Fixtures/AppHostFixtureBase.cs</code>) and its generic form
           <code>AppHostFixtureBase&lt;TAppHost&gt;</code> (<code>Fixtures/AppHostFixtureBase.Generic.cs</code>), the per-class
           <code>AppHostTestBase&lt;TFixture&gt;</code> (<code>Fixtures/AppHostTestBase.cs</code>), and <code>AppHostReadinessBudget</code>
-          (<code>Fixtures/AppHostReadinessBudget.cs</code>), which makes the wait allowance a passed value rather
-          than a timeout hard-coded inside the fixture.</li>
+          (<code>Fixtures/AppHostReadinessBudget.cs</code>), the value of the fixture&#39;s overridable <code>Budget</code> property. It
+          holds separate startup and readiness allowances, 5 minutes each by default.</li>
           <li><strong><code>Preconditions/</code></strong>: <code>AppHostEnvironmentGate</code> (<code>Preconditions/AppHostEnvironmentGate.cs</code>) and
           <code>AppHostEnvironmentRequirement</code> (<code>Preconditions/AppHostEnvironmentRequirement.cs</code>),
           <code>DockerAvailability</code> (<code>Preconditions/DockerAvailability.cs</code>), <code>DeveloperCertificateAvailability</code>
           (<code>Preconditions/DeveloperCertificateAvailability.cs</code>) and <code>EphemeralRsaKeyPair</code>
           (<code>Preconditions/EphemeralRsaKeyPair.cs</code>). This folder is why the tier can be optional without
-          being a silent no-op: the things a real-stack boot needs (a container runtime, a trusted
-          development certificate, a signing keypair) are first-class checkable types rather than a note in
-          a README.</li>
+          being a silent no-op: the things a real-stack boot needs (a container runtime, an HTTPS
+          development certificate, a signing keypair) are first-class types rather than a note in
+          a README. The certificate check looks for a valid certificate, not for its trust.</li>
           <li><strong><code>Probes/</code></strong>: <code>AppHostProbePaths</code> (<code>Probes/AppHostProbePaths.cs</code>) and <code>H2cProbe</code>
           (<code>Probes/H2cProbe.cs</code>), the endpoint contract a framework host is expected to satisfy and the
-          cleartext HTTP/2 check an ordinary <code>HttpClient</code> cannot perform.</li>
+          cleartext HTTP/2 check, whose request is pinned to exactly HTTP/2 because a default <code>HttpClient</code>
+          request does not prove it.</li>
           <li><strong><code>Outages/</code></strong>: <code>DependencyOutageTestBase</code> stops one container of the running stack and asserts what a
           service&#39;s probes answer while it is down and after it is back. <code>DependencyOutageScenario</code>,
           <code>DependencyOutageKind</code>, <code>DependencyOutageBudget</code>, <code>OutageExpectation</code> and <code>OutageCommands</code> describe
@@ -1679,12 +1688,12 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           <p>The walkthroughs below describe <strong>what each rule enforces</strong> (and the count of facts it produces);
           the rule <em>implementations</em> live in the shared package&#39;s <code>ArchitectureRules.*</code> + <code>*TestsBase</code> files,
           not in the per-repo test class.</p>
-          <h3 id="mmcacommonarchitecturetests-736-types">MMCA.Common.Architecture.Tests, 736 types</h3>
-          <p>Located at <code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/</code>, filed into the same
-          per-area folders as the rule library (<code>Api/</code>, <code>Contracts/</code>, <code>Cqrs/</code>, <code>Domain/</code>, <code>Governance/</code>,
+          <h3 id="mmcacommonarchitecturetests-751-types">MMCA.Common.Architecture.Tests, 751 types</h3>
+          <p>Located at <code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/</code>, filed into most of the
+          rule library&#39;s per-area folders (<code>Api/</code>, <code>Contracts/</code>, <code>Cqrs/</code>, <code>Domain/</code>, <code>Governance/</code>,
           <code>Layering/</code>, <code>Messaging/</code>, <code>Ui/</code>), plus <code>Engine/</code>, <code>Passkeys/</code>, <code>ProcessManagers/</code> and <code>Security/</code>, and
           the fixture files the adversarial suites drive. Beside the test
-          classes sit <code>CommonArchitectureMap</code> and <code>GlobalUsings.cs</code>; most of the 736
+          classes sit <code>CommonArchitectureMap</code> and <code>GlobalUsings.cs</code>; most of the 751
           inventoried types are fakes, drifted probes and fixtures, which is why the type count runs so
           far ahead of the number of test classes. The project falls into two halves:</p>
           <p><strong>Thin subclasses of a shared base.</strong> Among them, by area:</p>
@@ -1730,8 +1739,8 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           <ul>
           <li><code>PiiErasureContractFitnessTests</code> forces a representative <code>[Pii]</code>-carrying data subject through
           <code>PiiRedactor</code> and <code>IAnonymizable</code>: the redactor must recognize it, and <code>Anonymize()</code> must erase it
-          and be safe to run twice. The mapped <code>PiiConventionTests</code> checks that the declarations are there;
-          this test checks that the machinery behind them works.</li>
+          and be safe to run twice. The mapped <code>PiiConventionTests</code> checks the framework&#39;s own entities;
+          this test checks the machinery on a subject made for it.</li>
           <li><code>SpecificationFitnessTests</code> tests the rule itself: it asserts
           <code>SpecificationsDoNotNavigateToOtherEntities</code> flags a navigating specification and does <strong>not</strong> flag
           a scalar one.</li>
@@ -1847,8 +1856,10 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           carry <code>[Pii]</code> (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/RefreshSession.cs</code>). Two facts cover the
           reverse direction: every anonymizable module entity needs a sample, and whatever <code>Anonymize()</code>
           overwrites must carry <code>[Pii]</code>. The last two find the string members whose names say they hold personal
-          data (email, name, phone number, address), require a minimum number of them, and require <code>[Pii]</code> on each.
-          <code>PiiErasureContractFitnessTests</code> beside it exercises the redaction and erasure themselves.
+          data (email, name, phone number, address), require a minimum number of them, and require <code>[Pii]</code> on each
+          one that is not allowlisted with a reason (<code>UnmarkedPersonalDataAllowList</code>).
+          <code>PiiErasureContractFitnessTests</code> beside it exercises the redactor&#39;s detection (<code>PiiRedactor.HasPii</code>) and
+          the erasure on a test subject.
           [Rubric §30, Compliance, Privacy &amp; Data Governance]: §30 assesses whether GDPR/CCPA erasure
           obligations are structurally enforced; the pair is the structural gate plus the proof that erasure works.</p>
           <h4 id="aggregateconventiontests"><code>AggregateConventionTests</code></h4>
@@ -1893,12 +1904,13 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           Supply-Chain]: §32 assesses whether dependency versions are tracked, pinned, and protected against
           accidental changes; this is the build-time gate that keeps a banned package family out.
           (See the primer <code>00-primer.md#nuget-lock-files--pinned-audited-sources</code> for context.)</p>
-          <h3 id="mmcaadcarchitecturetests-102-types">MMCA.ADC.Architecture.Tests, 102 types</h3>
-          <p>Located at <code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/</code>: 102 inventoried types, the fitness-function classes
-          plus <code>AdcArchitectureMap</code> and the <code>ServiceModels</code> fixture (<code>Domain/DeleteBehaviorConventionTests.cs</code>). Like the Common project, most are thin subclasses of the shared
+          <h3 id="mmcaadcarchitecturetests-111-types">MMCA.ADC.Architecture.Tests, 111 types</h3>
+          <p>Located at <code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/</code>: 111 inventoried types, the fitness-function classes
+          plus <code>AdcArchitectureMap</code> and the <code>ServiceModels</code> fixture with its <code>OwnModel</code> contributors (<code>Domain/DeleteBehaviorConventionTests.cs</code>). Like the Common project, most are thin subclasses of the shared
           <code>*TestsBase</code> classes from <code>MMCA.Common.Testing.Architecture</code>, referenced as a NuGet package
           (the project also references <code>MMCA.Common.Testing</code> for <code>DecoratorPipelineOrderTestsBase</code> and
-          <code>MiddlewarePipelineOrderTestsBase</code>, and <code>MMCA.Common.Testing.UI</code> for the navigation contract bases). Each supplies
+          <code>MiddlewarePipelineOrderTestsBase</code>, and <code>MMCA.Common.Testing.UI</code> for the navigation contract bases and
+          <code>MudPaletteVariableTestsBase</code>). Those that scan the assemblies supply
           <code>AdcArchitectureMap</code>, which declares the five MMCA.Common framework
           layers and then the module layers: seven each for Identity, Conference
           and Engagement (the six module layers plus the service&#39;s <code>Contracts</code> assembly), and <strong>four</strong> for Notification (Application, Shared, API and <code>Contracts</code>), which owns no aggregate and no
@@ -1915,8 +1927,10 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           <p><code>MMCA.ADC.Architecture.Tests/Layering/LayerDependencyTests.cs</code></p>
           <p>The same 18 facts as the Common subclass, but the map iterates every framework layer <strong>and</strong> every
           declared module layer, so each rule runs once per assembly. The two anti-vacuity guards matter more
-          here: <code>LayerMap_ModulesDeclareEveryExpectedLayer</code> fails if a module stops declaring one of the layers
-          its override says it has, which is what stops a new module silently escaping the dependency rules.</p>
+          here: <code>LayerMap_ModulesDeclareEveryExpectedLayer</code> fails if a module in the map lacks one of its expected
+          layers, the three in the Notification override or the five defaults (Shared, Domain, Application,
+          Infrastructure and API) for every other module. A module missing from the map altogether is caught by
+          <code>ArchitectureMapCompletenessTests</code>.</p>
           <h4 id="moduleisolationtests"><code>ModuleIsolationTests</code></h4>
           <p><code>MMCA.ADC.Architecture.Tests/Layering/ModuleIsolationTests.cs</code></p>
           <p>The cross-module boundary rules, the modular monolith&#39;s core governance: a module&#39;s Domain must not
@@ -1987,7 +2001,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           </tr>
           <tr>
           <td><code>ImmutabilityTests</code></td>
-          <td>DTOs, events and value objects expose no public setter other than <code>init</code>, and value objects are sealed and live in Shared</td>
+          <td>DTOs, events, commands, queries and value objects expose no public setter other than <code>init</code>, and value objects are sealed and live in Shared</td>
           </tr>
           <tr>
           <td><code>SharedLayerTests</code></td>
@@ -2007,7 +2021,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           </tr>
           <tr>
           <td><code>ContractImplementationTests</code> / <code>ServiceContractPurityTests</code></td>
-          <td>Implementations of <code>[ServiceContract]</code> interfaces are internal. Contract types never reach the producing service&#39;s inner layers, and every module Shared interface a <code>Contracts</code> adapter serves carries the marker</td>
+          <td>Implementations of <code>[ServiceContract]</code> interfaces are internal. Contract types never reach the producing service&#39;s inner layers and are never declared inside them, and every module Shared interface a <code>Contracts</code> adapter serves carries the marker</td>
           </tr>
           <tr>
           <td><code>DomainEventHandlerSaveTests</code></td>
@@ -2019,7 +2033,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           </tr>
           <tr>
           <td><code>ErrorCatalogTests</code></td>
-          <td>An error code is produced by one owning type and starts with an allowed prefix (ADC uses its aggregate names)</td>
+          <td>An error code is produced by one owning type, unless it is on the shared list (<code>AllowedSharedCodes</code>), and starts with an allowed prefix (ADC uses its aggregate names)</td>
           </tr>
           <tr>
           <td><code>IdempotencyConventionTests</code></td>
@@ -2075,7 +2089,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           </tr>
           <tr>
           <td><code>AuditedSecretConventionTests</code></td>
-          <td>On every audited entity, a public property ending in <code>Hash</code>, <code>Secret</code>, <code>Token</code>, <code>Salt</code> or <code>Password</code> carries <code>[Sensitive]</code> or <code>[Pii]</code>, so the audit trail records the redaction placeholder instead of the value (§30)</td>
+          <td>On every audited entity, a property of any visibility ending in <code>Hash</code>, <code>Secret</code>, <code>Token</code>, <code>Salt</code> or <code>Password</code> carries <code>[Sensitive]</code> or <code>[Pii]</code>, so the audit trail records the redaction placeholder instead of the value (§30)</td>
           </tr>
           <tr>
           <td><code>ControllerConventionTests</code></td>
@@ -2107,7 +2121,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           </tr>
           <tr>
           <td><code>LocalizedTextConventionTests</code></td>
-          <td>No hard-coded user-visible literals in <code>.razor</code>; <code>MinimumScannedFiles = 60</code> is the anti-vacuity floor</td>
+          <td>No hard-coded user-visible literals in <code>.razor</code> and <code>.razor.cs</code>; <code>MinimumScannedFiles = 60</code> is the anti-vacuity floor</td>
           </tr>
           <tr>
           <td><code>TranslationCompletenessTests</code></td>
@@ -2228,7 +2242,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           <tr>
           <td></td>
           <td><code>RequestAuthorizationDeclarationTests</code></td>
-          <td>Every command and query requires a permission or carries <code>[AuthorizationNotRequired(&quot;reason&quot;)]</code></td>
+          <td>Every command and query requires a permission, carries <code>[AuthorizationNotRequired(&quot;reason&quot;)]</code> or is on the reviewed list (<code>ReviewedUndeclaredRequests</code>)</td>
           </tr>
           <tr>
           <td><code>Domain/</code></td>
@@ -2238,7 +2252,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           <tr>
           <td></td>
           <td><code>DeleteBehaviorConventionTests</code></td>
-          <td>In the four finalized EF models, every cascading foreign key was chosen explicitly</td>
+          <td>In the four finalized EF models, every cascading foreign key was chosen explicitly, and each model holds the tables of its committed migrations</td>
           </tr>
           <tr>
           <td></td>
@@ -2262,18 +2276,33 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           </tr>
           <tr>
           <td></td>
+          <td><code>MailRelaySettingsTests</code></td>
+          <td>The mail relay&#39;s address, account and password reach Identity only in the template, <code>bootstrap-identities.ps1</code> grants the password to Identity alone, and <code>Smtp__EnableSsl</code> stays on every service (§11)</td>
+          </tr>
+          <tr>
+          <td></td>
+          <td><code>OriginRefusedAlertTests</code></td>
+          <td>A refused origin raises its own alert on the first hit, and every entry of <code>scheduledQueryAlertSpecs</code> has a runbook section (§13)</td>
+          </tr>
+          <tr>
+          <td></td>
+          <td><code>LogIngestionCapParameterTests</code></td>
+          <td>The description of the daily log ceiling in <code>infra/foundation.bicep</code> offers only values the parameter accepts</td>
+          </tr>
+          <tr>
+          <td></td>
           <td><code>FeatureFlagLifecycleTests</code></td>
           <td>Every feature flag is declared permanent or temporary, and a temporary one fails after its removal date (ADR-031)</td>
           </tr>
           <tr>
           <td></td>
           <td><code>FolderWidthTests</code>, <code>SourceFileLengthTests</code></td>
-          <td>Folder width, and 400 lines per source file with a baseline that only shrinks</td>
+          <td>Folder width, and 400 lines per source file with a baseline whose listed files may not grow</td>
           </tr>
           <tr>
           <td></td>
           <td><code>LegalDocumentConsistencyTests</code></td>
-          <td>The terms version, the privacy effective date and the legal links agree across their copies (§30)</td>
+          <td>The terms page prints the terms version of Identity&#39;s settings, both copies of the privacy policy state one effective date, and the production legal links are public https addresses of the Gateway pages (§30)</td>
           </tr>
           <tr>
           <td></td>
@@ -2293,7 +2322,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           <tr>
           <td></td>
           <td><code>HandlerTestCoverageTests</code>, <code>PageE2ECoverageTests</code>, <code>ManualCaseTraitTests</code></td>
-          <td>Every handler is named by a test, every page route is reached by the Playwright suite or allowlisted, and the number of linked manual cases never drops (ADR-147)</td>
+          <td>Every handler is named by a test, every page route is named by a path in the Playwright suite or allowlisted, and the number of linked manual cases never drops (ADR-147)</td>
           </tr>
           <tr>
           <td><code>Layering/</code></td>
@@ -2389,7 +2418,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           above it say why: the Blazor server head reaches only the gateway, through
           <code>Api__ApiEndpoint</code>, because one of its consumers is a SignalR <code>HubConnection</code> that builds its own
           message handler and never sees the service-discovery handler, while the WASM client needs the
-          separately-configured browser-reachable <code>Api__WasmApiEndpoint</code>. The comment states the operating
+          separately-configured browser-reachable <code>Api__WasmApiEndpoint</code>. The base class states the operating
           rule plainly: an unexplained entry is indistinguishable from the drift the test exists to catch.
           An entry with a blank reason fails the test.</li>
           <li><strong>The parse is guarded against becoming vacuous.</strong> Each fact first asserts that the edge set it starts from is
@@ -2402,13 +2431,13 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           service name is a production-only failure with a confusing signature, and this converts it into a
           build-time one.</p>
           <h3 id="the-same-rules-in-store-and-helpdesk">The same rules in Store and Helpdesk</h3>
-          <p>MMCA.Store&#39;s <code>MMCA.Store.Architecture.Tests</code> subclasses the same bases over <code>StoreArchitectureMap</code>,
+          <p>MMCA.Store&#39;s <code>MMCA.Store.Architecture.Tests</code> subclasses most of the same bases over <code>StoreArchitectureMap</code>,
           and adds the same two order gates (<code>DecoratorPipelineOrderTests.cs</code>, <code>MiddlewarePipelineOrderTests.cs</code>). Store and Helpdesk also subclass <code>DependencyVersionTestsBase</code> and
           <code>FrameworkVersionConsistencyTestsBase</code>, the same pair ADC adopts (Store:
           <code>Layering/DependencyVersionTests.cs</code> and <code>Governance/FrameworkVersionConsistencyTests.cs</code>; Helpdesk:
           <code>Governance/DependencyVersionTests.cs</code> and <code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs</code>).</p>
           <p>MMCA.Helpdesk is the interesting case, because it is the reference app: its architecture
-          suite starts in <strong>one file</strong> of 28 subclasses over <code>HelpdeskArchitectureMap</code>
+          suite starts in <strong>one file</strong> of 27 subclasses, all but one over <code>HelpdeskArchitectureMap</code>
           (<code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs</code>), most of them
           one line long, which is the intended cost of adoption made visible. The subclasses that need more than
           that have a file of their own, beside it (<code>AnonymousEndpointTests</code>, <code>ContractImplementationTests</code>,
@@ -2417,8 +2446,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           <p>Two details in that file are worth reading. Several subclasses carry a short comment explaining why
           the seed opts in even where the rule is vacuous today: <code>SpecificationConventionTests</code> is vacuous
           because Tickets has no specifications, but keeps the reference app consistent and guards future ones, while <code>EventConventionTests</code> is explicitly non-vacuous because Tickets ships
-          <code>TicketOpenedIntegrationEvent</code>, which closed an enforcement gap where the rule was only subclassed in
-          ADC and Store. And <code>CommandValidatorCoverageTests</code> sets <code>MinimumCommands =&gt; 6</code> against
+          <code>TicketOpenedIntegrationEvent</code>. And <code>CommandValidatorCoverageTests</code> sets <code>MinimumCommands =&gt; 6</code> against
           7 real commands, with the reasoning that the floor should sit just below the true
           count so a rename does not trip it while the module dropping out of the map still does.</p>
           <p>The trailing comment is the part to read last: it gives a reason for most of the bases that are <strong>not</strong>
@@ -2458,7 +2486,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           concrete fixture supplies only the host-specific delta. Reading the base is what tells you what a
           test run actually does:</p>
           <ol>
-          <li><strong>Database creation.</strong> A throwaway SQL Server database is created with a GUID-embedded name,
+          <li><strong>Database naming.</strong> The throwaway SQL Server database gets a GUID-embedded name,
           <code>{DatabaseNamePrefix}_{Guid:N}</code>, on the server given by the repo&#39;s
           <code>SqlBaseEnvironmentVariable</code>. If that variable is absent it defaults to
           <code>(localdb)\MSSQLLocalDB</code>. A fixture whose host reads several <code>DataSources</code> entries can set
@@ -2467,20 +2495,20 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           connection string are pushed as <strong>process environment variables</strong>, then the
           subclass pushes its own. Process variables rather than <code>ConfigureAppConfiguration</code>
           because the host reads these at configure-time, before <code>WebApplicationFactory</code>&#39;s
-          <code>ConfigureServices</code> override runs. Pinning <code>Testing</code> also stops <code>appsettings.Development.json</code>
-          loading, whose <code>DataSources</code> entry would point the module at <code>localhost</code>.
+          <code>ConfigureServices</code> override runs. Pinning <code>Testing</code> also stops <code>appsettings.Development.json</code>,
+          the settings of a local run, from loading.
           Only the <strong>first</strong> original value per key is recorded, so re-pushing a key cannot
           clobber the restore point, and every one is restored on disposal. Because the variables belong to the
           whole process, <code>ProcessEnvironmentGate</code> lets only one fixture run at a time.</li>
           <li><strong>Schema migration.</strong> Creating the first <code>HttpClient</code> forces <code>Program.cs</code> to run, which
-          calls <code>InitializeDatabaseAsync(DatabaseInitStrategy.Migrate)</code>: the host&#39;s own init strategy
-          applies the migrations, so the schema under test is the one production produces, not a fixture&#39;s
+          initializes the database with the host&#39;s own <code>DatabaseInitStrategy</code> setting, <code>Migrate</code> in all four
+          services. That creates the database and applies the migrations, so the schema under test is the one production produces, not a fixture&#39;s
           guess.</li>
           <li><strong>Per-test reset via Respawn.</strong> <code>Respawner.CreateAsync</code> configures Respawn to delete
           all rows except <code>__EFMigrationsHistory</code>. Each test calls <code>ResetDatabaseAsync()</code> through <code>IntegrationTestBase.InitializeAsync()</code> before its body runs. This is faster
           than dropping and re-creating the database and handles foreign key cascades automatically.</li>
           <li><strong>Disposal.</strong> <code>SqlConnection.ClearAllPools()</code> releases pooled connections so the database is free
-          to drop, then a <code>SET SINGLE_USER WITH ROLLBACK IMMEDIATE</code> + <code>DROP DATABASE</code> removes it. The GUID name is server-generated, never user input, which is why the CA2100
+          to drop, then a <code>SET SINGLE_USER WITH ROLLBACK IMMEDIATE</code> + <code>DROP DATABASE</code> removes it. The fixture generates the GUID name, so it is never user input, which is why the CA2100
           suppression there is safe.</li>
           </ol>
           <p>The Identity fixture is what is left after all that:
@@ -2528,10 +2556,10 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           changes, such as a moved container image or an expired package, and their <strong>recency</strong> gates the deploy through
           <code>cross-service-freshness</code>, a step of the <code>freshness</code> job in <code>MMCA.ADC/.github/workflows/deploy.yml</code>: the deploy fails when the newest
           run that proved <strong>both</strong> tiers is more than 5 days old. Any completed run counts, whatever triggered it, but only when both
-          jobs succeeded in that same run rather than skipped (the shared <code>freshness-gate</code> action checks this). The emulator smoke has been <strong>authoritative</strong> rather than advisory since
-          2026-08-31, and the workflow comment records the standing rule: if it
+          jobs succeeded in that same run rather than skipped (the shared <code>freshness-gate</code> action checks this). The emulator smoke is <strong>authoritative</strong> rather than advisory,
+          and the workflow comment records the standing rule: if it
           goes red, fix it or dispatch a green run, do not re-add <code>continue-on-error</code> to unblock a deploy. The
-          window was widened from 3 to 5 days when the nightly moved to weekdays plus skip-if-unchanged, so a
+          window is 5 days because the nightly runs on weekdays only and skips a night with no new commits, so a
           legitimate weekend or holiday gap does not red the gate. Both jobs also sit
           behind a <code>should-run</code> guard that skips a scheduled night with no new
           commits and always runs on any other event.
@@ -2556,16 +2584,15 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           <code>apphost-testing</code> job. Its single job, <code>apphost-outage</code>, runs on <code>ubuntu-latest</code> with a 45-minute budget and executes <code>MMCA.ADC.AppHost.OutageTests</code>.
           That project boots the <strong>real</strong> ADC AppHost through Aspire&#39;s testing builder (SQL Server, Redis,
           RabbitMQ, MailDev, the four services, the gateway and the UI) on session-lifetime, throwaway
-          containers, stops Redis and then RabbitMQ, and asserts what Notification&#39;s <code>/health</code>, <code>/health/ready</code>
+          containers, stops Redis in one test and RabbitMQ in the other, and asserts what Notification&#39;s <code>/health</code>, <code>/health/ready</code>
           and <code>/alive</code> answer while each dependency is down and after it is back. The
           assertions come from the shipped <code>DependencyOutageTestBase</code> in <code>MMCA.Common.Testing.Aspire</code>, the base
           the framework&#39;s own sample outage scenario exercises in <code>apphost-testing</code>.
           There is deliberately no SQL Server scenario: a restarted SQL Server container comes back empty and the
           services migrate only at start, so the assertion would test the container, not the stack.</p>
           <p><strong>When it runs.</strong> On demand, weekly on Tuesdays at 07:00 UTC (placed off the Monday and Thursday E2E
-          nights), and on a pull request that touches the AppHost, the service hosts, the test project itself or
-          <code>Directory.Packages.props</code>, which is exactly the set of changes that can
-          alter how the composition degrades. A newer push to the same ref cancels the older run, and the token is read-only.</p>
+          nights), and on a pull request that touches the AppHost, anything under <code>Source/Services/</code>, the test
+          project itself or <code>Directory.Packages.props</code>. A newer push to the same ref cancels the older run, and the token is read-only.</p>
           <p><strong>The steps, and why each exists.</strong></p>
           <ul>
           <li><strong>Free runner disk</strong>: the stack&#39;s images plus the build fill the hosted
@@ -2573,15 +2600,18 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           are dropped first (the same reason <code>e2e.yml</code> gives).</li>
           <li><strong>Two runtimes</strong>: <code>global.json</code> pins the .NET
           11 SDK and the 10.0 runtime is installed beside it, as in <code>e2e.yml</code>.</li>
-          <li><strong>Trusted dev certificate</strong>: the precondition gate skips every test when no trusted development certificate is present.</li>
+          <li><strong>Dev certificate</strong>: the job creates the HTTPS development certificate and tries to trust it, because
+          the services launch on their <code>https</code> profile and the precondition gate skips every test when no valid
+          development certificate is present. The gate does not check trust.</li>
           <li><strong>Aspire CLI, hash-pinned</strong>: an Aspire 17 C# AppHost cannot build
           without the matching CLI on <code>PATH</code> (ASPIRE013), and the test project references the AppHost. No remote
           script is piped into a shell: the step uses MMCA.Common&#39;s shared <code>aspire-cli</code> composite action, which
           downloads the versioned release archive and refuses it unless its SHA-512 equals the pinned value. The
           action&#39;s defaults hold the version (17.0.0; it has to match the Aspire packages&#39; release line, not their
-          patch number) and the hash in one place. The same action installs the CLI in <code>e2e.yml</code>, in the
-          <code>deploy.yml</code> integration job, in MMCA.Common&#39;s own <code>consumer-source-build</code> and <code>apphost-testing</code> jobs
-          and in the four MMCA.Helpdesk CI jobs that build an AppHost.</li>
+          patch number) and the hash in one place. The same action installs the CLI in ADC&#39;s and Store&#39;s <code>e2e.yml</code>,
+          in ADC&#39;s <code>deploy.yml</code> integration job, in MMCA.Common&#39;s own <code>consumer-source-build</code> and
+          <code>apphost-testing</code> jobs, in the four MMCA.Helpdesk CI jobs that build an AppHost and in Helpdesk&#39;s
+          <code>release-templates.yml</code>.</li>
           <li><strong>Run the tier</strong>: a plain (not locked) restore matching the AppHost&#39;s in
           <code>e2e.yml</code>, the opt-in <code>MMCA_APPHOST_TESTS: &#39;1&#39;</code> that <code>AppHostEnvironmentGate</code> reads, and
           <code>--minimum-expected-tests 1</code>.</li>
@@ -2590,7 +2620,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           freshness input, so a red run fails this workflow only. The project sits
           outside <code>MMCA.ADC.slnx</code> and both solution filters, so the unit loop never builds it.
           The <code>deploy.yml</code> integration job does compile it, so it cannot rot unnoticed. A missing precondition (opt-in unset,
-          no Docker, no trusted certificate) makes every test skip with the gate&#39;s reason, and the floor of <code>1</code>
+          no Docker, no development certificate) makes every test skip with the gate&#39;s reason, and the floor of <code>1</code>
           keeps a run that discovered nothing red rather than a green no-op.</p>
           <p>The three AppHost-booting layers divide the work this way: <code>e2e.yml</code> boots the AppHost to drive the
           healthy path through a browser, MMCA.Common&#39;s <code>apphost-testing</code> proves the shared fixtures and the
@@ -2604,16 +2634,16 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           Aspire CLI is fetched by exact version and refused on a SHA-512 mismatch rather than installed by a piped
           script.</p>
           <h3 id="mmcacommon-unit-level-infrastructure-tests">MMCA.Common unit-level infrastructure tests</h3>
-          <p><code>MMCA.Common.Infrastructure.Tests</code> (1015 types) uses SQLite-backed <code>EnsureCreated</code> contexts for
+          <p><code>MMCA.Common.Infrastructure.Tests</code> (1,047 types) uses SQLite-backed <code>EnsureCreated</code> contexts for
           tests that need a real EF pipeline, with <code>MMCA.Common.Infrastructure.Tests.MigrationsFixture</code> beside
-          it as the real migrations assembly those tests point EF at. SQLite avoids the SQL Server dependency
+          it as the real migrations assembly that <code>MigrationApplyProofTests</code> applies to a SQLite file. SQLite avoids the SQL Server dependency
           entirely, which is why <code>MMCA.Common</code> builds and tests without any SQL Server or Docker in the local
           environment. The tradeoff is that SQLite does not support all SQL Server features (row-level locking,
           certain index hints), but EF Core&#39;s cross-provider abstraction is sufficient for the behaviors being
-          tested (outbox persistence, repository queries, soft-delete filters). Where the storage FORMAT itself
-          is the thing under test, SQLite is not enough: <code>MMCA.Common.Infrastructure.Redis.Tests</code> exists
-          precisely because a counter written as a string and read back as a hash round-trips fine against a
-          mocked <code>IDistributedCache</code> and answers WRONGTYPE against a real server, so that one project runs Redis
+          tested (outbox persistence, repository queries, soft-delete filters). Where the shared cache itself
+          is the thing under test, a fake is not enough: only a server shows under which key each entry lands, that
+          an entry another cache writer left in its own format is a miss and not an error, and how far a prefix
+          invalidation reaches. <code>MMCA.Common.Infrastructure.Redis.Tests</code> therefore runs Redis
           via Testcontainers, out of the slnx, in its own CI job,
           which is a required merge check because the two-level cache is production-relevant to ADC and Store.
           <code>rabbitmq-integration</code> is required too; the other Testcontainers and emulator tiers below stay advisory as contexts
@@ -2637,7 +2667,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           <code>MMCA.Common.Gcp</code> against fake-gcs-server and the Firestore emulator, because only a real endpoint
           settles whether a stale <code>IfGenerationMatch</code> key-ring write is rejected with 412 and whether the FCM
           installation-ownership transaction lets exactly one of two racing claims win. Each
-          runs its project by path with a floor (<code>18</code> and <code>14</code>), and neither is a
+          runs its project by path with a floor (<code>48</code> and <code>28</code>, exact over both frameworks), and neither is a
           required check. Two broker tiers follow the same argument. <code>rabbitmq-integration</code> runs
           the shared broker conformance scenarios against a real RabbitMQ, because only a broker settles that a
           fanout exchange fans out, that a delay queue&#39;s message TTL dead-letters the copy back for redelivery
@@ -2671,11 +2701,11 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           occur.</p>
           <p>That workflow is also where the cold-start hardening lives, and it is worth reading because cold start
           is the dominant cause of red E2E runs. Two steps do the work: a <strong>per-service</strong>
-          readiness gate that waits until the UI, Identity (the login path) and Conference (the data path) each
-          return 200 through the Gateway, not just the UI aggregate, so the suite never starts against a
+          readiness gate that waits until the UI&#39;s own <code>/health</code> returns 200 and Identity (the login path) and
+          Conference (the data path) each return 200 through the Gateway, so the suite never starts against a
           half-warm backend; and a warm-up step that JITs every service&#39;s hot path before the timed suite,
           including a <strong>real admin login POST</strong> that exercises the Identity DB user lookup, the password hash
-          and RS256 signing, which a UI-only warm-up never touched. <code>E2E_TIMEOUT</code> stays at 45 seconds for the
+          and RS256 signing, which a UI-only warm-up does not touch. <code>E2E_TIMEOUT</code> is 45 seconds for the
           residual first-navigation latency. The note beneath them is the kind of thing
           worth keeping: a red run here is residual cold-start timeouts, not an a11y or product regression, so
           do not &quot;fix&quot; it by disabling prerender.</p>
@@ -2689,8 +2719,8 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           <code>failure()</code> with a 3-day retention (the upload step): a green run needs no offline triage, and each
           browser&#39;s diagnostics bundle runs to roughly 350 MB.</p>
           <p>The cross-browser matrix runs the same suite once per engine by varying <code>E2E_BROWSER</code>:
-          <code>chromium</code>, <code>firefox</code>, <code>webkit</code>. Mobile is covered by responsive layout testing (grid to card at a
-          narrow viewport), not a separate app. [Rubric §22, Responsive &amp; Cross-Browser/Device]: §22
+          <code>chromium</code>, <code>firefox</code>, <code>webkit</code>. Phone widths are covered by responsive layout testing (grid to card at a
+          narrow viewport); this suite does not drive the MAUI app. [Rubric §22, Responsive &amp; Cross-Browser/Device]: §22
           assesses whether the browser support matrix is exercised; the <code>E2E_BROWSER</code> env var is the
           mechanism.</p>
           <p><strong>Where the engines actually run differs by repo, and the reason is cost.</strong> The Gallery is
@@ -2698,10 +2728,10 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           checks. A full Aspire-stack leg costs roughly twenty to twenty-five minutes, so ADC and Store run
           <strong>chromium only</strong> on the deploy path (an input of the reusable <code>e2e.yml</code>)
           and lean on the Common matrix for engine coverage. Their firefox and webkit legs stay on a <strong>Mon/Thu</strong>
-          schedule, and since 2026-07-29 the two crons are separate entries rather than one
+          schedule, and the two crons are separate entries rather than one
           <code>1,4</code> expression specifically so the matrix can branch on <code>github.event.schedule</code>: <strong>Monday runs
-          firefox, Thursday runs webkit</strong>, halving the nightly spend from about 100 to about 50 minutes a week
-          while still exercising each engine every week. A manual dispatch still gets all three.
+          firefox, Thursday runs webkit</strong>. That costs half of running both engines on both nights
+          and still exercises each engine every week. A manual dispatch gets all three by default.
           Section 7 has the gate wiring.</p>
           <p>The nightly&#39;s skip-if-unchanged guard works per engine: it compares the head commit with the last run
           in which tonight&#39;s engine passed, not with the newest successful run, because a non-chromium leg is
@@ -2709,18 +2739,19 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           <code>Report retried tests</code> step lists every test that failed at least one attempt in the step summary, so a
           green run that passed only on retry still names its flaky tests.</p>
           <p>[Rubric §21, Accessibility]: the <code>AssertNoAccessibilityViolationsAsync</code> call in the shipped workflow
-          bases, in each app&#39;s own <code>AccessibilityTests</code>, and in <code>MMCA.Common.UI.E2E.Tests</code> is the runtime
+          bases, in each app&#39;s own <code>AccessibilityTests</code> (through <code>ScanAsync</code> and <code>ScanGridAsync</code> of <code>E2ETestBase</code>),
+          and in <code>MMCA.Common.UI.E2E.Tests</code> is the runtime
           axe-core gate for WCAG 2.1 AA. Coverage beyond the shared bases is hand-maintained: nothing forces a
-          new page into <code>AccessibilityTests</code>, and today that suite holds 52 scans in ADC
-          (<code>MMCA.ADC/Tests/E2E/MMCA.ADC.E2E.Tests/Workflows/AccessibilityTests.cs</code>) and 33 in Store
+          new page into <code>AccessibilityTests</code>. That suite holds 52 scans in ADC
+          (<code>MMCA.ADC/Tests/E2E/MMCA.ADC.E2E.Tests/Workflows/AccessibilityTests.cs</code>) and 32 in Store
           (<code>MMCA.Store/Tests/E2E/MMCA.Store.E2E.Tests/Workflows/AccessibilityTests.cs</code>), against
-          far larger page inventories.</p>
+          65 and 35 <code>@page</code> routes in the two apps&#39; own source. A page can have more than one scan.</p>
           <hr>
           <h2 id="6-worked-examples">6. Worked examples</h2>
           <p>Three examples tie the infrastructure above to real test code.</p>
           <h3 id="example-a-architecture-fitness-function-dependencyversiontests">Example A, Architecture fitness function (<code>DependencyVersionTests</code>)</h3>
-          <p>The fact and its reason live once in the shared base; the per-repo class subclasses it and adds the
-          adversarial facts that prove the rule bites:</p>
+          <p>The fact and its reason live once in the shared base. Common&#39;s own subclass adds the
+          adversarial facts that prove the rule bites; ADC, Store and Helpdesk subclass it with an empty body:</p>
           <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-comment">// MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/DependencyVersionTestsBase.cs</span>
 <span class="hljs-keyword">public</span> <span class="hljs-keyword">abstract</span> <span class="hljs-keyword">class</span> <span class="hljs-title">DependencyVersionTestsBase</span>
 {
@@ -2758,7 +2789,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           <code>build-and-test</code> legs before any project even references the package. The lower-cased
           <code>masstransit.azure.servicebus.core</code> row in the <code>[Theory]</code> exists to pin that case-insensitivity.</p>
           <p>This is the pattern of a fitness function: an executable rule that enforces a policy that cannot be
-          expressed as a type error. The subclass&#39;s throwaway-props facts are part of the design: a ban that
+          expressed as a type error. The Common subclass&#39;s throwaway-props facts are part of the design: a ban that
           only ever runs against a clean file could pass vacuously forever, so the Common suite proves it
           fails on a pinned id and passes on a clean one.
           [Rubric §32, Dependency &amp; Supply-Chain]: this is the highest-signal embodiment
@@ -2775,7 +2806,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
         =&gt; SetBearerToken(JwtTokenGenerator.GenerateToken(Audience, userId, <span class="hljs-string">&quot;Organizer&quot;</span>));
     <span class="hljs-comment">// ...</span>
 }</code></pre>
-          <p>A concrete test (<code>AttendeeAuthTests</code>, <code>AttendeeProfileTests</code>, etc.) inherits
+          <p>A concrete test (<code>AttendeeAuthTests</code>, <code>AvatarTests</code>, etc.) inherits
           <code>IdentityIntegrationTestBase</code>. The lifecycle is:</p>
           <ol>
           <li><code>IdentityIntegrationTestFixture</code> starts once per collection (an xUnit collection fixture), migrates
@@ -2972,7 +3003,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           </tr>
           <tr>
           <td>AppHost outage, real ADC composition</td>
-          <td><code>MMCA_APPHOST_TESTS</code>, Docker and a trusted dev certificate</td>
+          <td><code>MMCA_APPHOST_TESTS</code>, Docker and an HTTPS dev certificate</td>
           <td>ADC <code>apphost-tests.yml</code>, weekly and on composition-touching PRs</td>
           <td>Nothing</td>
           </tr>
@@ -3048,8 +3079,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           gallery plus E2E project and runs the axe scans across a <code>chromium, firefox, webkit</code>
           matrix, one engine per leg via <code>E2E_BROWSER</code>, with
           <code>fail-fast: false</code> so each engine reports independently. <strong>All three are required merge
-          checks</strong>, three of the thirteen enumerated in <code>MMCA.Common/CONTRIBUTING.md</code> (firefox was promoted
-          2026-07-12 and webkit 2026-07-16 after 11 consecutive green main runs). No leg collects coverage: the <code>coverage</code> job reads only the unit tier.
+          checks</strong>, three of the thirteen enumerated in <code>MMCA.Common/CONTRIBUTING.md</code>. No leg collects coverage: the <code>coverage</code> job reads only the unit tier.
           <code>CONTRIBUTING.md</code> also names the live ruleset as authoritative over its own copy,
           which is the right instinct for any list of gates.</p>
           <p>Because all three legs are required, a leg that cannot install its browser blocks every merge, so the
@@ -3072,9 +3102,9 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           <p><strong>The deploy gate is ui-scoped and may legitimately skip.</strong> Both apps gate <code>e2e-gate</code> on a <code>ui</code> change
           filter, and the <code>deploy</code> job&#39;s condition accepts
           <code>success</code> <strong>or</strong> <code>skipped</code> for that need while requiring <code>success</code> from every unconditional one. ADC accepts
-          <code>skipped</code> for one more conditional need, <code>ai-eval-gate</code>. That asymmetry is deliberate and was learned the hard way: under default
-          <code>success()</code> semantics a legitimately skipped <code>e2e-gate</code> cascaded into a skipped deploy, so a
-          green run shipped nothing.</p>
+          <code>skipped</code> for one more conditional need, <code>ai-eval-gate</code>. That asymmetry is deliberate: under default
+          <code>success()</code> semantics a legitimately skipped <code>e2e-gate</code> would cascade into a skipped deploy, and a
+          green run would ship nothing.</p>
           <p>On both apps the cost of that fix is bounded by branch protection rather than by a second deploy gate.
           Admins are enforced and an up-to-date branch is required, so the PR&#39;s <code>build-and-test</code> ran the unit,
           architecture and bUnit tiers against the exact tree that merges, and a skipped <code>e2e-gate</code> does not mean
@@ -3085,10 +3115,10 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           it, and the repo has no E2E test project at all, so the seed shows a reader no worked example of
           adopting the scan.</p>
           <h3 id="the-cross-engine-freshness-gate-rubric-22">The cross-engine freshness gate (rubric §22)</h3>
-          <p>Moving firefox and webkit off the deploy gate bought about 40 minutes per UI deploy, and it opened a
-          hole of the same shape the broker tier once had: the nightly <code>e2e.yml</code> matrix is <code>fail-fast: false</code>
+          <p>Keeping firefox and webkit off the deploy gate saves about 40 minutes per UI deploy, and on its own it
+          would leave a hole: the scheduled <code>e2e.yml</code> matrix is <code>fail-fast: false</code>
           with <code>continue-on-error</code> on the non-chromium legs, so those legs could stay red for weeks without
-          blocking a single deploy. The proof was produced and then discarded.
+          blocking a single deploy.
           <code>cross-browser-freshness</code>, a step of the <code>freshness</code> job,
           closes it the way <code>cross-service-freshness</code> closes the broker one: it does not run
           the engines, it refuses to deploy unless a recent run passed on <strong>each</strong> of them.</p>
@@ -3235,8 +3265,9 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           <li><strong>A missing measurement fails, it does not pass.</strong> Every benchmark named by a rule must be present
           in the results or the verifier reports that the gate would be vacuous and fails. Zero exported
           artifacts is a failure rather than an empty pass, a benchmark that produced no measurement (its build
-          timed out or the run crashed) is reported by name, and a benchmark reporting no allocation data fails
-          with an instruction to keep <code>[MemoryDiagnoser]</code> on the suite. Vacuity is the failure mode a
+          timed out or the run crashed) is reported by name, and a benchmark with a ceiling that reports no allocation data fails
+          with an instruction to keep <code>[MemoryDiagnoser]</code> on the suite. The two <code>JwtTokenInfoBenchmarks</code> are named by no rule,
+          so their numbers are only printed. Vacuity is the failure mode a
           benchmark gate actually has: a renamed method or a filter selecting nothing would leave a gate that
           passes while measuring nothing, which is worse than no gate because it reads as evidence
           (the rules live in <code>MMCA.Common/build/perfgate</code>).</li>
@@ -3245,9 +3276,10 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           <code>MMCA.Common/CONTRIBUTING.md</code>, which also names raising a ceiling to silence a red gate as
           defeating it. That last part is enforced by review, not by the tool.</p>
           <p><strong>This gate is MMCA.Common only.</strong> The harness, the baseline and the verifier exist in that repo and
-          nowhere else. ADC and Store have no benchmark suite and no perfgate; their performance artifact is a
+          nowhere else. ADC and Store have no benchmark suite and no perfgate; their backend performance artifact is a
           monthly k6 load test against deployed read endpoints (ADC&#39;s also loads the UI host&#39;s public pages) whose recency is gated by <code>load-freshness</code>
-          in <code>deploy.yml</code> (a 35-day window), not a pull-request gate. Helpdesk has neither.
+          in <code>deploy.yml</code> (a 35-day window), not a pull-request gate. ADC also has a manual conference-day load test
+          that no gate reads. Helpdesk has neither a benchmark suite nor a load test.
           Consumers inherit the framework&#39;s bounded hot paths through the released packages, not the gate over
           their own code.</p>
           <h3 id="the-weekly-load-tier-load-testsyml">The weekly load tier (<code>load-tests.yml</code>)</h3>
@@ -3301,17 +3333,17 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           </tr>
           </tbody></table></div>
           <p>Each set carries the measurements it was derived
-          from in the comment above it: the throughput floors and page ceilings sit at about 3x the worst
-          measured run, taken from 25 local runs for SQLite and from five runs (one local, four on the GitHub
+          from in the comment above it: the page ceilings sit at about 3x the worst
+          measured run and the throughput floors at about a third of it, taken from 25 local runs for SQLite and from five runs (one local, four on the GitHub
           runner) for each server engine. The comment also records why
           a server engine is allowed to be slower than SQLite: it pays a network round trip per statement
           the in-process driver does not. One process measures one engine, so no engine&#39;s numbers share a
           CPU or a disk with another&#39;s.</p>
           </li>
-          <li><p><strong>The concurrent reads are bounded by a ratio, not by milliseconds.</strong> Across three runner runs their
+          <li><p><strong>The concurrent reads are bounded by a ratio, not by milliseconds.</strong> Across three runner runs of each server engine, the
           p95 in milliseconds spread 1.8x while the ratio stayed within 0.47 to 0.54, because a slow runner slows
           both numbers. Reads that only queue behind each other score about 0.95,
-          so the 0.75 ceiling still fails a stack that has stopped serving reads in parallel. The test runs one
+          so even the server engines&#39; 0.75 ceiling still fails a stack that has stopped serving reads in parallel. The test runs one
           unmeasured burst, times the 50 reads in sequence, then times the burst. It is the perfgate&#39;s idea applied to latency under load: let the
           machine cancel out of the quotient.</p>
           </li>
@@ -3356,7 +3388,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           (<code>load-test-results-&lt;engine&gt;</code>), so a failing run still leaves its numbers, with a 90-day retention so runs can be compared over time.</p>
           </li>
           </ul>
-          <p>[Rubric §12, Performance &amp; Efficiency]: §12 assesses whether performance is measured at realistic
+          <p>[Rubric §12, Performance &amp; Scalability]: §12 assesses whether performance is measured at realistic
           volume rather than assumed; this tier measures the outbox drain and paged reads at production-like
           row counts on a schedule, and keeps the absolute numbers it produces out of the merge path, where
           runner noise would turn them into a flaky gate.</p>
@@ -3397,9 +3429,9 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           mode against MMCA.Common&#39;s <code>main</code>, while a generated app builds in <strong>package</strong> mode against a
           released version from nuget.org, and a source-mode build can pass where a package-mode Release build
           fails on an analyzer. The job therefore checks out no MMCA.Common at all (its one checkout is this repository), which is
-          exactly the credential-free public install path being proven, and runs <code>build/templates/smoke.ps1</code>. That script packs the template, installs it, generates five deliberately different apps
-          and restores, builds and tests each, then sweeps the generated tree for residual <code>Helpdesk</code> / <code>Ticket</code>
-          tokens, because <code>sourceName</code> and the symbol replacements run as separate passes and a token nested
+          exactly the credential-free public install path being proven, and runs <code>build/templates/smoke.ps1</code>. That script packs the template, installs it and generates five deliberately different apps.
+          It sweeps each generated tree for residual <code>Helpdesk</code> / <code>Ticket</code>
+          tokens before it restores, builds and tests the app, because <code>sourceName</code> and the symbol replacements run as separate passes and a token nested
           inside another (<code>Ticket</code> inside <code>Tickets</code>) is where a rename silently half-applies.</p>
           <p>Three more jobs are advisory (<code>continue-on-error</code>), stay out of branch protection and run only when the
           <code>changes</code> job finds code. <code>integration-tests</code> boots the real API host against a SQL Server container
@@ -3408,7 +3440,8 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           with two modules and runs its integration tier against a real SQL Server.
           [Rubric §33, Developer Experience &amp; Inner Loop]: §33 assesses the friction of adopting and working in
           the codebase; a template that generates an app which does not build is the highest-friction failure
-          this workspace can ship, and this is the gate that catches it.</p>
+          this workspace can ship. <code>template-smoke</code> shows it on the pull request without being a required check, and
+          <code>release-templates.yml</code> runs the same script before it publishes the pack, which is where it blocks.</p>
           <h3 id="coverage-floors">Coverage floors</h3>
           <p>Coverage is enforced as floors inside the test jobs, not reported as a number, and every floor is
           scoped so it measures the code it claims to measure. A job named <code>coverage</code> is not by itself a floor:
@@ -3421,7 +3454,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           unit tier only, because the gallery E2E tier would dilute the number, and it excludes
           generated code (<code>*.generated.cs</code> / <code>*.g.cs</code>) because source generators emit large uncovered files
           that otherwise tank the number: 45.3% raw versus 61.9% hand-written on the run that prompted the
-          filter. It runs only when
+          filter. The job itself runs <code>if: always()</code>, but its floor step runs only when
           <code>build-and-test</code> succeeded, so an upstream failure does
           not add a confusing secondary coverage failure.</li>
           <li><strong>MMCA.ADC:</strong> two floors run inside <code>build-and-test</code>, both PR-only. The global unit-tier floor sits
@@ -3453,20 +3486,22 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           </ul>
           <p><strong>The risk ratchet beside the floors (ADR-147).</strong> A floor is an average, so a well-covered codebase can
           absorb a new, complex, untested method without moving it. <code>coverage-risk</code> asks the per-method question
-          instead, and it is a required check in both MMCA.Common and
-          MMCA.ADC:</p>
+          instead, and it is a required check in MMCA.Common, MMCA.ADC and
+          MMCA.Store:</p>
           <ul>
           <li><strong>New risk only, against a committed baseline.</strong> It merges the unit and integration coverage and fails
           on a method above CRAP 30 that is missing from <code>.github/coverage-baselines/crap.txt</code>, or on a baselined
-          method whose score rose. Existing debt is recorded rather than forgiven, and it cannot grow unnoticed.</li>
-          <li><strong>It is a separate job on purpose.</strong> If the integration tiers were in the <code>coverage</code> job&#39;s <code>needs</code>, a red
-          one would skip <code>coverage</code>, and a skipped required check posts green. <code>coverage-risk</code> runs with
-          <code>if: always()</code> instead, so a red tier shows up as missing coverage, which can turn this
+          method whose score rose by more than 0.5. Existing debt is recorded rather than forgiven, and it cannot grow unnoticed.</li>
+          <li><strong>It is a separate job on purpose.</strong> A job whose <code>needs</code> holds a red job is skipped unless it says
+          <code>if: always()</code>, and a skipped required check posts green. MMCA.Common therefore keeps the integration tiers out of its
+          <code>coverage</code> job&#39;s <code>needs</code>, so its line floor does not hang on that one condition. <code>coverage-risk</code> has to wait for those tiers and runs with
+          <code>if: always()</code>, so a red tier shows up as missing coverage, which can turn this
           check red: fix or re-run the tier first.</li>
           <li><strong>ADC adds a second ratchet for entry points.</strong> Its job is pull-request-only
           and also fails on a controller action, a gRPC service
           method or an integration-event handler that has 0% coverage in the <strong>integration</strong> report and is not in
-          <code>entrypoints.txt</code>. A unit test that calls a
+          <code>entrypoints.txt</code>. The job recognizes a handler by the event names listed in its <code>entrypoint-classes</code> pattern, so a
+          handler for a new event is not checked until its event name is added there. A unit test that calls a
           handler directly does not prove that a request can reach it. MMCA.Store runs the same two ratchets.</li>
           </ul>
           <p>[Rubric §17, DevOps &amp; Deployment]: the whole table above is §17&#39;s subject. A tier that runs and
@@ -3499,12 +3534,12 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           <td>§3 JwtTokenGenerator design note; §3 SecurityHeadersTestsBase and MmcaGatewayHardeningTestsBase; §7 the prompt-contract test that pins the anti-injection brief</td>
           </tr>
           <tr>
-          <td>§12 Performance &amp; Efficiency</td>
+          <td>§12 Performance &amp; Scalability</td>
           <td>§7 the ADR-060 benchmark baseline gate and the weekly load tier</td>
           </tr>
           <tr>
           <td>§13 Observability &amp; Operability</td>
-          <td>§4 ObservabilityConventionTests alert-to-runbook pairing, and AppHostBicepParityTests turning an unresolvable service name into a build failure</td>
+          <td>§4 ObservabilityConventionTests alert-to-runbook pairing, and AppHostBicepParityTests turning an unresolvable service name into a test failure</td>
           </tr>
           <tr>
           <td>§14 Testability &amp; Test Strategy</td>
@@ -3520,7 +3555,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           </tr>
           <tr>
           <td>§22 Responsive &amp; Cross-Browser</td>
-          <td>§3 PlaywrightFixture engine selection, §5 the alternating-engine nightly</td>
+          <td>§3 PlaywrightFixture engine selection, §5 the alternating-engine weekly schedule, §7 the cross-engine freshness gate</td>
           </tr>
           <tr>
           <td>§28 Front-End Testing &amp; Quality</td>
@@ -3551,7 +3586,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           <h2 id="cross-links">Cross-links</h2>
           <ul>
           <li>Primer: <a href="00-primer.html#5-the-solution--test-layout"><code>00-primer.md#5-the-solution--test-layout</code></a>
-           , solution files, MTP runner, slnx-excluded UI projects</li>
+           , solution files, MTP runner, slnx-excluded projects</li>
           <li>Primer: <a href="00-primer.html#architecture-enforcement-is-doubled-fitness-functions"><code>00-primer.md#architecture-enforcement-is-doubled-fitness-functions</code></a>
            , compile-time + runtime double enforcement explained</li>
           <li>Devops/CI chapter: <code>devops-cicd.md</code>, CI job definitions, the <code>integration-tests</code> job that uses

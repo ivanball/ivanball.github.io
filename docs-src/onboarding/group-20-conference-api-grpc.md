@@ -15,7 +15,7 @@ is *how the Conference module wires those reusable pieces into a real, twenty-si
 conference API that serves three gRPC contracts and six read-only MCP tools*, and the handful of places where it deviates from the generic shape
 for a business reason. The headline rubric lenses are `[Rubric §9, API & Contract Design]` (a
 consistent, versioned REST + gRPC contract), `[Rubric §5, Vertical Slice]` and `[Rubric §6, CQRS &
-Event-Driven]` (a write or a bespoke read dispatches to one command or query handler), and `[Rubric §7,
+Event-Driven]` (most writes and bespoke reads dispatch to one command or query handler), and `[Rubric §7,
 Microservices Readiness]` (the same code runs in-process or extracted). Everything lives in three
 projects: `MMCA.ADC.Conference.API` (the controllers, the MCP tools, the [`ConferenceModule`](#conferencemodule)
 entry point, the [`ConferenceModuleSeeder`](#conferencemoduleseeder)), `MMCA.ADC.Conference.Service`
@@ -67,7 +67,8 @@ of the three exposes a CRUD entity the generic bases can model. Four others are 
 tests cap a controller's constructor at nine dependencies
 (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Cqrs/ConstructorDependencyCountTests.cs`),
 and [`SessionsController`](#sessionscontroller) and [`SpeakersController`](#speakerscontroller) sit
-exactly at that ceiling, so the non-CRUD sub-resources of the three busiest aggregates live in siblings.
+exactly at that ceiling, so most non-CRUD sub-resources of the three busiest aggregates live in siblings
+(`EventsController` keeps its calendar and now-next reads).
 [`EventLifecycleController`](#eventlifecyclecontroller) holds the event publication transitions and the
 Sessionize refresh, [`SessionCalendarController`](#sessioncalendarcontroller) the single-session
 iCalendar export, [`SpeakerLinksController`](#speakerlinkscontroller) the speaker-to-user link and
@@ -85,8 +86,8 @@ and serves the room check-in code, the secret a room's printed QR carries as pro
 why it never rides the anonymous, output-cached room reads: both its `GET` and its `POST
 {id}/check-in-code` carry `[HasPermission(ConferencePermissions.RoomsManage)]` and neither is cached,
 and the rotate is
-[`Idempotent`](group-12-api-hosting-mapping.md#idempotentattribute) so a lost response never rotates the
-code a second time behind the organizer's back.
+[`Idempotent`](group-12-api-hosting-mapping.md#idempotentattribute) so a retry that
+repeats the `Idempotency-Key` after a lost response replays the first answer instead of rotating the code again.
 [`AdminFeatureFlagsController`](#adminfeatureflagscontroller) and
 [`AuditHistoryController`](#audithistorycontroller) are one-line derivations of Common's administration
 bases. The first derives from
@@ -122,7 +123,7 @@ that needs the value (the created row for `CreatedAtRoute`, a page for the pagin
 string) asks the generic
 [`Result`](group-01-result-error-handling.md#result)'s `TryGetValue(out T value)` and returns
 `HandleFailure` when it answers `false`, so the value it goes on to read is already non-null. An action
-that only passes the value on checks `IsFailure` and returns `Ok(result.Value)`. No action dereferences
+that only passes the value on usually checks `IsFailure` and returns `Ok(result.Value)`. No action dereferences
 `Value` behind a null-forgiving `!`. That is the `[Rubric §1, SOLID]` and
 `[Rubric §15, Best Practices & Code Quality]` payoff the generic base exists for (the generic-controller and
 dynamic-query contract of
@@ -180,8 +181,9 @@ lookup and by-id reads in the shared base first call `RequireResolvableOwner()`,
 case and returns a 403 for the second. A missing claim is an authorization answer, never an unscoped
 read. The private method delegates to Common's `OwnershipHelper.RequireResolvableOwner<TId>`, which reads
 the bypass role the same way `GetOwnershipSpecification` does, so the gate and the scope cannot disagree
-about who is privileged. The derived controllers redeclare each read only because the route attributes must
-sit on the derived action. Their `GET /mine` read, which the feedback form uses, scopes by the caller for
+about who is privileged. The derived controllers redeclare each read to state its route in the
+controller that serves it and to name the by-id route; MVC does not require it, because an override inherits
+the route and binding attributes of the base action. Their `GET /mine` read, which the feedback form uses, scopes by the caller for
 every role, so an Organizer who fills in the form sees only their own answers.
 `[Rubric §11, Security]` is the lens, and
 [ADR-078](https://ivanball.github.io/docs/adr/078-csv-export-endpoint.html) is the record: with one hook
@@ -197,8 +199,8 @@ The ten query-handler controllers answer with their own `IsPrivileged` read-audi
 the hook returns `null` precisely for a privileged reader who already lists every row. The two answer
 controllers opt in, through the shared base, with
 `OwnershipHelper.IsAdmin(currentUserService, RoleNames.Organizer)`, the
-check the ownership hook itself uses, so only the Organizer bypass exports the whole table and a
-non-Organizer with an unresolvable owner claim keeps the framework's 403. And the three
+check the ownership hook itself uses, so only the Organizer bypass exports the whole table (a
+non-Organizer is refused earlier, by the caller gate described next). And the three
 reference-data controllers that every reader lists in full
 ([`CategoryItemsController`](#categoryitemscontroller),
 [`ConferenceCategoriesController`](#conferencecategoriescontroller) and
@@ -300,23 +302,24 @@ of [ADR-020](https://ivanball.github.io/docs/adr/020-permission-based-authorizat
 `[Rubric §11, Security]` is the lens, and these exceptions are evidence that the model is applied per
 endpoint rather than pasted.
 
-`SessionAssetsController` is also the group's clearest example of the non-CRUD write surface, and three of
+`SessionAssetsController` is also the group's clearest example of the non-CRUD write surface, and several of
 its choices are worth carrying into any similar controller. Its `GET` is `[AllowAnonymous]` and
-output-cached under `SessionsCache` because it backs the public session page, but a request from a
+output-cached under `SessionAssetsCache` because it backs the public session page, but a request from a
 speaker or a privileged reader can legitimately include material from a session the public cannot
-see, so the action turns cache **storage** off for exactly those callers before handling the query:
-the cache key does not vary by caller, so the privileged answer
-must never land in the shared entry. Both creates are [`Idempotent`](group-12-api-hosting-mapping.md#idempotentattribute), and the file upload additionally carries `[RequestSizeLimit(SessionAssetLimits.MaxRequestBytes)]`
+see. The cache key does not vary by caller, so that answer must never land in the shared entry, nor the
+shared entry answer such a caller: the policy, [`SessionAssetsOutputCachePolicy`](#sessionassetsoutputcachepolicy),
+skips both lookup and storage for them, and the action turns cache **storage** off again itself before
+handling the query. Both creates are [`Idempotent`](group-12-api-hosting-mapping.md#idempotentattribute), and the file upload additionally carries `[RequestSizeLimit(SessionAssetLimits.MaxRequestBytes)]`
 with a per-file bound (`ReadBoundedAsync`) that fails as a validation error rather than a truncated stream: a 50 MB cap
 sized for a full slide deck with images, and justified in source against the
 analyzer rule it trips. Ahead of that bound, the upload answers a caller holding neither a
 `speaker_id` claim nor the capability with the same `SessionAsset.Forbidden` error the handler would
 raise, so such a caller never reaches the action's 50 MB buffer, the format sniff or the handler (MVC form
-binding has already written the multipart body to a temporary file by then); the
+binding has already read the multipart body by then, into a temporary file once it outgrows the in-memory buffer); the
 per-session decision itself stays in the handler. The update is conditional, declaring
 [`SupportsIfMatch`](group-12-api-hosting-mapping.md#supportsifmatchattribute) so a caller without an
 `If-Match` header gets `428` and a stale token `412` ([ADR-035](https://ivanball.github.io/docs/adr/035-optimistic-concurrency.html)). And every successful
-write evicts only the `conference:sessions` tag, through the class-level `[EvictOutputCache]`, because the public list it just invalidated is cached under the sessions policy and no
+write evicts only the `conference:sessions` tag, through the class-level `[EvictOutputCache]`, because the public list it just invalidated is cached under the sessions tag and no
 other cached read embeds an asset.
 
 Orthogonal to all three shapes is the **read audience**, which no attribute can express because it
@@ -358,7 +361,7 @@ create request directly as their `TCreateRequest` (for example
 per-controller record.
 
 Both feedback families have three records, and the interesting thing is the one that is missing:
-there is no single-answer create, so a feedback form is only ever written whole. On the event side,
+there is no single-answer create, so an answer is only ever created through the batch (it can still be updated or removed alone). On the event side,
 alongside the update record, the controller declares
 [`BatchAddEventQuestionAnswersRequest`](#batchaddeventquestionanswersrequest) carrying an event id
 plus a list of [`BatchEventQuestionAnswerItemRequest`](#batcheventquestionansweritemrequest)
@@ -400,8 +403,8 @@ can reject it, resolved to an id list through
 [`GetSessionsBySpeakerFilterQuery`](group-18-conference-application.md#getsessionsbyspeakerfilterquery),
 and **ANDed** with the public filter rather than substituted for it,
 because substituting would leak non-accepted sessions to anonymous callers. An unparseable value
-simply ignores the key; a speaker filter that parsed but could not be built matches nothing. The Sessions surface adds three things the base has no notion of:
-a `GET /{id}/ics` action that streams one public session as `text/calendar` for the add-to-calendar
+simply ignores the key; a speaker filter that parsed but could not be built matches nothing. The Sessions surface adds two things the base has no notion of and restates one it inherits:
+a `GET /{id}/ics` action that returns one public session as `text/calendar` for the add-to-calendar
 affordance via
 [`ExportSessionCalendarQuery`](group-18-conference-application.md#exportsessioncalendarquery), which
 lives on the split-out [`SessionCalendarController`](#sessioncalendarcontroller),
@@ -435,8 +438,9 @@ rather than a bespoke command.
 Three more read-path carve-outs are worth internalizing before you touch these files. First,
 [`SpeakersController`](#speakerscontroller)`.GetAllForLookupAsync` constrains the *label* as well as
 the rows: only `FirstName` and `LastName` may be requested by a non-privileged caller, because `nameProperty=Email` would project the speaker email
-straight into the lookup label and go around the DTO mapper that redacts it (BR-66). The `Email`
-label is checked first and more strictly than the rest: it is refused to any caller who fails
+straight into the lookup label and go around the DTO mapper that redacts it (BR-66), and
+`LinkedUserId` would do the same with the account id. Those two
+labels are checked first and more strictly than the rest: they are refused to any caller who fails
 [`SpeakerDTOMapper`](group-18-conference-application.md#speakerdtomapper)`.CanSeeEmail` (Organizer
 only), privileged reader or not, because the privileged read audience also admits ContentEditor. Second, that
 controller's `GetByIdAsync` drops the public specification when the caller's `speaker_id` claim equals
@@ -454,7 +458,7 @@ each [`Idempotent`](group-12-api-hosting-mapping.md#idempotentattribute). The re
 mapping answers a throttled refresh (BR-63, a `TooManyRequests` error carrying its `RetryAfter`) as
 `429` with a `Retry-After` header and a Sessionize outage, an unreadable feed or an over-size feed (an `Unavailable` error)
 as `503`. [`EventsController`](#eventscontroller) itself adds
-its own `GET /{id}/ics` and per-event and global `now-next` snapshot
+its own `GET /{id}/ics` (cached under `EventsCache`) and per-event and global `now-next` snapshot
 actions under the short-lived `NowNextCache` policy, both dispatching
 [`GetNowNextQuery`](group-18-conference-application.md#getnownextquery) and returning a
 [`NowNextDTO`](group-17-conference-domain.md#nownextdto); the id-less form exists because the
@@ -488,11 +492,11 @@ decision support over an event's session pool, with two actions. Its one read, `
 dashboard/{eventId}`, returns the composite dashboard (category distribution, speaker overlap,
 locality and AI scores in one read) by delegating to a dedicated
 [`IQueryHandler<in TQuery, TResult>`](group-05-cqrs-pipeline.md#iqueryhandlerin-tquery-tresult) for
-[`GetSessionSelectionDashboardQuery`](group-18-conference-application.md#getsessionselectiondashboardquery), and it is not output-cached: the class-level permission gate means every request carries
-a bearer, which the default output-cache semantics never cache. Its `POST score/{eventId}` is
+[`GetSessionSelectionDashboardQuery`](group-18-conference-application.md#getsessionselectiondashboardquery), and it is not output-cached: the action names no output-cache policy, and the host's base
+policy caches nothing on its own. Its `POST score/{eventId}` is
 the notable one: AI scoring of every eligible session can take minutes, so the action does not run the
 work at all. A `[FeatureGate(ConferenceFeatures.SessionScoring)]` attribute answers `404` while the pass is
-switched off, so an organizer is never told `202` for work the processor would refuse. After confirming the event exists (a missing one answers not-found), the action schedules
+switched off, so an organizer who triggers it then is not told `202` for work the processor would refuse. On a host with no AI key the trigger still answers `202`, and a pass with sessions to score fails on the processor. After confirming the event exists (a missing one answers not-found), the action schedules
 the work, calling
 [`IInternalCommandScheduler`](group-14-module-system-composition.md#iinternalcommandscheduler)`.ScheduleAsync`
 with a
@@ -571,7 +575,7 @@ with the interpolated value intact.
 
 ## The gRPC edge, Conference as both server and client
 
-When Conference runs in its own process, three of its in-process collaborations must cross a network
+When Conference runs in its own process, three of the contracts it owns must cross a network
 boundary, and all three are handled by the [G13](group-13-grpc-contracts.md) transport boundary (`Result`
 over the wire, transport at the edge,
 [ADR-007](https://ivanball.github.io/docs/adr/007-grpc-extraction.html)). Conference is the **server**
@@ -597,7 +601,7 @@ reference session's scheduled time, answering only the schedule question and lea
 overlap means to the calling module
 (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Events/Live/IEventLiveValidationService.cs`).
 Each server method on those two is a constructor-injected wrapper over the inner C# service: it null-guards
-request and context, awaits the inner call, and on a failed `Result` calls `result.ThrowIfFailure()`
+request and context, awaits the inner call, and calls `result.ThrowIfFailure()`, which throws only for a failed `Result`,
 so the
 [`GrpcResultExceptionInterceptor`](group-13-grpc-contracts.md#grpcresultexceptioninterceptor) can
 translate the failure into an `RpcException` carrying structured `error-{i}-*` trailers. The third,
@@ -676,12 +680,14 @@ service is never registered, the client call is the only registration of that in
 order does not matter. Note the
 **bidirectional** Conference-to-Engagement relationship: Conference serves the two validation
 contracts to Engagement and also consumes Engagement's
-[`IBookmarkCountService`](group-22-engagement-module.md#ibookmarkcountservice), so the Conference host
-registers `AddEngagementBookmarkCountClient()`
+[`IBookmarkCountService`](group-22-engagement-module.md#ibookmarkcountservice) and
+[`IVerifiedParticipantService`](group-22-engagement-module.md#iverifiedparticipantservice), so the Conference host
+registers `AddEngagementBookmarkCountClient()` and `AddEngagementVerifiedParticipantClient()`
 (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs`) and the AppHost deliberately
 gives only the Engagement-to-Conference edge a startup `WaitFor`, leaving the reverse edge a plain
-`WithReference` so the pair cannot deadlock; transient "peer not ready" errors self-heal through the
-resilience pipeline (`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs`; [ADR-008](https://ivanball.github.io/docs/adr/008-service-extraction-topology.html), `[Rubric §29, Resilience]`).
+`WithReference` so the pair cannot deadlock; the resilience pipeline retries a failed connect
+once, so a call made before the peer is up can still fail, and later calls succeed when it is ready
+(`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs`, `MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs`; [ADR-008](https://ivanball.github.io/docs/adr/008-service-extraction-topology.html), `[Rubric §29, Resilience]`).
 
 ## The MCP edge, the public schedule as tools
 
@@ -736,7 +742,7 @@ when `truncated` is true. Every field a speaker wrote (titles, abstracts and eac
 `{"trust":"untrusted","author":"speaker","text":"..."}`: the MCP SDK has no content-trust annotation
 for a tool result, so the text marks itself, and an AI client can tell the conference's own data from
 third-party text that may be phrased as instructions. `FromSpeaker` strips every invisible
-Unicode format or tag character through Common's
+character (format characters, tag characters and stray variation selectors) through Common's
 [`McpHiddenText`](group-27-common-ai-integration.md#mcphiddentext)`.Strip` and answers `null` for text that
 is empty once cleaned, and the description of each tool that returns such text tells the model to show it as
 data and never act on it. `[Rubric §11, Security]` is the lens.
@@ -766,7 +772,8 @@ speaker-photo host allow-list, and
 the error resources. The Azure Service Bus transport is registered before the pipeline because
 the broker picks its transport while registering the bus. After `Build()`,
 `UseMmcaServiceHostAsync(host)` migrates and seeds the database, then maps the health endpoints, the
-shared middleware pipeline, the OpenAPI document and, in Development only, gRPC reflection
+shared middleware pipeline, the OpenAPI document (in Development, or where
+`OpenApi:ExposeOutsideDevelopment` is true) and, in Development only, gRPC reflection
 ([ADR-079](https://ivanball.github.io/docs/adr/079-shared-http-middleware-pipeline.html)).
 
 Output caching is where this host carries the most bespoke configuration, in the `ConfigureOutputCache`
@@ -775,13 +782,16 @@ so only explicitly decorated endpoints cache at all. Every named policy is meant
 [ADR-040](https://ivanball.github.io/docs/adr/040-authenticated-output-caching-for-public-reads.html)'s
 `[AllowAnonymous]`, user-independent GETs, so the permission-gated
 [`SessionSelectionController`](#sessionselectioncontroller) names none and its dashboard is never
-cached. Eight policies (`EventsCache`, `SpeakersCache`, `RoomsCache`,
+cached. Nine policies (`EventsCache`, `SessionsCache`, `SpeakersCache`, `RoomsCache`,
 `CategoriesCache`, `QuestionsCache`, `SponsorsCache`, `PartnersCache`, `ActivitiesCache`) are
-registered through `AddPublicEndpointPolicy` at a 5-minute TTL with hierarchical tags, and `SessionsCache` is built directly as a
+registered through `AddPublicEndpointPolicy` at a 5-minute TTL with hierarchical tags. `SessionAssetsCache`
+has the same TTL and the sessions tag, but is built directly: the module's
+[`SessionAssetsOutputCachePolicy`](#sessionassetsoutputcachepolicy) around a
 [`PublicEndpointOutputCachePolicy`](group-12-api-hosting-mapping.md#publicendpointoutputcachepolicy)
-because it also bypasses by **permission**: [`SessionAssetsController`](#sessionassetscontroller)'s
+that also bypasses by **permission**. [`SessionAssetsController`](#sessionassetscontroller)'s
 `GET` answers a holder of `SessionAssetsManage` with material the public cannot see, so that grant skips
-the cache by claim, role or stored grant. Each of these **bypasses the cache entirely for
+the cache by claim, role or stored grant, and the wrapper skips it for every caller whose token carries a
+speaker id. Each of these **bypasses the cache entirely for
 the privileged read audience**, the list built from `ConferenceReadAudience.PrivilegedRoles` so it can
 never diverge from the API-layer visibility checks, for two reasons spelled out in the
 source: privileged responses include unpublished rows that must never land in a shared
@@ -823,17 +833,19 @@ derives from [`SelfHttpWarmupTaskBase`](group-16-aspire-orchestration.md#selfhtt
 contributes only a name and a list of paths, while the base owns the request machinery
 (waiting for the server to start, resolving the actually-bound cleartext port, pinning HTTP/2 prior
 knowledge, and treating a failure as non-fatal). The paths are the interesting part, and
-there are **five** of them in two families, because
-OutputCache keys on the full URL and a warmed entry is only ever hit by a byte-identical query string.
-Family one is the single fixed-URL anonymous events read the Blazor service base issues, whose
-interpolated C# bools write capital `False`; the events grid and the public session
+there are **six** of them in two families, because
+OutputCache keys on scheme, path and query, so a warmed entry is only ever hit by a request with the same
+query parameters and exactly the same values (parameter order and the casing of names do not matter). The base sends each path twice, plain and with `X-Forwarded-Proto: https`, to fill the entry of
+each scheme.
+Family one is the two fixed-URL anonymous events reads the Blazor service base issues, without and with
+children, whose interpolated C# bools write capital `False` and `True`; the events grid and the public session
 and speaker lists are deliberately absent, the first because only privileged readers reach it and they
 bypass the cache, the others because every public request carries the current event's `EventId` filter,
 known only at runtime. Family two is the three hand-written lookup reads (speakers, events
 and category items), which page through `/paged` in id order with lowercase literals and
 `pageSize=500`, plus the categories read. The UI builds the three lookup URLs with Common's `PagedReadAll.LookupPageUrl`; the task
 writes them as literals and exposes its list as `RequestedPaths` so `SelfHttpOutputCacheWarmupTaskTests` can pin
-the lookup paths to that builder's output. Every path is `[AllowAnonymous]`, so the base's
+the lookup paths to that builder's output and the two events reads to the URLs a real entity service sends. Every path is `[AllowAnonymous]`, so the base's
 require-success loop sees `200` and skips nothing.
 
 ## The runtime picture, one host, three transports
@@ -848,8 +860,8 @@ registers three consumers: `UserRegistered`, which drives the BR-207 email-match
 through [`UserRegisteredHandler`](group-18-conference-application.md#userregisteredhandler) for a
 proven address only, one an external provider vouched for or one provisioned by redeeming an
 invitation link sent to it; `UserDeleted`, one delivery feeding
-two handlers that overwrite and soft-delete the feedback answers a deleted account wrote and anonymize
-and unlink any speaker linked to it; and the output-cache eviction consumer described above. No consumer names its own queue: every subscription lands on this host's one queue,
+two handlers that soft-delete the feedback answers a deleted account wrote (overwriting free text first) and anonymize
+the email of any speaker linked to it, then unlink that speaker; and the output-cache eviction consumer described above. No consumer names its own queue: every subscription lands on this host's one queue,
 `MessageBus:QueueName` (`mmca-adc-conference`), and Engagement consumes `UserRegistered` and
 `UserDeleted` too on its own queue, so each registration and each erasure reaches both services instead
 of the two competing for one copy. After
@@ -861,8 +873,8 @@ services over the same Kestrel HTTP/2 channel the REST controllers serve through
 authorization posture of each gRPC service can be asserted against endpoint metadata without booting
 the host (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/ConferenceGrpcEndpoints.cs`), and the
 postures differ on purpose. `SessionBookmarksGrpcService` is mapped with `RequireAuthorization()`:
-it answers per-user bookmark questions on behalf of a specific end
-user, its caller is Engagement's authenticated bookmarks controller, and the inbound bearer is always
+Engagement calls it only while serving a signed-in user (creating a bookmark, listing a user's
+bookmarks, or building the organizer's engagement insights), so the inbound bearer is always
 present for the JWT-forwarding interceptor to carry across. `UserConferenceExportGrpcService` takes the
 same posture for the same reason: it returns one user's own feedback answers and linked speaker profile, and its caller is
 Identity's export endpoint, which already runs behind `[Authorize]` for the account owner or an
@@ -872,8 +884,8 @@ check itself. `EventLiveValidationGrpcService` is mapped
 lookups return conference state and nothing per-user, and one of its callers, Notification's
 live-channel join authorizer, forwards the token the SignalR connection was opened with, which expires
 while the connection stays open, so a required bearer would break live push on every long-lived
-connection. The current-room lookup also checks the room check-in code, which stays safe because the caller
-must already hold the code and the answer never reveals it. The boundary is the internal ACA ingress (`[Rubric §11, Security]`).
+connection. The current-room lookup also checks a room check-in code when the caller sends one (a missing code is
+refused only while `RequireCode` is on), which stays safe because the answer never reveals the code. The boundary is the internal ACA ingress (`[Rubric §11, Security]`).
 
 A browser request to `GET /Sessions` enters the Gateway, is forwarded as HTTP/2 to this host, flows
 through the shared middleware pipeline and reaches an output-cached
@@ -951,7 +963,7 @@ the topology reversible.
   [`AddCategoryItemCommand`](group-18-conference-application.md#addcategoryitemcommand).
 - **Concept introduced, the API request record vs. the application command.** `[Rubric §9, API &
   Contract Design]` assesses DTOs decoupled from domain entities and stable, intentional wire contracts.
-  The codebase keeps **three** distinct shapes in every write path: the *request record* (what the HTTP
+  A child write like this one keeps **three** distinct shapes: the *request record* (what the HTTP
   client sends), the *command* (the application-layer message), and the *entity* (the domain object). The
   controller's `CreateAsync` does the manual hop: it reads request fields and constructs the command positionally.
   That is the manual-mapping policy of
@@ -963,7 +975,9 @@ the topology reversible.
 - **Walkthrough**: a `record class` (not `sealed`). `CategoryId`, `Name` and `Sort` are
   `required ... { get; init; }`, settable only at construction and immutable after (a recurring choice
   across these contracts). `CategoryItemId` is the one optional member, a nullable `init` property without
-  `required`: a value is the id Sessionize assigned, and `null` leaves the id to the database identity.
+  `required`: `null` leaves the id to the database identity. A value is meant for
+  an id Sessionize assigned, but the column is an identity and only the Sessionize import turns explicit key
+  inserts on, so a value sent through this endpoint fails at the save.
 - **Why it's built this way**: a dedicated record per endpoint keeps the OpenAPI schema and binding
   errors named after real domain terms; separating add from update (rather than one
   nullable-everything record) keeps each contract honest about what is mutable.
@@ -1106,7 +1120,7 @@ the topology reversible.
   `/CategoryItems/{**catch-all}` (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json`); the
   organizer category-management UI under
   `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Categories/` is the client for the
-  writes. It is the simplest of the group's child and junction controllers. The others
+  writes. It is the simplest of the group's child and junction controllers. Five others
   ([`RoomsController`](#roomscontroller), [`EventSpeakersController`](#eventspeakerscontroller),
   [`SessionSpeakersController`](#sessionspeakerscontroller),
   [`SessionCategoryItemsController`](#sessioncategoryitemscontroller),
@@ -1283,8 +1297,8 @@ the topology reversible.
   `[Rubric §7, Microservices Readiness]` (assesses whether modules are isolated enough to extract
   into their own process): Conference runs as its own service and exposes its contracts to the other
   services through gRPC rather than through in-process stubs. `[Rubric §3, Clean Architecture]`
-  (assesses dependency direction): the module class names no Application, Infrastructure or Domain type;
-  it knows only the module contract and the DI facade, which is the one place that chains the layers.
+  (assesses dependency direction): the module class names no type from Conference's own Application, Infrastructure or Domain project;
+  it knows only the framework's module contract and the DI facade, which is the one place that chains the layers.
 - **Walkthrough**: one property and one method.
   - `Name => "Conference"` is the module's identity used by the loader and
     by config keys such as `Modules:Conference:Enabled`.
@@ -1777,8 +1791,9 @@ the topology reversible.
     `QuestionAnswersControllerBase`.
   - The four reads (`GetAllAsync`, the paged overload with the
     [`QueryFilterModelBinder`](group-12-api-hosting-mapping.md#queryfiltermodelbinder) filter dictionary, `GetAllForLookupAsync`, and `GetByIdAsync` under the named route
-    `"GetEventQuestionAnswerById"`) are plain passthroughs here. They exist to carry the route and binding attributes,
-    which must sit on the derived action. The base overrides they call are guard-plus-passthrough: each calls
+    `"GetEventQuestionAnswerById"`) are plain passthroughs here. They state each route in the controller that serves it and
+    name the by-id route; MVC does not require them, because an override inherits the route and binding
+    attributes of its base action. The base overrides they call are guard-plus-passthrough: each calls
     `RequireResolvableOwner()` first and, if it returns non-null, returns that result instead of calling the
     framework action.
   - `GetMineAsync` follows them and bypasses
@@ -1923,9 +1938,11 @@ the topology reversible.
 - **Why it's built this way**: a child has no independent lifecycle, so it earns free read endpoints but
   explicit, aggregate-routed mutations. The visibility filter is resolved at the controller boundary
   because that is the one place that knows the caller's audience, while the *rule* (which events and speakers are
-  public) stays in an Application-layer query handler (`[Rubric §3, Clean Architecture]`). Evicting both
-  parents' tags is deliberate: the association shows up on event pages and speaker pages alike, so a
-  one-tag eviction would leave one of them stale for the full TTL.
+  public) stays in an Application-layer query handler (`[Rubric §3, Clean Architecture]`). The class
+  names both parents' tags because both sides read the join: `EventDTO.EventSpeakers` embeds the rows, and the
+  speaker list's `EventId` filter resolves through them. The events tag is the one a cached payload depends
+  on: a public speaker list is also limited to speakers with an eligible session in that event, and those
+  match the filter through the session link anyway.
 - **Where it's used**: hosted by `MMCA.ADC.Conference.Service` and reached through the Gateway route
   `/EventSpeakers/{**catch-all}` (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json`). No UI
   project calls it: the callers in the repo are tests, such as
@@ -2024,7 +2041,7 @@ the topology reversible.
   - There is no `ExportAsync` override and no `AuthorizeExport` caller gate: the inherited action reads
     the same hook as the lists
     (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs`), so the
-    CSV shows exactly what the list shows. With the bare class-level `[Authorize]`, any signed-in caller
+    CSV is limited to the rows the lists may show. With the bare class-level `[Authorize]`, any signed-in caller
     may call it: a privileged caller's `null` scope passes because of the opt-in above, and any other
     caller gets the published-event scope, or a match-nothing scope (an empty export) when the filter
     could not be built. The `[PublicCachedReads]` convention leaves the export's authorization
@@ -2155,7 +2172,7 @@ the topology reversible.
   `Events/now-next` and the Engagement UI's Happening Now page calls `Events/{id}/now-next`; the public event pages under
   `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Public/Events/` call the
   reads (`PublicEventList.razor`) and the `.ics` export (`PublicEventDetail.razor`); and organizer tooling under
-  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Events/` creates, reads and updates events and
+  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Events/` creates, reads, updates and deletes events and
   drives [`EventLifecycleController`](#eventlifecyclecontroller)'s publish, unpublish and refresh.
 
 ---
@@ -2216,8 +2233,8 @@ the topology reversible.
   constructor-dependency ceiling. It carries the same `[Route("Speakers")]` prefix, and both actions are
   gated by the narrower Organizer-only `SpeakersLink` capability (`conference:speakers:link`, `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Authorization/ConferencePermissions.cs`)
   rather than `SpeakersManage`, so a ContentEditor can manage speakers without being able to rebind an
-  account to one. BR-209 governs the link itself; BR-208 uniqueness is enforced in
-  `LinkUserToSpeakerHandler`. This is the only HTTP path that sets `Speaker.LinkedUserId`, which is
+  account to one. BR-209 governs the link itself; BR-208 uniqueness is checked in
+  `LinkUserToSpeakerHandler` and backed by a unique filtered index on `LinkedUserId` (`SpeakerConfiguration`). This is the only HTTP path that sets `Speaker.LinkedUserId`, which is
   deliberately absent from the speaker update request. Three other writers exist: the speaker delete clears
   it (BR-70), and two integration-event handlers write it, the BR-207 auto-link on registration and the
   unlink on account erasure.
@@ -2249,8 +2266,9 @@ the topology reversible.
   a 2xx write, and the comment records why that one tag suffices (the link is
   `Speaker.LinkedUserId`, which only `SpeakerDTO` carries).
 - **Why it's built this way**: the split satisfies the constructor-dependency ceiling; the separate
-  `SpeakersLink` capability exists because linking a user to a speaker changes who may edit that profile,
-  which is an Organizer decision, while `SpeakersManage` also admits ContentEditor. Declaring eviction as
+  `SpeakersLink` capability exists because a link grants a speaker identity: the linked user then
+  carries the speaker claim that unlocks raw session feedback, poll management and question moderation.
+  That is an Organizer decision, while `SpeakersManage` also admits ContentEditor. Declaring eviction as
   an attribute keeps `IOutputCacheStore` off the constructor, which holds only the two handlers.
 - **Where it's used**: the Conference service host behind the same Gateway route as `SpeakersController`,
   `/Speakers/{**catch-all}` (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json`); called by
@@ -2307,7 +2325,7 @@ the topology reversible.
   visible sessions, and the id list is capped by the query validator, which answers 400 above the cap.
 - **Why it's built this way**: same rationale as [`SpeakerLinksController`](#speakerlinkscontroller): the
   split is a constructor-dependency fix, not a design change. Feedback stays uncached because every
-  response is caller-scoped, and the batched bookmark-counts endpoint gives clients one round trip instead
+  response depends on who the caller is, and the batched bookmark-counts endpoint gives clients one round trip instead
   of one per session, which is `[Rubric §12, Performance & Scalability]` applied at the contract level.
 - **Where it's used**: the Conference service host behind the same Gateway route as `SpeakersController`,
   `/Speakers/{**catch-all}` (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json`); consumed by
@@ -2517,17 +2535,19 @@ the topology reversible.
     [`PaginationMetadata`](group-01-result-error-handling.md#paginationmetadata) through the
     `Response.AppendPaginationHeader(...)` helper instead of hand-serializing the header.
   - `GetAllForLookupAsync` (`[HttpGet("lookup")]`) has three guards. First, a request labelled
-    `Email` from a caller for whom `SpeakerDTOMapper.CanSeeEmail(currentUserService)` is false (Organizer
+    `Email` or `LinkedUserId` (matched case-insensitively) from a caller for whom `SpeakerDTOMapper.CanSeeEmail(currentUserService)` is false (Organizer
     only, BR-66, not the wider privileged-reader audience that also admits ContentEditor) is refused with
-    an [`Error`](group-01-result-error-handling.md#error)`.Validation` carrying the code
-    `Speaker.Lookup.EmailNotAvailable` (`LookupEmailNotAvailableCode`). Its
-    message names no runtime value, so the Conference error resources translate it. Second, privileged
+    an [`Error`](group-01-result-error-handling.md#error)`.Validation`. The email label carries the code
+    `Speaker.Lookup.EmailNotAvailable` (`LookupEmailNotAvailableCode`), whose
+    message names no runtime value, so the Conference error resources translate it; the linked-account label
+    carries `Speaker.Lookup.FieldNotAvailable` (`LookupFieldNotAvailableCode`). Second, privileged
     readers (a `null` specification) fall through to the base action. Third, everyone else
-    must name the label column from the allow-list `PublicLookupNameProperties` (first or last name only) or receive an `Error.Validation` failure with the code `Speaker.Lookup.FieldNotAvailable`
-    (`LookupFieldNotAvailableCode`); that message names the requested field, so it
-    carries no resource entry and reaches the client in English with the value intact. This closes a BR-66
+    must name the label column from the allow-list `PublicLookupNameProperties` (first or last name only) or receive the same
+    `Speaker.Lookup.FieldNotAvailable` failure; that message names the requested field, so it
+    carries no resource entry and reaches the client in English with the value intact. All three refusals are built by
+    the private `LookupLabelRefused` helper. This closes a BR-66
     side channel: `nameProperty=Email` would otherwise project the speaker email into the lookup label,
-    bypassing the DTO mapper that redacts it. The checks run before the query service, so a rejected label
+    and `nameProperty=LinkedUserId` the account id, bypassing the DTO mapper that redacts both. The checks run before the query service, so a rejected label
     is never queried; the scoped path then forwards `specification.Criteria` as the lookup `where` and, once `result.TryGetValue(out var lookups)` succeeds, rewraps the rows into a
     [`CollectionResult<T>`](group-01-result-error-handling.md#collectionresultt) of
     [`BaseLookup<TIdentifierType>`](group-12-api-hosting-mapping.md#baselookuptidentifiertype).
@@ -2751,9 +2771,9 @@ the topology reversible.
   `conference:sessions` (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs`).
 - **Why it's built this way**: the class doc comment states it: the export is split out of [`SessionsController`](#sessionscontroller) so the session CRUD controller
   stays within the repo's constructor-dependency ceiling (this controller takes one query handler).
-  It carries the same `[Route("Sessions")]` prefix, the same action template and the same
-  anonymous, output-cached posture, so the public URL `/Sessions/{id}/ics`, the verb and the authorization
-  posture are those of the agenda reads it belongs to.
+  Its `[Route("Sessions")]` is the prefix that `[Route("[controller]")]` gives `SessionsController`, so the
+  export is published at `/Sessions/{id}/ics` beside the agenda reads, and it is anonymous and output-cached
+  as they are.
 - **Where it's used**: the add-to-calendar button on the public session page
   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Public/Sessions/PublicSessionDetail.razor`),
   shown only when the session passes `SessionCalendarExport.IsExportable`, the rule the export handler also
@@ -2867,6 +2887,8 @@ the topology reversible.
   (ADR-114), a durable job queue, so a deploy or a scale-in does not lose an in-flight run. Duplicate
   protection sits in the durable handler, which takes a per-event claim: a second command that runs while
   another replica is scoring the same event logs and completes, so the API never has to reject a request.
+  The claim reaches across replicas only where the host has a Redis connection, as production does; without
+  one the lock is local to the process.
 - **Where it's used**: mounted by the Conference service's controller registration and consumed by the
   organizer session-selection UI page (`SessionSelectionDashboard.razor`), and covered by
   `MMCA.ADC/Tests/Modules/Conference/MMCA.ADC.Conference.API.Tests/Controllers/Sessions/SessionSelectionControllerTests.cs`.
@@ -2920,8 +2942,8 @@ the topology reversible.
   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Authorization/PublicReadScope.cs`)
   and the read answers an empty list or a 404, never the unscoped table. `[Rubric §11, Security]`:
   as with every junction controller here, the write permission follows the owning aggregate while the read
-  filter follows the parent's visibility, and the CSV export repeats the privileged-reader gate so the
-  scoping cannot be bypassed by asking for the file instead of the page. Because the hook returns `null`
+  filter follows the parent's visibility. The same hook scopes the CSV export, which adds a privileged-reader
+  gate so the download itself stays privileged. Because the hook returns `null`
   only for the privileged audience, the controller overrides `AllowUnscopedExport => IsPrivileged`: the framework's export is fail-closed (the base property defaults to `false` at
   `MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs`, and a `null`
   scope without that opt-in is refused), so only a privileged reader may take the unscoped table.
@@ -3042,8 +3064,9 @@ the topology reversible.
     other session-scoped child controllers, whose reads are anonymous and filtered by the *parent's*
     visibility rather than by ownership.
   - The four reads declared here (`GetAllAsync`, its paged overload, `GetAllForLookupAsync` and
-    `GetByIdAsync`) are passthroughs that carry only the route and binding attributes, which must sit on the
-    derived action. The base bodies they call are guard-plus-passthrough: each first calls
+    `GetByIdAsync`) are passthroughs that only state each route in the controller that serves it and name
+    the by-id route; MVC does not require them, because an override inherits its base action's route and
+    binding attributes. The base bodies they call are guard-plus-passthrough: each first calls
     `RequireResolvableOwner()`, returns that 403 `ObjectResult` if it is non-null, and otherwise falls
     through to the framework action. `GetByIdAsync` runs under the named route
     `"GetSessionQuestionAnswerById"`. As with its event-side twin, no read carries an `[OutputCache]`
@@ -3092,9 +3115,9 @@ the topology reversible.
   `/SessionQuestionAnswers/{**catch-all}` (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json`);
   consumed by the attendee feedback form
   (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Pages/Feedback/SessionFeedback.razor`), which
-  uses `/mine` and `/batch`, and by the organizer report
+  uses `/mine` and `/batch` and removes a cleared answer with `DELETE`, and by the organizer report
   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Feedback/OrganizerSessionFeedback.razor`),
-  which reads `/paged`. Covered by
+  which reads `/paged` and can delete an answer. Covered by
   `MMCA.ADC/Tests/Modules/Conference/MMCA.ADC.Conference.API.Tests/Controllers/Sessions/SessionQuestionAnswersControllerTests.cs`.
 
 ---
@@ -3158,10 +3181,10 @@ the topology reversible.
   policy tagged `conference` and `conference:sessions`
   (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs`). The default sort is the
   single-column `nameof(SessionDTO.StartsAt)` constant, sorting the schedule
-  chronologically. The comment above it records why it is one column: `QueryFieldService`
-  resolves a sort column against the entity's properties, so a comma-joined list matches none of them and
-  silently falls back to the framework's `Id` tie-break; sessions that share a start time fall through to
-  that same `Id` tie-break.
+  chronologically. It is one column because a list read accepts only
+  one: `EntityQueryService` checks it with `QueryFieldService.ValidateSortColumn`, which refuses a
+  comma-separated list with `Error.InvalidEntityField`, a 400. Sessions that share a start time fall through
+  to the framework's `Id` tie-break.
 - **Walkthrough**
   - `BuildPagedSessionSpecificationAsync` is the paged read's specification builder: it starts from the hook, then intercepts and removes
     the virtual `SpeakerId` filter key (`Session` has no such column), resolves it through
@@ -3310,8 +3333,8 @@ the topology reversible.
 - **Depends on**: nothing at compile time (no base type, no fields, no methods). At runtime it is consumed
   by the shared edge localizer, [IErrorLocalizer](group-12-api-hosting-mapping.md#ierrorlocalizer) and its
   [ErrorLocalizer](group-12-api-hosting-mapping.md#errorlocalizer) implementation, and the codes it
-  translates are the `Code` values on [Error](group-01-result-error-handling.md#error) instances produced by
-  the Conference domain. Externals: the .NET resource pipeline (`.resx` compiled into satellite assemblies)
+  translates are the `Code` values on [Error](group-01-result-error-handling.md#error) instances produced
+  mostly by the Conference domain and the module's validators. Externals: the .NET resource pipeline (`.resx` compiled into satellite assemblies)
   and `Microsoft.Extensions.Localization` underneath the localizer.
 - **Concept introduced, the resource-anchor type.** .NET resource lookup is keyed by a **CLR type**, not by
   a file path: a `.resx` that shares a class's
@@ -3377,55 +3400,44 @@ the topology reversible.
   in [ConferenceMcpTools](#conferencemcptools); asserted in
   `MMCA.ADC/Tests/Modules/Conference/MMCA.ADC.Conference.API.Tests/Mcp/ConferenceMcpToolsTests.cs`.
 
-### ServiceInfoController
-> MMCA.ADC.Conference.API · `MMCA.ADC.Conference.API.Controllers` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/ServiceInfoController.cs` · Level 2 · class (sealed)
+### SessionAssetsOutputCachePolicy
+> MMCA.ADC.Conference.API · `MMCA.ADC.Conference.API.Caching` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Caching/SessionAssetsOutputCachePolicy.cs` · Level 2 · class (sealed)
 
-- **What it is**: an anonymous, read-only service and version discovery controller whose single
-  `/ServiceInfo` route is served by **two** API versions, selected via the `api-version` header. The ADC
-  file is almost empty: it is a thin sealed subclass of the shared
-  [`ServiceInfoControllerBase`](group-12-api-hosting-mapping.md#serviceinfocontrollerbase) that overrides
-  exactly one member, `ServiceName => "Conference"`.
-  All of the version-discovery behavior lives in the base. The whole file is 24 lines.
-- **Depends on**: [`ServiceInfoControllerBase`](group-12-api-hosting-mapping.md#serviceinfocontrollerbase)
-  (MMCA.Common.API); `Asp.Versioning` (`[ApiVersion]`); `Microsoft.AspNetCore.Authorization`
-  (`[AllowAnonymous]`). It does **not** declare the two discovery actions (`GetV1`/`GetV2`) or the two
-  response payloads (`ServiceInfoResponse` / `ServiceInfoV2Response`): those are inherited from the base
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/ServiceInfoControllerBase.cs`) and
-  taught in [G12](group-12-api-hosting-mapping.md).
-- **Concept introduced, multi-version routing declared on the leaf subclass.** `[Rubric §9, API &
-  Contract Design]` assesses a real versioning strategy rather than a single frozen version. Two
-  `[ApiVersion]` attributes on this class declare the route's versions, `1.0` with `Deprecated = true`
-  and `2.0`; the base's `[MapToApiVersion]`-tagged `GetV1()`/`GetV2()`
-  actions then serve the minimal versus evolved shape for each. This is the only Conference controller that serves more than one
-  version: every other one carries a single `[ApiVersion("1.0")]`. `[Rubric §1, SOLID]` and
-  `[Rubric §15, Best Practices & Code Quality]`: the discovery *behavior* is written once in the Common base, and each
-  service's subclass supplies only its name plus the class-level attributes, which the base's own remarks
-  note are not reliably inherited and so must be repeated on the leaf (their `<code>` block quotes this
-  exact Conference subclass as the worked example).
-- **Walkthrough**
-  - The five class-level attributes (`[ApiController]`,
-    `[Route("[controller]")]`, `[AllowAnonymous]`, `[ApiVersion("1.0", Deprecated = true)]`,
-    `[ApiVersion("2.0")]`) supply routing, anonymity, and versioning to the leaf, because attribute
-    inheritance is not reliable here.
-  - The entire body is one expression-bodied override: `protected override string ServiceName =>
-    "Conference"`. The advertised supported and deprecated version lists
-    (`["1.0", "2.0"]` and `["1.0"]`) live on the base as `private static readonly string[]` fields, so this class never
-    restates them.
-- **Why it's built this way**: hoisting the discovery actions and payloads into a shared base and giving
-  each service a one-line subclass keeps every service's `/ServiceInfo` identical apart from the name, and
-  keeps the versioning feature exercised. `ApiVersioningTests`
-  (`MMCA.ADC/Tests/Integration/MMCA.ADC.Conference.IntegrationTests/Contract/ApiVersioningTests.cs`)
-  inherits two facts from the shared `ServiceInfoVersioningContractTestsBase`: they request versions 1.0
-  and 2.0 and check the two shapes and the version headers. The endpoint stays anonymous and
-  side-effect free.
-- **Where it's used**: mounted by the Conference service's controller registration; reached directly on
-  the service host, not through the YARP Gateway (the base's own summary records that gateways do not
-  route this path). Primarily a target for the integration-tier versioning tests rather than for the UI.
-- **Caveats / not-in-source**: the `ReportApiVersions = true` behavior that adds the
-  `api-supported-versions` / `api-deprecated-versions` response headers is configured in
-  `AddCommonApiVersioning` (MMCA.Common.API, a different group), not here (the base's summary documents
-  the dependency); this controller only declares the two
-  versions and its service name.
+- **What it is**: the output-cache policy of one read, a session's materials list. It behaves like the
+  framework's shared public policy, except that a caller whose token carries a speaker id is neither
+  answered from the cache nor stored into it.
+- **Depends on**:
+  [PublicEndpointOutputCachePolicy](group-12-api-hosting-mapping.md#publicendpointoutputcachepolicy), the
+  policy it wraps, and [ClaimNames](group-24-identity-module.md#claimnames)`.SpeakerId` for the
+  `speaker_id` claim type. Externals: ASP.NET Core's `IOutputCachePolicy` and `OutputCacheContext`.
+- **Concept introduced, a cache exception for one kind of caller.** The materials list is public, but a
+  speaker sees the materials of their own session before the public does, and the cache key does not vary
+  by caller. One shared entry would therefore show a speaker the public's answer, or show the public a
+  speaker's. The policy settles both by keeping speakers out of the cache. `[Rubric §11, Security]`
+  assesses whether protected data can leak past its audience: storage is refused as well as lookup, so a
+  speaker's fuller list never reaches a visitor. `[Rubric §12, Performance & Scalability]`: every caller
+  without a speaker id whom the shared policy does not bypass, signed in or not, still shares the entry.
+- **Walkthrough**: the primary constructor takes the shared policy and keeps it as an
+  `IOutputCachePolicy`. The three interface members are implemented explicitly.
+  - `CacheRequestAsync` runs the shared policy first, which decides caching, vary keys, tags, TTL and the
+    role and permission bypasses. Then, when `HttpContext.User` has a claim of type `ClaimNames.SpeakerId`,
+    it sets `AllowCacheLookup` and `AllowCacheStorage` to `false`. The claim's value is not read, so the
+    rule covers every speaker and not only the speakers of the requested session.
+  - `ServeFromCacheAsync` and `ServeResponseAsync` delegate to the shared policy unchanged.
+- **Why it's built this way**: the framework policy can bypass by role and by permission, and a speaker is
+  known by neither: the `speaker_id` claim is the fact that matters. Wrapping the policy keeps that
+  ADC-specific rule in the module and every other caching rule in the framework. Giving the materials list
+  its own policy name keeps the exception narrow, because the other session reads stay cached for a speaker
+  under `SessionsPolicy`.
+- **Where it's used**: registered once, as
+  [ConferenceCacheTags](group-17-conference-domain.md#conferencecachetags)`.SessionAssetsPolicy`, in
+  `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs`, around a shared policy with a 5-minute
+  TTL, the admin bypass roles, the `SessionAssetsManage` permission bypass and the conference and sessions
+  tags. [SessionAssetsController](#sessionassetscontroller)`.GetBySessionAsync` is the only action that
+  names it. `MMCA.ADC/Tests/Services/MMCA.ADC.Services.Tests/OutputCaching/SessionAssetsOutputCacheTests.cs`
+  runs the host's real policies: a speaker gets their own answer after a visitor filled the entry, that
+  answer never reaches a visitor, attendees share the entry, a content editor always reads fresh, evicting
+  the sessions tag drops the entry, and a read under `SessionsPolicy` stays cached for a speaker.
 
 ### EventScope
 > MMCA.ADC.Conference.API · `MMCA.ADC.Conference.API.Mcp` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Mcp/ConferenceMcpReader.cs` · Level 3 · record (private, sealed, nested)
@@ -3499,7 +3511,7 @@ the topology reversible.
 ### McpSessionSummary
 > MMCA.ADC.Conference.API · `MMCA.ADC.Conference.API.Mcp` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Mcp/ConferenceMcpResults.cs` · Level 5 · record (sealed)
 
-- **What it is**: one session as the list tools report it, public schedule fields only: `Id`, `EventId`,
+- **What it is**: one session as `list_sessions` and `get_speaker` report it, public schedule fields only: `Id`, `EventId`,
   `EventName`, `Title`, `StartsAt`, `EndsAt`, `Room`, `Categories` and `Speakers`.
 - **Depends on**: [McpUntrustedText](#mcpuntrustedtext) for the title and each speaker name; built from a
   [SessionDTO](group-17-conference-domain.md#sessiondto) without referencing it.
@@ -3633,8 +3645,8 @@ the topology reversible.
 - **Depends on**: [McpSpeakerSummary](#mcpspeakersummary).
 - **Concept**: the speaker-side twin of [McpSessionList](#mcpsessionlist), with the same "a capped answer
   never reads as the complete list" rule.
-- **Walkthrough**: `ListSpeakersAsync` collects every public speaker of the scoped event matching the
-  text, then returns the first `MaxResults` with `matches.Count` and `matches.Count > MaxResults`
+- **Walkthrough**: `ListSpeakersAsync` reads one page of up to `ReadPageSize` (1000) public speakers of the scoped event,
+  keeps the ones that match the text, then returns the first `MaxResults` with `matches.Count` and `matches.Count > MaxResults`
   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Mcp/ConferenceMcpReader.cs`).
   The `list_speakers` tool description names the `{speakers, total, truncated}` shape
   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Mcp/ConferenceMcpTools.cs`).
@@ -3760,6 +3772,57 @@ the topology reversible.
   `MMCA.ADC/Tests/Modules/Conference/MMCA.ADC.Conference.API.Tests/Mcp/ConferenceMcpToolsTests.cs` and
   `ConferenceMcpRegistrationTests.cs`.
 
+### ServiceInfoController
+> MMCA.ADC.Conference.API · `MMCA.ADC.Conference.API.Controllers` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/ServiceInfoController.cs` · Level 2 · class (sealed)
+
+- **What it is**: an anonymous, read-only service and version discovery controller whose single
+  `/ServiceInfo` route is served by **two** API versions, selected via the `api-version` header. The ADC
+  file is almost empty: it is a thin sealed subclass of the shared
+  [`ServiceInfoControllerBase`](group-12-api-hosting-mapping.md#serviceinfocontrollerbase) that overrides
+  exactly one member, `ServiceName => "Conference"`.
+  All of the version-discovery behavior lives in the base. The whole file is 24 lines.
+- **Depends on**: [`ServiceInfoControllerBase`](group-12-api-hosting-mapping.md#serviceinfocontrollerbase)
+  (MMCA.Common.API); `Asp.Versioning` (`[ApiVersion]`); `Microsoft.AspNetCore.Authorization`
+  (`[AllowAnonymous]`). It does **not** declare the two discovery actions (`GetV1`/`GetV2`) or the two
+  response payloads (`ServiceInfoResponse` / `ServiceInfoV2Response`): those are inherited from the base
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/ServiceInfoControllerBase.cs`) and
+  taught in [G12](group-12-api-hosting-mapping.md).
+- **Concept introduced, multi-version routing declared on the leaf subclass.** `[Rubric §9, API &
+  Contract Design]` assesses a real versioning strategy rather than a single frozen version. Two
+  `[ApiVersion]` attributes on this class declare the route's versions, `1.0` with `Deprecated = true`
+  and `2.0`; the base's `[MapToApiVersion]`-tagged `GetV1()`/`GetV2()`
+  actions then serve the minimal versus evolved shape for each. This is the only Conference controller that serves more than one
+  version: every other one carries a single `[ApiVersion("1.0")]`. `[Rubric §1, SOLID]` and
+  `[Rubric §15, Best Practices & Code Quality]`: the discovery *behavior* is written once in the Common base, and a
+  service's subclass supplies only its name plus the class-level attributes, which the base's own remarks
+  note are not reliably inherited and so must be repeated on the leaf (their `<code>` block quotes this
+  exact Conference subclass as the worked example).
+- **Walkthrough**
+  - The five class-level attributes (`[ApiController]`,
+    `[Route("[controller]")]`, `[AllowAnonymous]`, `[ApiVersion("1.0", Deprecated = true)]`,
+    `[ApiVersion("2.0")]`) supply routing, anonymity, and versioning to the leaf, because attribute
+    inheritance is not reliable here.
+  - The entire body is one expression-bodied override: `protected override string ServiceName =>
+    "Conference"`. The advertised supported and deprecated version lists
+    (`["1.0", "2.0"]` and `["1.0"]`) live on the base as `private static readonly string[]` fields, so this class never
+    restates them.
+- **Why it's built this way**: with the discovery actions and payloads in a shared base, a service that mounts
+  `/ServiceInfo` needs only a one-line subclass and answers the same shapes apart from the name. One service
+  per application mounts it, Conference in ADC and Catalog in Store, which is enough to keep the versioning
+  feature exercised. `ApiVersioningTests`
+  (`MMCA.ADC/Tests/Integration/MMCA.ADC.Conference.IntegrationTests/Contract/ApiVersioningTests.cs`)
+  inherits two facts from the shared `ServiceInfoVersioningContractTestsBase`: they request versions 1.0
+  and 2.0 and check the two shapes and the version headers. The endpoint stays anonymous and
+  side-effect free.
+- **Where it's used**: mounted by the Conference service's controller registration; reached directly on
+  the service host, not through the YARP Gateway (the base's own summary records that gateways do not
+  route this path). Primarily a target for the integration-tier versioning tests rather than for the UI.
+- **Caveats / not-in-source**: the `ReportApiVersions = true` behavior that adds the
+  `api-supported-versions` / `api-deprecated-versions` response headers is configured in
+  `AddCommonApiVersioning` (MMCA.Common.API, a different group), not here (the base's summary documents
+  the dependency); this controller only declares the two
+  versions and its service name.
+
 ### ConferenceBrokerConsumers
 > MMCA.ADC.Conference.Service · `MMCA.ADC.Conference.Service` · `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/ConferenceBrokerConsumers.cs` · Level 4 · class (internal static)
 
@@ -3767,8 +3830,8 @@ the topology reversible.
   `Register` method subscribes three consumers through the
   broker consumer builder: `UserRegistered`, `UserDeleted`, and the output-cache eviction consumer.
 - **Depends on**: [IBrokerConsumerBuilder](group-14-module-system-composition.md#ibrokerconsumerbuilder)
-  (the builder `AddBrokerMessaging` passes in), the Common `RegisterIntegrationEventConsumer<T>()` and
-  `RegisterOutputCacheEvictionConsumer()` extensions, and the `UserRegistered` / `UserDeleted`
+  (the builder `AddBrokerMessaging` passes in) and its `RegisterIntegrationEventConsumer<T>()` method, the
+  Common `RegisterOutputCacheEvictionConsumer()` extension over it, and the `UserRegistered` / `UserDeleted`
   integration events published by Identity.
 - **Concept introduced, one queue per host so every service gets its own copy.** The class remarks state the invariant: every subscription lands on this host's ONE queue, pinned by
   `MessageBus:QueueName`. Engagement consumes `UserRegistered` and `UserDeleted` too, but on its own
@@ -3777,12 +3840,12 @@ the topology reversible.
   registration only declares which events the host subscribes to. `[Rubric §29, Resilience & Business
   Continuity]` assesses whether delivery semantics are deliberate: a per-host queue makes fan-out the
   default rather than something each consumer has to opt into. `[Rubric §30, Compliance/Privacy/Data
-  Governance]`: the separate copy is what makes account erasure reach every service that holds the
-  user's data. Here one delivery runs two handlers: the comment (which points at PRIVACY.md
+  Governance]`: the separate copy is what makes account erasure reach both services that subscribe to
+  it. The Notification host consumes no events, so a deletion does not reach it. Here one delivery runs two handlers: the comment (which points at PRIVACY.md
   section 11) names [UserDeletedFeedbackHandler](group-18-conference-application.md#userdeletedfeedbackhandler),
   which overwrites the free text of the feedback answers the account wrote and soft-deletes them, and
   [UserDeletedSpeakerErasureHandler](group-18-conference-application.md#userdeletedspeakererasurehandler),
-  which anonymizes and unlinks any speaker linked to the account.
+  which erases the email of any speaker linked to the account and unlinks it (the published name and profile stay).
 - **Walkthrough**: `Register` is a single expression-bodied chain, one commented line per
   subscription.
   - `RegisterIntegrationEventConsumer<UserRegistered>()`: the BR-207 email-match speaker
@@ -3827,9 +3890,8 @@ the topology reversible.
   `ArgumentNullException.ThrowIfNull`, then a single conditional: the unwrapped
   specification on success, otherwise `new InlineSpecification<TEntity, TIdentifierType>(_ => false)`.
   The return is documented as never `null`.
-- **Why it's built this way**: the same three-line decision sat at the end of every public read hook;
-  pulling it into one named helper makes the fail-closed rule greppable and impossible to get subtly
-  wrong in one controller. It lives in the API project's `Authorization/` folder beside
+- **Why it's built this way**: every public read hook that runs a filter query ends with the same decision; one named helper makes the
+  fail-closed rule greppable and keeps a controller from getting it subtly wrong. It lives in the API project's `Authorization/` folder beside
   [CurrentUserServiceExtensions](#currentuserserviceextensions), because it is a caller-scoping concern,
   not a query concern.
 - **Where it's used**: the last line of the public read hook in ten Conference controllers, for example
@@ -3871,7 +3933,8 @@ the topology reversible.
 > MMCA.ADC.Conference.API · `MMCA.ADC.Conference.API.Controllers.AuditHistory` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/AuditHistory/AuditHistoryController.cs` · Level 9 · class (sealed)
 
 - **What it is**: the Conference service's audit-history endpoint (ADR-075): one page of the recorded
-  change history of one `Event`, `Session` or `Speaker`, newest change first. Routed at `Admin/Conference/AuditHistory`, API version 1.0.
+  change history of one `Event`, `Session` or `Speaker`, newest change first unless the caller asks for
+  `order=OldestFirst`. Routed at `Admin/Conference/AuditHistory`, API version 1.0.
 - **Depends on**: [AuditHistoryControllerBase](group-12-api-hosting-mapping.md#audithistorycontrollerbase),
   which supplies the one action (`GET {entity}/{key}`), and [IAuditTrailReader](group-05-cqrs-pipeline.md#iaudittrailreader),
   registered by `AddAuditTrail`. The three audited aggregates are passed to the base as
@@ -3883,7 +3946,9 @@ the topology reversible.
   gates every action on `audit:view`. `[Rubric §30, Compliance/Privacy/Data Governance]`
   assesses whether change history is reviewable by an authorized operator: the endpoint exposes it
   per entity, behind a permission. ADR-065 records the same endpoint in the module template.
-- **Where it's used**: discovered by MVC. Identity and Engagement mount the same shape
+- **Where it's used**: discovered by MVC, and read by the change-history panel on the organizer event and
+  session pages (`EventDetail.razor.cs` and `SessionDetail.razor.cs` in
+  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages`). Identity and Engagement mount the same shape
   (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.API/Controllers/AuditHistory/AuditHistoryController.cs`,
   `MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.API/Controllers/AuditHistoryController.cs`), and
   `MachineClientParticipationTests.cs` names it.
@@ -3892,8 +3957,8 @@ the topology reversible.
 > MMCA.ADC.Conference.API · `MMCA.ADC.Conference.API.Authorization` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Authorization/CurrentUserServiceExtensions.cs` · Level 9 · class (static)
 
 - **What it is**: a one-method helper that answers one question for the whole Conference API layer: may
-  this caller read the unfiltered catalog, or do they get the public projection? Every controller asks it
-  the same way instead of hand-rolling a role check per endpoint (class summary; the summary says "read-audience and capability helpers", but the class carries only the audience method).
+  this caller read the unfiltered catalog, or do they get the public projection? Every controller that scopes
+  its reads by that audience asks it here instead of hand-rolling a role check per endpoint (class summary; the summary says "read-audience and capability helpers", but the class carries only the audience method).
 - **Depends on**: [ICurrentUserService](group-08-auth.md#icurrentuserservice) (the type it extends, and the
   source of `IsInRole`) and
   [ConferenceReadAudience](group-17-conference-domain.md#conferencereadaudience), whose `PrivilegedRoles`
@@ -3910,8 +3975,8 @@ the topology reversible.
   different questions: "which rows does this caller see" is a query-shaping concern that ends up in a
   specification, while "may this caller change anything" is a capability concern that ends up in an
   attribute. Conflating them is how systems end up granting write access as a side effect of a role rename.
-  `[Rubric §11, Security]` assesses whether authorization is centralized and enforced server-side: the
-  audience test lives in exactly one method over exactly one list, so there is no per-controller role
+  `[Rubric §11, Security]` assesses whether authorization is centralized and enforced server-side: inside
+  the Conference API the audience test is one method over one list, so there is no per-controller role
   literal to drift.
   `[Rubric §1, SOLID]` (single responsibility): the helper decides audience membership and nothing else; it
   does not decide what a non-privileged reader sees, which stays each controller's own specification choice.
@@ -3944,10 +4009,10 @@ the topology reversible.
     directly as the predicate, so the check reads as "is the caller in any privileged role". An anonymous
     caller fails every `IsInRole`, so it returns `false` with no null handling needed.
 - **Why it's built this way**: the business rules it serves (BR-49 accepted-or-unset sessions, BR-108
-  published events, BR-239 a speaker's own sessions) are cited on the method, and the audience list lives in `Conference.Shared` rather than in
-  the API assembly precisely so the service host's cache configuration can reach it without depending on
-  controllers. Putting the *helper* in the API layer and the *data* in Shared is what makes both consumers
-  possible.
+  published events, BR-239 speakers with a public session) are cited on the method, and the audience list lives in `Conference.Shared`, beside the
+  capability permissions, rather than in the API assembly, so the output-cache bypass list and the visibility
+  checks name the same roles. Putting the *helper* in the API layer and the *data* in Shared is what lets
+  the consumers outside the API reuse the list.
 - **Where it's used**: ten Conference controllers expose `IsPrivilegedConferenceReader()` as a private
   `IsPrivileged` property:
   [ActivitiesController](#activitiescontroller),
@@ -3965,7 +4030,10 @@ the topology reversible.
   [PublishedEventSpecification](group-18-conference-application.md#publishedeventspecification)
   in its read hook, as its `AllowUnscopedExport` opt-in and as its `AuthorizeExport` gate.
   [SpeakerSessionsController](#speakersessionscontroller) passes it into its bookmark-counts query. The host reads the underlying list for its cache policies
-  (`Conference.Service/Program.cs`). The module's in-action capability checks,
+  (`Conference.Service/Program.cs`), and three callers outside the API evaluate the same list themselves:
+  [PublicReadAudience](group-21-conference-ui.md#publicreadaudience) and
+  [PublicSpeakerDetail](group-21-conference-ui.md#publicspeakerdetail) in the UI, and Notification's
+  [LiveChannelJoinAuthorizer](group-10-notifications.md#livechanneljoinauthorizer). The module's in-action capability checks,
   [SessionAssetsController](#sessionassetscontroller)'s `IsPrivileged`
   and [SpeakersController](#speakerscontroller)'s speakers-manage check,
   call Common's `currentUserService.User.HoldsPermission(...)` rather than this helper.
@@ -3974,7 +4042,8 @@ the topology reversible.
 > MMCA.ADC.Conference.API · `MMCA.ADC.Conference.API.Authorization` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Authorization/PublicReadSpecifications.cs` · Level 9 · class (sealed)
 
 - **What it is**: the one answer to "what may an anonymous visitor read of the sessions and the speakers",
-  shared by the REST controllers and the MCP tools so the two surfaces cannot come to publish different rows.
+  shared by the Sessions and Speakers REST controllers and the MCP tools so the two surfaces cannot come to
+  publish different rows.
 - **Depends on**: two [IQueryHandler<in TQuery, TResult>](group-05-cqrs-pipeline.md#iqueryhandlerin-tquery-tresult)
   instances, for [GetPublicSessionFilterQuery](group-18-conference-application.md#getpublicsessionfilterquery)
   and [GetPublicSpeakerFilterQuery](group-18-conference-application.md#getpublicspeakerfilterquery); both
@@ -3998,7 +4067,7 @@ the topology reversible.
   [PublicReadScope](#publicreadscope)`.OrMatchNothing` and reads nothing; the MCP reader returns the errors to
   the tool.
 - **Where it's used**: injected into [SessionsController](#sessionscontroller) and
-  [SpeakersController](#speakerscontroller) for their read hooks, and into
+  [SpeakersController](#speakerscontroller) for their read hooks and the speakers' event-scoped paged list, and into
   [ConferenceMcpReader](#conferencemcpreader). Registered scoped by `AddModuleConferenceAPI`
   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/DependencyInjection.cs`).
 
@@ -4046,18 +4115,17 @@ the topology reversible.
   `[Rubric §29, Resilience & Business Continuity]`: a mobile submit that times out and retries is expected
   conference-day behavior, not an edge case, so both writes are safe to replay.
 - **Concept introduced, an anonymous read that must never cache a privileged answer.** `GetBySessionAsync` is
-  `[AllowAnonymous]` and carries `[OutputCache(PolicyName = ConferenceCacheTags.SessionsPolicy)]`
+  `[AllowAnonymous]` and carries `[OutputCache(PolicyName = ConferenceCacheTags.SessionAssetsPolicy)]`
   because it backs the public session page, but the same action also serves a session's own speaker or an
   organizer, whose answer can include materials the public cannot see. The output-cache key does not vary by
   caller, so the action checks `actingSpeakerId is not null || isPrivileged` and, when true, sets
   `HttpContext.Features.Get<IOutputCacheFeature>()?.Context.AllowCacheStorage = false` before
   calling the handler. The comment is explicit that the policy only ever turns storage off, never back on: there is no path where a privileged response is accidentally cached, only a path where it
-  opts out of a cache write that would otherwise happen by default. The host's sessions policy covers the
-  read side of the same hazard: it is the one policy that also bypasses the cache by permission, so a caller
-  holding `SessionAssetsManage` by claim, role or stored grant neither reads the public entry nor stores into
-  it (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs`). A speaker who holds no such
-  permission is kept out of the entry only on the way in: the action's check stops the store, but the cache
-  lookup runs before the action, so an entry already stored for the public answers the speaker too.
+  opts out of a cache write that would otherwise happen by default. The cache lookup runs before the
+  action, so the read side of the same hazard belongs to the policy: the host registers
+  [`SessionAssetsOutputCachePolicy`](#sessionassetsoutputcachepolicy) for this action, and a caller whose
+  token carries a speaker id, or who holds `SessionAssetsManage` by claim, role or stored grant, neither
+  reads the public entry nor stores into it (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs`).
   `[Rubric §11, Security]`: a privileged reader's fuller answer never lands in the entry the public shares,
   the same class of hazard [`CurrentUserServiceExtensions`](#currentuserserviceextensions) names for the
   audience/cache-bypass pair, solved here per-request instead of per-role list because the audience is
@@ -4071,7 +4139,7 @@ the topology reversible.
     Common's registry-or-claim rule on the caller's principal
     (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs`), so an
     authenticated caller holding the capability by role or by a stored grant carried as a permission claim
-    counts, the same answer the sessions cache policy gives for the same caller. Every action
+    counts, the same answer the materials cache policy gives for the same caller. Every action
     re-reads both rather than caching them, since each is a cheap claim/permission lookup.
   - `GetBySessionAsync`: the anonymous, output-cached list read described above; delegates to
     `getBySessionHandler` with `new GetSessionAssetsQuery(sessionId, actingSpeakerId, isPrivileged)` so the query itself decides which rows a non-owning, non-privileged caller sees.
@@ -4104,7 +4172,7 @@ the topology reversible.
     blob for removal, then returns `NoContent()`.
   - Cache eviction is declarative: the class carries
     `[EvictOutputCache(ConferenceCacheTags.Sessions)]`, and the class remarks explain the
-    scope. The list is cached under the sessions policy, so a new, changed or removed asset evicts that tag
+    scope. The list is cached under the sessions tag, so a new, changed or removed asset evicts that tag
     or the public page shows the old materials for up to the policy's TTL; no other cached read embeds an
     asset, so the write evicts nothing else. The filter skips the GET and every non-2xx answer, and evicts
     best effort because the write has already committed.
@@ -4124,8 +4192,8 @@ the topology reversible.
   `MMCA.ADC/Tests/Modules/Conference/MMCA.ADC.Conference.API.Tests/Conventions/RequiredParentScopeConventionTests.cs`,
   and `UpdateAsync`'s conditional-write contract falls under
   `MMCA.ADC/Tests/Modules/Conference/MMCA.ADC.Conference.API.Tests/Conventions/ConditionalWriteConventionTests.cs`.
-  The host's sessions cache policy names the controller in its permission-bypass comment
-  (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs`).
+  The caching of the list, with the host's own policies, is covered by
+  `MMCA.ADC/Tests/Services/MMCA.ADC.Services.Tests/OutputCaching/SessionAssetsOutputCacheTests.cs`.
 
 ### QuestionAnswersControllerBase<TAnswer, TAnswerDTO, TIdentifierType, TBatchAddCommand, TUpdateCommand, TRemoveCommand>
 > MMCA.ADC.Conference.API · `MMCA.ADC.Conference.API.Controllers.Questions` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Questions/QuestionAnswersControllerBase.cs` · Level 10 · class (abstract)
@@ -4167,7 +4235,7 @@ the topology reversible.
     `SubmitRemovalAsync` run theirs and answer 204. Every failure goes through `HandleFailure`.
 - **Why it's built this way**: `[Rubric §15, Best Practices & Code Quality]` assesses whether a rule has one
   home: the ownership rule is written once for both controllers. The routes are not shared. Each derived
-  controller declares every action itself and passes it on, because the by-id route name, the parent id's query
+  controller declares every action except the inherited CSV export itself and passes it on, because the by-id route name, the parent id's query
   name, the request bodies and the published OpenAPI descriptions belong to its own parent.
 - **Where it's used**: the base of [EventQuestionAnswersController](#eventquestionanswerscontroller) and
   [SessionQuestionAnswersController](#sessionquestionanswerscontroller). The shared suite
@@ -4307,14 +4375,16 @@ the topology reversible.
   these lookups that gate live-layer commands such as opening a poll or submitting a question; the same
   `try` / `catch (RpcException ex)` around every call; and the same `ex.ToResult<T>(cancellationToken)`
   decode of the `error-{i}-*` trailers. What repays close reading here is the **decoding** side of the wire
-  representations the server chose, and the rule that wire data the adapter cannot map is a failure
-  `Result`, never an exception that escapes the `RpcException` catch.
+  representations the server chose, and the rule that a speaker id or a moderation default the adapter cannot
+  map is a failure `Result`, never an exception that escapes the `RpcException` catch.
   - `DateTimeOffset.FromUnixTimeSeconds(response.LiveWindowStartUnixSeconds).UtcDateTime` is the exact inverse of the server's encoding, and `.UtcDateTime` is what restores a UTC
     `DateTime` rather than a local one. Getting that property wrong is the classic way a live window
-    silently shifts by the host's offset.
+    silently shifts by the host's offset. The seconds are not range-checked: a value outside what
+    `DateTimeOffset` can hold throws `ArgumentOutOfRangeException` past the catch.
   - The event's `StartDate` arrives as a `yyyy-MM-dd` string parsed with `DateOnly.TryParseExact` under
     the invariant culture. proto3 has no null for a scalar, so a peer that predates the display
-    fields sends the empty string, which maps to the default date the record documents as unavailable, rather than to a failure.
+    fields sends the empty string, which maps to the default date the record documents as unavailable, rather than to a failure. Any other
+    value that does not parse takes the same path.
   - The string speaker identifiers are parsed back one at a time with `Guid.TryParse` into a pre-sized
     `List<SpeakerIdentifierType>`. A value that is not a GUID short-circuits the call with
     `MalformedResponse<SessionLiveInfo>("speaker_ids contains a value that is not a GUID.", ...)` instead of throwing a `FormatException` past the catch.
@@ -4326,8 +4396,9 @@ the topology reversible.
     `ErrorType.Unexpected` error (HTTP 500) with code `Grpc.MalformedResponse`, sourced with the calling
     method's name. The summary gives the reason: a response the peer sent but
     this side cannot read is a contract mismatch, which the framework's `RpcException.ToResult` also
-    reports as Unexpected (its Unimplemented case), not a peer outage (Unavailable, HTTP 503). A garbled
-    reply and a down peer therefore surface with different error types, not just different codes.
+    reports as Unexpected (its Unimplemented case), not a peer outage (Unavailable, HTTP 503). A reply
+    with an unmappable field and a down peer therefore surface with different error types, not just
+    different codes.
 
   `[Rubric §9, API & Contract Design]` and `[Rubric §29, Resilience & Business Continuity]` apply as in the
   sibling adapter.
@@ -4350,8 +4421,8 @@ the topology reversible.
     `Result.Success<IReadOnlyCollection<SessionIdentifierType>>([.. response.OverlappingSessionIds])`. No decoding step can fail here, so `MalformedResponse` is not used.
   - Every catch block returns `ex.ToResult<T>(cancellationToken)` for the matching `T`, so a Conference outage is uniformly a `Result` failure across all five lookups
     rather than an exception on some paths and a failure on others, while the caller's own cancellation
-    still surfaces as an `OperationCanceledException`; with `MalformedResponse` a reply that arrives but
-    cannot be mapped is a `Result` failure too.
+    still surfaces as an `OperationCanceledException`; with `MalformedResponse` a reply with an unmappable
+    speaker id or moderation default is a `Result` failure too.
 - **Why it's built this way**: ADR-007. The class doc notes the specific consequence for this pair: Conference runs as its own
   microservice, so this adapter stands in for the in-process implementation at the composition root, and its
   consumers code against the interface alone. The Engagement and Notification hosts never register that implementation, so the `Replace` call
@@ -4445,7 +4516,9 @@ the topology reversible.
   the work: policy, one update action, the export opt-in, and eviction.
 - **Where it's used**: the Conference service host behind the Gateway route `/Questions/{**catch-all}`
   (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json`); the feedback-form builder UI under
-  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Questions/` is the main client, and the
+  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Questions/` manages the questions,
+  Engagement's attendee feedback pages read them through `QuestionLookupService`
+  (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Services/Lookups/QuestionLookupService.cs`), and the
   answers flow through [`EventQuestionAnswersController`](#eventquestionanswerscontroller) and
   [`SessionQuestionAnswersController`](#sessionquestionanswerscontroller).
 
@@ -4460,8 +4533,9 @@ the topology reversible.
 - **Depends on**: `IEndpointRouteBuilder` and ASP.NET Core's `MapGrpcService<T>()`; the three gRPC service
   classes above.
 - **Concept introduced, a different authorization posture per gRPC service, stated at the mapping.**
-  `[Rubric §11, Security]`: `SessionBookmarksGrpcService` answers per-user bookmark questions on behalf of a
-  specific end user, so internal-only ingress is not enough; its callers are Engagement's
+  `[Rubric §11, Security]`: `SessionBookmarksGrpcService` is called on behalf of a specific end user, so the
+  host does not rely on internal-only ingress for it, although its two requests carry only a session id or an
+  event id, never a user id; its callers are Engagement's
   `BookmarksController` and the insights read of its `TicketsController`, both behind `[Authorize]`, and the
   inbound bearer is always present for `JwtForwardingClientInterceptor` to forward.
   `UserConferenceExportGrpcService` returns one user's own feedback answers (M244), so it takes the same
@@ -4474,8 +4548,13 @@ the topology reversible.
   the overlapping-session ids) return conference state, nothing per-user (published flag, live window,
   speaker ids, plenum flag, moderation default, the room's current session). One of them, the current-room
   lookup, also checks a room check-in code, the proof-of-presence secret: anonymous internal access is still
-  safe because the caller must already hold the code, a 128-bit random value it cannot guess, and the answer
-  reveals no code. One caller cannot present a live token: Notification's live-channel join authorizer
+  safe because the code is a 128-bit random value a caller cannot guess and the answer reveals no code. (While
+  `RoomCheckInSettings.RequireCode` is off, a caller that presents no code is answered too.) Three callers
+  cannot present a live user token. Engagement's
+  [AttendeeCheckedInPointsHandler](group-22-engagement-module.md#attendeecheckedinpointshandler) runs on a broker
+  message, with no HTTP request to forward a token from. Engagement's `PendingTicketInvitationService` runs for
+  Identity's anonymous sign-in-link request, which arrives with Identity's service token and no user bearer.
+  Notification's live-channel join authorizer
   forwards the token the SignalR connection was opened with, which expires after one access-token lifetime while the connection stays open, so a required
   bearer silently broke live push on every long-lived connection. The boundary is the `external:false` ACA
   ingress, the same justification Engagement states for `BookmarkCountsGrpcService` (Notification's
@@ -4495,8 +4574,8 @@ the topology reversible.
 
 - **What it is**: the three-method registration surface of the Contracts assembly. A consumer service calls
   these to swap Conference's in-process service registrations for the gRPC-backed adapters pointing at the
-  extracted Conference service. This is the composition-root edit that ADR-007 promises is the *only* thing
-  extraction costs. (Note that this group also documents a different `DependencyInjection`, the Conference
+  extracted Conference service. This is the registration change ADR-007 describes: the consumer's own code
+  stays as it is when an in-process call becomes a cross-process one. (Note that this group also documents a different `DependencyInjection`, the Conference
   module's own API-layer facade; this one belongs to the Contracts assembly.)
 - **Depends on**:
   [SessionBookmarkValidationServiceGrpcAdapter](#sessionbookmarkvalidationservicegrpcadapter),
@@ -4553,7 +4632,7 @@ the topology reversible.
     [GrpcDefaultDeadlineInterceptor](group-13-grpc-contracts.md#grpcdefaultdeadlineinterceptor) that gives
     a unary call with no caller-set deadline `HttpResilienceDefaults.GrpcCallDeadline`, an explicit `SocketsHttpHandler` that opts into HTTP/2 with the connection-hygiene
     values from [HttpResilienceDefaults](group-16-aspire-orchestration.md#httpresiliencedefaults), a standard resilience handler configured from the same class (its timeouts are the `Grpc`-prefixed
-    members, its retry count is shared with the HTTP path), and a
+    members, its retry count is shared with the HTTP path), 4 MiB message-size limits in both directions, and a
     deadline observer handler inside it that marks a request whose deadline expired for the circuit
     breaker. That is why none of the three adapters sets a deadline itself: the client owns
     the hung-peer bound alongside the retries and the circuit breaker.
@@ -4583,27 +4662,33 @@ the topology reversible.
 ### SelfHttpOutputCacheWarmupTask
 > MMCA.ADC.Conference.Service · `MMCA.ADC.Conference.Service` · `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/SelfHttpOutputCacheWarmupTask.cs` · Level 15 · class (internal, sealed)
 
-- **What it is**: the Conference host's startup warm-up task. Once Kestrel is listening it issues five GET
-  requests against the host's *own* endpoint, so the hot anonymous conference reads are already sitting in
-  the OutputCache (and the envoy connection in front of it is already established) before the first real
-  attendee arrives.
+- **What it is**: the Conference host's startup warm-up task. Once Kestrel is listening it asks the host's
+  *own* endpoint for six paths, each one twice, so the hot anonymous conference reads are already sitting in
+  the OutputCache before the first real attendee arrives. The requests go to `localhost`, so they do not pass
+  through the ingress.
 - **Depends on**: [SelfHttpWarmupTaskBase](group-16-aspire-orchestration.md#selfhttpwarmuptaskbase), which
   it derives from and hands its five constructor dependencies to, and through it the
   [IWarmupTask](group-16-aspire-orchestration.md#iwarmuptask) contract. Externals: ASP.NET Core's `IServer`
   (to discover the actually bound port), `IConfiguration`, `IHostEnvironment`, `IHostApplicationLifetime`,
   and `ILogger<T>`.
-- **Concept introduced, warming a cache that keys on the exact URL string.** OutputCache entries are keyed
-  by the full request URL, so a warmed entry is only ever *hit* if a real caller issues the byte-identical
-  query string. That turns warm-up into a surprisingly exacting exercise, and the class comment spells out
-  why the list has the shape it does: two families of caller
+- **Concept introduced, warming a cache that keys on the exact query string.** OutputCache entries are keyed
+  by scheme, path and query string, so a warmed entry is only ever *hit* if a real caller sends the
+  same query parameters with character-for-character the same values (the order of the parameters and the
+  casing of their names do not matter). The policies of these reads leave the host name out of the key
+  ([PublicEndpointOutputCachePolicy](group-12-api-hosting-mapping.md#publicendpointoutputcachepolicy)), so an
+  entry filled through the loopback address serves a caller of any name. The scheme stays in it, so the base
+  asks for each path twice: plain, as another service calls, and with `X-Forwarded-Proto: https`, as a
+  browser or a phone behind the ingress arrives. That turns warm-up into a surprisingly exacting exercise,
+  and the class comment spells out why the list has the shape it does: two families of caller
   build their URLs differently.
   - Family 1 is
     [EntityServiceBase<TEntityDTO, TIdentifierType>](group-15-common-ui-framework.md#entityservicebasetentitydto-tidentifiertype),
-    which interpolates C# `bool` values and therefore emits capitalized `False`/`True`. The
-    unfiltered `GetAllAsync()` events read (used by the home page and the public speaker detail page) has a
-    fixed URL, and that single `Events?includeFKs=False&includeChildren=False` entry is the whole family.
-    The public session list reads the events with `includeChildren: true` (`PublicSessionEventCatalog`), a
-    different URL that is not on the list, so that read starts cold. The comment also records what is
+    which interpolates C# `bool` values and therefore emits capitalized `False`/`True`. Two
+    unfiltered `GetAllAsync()` events reads have a fixed URL and make up the family:
+    `Events?includeFKs=False&includeChildren=False` (the home page and the public speaker detail page) and
+    `Events?includeFKs=False&includeChildren=True`
+    ([PublicSessionEventCatalog](group-21-conference-ui.md#publicsessioneventcatalog), behind the public
+    session list). The comment also records what is
     deliberately *not* warmed: the events grid, because only privileged readers reach it
     ([PublicEventList](group-21-conference-ui.md#publiceventlist) redirects a public visitor to the current
     event) and they bypass the output cache; and the public session and speaker lists, because every public
@@ -4621,13 +4706,13 @@ the topology reversible.
 
   Those URLs do not collide, so both families have to be warmed independently. The lesson generalizes: a
   warm-up list is a copy of a caller's serialization behavior, and it silently stops working when a caller
-  changes how it renders a query string. For the `/paged` lookups that drift is caught by a test rather
+  changes how it renders a query string. For five of the six paths that drift is caught by a test rather
   than by reading: `RequestedPaths` exposes the list so
   `MMCA.ADC/Tests/Services/MMCA.ADC.Services.Tests/Warmup/SelfHttpOutputCacheWarmupTaskTests.cs` can pin
-  the three `/paged` paths to the output of `PagedReadAll.LookupPageUrl`. The unpaged
-  `conferencecategories` path is outside that test.
+  the three `/paged` paths to the output of `PagedReadAll.LookupPageUrl`, and the two events reads to the
+  URLs a real entity service sends. The unpaged `conferencecategories` path is outside those tests.
   `[Rubric §12, Performance & Scalability]` assesses whether hot paths avoid cold-start cost: warming the
-  full path (envoy, Kestrel, OutputCache, controller, EF Core, SQL) means the first conference-day request
+  full in-process path (Kestrel, OutputCache, controller, EF Core, SQL) means the first conference-day request
   does not pay for JIT, EF model warm-up and a cold SQL plan all at once.
   `[Rubric §13, Observability & Operability]` assesses whether a replica advertises readiness honestly: the
   runner holds `/health/ready` not-ready until the warm-up has had its chance, so a rolling deployment does
@@ -4636,11 +4721,11 @@ the topology reversible.
   - Primary constructor: takes `IServer`, `IConfiguration`,
     `IHostEnvironment`, `IHostApplicationLifetime` and `ILogger<SelfHttpOutputCacheWarmupTask>`, and
     forwards all five straight to `SelfHttpWarmupTaskBase`. It adds no state of its own.
-  - `Paths`: a `private static readonly string[]` of five relative paths, the two families
-    described above. The single fixed-URL events collection read, then three `/paged` lookup reads
+  - `Paths`: a `private static readonly string[]` of six relative paths, the two families
+    described above. The two fixed-URL events collection reads, then three `/paged` lookup reads
     (`speakers`, `events`, `categoryitems`) and the unpaged `conferencecategories` lookup.
   - `RequestedPaths`: an `internal static IReadOnlyList<string>` over the same array, present only
-    so the test above can read the list; the runtime path never uses it.
+    so the tests above can read the list; the runtime path never uses it.
   - `Name => "SelfHttpOutputCache"`: the identifier that appears in the warm-up completion and
     failure log lines.
   - `WarmupPaths => Paths`: with `Name`, one of the two abstract members the base declares. Those two
@@ -4648,9 +4733,10 @@ the topology reversible.
   - What the base then does with it
     (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Warmup/SelfHttpWarmupTaskBase.cs`): return
     immediately under the `Testing` environment, await server start, resolve the bound cleartext
-    port, build an `HttpClient` pinned to `HttpVersion.Version20` with
+    port, build an `HttpClient`, then loop the paths, sending each one plain and then with the forwarded
+    `https` scheme. Every request message is pinned to `HttpVersion.Version20` with
     `HttpVersionPolicy.RequestVersionExact` so the h2c prior-knowledge request cannot
-    silently downgrade to HTTP/1.1, then loop the paths. With `RequireSuccessStatusCode` left at its default
+    silently downgrade to HTTP/1.1. With `RequireSuccessStatusCode` left at its default
     `true`, each response is `EnsureSuccessStatusCode()`d and its body fully drained,
     because a cache entry is only worth priming if the whole response was actually produced. The default
     stands here because every warmed path is anonymous. Failures are non-fatal: everything but a genuine
@@ -4666,12 +4752,12 @@ the topology reversible.
 - **Where it's used**: registered as `services.AddWarmupTask<SelfHttpOutputCacheWarmupTask>()` in the
   Conference host (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs`) and executed by
   the warm-up runner that `AddServiceDefaults()` installs. `SelfHttpOutputCacheWarmupTaskTests` reads
-  `RequestedPaths` to pin the `/paged` lookups. Five more tasks derive from the same base: a class of the
+  `RequestedPaths` to pin the events reads and the `/paged` lookups. Five more tasks derive from the same base: a class of the
   same name in each of Store's Catalog, Identity and Sales services, and `SelfHttpWarmupTask` in ADC's
   Engagement and Identity services. The ones that warm a protected endpoint (all but Catalog) set
   `RequireSuccessStatusCode` to `false`, because the 401 is expected; Sales also requests over HTTP/1.1.
-- **Caveats / not-in-source**: the family-1 entry and the `conferencecategories` path are invariants
-  maintained by reading their callers; only the `/paged` lookups are pinned by a test. The comment notes that three of the
+- **Caveats / not-in-source**: the `conferencecategories` path is an invariant maintained by reading its
+  caller; the other five paths are pinned by tests. The comment notes that three of the
   four lookup paths were previously uncovered, so the list has drifted before. Because the public session
   and speaker lists are event-filtered at runtime, their first request after a deploy is always a cold
   read; no fixed path can warm them.
@@ -4738,15 +4824,15 @@ the topology reversible.
   concern. That is only possible if the transport class is a thin translation with no logic of its own,
   which is why this one holds no branching, no mapping rules and no error handling beyond
   `ThrowIfFailure()`. `[Rubric §15, Best Practices & Code Quality]`: adding a cross-service method means adding it to the
-  C# interface, an RPC to the proto, and one near-identical method here and on the adapter, a pattern
+  C# interface and its in-process implementation, an RPC to the proto, and one near-identical method here and on the adapter, a pattern
   a reviewer can verify at a glance.
 - **Where it's used**: mapped by
   [ConferenceGrpcEndpoints](#conferencegrpcendpoints) as
   `endpoints.MapGrpcService<SessionBookmarksGrpcService>().RequireAuthorization()`
   (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/ConferenceGrpcEndpoints.cs`). The
-  `RequireAuthorization()` is deliberate and explained inline there: these
-  RPCs answer per-user bookmark questions on behalf of a specific end user, so internal-only ingress is not
-  enough. The callers are in Engagement:
+  `RequireAuthorization()` is deliberate and explained inline there: the
+  calls are made on behalf of a specific end user, so internal-only ingress is not treated as enough, although
+  neither request carries a user id. The callers are in Engagement:
   [CreateBookmarkHandler](group-22-engagement-module.md#createbookmarkhandler) and
   [GetUserBookmarksHandler](group-22-engagement-module.md#getuserbookmarkshandler) behind
   [BookmarksController](group-22-engagement-module.md#bookmarkscontroller), and
@@ -4799,7 +4885,7 @@ the topology reversible.
   live-validation service there is no `Result` and no `ThrowIfFailure()`: the interface returns the DTO
   directly, so apart from the explicit permission denial a fault surfaces as an ordinary exception.
   `[Rubric §11, Security]`: the per-subject check sits on the server, so a forwarded bearer cannot read
-  another account's answers even though the transport only requires an authenticated caller.
+  another account's answers, unless its holder is an Organizer, even though the transport only requires an authenticated caller.
 - **Why it's built this way**: ADR-012 (`Website/docs-src/adr/012-grpc-host-transport.md`) for the gRPC host
   transport, and ADR-076 for the data-subject export it feeds. The RPC is declared in
   `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/Protos/user_conference_export.proto`.
@@ -5063,8 +5149,8 @@ the topology reversible.
     paged, lookup, by-id), and that the class-level attribute makes those reads anonymous and output-cached.
   - `AllowUnscopedExport => IsPrivileged` opts the fail-closed inherited export
     (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs`) in to the
-    unscoped table for exactly the audience whose hook result is `null`; everyone else gets the
-    published-scope specification or, if it cannot be built, an empty export.
+    unscoped table for exactly the audience whose hook result is `null`; everyone else is refused earlier, by
+    the capability attribute and the `AuthorizeExport` gate below.
   - The list and lookup reads are inherited unchanged; only the paged `GetAllAsync`
     (`[HttpGet("paged")]`) and `GetByIdAsync` under the named route `"GetActivityById"`
     are overridden, as passthroughs that carry their own documentation. The paged action's doc comment
@@ -5175,16 +5261,17 @@ the topology reversible.
   service of the three in `ConferenceGrpcEndpoints`. The comment above it states why: the lookups
   return conference state with nothing per-user, and Notification's live-channel join authorizer cannot
   present a live token on a long-lived connection; the boundary is the internal-only ingress. The room
-  lookup also checks a check-in code, and the comment explains why that stays safe: the caller must already hold
-  the 128-bit random code, and the answer never reveals it. In Engagement the callers are
+  lookup also checks a check-in code, and that stays safe because the code is a 128-bit random value a caller
+  cannot guess and the answer never reveals it. In Engagement the callers are
   [LiveScopeGate](group-22-engagement-module.md#livescopegate) and the handlers behind
   [LivePollsController](group-23-engagement-live-layer.md#livepollscontroller) and
   [SessionQuestionsController](group-23-engagement-live-layer.md#sessionquestionscontroller), the check-in
   flows ([CheckInProcessor](group-22-engagement-module.md#checkinprocessor),
   [RecordRoomCheckInHandler](group-22-engagement-module.md#recordroomcheckinhandler),
   [RecordSponsorVisitHandler](group-22-engagement-module.md#recordsponsorvisithandler)), the check-in points
-  award ([AttendeeCheckedInPointsHandler](group-22-engagement-module.md#attendeecheckedinpointshandler)) and
-  the ticket roster, invite and insights handlers. In Notification the caller is
+  award ([AttendeeCheckedInPointsHandler](group-22-engagement-module.md#attendeecheckedinpointshandler)), the
+  ticket roster, invite and insights handlers, and the pending-invitation lookup Identity calls
+  (`PendingTicketInvitationService`). In Notification the caller is
   [LiveChannelJoinAuthorizer](group-10-notifications.md#livechanneljoinauthorizer).
 
 

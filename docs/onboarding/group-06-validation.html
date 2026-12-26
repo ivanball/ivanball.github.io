@@ -180,7 +180,9 @@
           too. The external library underneath is <strong>FluentValidation 12</strong>
           (<a href="00-primer.html#3-the-external-stack-bcl--nuget-external-level-0">primer §3</a>); nothing here hand-rolls
           validation.</p>
-          <p><strong>Where validation sits in the request lifecycle.</strong> Validation is not invoked by handlers. It is a
+          <p><strong>Where validation sits in the request lifecycle.</strong> Validation is not invoked by handlers.
+          (Login, registration and token refresh run through the authentication service instead of a handler, and
+          that service calls its three validators itself.) It is a
           cross-cutting stage of the CQRS pipeline
           (<a href="00-primer.html#2-architectural-styles-this-codebase-commits-to">primer §2</a>), governed by
           <a href="https://ivanball.github.io/docs/adr/014-cqrs-decorator-pipeline.html" target="_blank" rel="noopener">ADR-014</a>. The shipped command
@@ -201,15 +203,16 @@
           and writes are separated and whether cross-cutting behavior lives in the pipeline rather than inside
           use cases: validation here is one decorator, not an <code>if (!valid) return</code> prologue copied into every
           handler. <code>[Rubric §12, Performance &amp; Scalability]</code> and <code>[Rubric §24, Forms, Validation &amp; UX Safety]</code>
-          apply for the same reason: one gate, uniform for REST, gRPC, and event-consumer entry points alike.</p>
+          apply for the same reason: one gate for every caller of a handler, whether a controller, the
+          internal-command dispatcher or ADC&#39;s MCP reader.</p>
           <p><strong>Every registered validator runs, and they run sequentially.</strong> Both decorators materialize their
           injected <code>IEnumerable&lt;IValidator&lt;T&gt;&gt;</code> into an array once and, when that array is empty, call the inner
           handler untouched, so a use case with no validator pays only a length check. When validators exist,
           both decorators hand the array to the shared internal <code>ValidationGate.ValidateAsync</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/ValidationGate.cs</code>), which loops
           over <strong>all</strong> of them and unions their failures rather than honoring only the first registration. That
-          semantic is deliberate and is recorded as the 2026-08-31 correction on ADR-014: a use case commonly
-          carries a module-authored validator beside a framework-supplied one, and stopping at the first
+          semantic is deliberate and is recorded as the 2026-08-31 correction on ADR-014: a use case can
+          carry a module-authored validator beside a framework-supplied one, and stopping at the first
           registration would turn the others into silently unenforced dead code. The loop is sequential on
           purpose, not a <code>Task.WhenAll</code>: a validator is free to reach the database through a scoped repository
           and a <code>DbContext</code> is not thread-safe. The gate returns <code>null</code> when every validator passes; only when at
@@ -247,7 +250,7 @@
           domain references FluentValidation, and FluentValidation never sees an <code>Error</code>: neither library knows
           the other exists, which is <code>[Rubric §3, Clean Architecture]</code> (dependencies point inward, the external
           library stays at the Application boundary) and <code>[Rubric §9, API and Contract Design]</code> (one uniform
-          failure contract for every endpoint).</p>
+          failure contract for every validator the gate runs).</p>
           <p><strong>The rule sets: composition over copy-paste.</strong> Each rule class in
           <code>MMCA.Common/Source/Core/MMCA.Common.Application/Validation/CommonValidationRules.cs</code> is a tiny
           <code>AbstractValidator&lt;T&gt;</code> generic over the <em>parent</em> type, taking an <code>Expression&lt;Func&lt;T, ...&gt;&gt;</code> selector
@@ -268,7 +271,7 @@
           <code>.Uppercase</code>, and so on).
           That rule is <code>[Rubric §11, Security]</code> territory: the complexity policy is defined once, in
           <code>PasswordComplexity</code>, which the client form attribute also evaluates, so the server rule and the
-          form cannot disagree.
+          form give the same complexity verdict.
           <code>[Rubric §1, SOLID]</code> (one rule set, one responsibility; the composite assembles rather than
           duplicates) and <code>[Rubric §15, Best Practices and Code Quality]</code> (no copy-pasted limits or messages)
           are what the whole file is optimizing for.</p>
@@ -307,8 +310,8 @@
           length bound, calls <code>Must(BeAnAbsoluteHttpUrl)</code>, and that predicate
           delegates to <a href="group-02-domain-building-blocks.html#commoninvariants"><code>CommonInvariants.EnsureUrlIsWellFormed</code></a>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Invariants/CommonInvariants.cs</code>) and keeps only
-          its <code>IsSuccess</code>. The validator and the domain check therefore answer identically, by construction
-          rather than by convention. What the URL rule buys is concrete: a plain bounded-string treatment accepts
+          its <code>IsSuccess</code>. On format, the validator and the domain check therefore answer identically, by
+          construction rather than by convention. What the URL rule buys is concrete: a plain bounded-string treatment accepts
           <code>javascript:</code> and <code>data:</code> values that become executable the moment a link or an image renders them,
           and the invariant&#39;s own suppression note says the check must run on the untrusted <em>string</em>, before
           anything constructs a <code>Uri</code> from it. Null or empty passes, since the
@@ -326,7 +329,7 @@
           <code>MMCA.Common/Source/Core/MMCA.Common.Application/Validation/AddressValidationRules.cs</code> follow the
           same generic-plus-selector shape, and their length bounds come from
           <a href="group-02-domain-building-blocks.html#addressinvariants"><code>AddressInvariants</code></a> constants rather than
-          literals, so the database column widths and
+          literals, so the database column widths, the domain checks in <code>Address.Create</code> and
           the validator share one set of limits. Only the first address line is required (<code>NotEmpty</code>);
           the other five are max-length only. Unlike the general-purpose rule sets, the address rules take no
           <code>errorCode</code>: each constructor&#39;s only optional argument is a <code>codePrefix</code>, and with one every rule
@@ -348,8 +351,8 @@
           <p><strong>The US address variant: stricter rules an app opts into.</strong>
           The two US rule classes in
           <code>MMCA.Common/Source/Core/MMCA.Common.Application/Validation/UsAddressValidationRules.cs</code> are composed
-          by an app that takes United States addresses, on top of the length rules every address gets from the
-          plain <a href="#addressvalidator"><code>AddressValidator</code></a> and under whatever country condition the app applies.
+          by an app that takes United States addresses, on top of length rules (those of the
+          plain <a href="#addressvalidator"><code>AddressValidator</code></a>, or the app&#39;s own) and under whatever country condition the app applies.
           There is no US city rule: a required city is a plain
           <a href="#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-strongpasswordrulest"><code>RequiredStringRules&lt;T&gt;</code></a>,
           which also bounds the length. <a href="#usstaterulest"><code>UsStateRules&lt;T&gt;</code></a>
@@ -387,15 +390,15 @@
           FluentValidation&#39;s <code>AddValidatorsFromAssembly</code> to pick up every public hand-written validator by
           convention, then walks the assembly for types implementing
           <code>ICommandWithRequest&lt;&gt;</code>, constructs the closed <code>CommandRequestValidator&lt;TCommand, TRequest&gt;</code>, and
-          registers it as <code>IValidator&lt;TCommand&gt;</code> with <strong><code>TryAddTransient</code></strong>, so an explicitly authored command
-          validator always wins. Common&#39;s own validators are registered
+          registers it as <code>IValidator&lt;TCommand&gt;</code> with <strong><code>TryAddTransient</code></strong>, so a command
+          validator that is already registered wins and the bridge is not added beside it. Common&#39;s own validators are registered
           separately in <code>AddApplication</code> via <code>AddValidatorsFromAssemblyContaining&lt;ClassReference&gt;()</code>, because
           the per-module scan only sees the module&#39;s own assembly (<code>MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs</code>); that call
           is what puts <a href="#addressvalidator"><code>AddressValidator</code></a> in the container. For a command the reflective
           scan cannot see, for example a closed generic constructed at registration time,
           <code>AddCommandRequestValidator&lt;TCommand, TRequest&gt;()</code> (<code>MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.Crud.cs</code>) is the explicit
           form of the same registration, with the same <code>TryAdd</code> precedence; <code>AddEntityCrud</code>,
-          <code>AddEntityUpdateVerb</code> and <code>AddEntityUpdate</code> call it for the generic update command they register.
+          <code>AddEntityUpdateVerb</code> and <code>AddEntityUpdate</code> call it for the update command they register.
           <code>[Rubric §2, Design Patterns]</code>
           (convention over configuration, plus the Decorator pattern the gate itself rides on) and
           <code>[Rubric §15, Best Practices &amp; Code Quality]</code> (a new command inherits validation without a registration line) both
@@ -413,7 +416,11 @@
           it as the opening guard of its per-user operations (<code>&quot;CheckIns.Forbidden&quot;</code> in the seven check-in and
           badge handlers, for example
           <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/CheckIns/UseCases/CheckInAttendee/CheckInAttendeeHandler.cs</code>, <code>&quot;Points.Forbidden&quot;</code> in the two points handlers, for example
-          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/Points/UseCases/GetMyPoints/GetMyPointsHandler.cs</code>, <code>&quot;Ticket.Forbidden&quot;</code> in the two ticket handlers, <code>&quot;LivePolls.Forbidden&quot;</code> and <code>&quot;SessionQuestions.Forbidden&quot;</code> in two controllers).
+          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/Points/UseCases/GetMyPoints/GetMyPointsHandler.cs</code>, <code>&quot;Ticket.Forbidden&quot;</code> in the two ticket handlers, <code>&quot;LivePolls.Forbidden&quot;</code> and <code>&quot;SessionQuestions.Forbidden&quot;</code> in two controllers,
+          and the code its caller names in <code>VerifiedParticipantGate</code>, which the room check-in handler goes through).
+          The Conference module calls it once, in
+          <a href="group-18-conference-application.html#refreshfromsessionizehandler"><code>RefreshFromSessionizeHandler</code></a> with
+          <code>&quot;Event.Sessionize.Forbidden&quot;</code>, before it stamps the event with the caller&#39;s id.
           Passing a code as a framework argument, instead of to an <code>Error</code> factory in the module, is visible in
           governance: ADC&#39;s error-catalog fitness test records lowering its scanned-code floor from 66 to 57
           when eight codes, <code>&quot;CheckIns.Forbidden&quot;</code> and <code>&quot;Points.Forbidden&quot;</code> among them, moved into framework
@@ -424,8 +431,8 @@
           codebase is updated along with the abstraction it measures.</p>
           <p><strong>End to end, concretely.</strong> A request arrives at a controller or endpoint, is mapped to a command, and
           is dispatched. The pipeline reaches the Validating stage, which resolves every <code>IValidator&lt;TCommand&gt;</code>
-          the container holds: hand-written ones found by the assembly scan, plus the auto-registered
-          <code>CommandRequestValidator</code> that forwards to the request&#39;s validators. Those validators run the composed
+          the container holds: a hand-written one found by the assembly scan or, for a request-wrapping command
+          that has none, the auto-registered <code>CommandRequestValidator</code> that forwards to the request&#39;s validators. Those validators run the composed
           rule sets: ADC&#39;s session rules, for instance, derive <code>SessionTitleRules&lt;T&gt;</code> from
           <a href="#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-strongpasswordrulest"><code>RequiredStringRules&lt;T&gt;</code></a> and <code>SessionEventIdRules&lt;T&gt;</code> from
           <a href="#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-strongpasswordrulest"><code>RequiredIdRules&lt;T, TId&gt;</code></a>
@@ -435,14 +442,15 @@
           <code>ToGateErrors</code> call converts the union of failures into <code>ErrorType.Validation</code> errors, the decorator logs a debug line naming the
           command and the error count and returns a failed <code>Result</code>
           <strong>without running the handler or opening a transaction</strong>; the edge maps it to a 400 that carries every
-          error. All of it
-          lives in <code>MMCA.Common.Application</code> so ADC, Store, and Helpdesk inherit the same email, password,
-          address, id, and URL rules and the same auto-validation convention. Module validators express only
+          error. The rule sets and the gate
+          live in <code>MMCA.Common.Application</code> so ADC, Store, and Helpdesk inherit the same email, password,
+          address, id, and URL rules and the same auto-validation convention. Module validators add their
           domain-specific rules on top. There is no ADR dedicated to validation: it is governed by
           <a href="https://ivanball.github.io/docs/adr/014-cqrs-decorator-pipeline.html" target="_blank" rel="noopener">ADR-014</a> for the gate, its
           placement and where each kind of validation lives, <a href="https://ivanball.github.io/docs/adr/013-result-pattern.html" target="_blank" rel="noopener">ADR-013</a> for the failure
           contract the gate emits, and by architecture fitness tests, among them the packaged
-          <a href="group-29-testing-infrastructure.html#commandvalidatorcoveragetestsbase"><code>CommandValidatorCoverageTestsBase</code></a>, which fails when a data-carrying command has neither its own
+          <a href="group-29-testing-infrastructure.html#commandvalidatorcoveragetestsbase"><code>CommandValidatorCoverageTestsBase</code></a>, which fails when a data-carrying command that is
+          neither allow-listed nor the generic delete command has neither its own
           validator nor one reached through the <code>CommandRequestValidator</code> bridge.</p>
           <h3 id="optionalerrorcodeextensions">OptionalErrorCodeExtensions</h3>
           <blockquote>
@@ -582,7 +590,8 @@
           <a href="group-02-domain-building-blocks.html#emailinvariants"><code>EmailInvariants</code></a>, the check the
           <a href="group-02-domain-building-blocks.html#email"><code>Email</code></a> value object&#39;s factory runs,
           which is what lifts it to Level 4. The rest sit at the very bottom of the Application layer, which
-          is why they carry no invariant constants and take <code>maxLength</code> as an argument. Bridged onto commands automatically by
+          is why they carry no invariant constants and the string ones take <code>maxLength</code> as an argument. A request
+          validator composed from them is bridged onto its command by
           <a href="#commandrequestvalidatortcommand-trequest"><code>CommandRequestValidator&lt;TCommand, TRequest&gt;</code></a>.</p>
           </li>
           <li><p><strong>Concept introduced, reusable FluentValidation rule fragments via <code>Include()</code>.</strong>
@@ -598,8 +607,9 @@
           with no inheritance coupling. <code>[Rubric §24, Forms, Validation &amp; UX Safety]</code> assesses whether
           validation is defined once and reused rather than copy-pasted across create and update paths; these
           fragments are the framework&#39;s answer. <code>[Rubric §1, SOLID]</code>: each fragment has one responsibility (one
-          field contract), so tightening the minimum password length is a one-line edit in one file rather than
-          a search-and-replace across every module. <code>[Rubric §11, Security]</code> applies narrowly to the
+          field contract), so the minimum password length is one constant, <code>PasswordComplexity.MinimumLength</code>,
+          rather than a number repeated in every module&#39;s validator (the localized messages in the framework&#39;s
+          resource files spell the number out, so they change with it). <code>[Rubric §11, Security]</code> applies narrowly to the
           password fragment: the complexity policy is expressed once, in framework code that both apps consume,
           so a module that composes the fragment cannot ship a weaker one.</p>
           </li>
@@ -629,7 +639,7 @@
           caller&#39;s <code>maxLength</code> as given: it uses <code>Math.Min(maxLength, EmailInvariants.MaxLength)</code>,
           and the length message interpolates that effective limit, so a caller limit above the
           domain&#39;s cannot admit an address the <code>Email</code> factory then refuses. With no
-          code supplied, the format failure answers under the <code>Email</code> factory&#39;s own code, read once from
+          code supplied, the format failure answers under the <code>Email</code> factory&#39;s own code, read from
           the invariant into the static <code>InvalidFormatCode</code> so the two cannot drift; a prefix
           yields <code>{codePrefix}.Required</code>, <code>.Invalid</code> and <code>.MaxLength</code>.</li>
           <li><code>PositiveIntRules&lt;T&gt;</code>, <code>PositiveDecimalRules&lt;T&gt;</code> and <code>NonNegativeIntRules&lt;T&gt;</code> take only <code>(selector, fieldName, errorCode)</code>, no length, and emit one
@@ -660,9 +670,10 @@
           comment states why the policy is read rather than restated: <code>PasswordComplexity</code> is
           the one definition the client form attribute
           <a href="group-15-common-ui-framework.html#passwordcomplexityattribute"><code>PasswordComplexityAttribute</code></a> also
-          evaluates, so server and client cannot disagree, and <code>PasswordRuleParityTests</code>
+          evaluates, so server and client agree on complexity, and <code>PasswordRuleParityTests</code>
           (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Ui/PasswordRuleParityTests.cs</code>)
-          compares the two verdicts.</li>
+          compares the two verdicts over twelve sample passwords. The attribute leaves an empty value and the
+          128-character ceiling to <code>[Required]</code> and <code>[StringLength]</code> on the form model.</li>
           </ul>
           </li>
           <li><p><strong>Why it&#39;s built this way</strong>: these fragments are the DRY core of the validation story. Because they
@@ -670,8 +681,8 @@
           rules. <code>[Rubric §33, Developer Experience]</code>: a new request validator in any module reads as a short
           list of <code>Include(...)</code> calls, and a framework-level tightening propagates to every consumer on the
           next package bump instead of being missed in some forgotten validator. There is no dedicated ADR for
-          validation; it is governed implicitly by the CQRS decorator design and the layering rules the
-          architecture fitness tests enforce.</p>
+          validation; <a href="https://ivanball.github.io/docs/adr/014-cqrs-decorator-pipeline.html" target="_blank" rel="noopener">ADR-014</a> states
+          where each kind of validation lives, and the architecture fitness tests enforce the layering rules.</p>
           </li>
           <li><p><strong>Where it&#39;s used</strong>: modules consume them two ways. <strong>By subclassing</strong>, to bind a domain&#39;s invariant
           constant and error code once: <code>SpeakerFirstNameRules&lt;T&gt; : RequiredStringRules&lt;T&gt;</code>
@@ -682,8 +693,10 @@
           (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Products/Validation/ProductValidationRules.cs</code>),
           and <code>CustomerEmailRules&lt;T&gt; : EmailRules&lt;T&gt;</code>
           (<code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Customers/Validation/CustomerValidationRules.cs</code>).
-          <strong>By direct inclusion</strong>, when no domain constant is involved, which is how the framework&#39;s own auth
-          validators use them: <a href="group-08-auth.html#registerrequestvalidator"><code>RegisterRequestValidator</code></a>
+          <strong>By direct inclusion</strong>, with the limit passed at the call site: ADC&#39;s <code>SpeakerEmailRules&lt;T&gt;</code> includes
+          <code>EmailRules&lt;T&gt;</code> inside a <code>When</code> guard because the field is optional, and Store&#39;s
+          <code>CheckoutAddressRequestValidator</code> includes <code>RequiredStringRules&lt;T&gt;</code> with the <code>AddressInvariants</code>
+          limits. The framework&#39;s own auth validators use them this way too: <a href="group-08-auth.html#registerrequestvalidator"><code>RegisterRequestValidator</code></a>
           includes <code>EmailRules</code>, <code>StrongPasswordRules</code> and two <code>RequiredStringRules</code>, each under its own
           <code>Register.*</code> prefix
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Validation/RegisterRequestValidator.cs</code>),
@@ -699,7 +712,8 @@
           A validator registered for a command or query is invoked by the validating decorators
           (<a href="group-05-cqrs-pipeline.html#validatingcommanddecoratortcommand-tresult"><code>ValidatingCommandDecorator&lt;TCommand, TResult&gt;</code></a>
           on the write side) before the handler runs; the registration validator is run by
-          <a href="group-08-auth.html#authenticationservicebasetuser"><code>AuthenticationServiceBase&lt;TUser&gt;</code></a> directly.
+          <a href="group-08-auth.html#authenticationservicebasetuser"><code>AuthenticationServiceBase&lt;TUser&gt;</code></a> directly, and
+          Helpdesk&#39;s <code>FirstAdministratorSeeder</code> runs <code>StrongPasswordRules&lt;T&gt;</code> itself on the configured password.
           Behavior is pinned by <code>CommonValidationRulesTests</code> in
           <a href="group-29-testing-infrastructure.html#per-project-test-rollup">group-29</a>, which exercises the
           verdicts, the optional-code path and the per-rule prefix codes
@@ -791,11 +805,11 @@
           <code>IsKnownCode</code> is the predicate; that Shared dependency is what lifts it to Level 2. Plus
           FluentValidation&#39;s <code>AbstractValidator&lt;T&gt;</code>, <code>CascadeMode</code> and <code>Must</code>.</p>
           </li>
-          <li><p><strong>Concept introduced</strong>: none new. The US rule classes are opt-in fragments an app composes on top
-          of the length rules every address gets, under its own country condition, because they do not check
+          <li><p><strong>Concept introduced</strong>: none new. The US rule classes are opt-in fragments an app composes with its
+          own length rules, under its own country condition, because they do not check
           the country. <code>[Rubric §24, Forms, Validation &amp; UX Safety]</code>: the accepted code list is one Shared
-          definition, and the <code>UsPostalRegions</code> remarks
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/ValueObjects/Contact/UsPostalRegions.cs</code>) state it
+          definition, and the <code>UsPostalRegions</code> doc comment
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/ValueObjects/Contact/UsPostalRegions.cs</code>) states it
           lives in Shared so a UI&#39;s state picker and the server&#39;s validation accept exactly the same codes.</p>
           </li>
           <li><p><strong>Walkthrough</strong>: the constructor is one expression body over a nullable string selector
@@ -805,15 +819,17 @@
           &quot;State must be a two-letter US state, territory or military region code&quot;. <code>IsKnownCode</code> trims the
           value and matches it case-insensitively against a <code>FrozenSet&lt;string&gt;</code> of the codes,
           so <code>&quot; ga &quot;</code> passes while the full name <code>&quot;Georgia&quot;</code> does not.
-          Like its siblings it takes no single <code>errorCode</code>; with a prefix the two rules answer under
+          Like <code>UsZipCodeRules&lt;T&gt;</code>, and unlike the general rule classes, it takes no single <code>errorCode</code>;
+          with a prefix the two rules answer under
           <code>{codePrefix}.Required</code> and <code>{codePrefix}.Unknown</code> through
           <a href="#optionalerrorcodeextensions"><code>OptionalErrorCodeExtensions</code></a>.</p>
           </li>
-          <li><p><strong>Why it&#39;s built this way</strong>: validating against the same frozen set a picker renders from means a
-          client cannot offer a value the server then rejects, and the code list changes in one file.</p>
+          <li><p><strong>Why it&#39;s built this way</strong>: the accepted codes are derived from <code>UsPostalRegions.All</code>, the list a
+          picker renders from, so a picker cannot offer a value the server then rejects, and the code list
+          changes in one file. Store&#39;s checkout and profile pages render their state pickers from it.</p>
           </li>
           <li><p><strong>Where it&#39;s used</strong>: no production type in <code>MMCA.Common/Source</code> includes it; the <code>UsPostalRegions</code>
-          remarks name it as the server side of the shared code list. Its one production consumer is Store&#39;s
+          doc comment names it as the server side of the shared code list. Its one production consumer is Store&#39;s
           <code>CheckoutAddressRequestValidator</code>, which includes it when the country is the United States
           (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Checkout/CheckoutDeliveryRequestValidator.cs</code>).
           The framework&#39;s tests compose it in a test-local validator as
@@ -850,7 +866,7 @@
           in the rule, so the format check is one definition any layer can call.</p>
           </li>
           <li><p><strong>Where it&#39;s used</strong>: no production type in <code>MMCA.Common/Source</code> includes it; the <code>UsPostalRegions</code>
-          remarks name it beside <code>UsStateRules&lt;T&gt;</code>. Store&#39;s <code>CheckoutAddressRequestValidator</code> includes it
+          doc comment names it beside <code>UsStateRules&lt;T&gt;</code>. Store&#39;s <code>CheckoutAddressRequestValidator</code> includes it
           beside that rule, under the same United States condition. The framework&#39;s tests compose it in the
           same test-local validator as
           <code>Include(new UsZipCodeRules&lt;Address&gt;(p =&gt; p.ZipCode, codePrefix is null ? null : $&quot;{codePrefix}.ZipCode&quot;))</code>
@@ -900,11 +916,12 @@
           helper applies no code, so the failure keeps FluentValidation&#39;s default <code>MaximumLengthValidator</code>
           code, which <a href="#validationfailureextensions"><code>ValidationFailureExtensions</code></a> replaces with
           <code>{PropertyPath}.MaxLength</code> when it maps the failure to a domain error.</li>
-          <li><strong>Why it&#39;s built this way</strong>: the doc comment on <code>AddressInvariants</code> says its max-length constants
-          are shared with &quot;EF entity configurations and FluentValidation validators&quot;. Binding the fragment to
-          the constant rather than to a literal is what keeps the request-level rule and the column width
-          from drifting apart. The domain does not check this length itself: <code>Address.Create</code> validates
-          address line 1 only, and only that it is not blank.</li>
+          <li><strong>Why it&#39;s built this way</strong>: the doc comment on <code>AddressInvariants</code> calls its max-length constants
+          &quot;the one home of these limits&quot;: the domain checks, the EF entity configurations, the FluentValidation
+          validators and the form fields all read them. Binding the fragment to
+          the constant rather than to a literal is what keeps the request-level rule, the domain rule and the
+          column width from drifting apart. <code>Address.Create</code> checks the same length and fails with the same
+          code, <code>Address.State.MaxLength</code>.</li>
           <li><strong>Where it&#39;s used</strong>: composed into <a href="#addressvalidator"><code>AddressValidator</code></a> with
           <code>codePrefix: &quot;Address.State&quot;</code>, its only production consumer. It is public, so any module request
           validator whose DTO carries loose address fields can <code>Include(...)</code> it directly. It is
@@ -997,7 +1014,8 @@
           (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/ValueObjects/Contact/AddressInvariants.cs</code>). The
           framework&#39;s EF mapping for an address, <code>OwnsAddress</code> in
           <a href="group-07-persistence-ef-core.html#entitytypebuilderextensions"><code>EntityTypeBuilderExtensions</code></a>, sets
-          its column lengths from the same fields, so the column width and the validator cannot drift apart.</p>
+          its column lengths from the same fields, so the EF model and the validator read one number (a changed
+          limit still needs a migration in each consumer).</p>
           </li>
           <li><p><strong>Depends on</strong>: <a href="group-02-domain-building-blocks.html#addressinvariants"><code>AddressInvariants</code></a> from
           <code>MMCA.Common.Shared.ValueObjects.Contact</code>, the internal
@@ -1023,8 +1041,8 @@
           </li>
           <li><p><strong>Walkthrough</strong>: all four are <code>sealed</code> and each constructor is a single <code>=&gt;</code> expression body.
           <code>AddressLine1Rules&lt;T&gt;</code> is the only one of the six with <code>NotEmpty()</code>, matching the domain
-          invariant <code>AddressInvariants.EnsureAddressLine1IsValid</code>, which is likewise the only field check
-          <code>EnsureAddressIsValid</code> performs
+          invariant <code>AddressInvariants.EnsureAddressLine1IsValid</code>, which is likewise the only required-field
+          check <code>EnsureAddressIsValid</code> performs (its other checks are the six lengths)
           (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/ValueObjects/Contact/AddressInvariants.cs</code>). Its selector
           is a non-nullable <code>Expression&lt;Func&lt;T, string&gt;&gt;</code>. The other three take a nullable
           <code>Expression&lt;Func&lt;T, string?&gt;&gt;</code> and enforce <code>MaximumLength</code> only, matching the
@@ -1110,14 +1128,16 @@
           field of the value object; every other <code>Include</code> contributes a max-length bound only. The class is
           <code>sealed</code> and holds no state beyond the rules its constructor registers, so a call site can safely
           construct one per use.</li>
-          <li><strong>Why it&#39;s built this way</strong>: the domain enforces less than this validator does. <code>Address.Create</code>
-          calls <code>AddressInvariants.EnsureAddressLine1IsValid</code>, and an aggregate that takes an <code>Address</code>
-          (Store&#39;s <code>Customer</code>, in <code>Create</code> and <code>ChangeAddress</code>) calls <code>AddressInvariants.EnsureAddressIsValid</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/ValueObjects/Contact/AddressInvariants.cs</code>); both check
-          only that address line 1 is not blank. An <code>Address</code> in a request body is built by the private
-          <code>[JsonConstructor]</code> constructor, which runs no check at all. So for a request that carries an <code>Address</code>, this validator is where an
-          over-long field is refused with a per-field, user-facing message; past it, only the column width
-          stands in the way, and that reads the same constants.</li>
+          <li><strong>Why it&#39;s built this way</strong>: the domain enforces the same rules as this validator. <code>Address.Create</code>
+          and <code>AddressInvariants.EnsureAddressIsValid</code>, which Store&#39;s <code>Customer</code> calls in <code>Create</code> and
+          <code>ChangeAddress</code>, both check that address line 1 is not blank
+          and that no field is over its maximum
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/ValueObjects/Contact/AddressInvariants.cs</code>). The length
+          codes are the same on both sides; only a blank line 1 answers differently, <code>Address.Line1.Empty</code>
+          from the domain and <code>Address.AddressLine1.Required</code> from this validator. An <code>Address</code> in a request body is built by the private
+          <code>[JsonConstructor]</code> constructor, which runs no check at all. So for a request that carries an <code>Address</code>, this validator is
+          what refuses a blank line 1 or an over-long field before the use case runs, with a message tied to
+          that field.</li>
           <li><strong>Where it&#39;s used</strong>: module request validators attach it with <code>SetValidator</code>, not <code>Include</code>, because
           the address is a nested object rather than a set of sibling fields on the request. The framework&#39;s
           <a href="group-08-auth.html#registerrequestvalidator"><code>RegisterRequestValidator</code></a>, registered by
@@ -1258,9 +1278,10 @@
           once is asserted against a sibling fragment, <code>StrongPasswordRules&lt;T&gt;</code>.</li>
           <li><strong>Caveats / not-in-source</strong>: the rule constrains the scheme only. It does not check that the host
           resolves, that the URL is reachable, or that the target is safe to embed, and it places no
-          restriction on host, port, or path. For some ADC fields it is also the only scheme check the
-          server runs on a create or update request: the domain invariants for the sponsor and partner logos, the event venue map, and the session live and
-          recording URLs bound the length and nothing else.</li>
+          restriction on host, port, or path. For two ADC fields it is also the only scheme check the
+          server runs on a create or update request: the domain invariants for the session live and
+          recording URLs bound the length and nothing else, while every other link field that uses this rule has
+          the scheme check repeated in its aggregate.</li>
           </ul>
           <h3 id="validationfailureextensions">ValidationFailureExtensions</h3>
           <blockquote>
@@ -1355,7 +1376,7 @@
           Keeping <code>ToGateErrors</code> internal leaves the public surface at the single <code>ToErrors(source)</code> member,
           which never strips.</p>
           </li>
-          <li><p><strong>Where it&#39;s used</strong>: four call sites in <code>MMCA.Common.Application</code>. The internal static
+          <li><p><strong>Where it&#39;s used</strong>: four call sites in <code>MMCA.Common.Application</code>, and one in Helpdesk. The internal static
           <code>ValidationGate.ValidateAsync&lt;TRequest&gt;</code> runs every registered validator sequentially and, for each
           result that is not valid, calls <code>ToGateErrors</code> directly rather than the public extension,
           <code>errors.AddRange(ValidationFailureExtensions.ToGateErrors(validationResult, typeof(TRequest).Name, RequestShape&lt;TRequest&gt;.WrapsRequest))</code>
@@ -1371,14 +1392,16 @@
           accumulate-across-all-validators shape is deliberate: the command decorator&#39;s doc comment
           records that running only the first registered validator would
           turn the rest into silently unenforced dead code, and that collecting all of them lets the caller see
-          every broken rule in one response instead of one per round trip. The remaining three call sites use the
+          every broken rule in one response instead of one per round trip. The other three framework call sites use the
           public <code>ToErrors</code> and are in
           <a href="group-08-auth.html#authenticationservicebasetuser"><code>AuthenticationServiceBase&lt;TUser&gt;</code></a>, which validates
           its request before touching the user store and passes the method name as <code>source</code>:
           <code>nameof(LoginAsync)</code> (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Login.cs</code>),
           <code>nameof(RegisterAsync)</code> (<code>AuthenticationServiceBase.Registration.cs</code>), and <code>nameof(RefreshTokenAsync)</code>
           (<code>AuthenticationServiceBase.Sessions.cs</code>), each wrapping the result in
-          <code>Result.Failure&lt;AuthenticationResponse&gt;(...)</code>. Two checks pin the contract. The packaged architecture
+          <code>Result.Failure&lt;AuthenticationResponse&gt;(...)</code>. Helpdesk&#39;s <code>FirstAdministratorSeeder</code>
+          (<code>MMCA.Helpdesk/Source/Modules/Identity/MMCA.Helpdesk.Identity.Infrastructure/Persistence/Seeding/FirstAdministratorSeeder.cs</code>)
+          calls <code>ToErrors</code> on its password check and logs only the resulting codes. Two checks pin the contract. The packaged architecture
           rule <code>ArchitectureRules.ValidationErrorCodesAreNotValidatorNames</code>
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Contracts/ArchitectureRules.ValidationCodes.cs</code>)
           fails on a literal code ending in <code>Validator</code> (passed to <code>WithErrorCode</code>, assigned to a failure&#39;s
@@ -1474,7 +1497,8 @@
           argument of <code>RequireUserId</code> itself, so the caller refusals that moved here are counted again. The
           codes themselves shipped unchanged throughout; only the scanner&#39;s visibility of them differed.</p>
           </li>
-          <li><p><strong>Where it&#39;s used</strong>: 18 call sites, all in ADC&#39;s Engagement module, each resolving the caller before
+          <li><p><strong>Where it&#39;s used</strong>: 19 call sites, all in ADC: 18 in the Engagement module and one in Conference.
+          The Engagement ones resolve the caller before
           the operation does any work. Twelve are in the Application layer: eleven handlers, each of which
           branches on <code>caller.IsFailure</code> and propagates <code>caller.Errors</code>, and one gate. Seven check-in and badge handlers pass
           <code>&quot;CheckIns.Forbidden&quot;</code>:
@@ -1505,14 +1529,18 @@
           forwarding the code its own caller names, which is
           how <a href="group-22-engagement-module.html#recordroomcheckinhandler"><code>RecordRoomCheckInHandler</code></a> reaches the
           guard with <code>&quot;CheckIns.Forbidden&quot;</code>
-          (<code>.../CheckIns/UseCases/RecordRoomCheckIn/RecordRoomCheckInHandler.cs</code>). The other six are
+          (<code>.../CheckIns/UseCases/RecordRoomCheckIn/RecordRoomCheckInHandler.cs</code>). The other six Engagement sites are
           in two API controllers, which read the result with <code>caller.TryGetValue(out var userId)</code>:
           <a href="group-22-engagement-module.html#livepollvotingcontroller"><code>LivePollVotingController</code></a>
           (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.API/Controllers/LivePollVotingController.cs</code>) with <code>&quot;LivePolls.Forbidden&quot;</code>, and
           <a href="group-23-engagement-live-layer.html#sessionquestionscontroller"><code>SessionQuestionsController</code></a>
           (<code>.../Controllers/SessionQuestionsController.cs</code>) with
-          <code>&quot;SessionQuestions.Forbidden&quot;</code>. All of them
-          take the defaults, so every one reports <code>&quot;Access denied.&quot;</code> with <code>ErrorType.Forbidden</code>. Behavior is pinned
+          <code>&quot;SessionQuestions.Forbidden&quot;</code>. The Conference call is in
+          <a href="group-18-conference-application.html#refreshfromsessionizehandler"><code>RefreshFromSessionizeHandler</code></a>
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/UseCases/RefreshFromSessionize/RefreshFromSessionizeHandler.cs</code>),
+          which passes <code>&quot;Event.Sessionize.Forbidden&quot;</code> and its own name as <code>source</code>, after the refresh throttle and
+          before it stamps the event with the caller&#39;s id. All of them
+          take the default message and type, so every one reports <code>&quot;Access denied.&quot;</code> with <code>ErrorType.Forbidden</code>. Behavior is pinned
           by <a href="group-29-testing-infrastructure.html#per-project-test-rollup"><code>CurrentUserServiceExtensionsTests</code></a>,
           which asserts the success value, the default forbidden failure, the fully-overridden failure, the
           <code>ArgumentNullException</code> on a null service, and that <code>AccessDeniedMessage</code> still equals <code>&quot;Access denied.&quot;</code>

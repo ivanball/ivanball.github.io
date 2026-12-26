@@ -174,9 +174,10 @@
           It has modules (Conference, Engagement, Identity, Notification), a Blazor UI, a YARP gateway, and
           Azure infrastructure.</li>
           </ul>
-          <p><code>MMCA.ADC</code> depends on <code>MMCA.Common</code>; <code>MMCA.Common</code> does not depend on any application. That is why the Common
-          framework groups come first in this guide and the ADC business-module groups build on them, and
-          within every group, the per-type sections run in ascending dependency <strong>Level</strong>.</p>
+          <p><code>MMCA.ADC</code> depends on <code>MMCA.Common</code>; <code>MMCA.Common</code> does not depend on any application. That is why most of the Common
+          framework groups (01 to 16) come first in this guide and the ADC groups (17 to 25) build on them; three more
+          framework groups (26 to 28) and the testing group (29) follow. A chapter is built from topic runs, and
+          inside a run the per-type sections mostly go in ascending dependency <strong>Level</strong>, starting low again at the next run.</p>
           <h3 id="the-layered-dependency-flow-clean-architecture">The layered dependency flow (Clean Architecture)</h3>
           <p><code>MMCA.Common</code>&#39;s own layering, enforced top-to-bottom (<code>MMCA.Common/AGENTS.md</code>):</p>
           <pre class="doc-pre" tabindex="0"><code class="">API / Grpc        (presentation / transport)
@@ -189,7 +190,7 @@ Domain            (entities, aggregates, domain events, specifications)
      ↓
 Shared            (Result pattern, errors, DTOs, value objects)</code></pre>
           <p>Each layer references only layers <strong>below</strong> it, the <strong>dependency rule</strong> of Clean Architecture: source
-          dependencies point inward, toward the domain, and the domain depends on nothing framework-specific.
+          dependencies point inward, toward the domain, and the domain depends on no persistence or web framework.
           Two deliberate exceptions: <strong><code>UI</code></strong> and <strong><code>Grpc</code></strong> depend on <strong><code>Shared</code> only</strong>, <code>UI</code> for Blazor
           WebAssembly compatibility, <code>Grpc</code> because it is pure transport that must not couple to business
           layers. The two host-support presentation packages sit above those: <strong><code>UI.Maui</code></strong> may reference
@@ -198,10 +199,12 @@ Shared            (Result pattern, errors, DTOs, value objects)</code></pre>
           transitive project references and carries its own boundary check
           (<code>MMCA.Common/Source/Build/MMCA.Common.LayerEnforcement.targets</code>). The optional <strong>AI</strong>
           packages stand apart: <code>MMCA.Common.AI</code> takes no other <code>MMCA.Common</code> reference, the two vendor
-          packages and <code>.AI.Testing</code> reference only <code>MMCA.Common.AI</code>, and no core layer references any of them
-          (<code>EnforceAiLayerBoundary</code>, same file). The same file holds cloud SDKs inside the cloud adapter
-          packages (<code>EnforceCloudVendorBoundary</code>) and the passkey library inside <code>.Passkeys</code>
-          (<code>EnforcePasskeysBoundary</code>).</p>
+          packages and <code>.AI.Testing</code> reference only <code>MMCA.Common.AI</code> (<code>EnforceAiLayerBoundary</code>, same file, bars
+          them from every layer above <code>Shared</code>), and no core layer references any of them (<code>AiDependencyIsolationTestsBase</code>
+          checks that direction for every layer except <code>Infrastructure</code>, where the rule allows a reference). The same file holds cloud SDKs inside the cloud adapter packages and <code>.Testing.Azure</code>
+          (<code>EnforceCloudVendorBoundary</code>, with two named exemptions for the Cosmos database engine: its EF Core
+          provider in <code>.Infrastructure</code> and its Aspire resource in <code>.Aspire.Hosting</code>) and the passkey library
+          inside <code>.Passkeys</code> (<code>EnforcePasskeysBoundary</code>).</p>
           <p><code>MMCA.ADC</code> repeats the same layering <em>per module</em>: each of Conference/Engagement/Identity has
           <code>.Shared</code>, <code>.Domain</code>, <code>.Application</code>, <code>.Infrastructure</code>, <code>.API</code>, and <code>.UI</code> projects following the
           same inward rule. Notification is smaller: it has only <code>.Shared</code>, <code>.Application</code>, and <code>.API</code>, because
@@ -213,7 +216,7 @@ Shared            (Result pattern, errors, DTOs, value objects)</code></pre>
           <ul>
           <li><p><strong>Domain-Driven Design (DDD).</strong> The model mirrors the business. <strong>Aggregates</strong> (a root entity plus
           the children it owns) enforce invariants inside their boundary; references <em>between</em> aggregates are
-          by ID, not object graph. <strong>Value objects</strong> (Money, Address, Email) model concepts with no identity
+          by ID (a few roots, such as <code>Session</code> with its <code>Event</code>, also expose a privately set navigation, used for reads). <strong>Value objects</strong> (Money, Address, Email) model concepts with no identity
           and are immutable. <strong>Domain events</strong> announce meaningful state changes. <strong>Factory methods return
           <code>Result&lt;T&gt;</code></strong> so an invalid entity cannot be constructed. First concrete code:
           <a href="group-02-domain-building-blocks.html"><code>group-02</code></a> (<code>ValueObject</code>, <code>IBaseEntity&lt;T&gt;</code>) and
@@ -227,8 +230,8 @@ Shared            (Result pattern, errors, DTOs, value objects)</code></pre>
           <strong>decorator pipeline</strong>: commands run
           <code>ViewAs -&gt; FeatureGate -&gt; Authorization -&gt; Logging -&gt; Caching -&gt; Validating -&gt; Timeout -&gt; Transactional -&gt; handler</code>,
           queries run <code>FeatureGate -&gt; Authorization -&gt; Logging -&gt; Caching -&gt; Validating -&gt; Timeout -&gt; handler</code>
-          (both sides validate; only the write side opens a transaction and refuses writes under a read-only
-          view-as token). The Caching step is opt-in: it is present only in a host that calls
+          (both sides validate; only the write side opens a transaction, for a command marked <code>ITransactional</code>,
+          and refuses writes under a read-only view-as token). The Caching step is opt-in: it is present only in a host that calls
           <code>AddQueryCaching()</code>.
           The order is set in <code>AddApplicationDecorators</code>, which lists each pipeline outermost first; the
           framework&#39;s own decoration helper applies the list from the innermost out
@@ -241,15 +244,18 @@ Shared            (Result pattern, errors, DTOs, value objects)</code></pre>
           HTTP-side sibling of the decorator chain: every REST/gRPC service host builds its request pipeline
           from one <code>UseCommonMiddlewarePipeline</code> call, which fixes the middleware order once (exception
           handler through controllers) with the load-bearing adjacencies commented in code (authentication
-          before the rate limiter and before tenant resolution, forwarded headers before both). Conditional
-          middleware registers unconditionally and stays inert by config, so hosts differ by configuration,
-          not by pipeline shape. Adopted by all seven ADC/Store service hosts, Helpdesk, and the template;
+          before the rate limiter and before tenant resolution, forwarded headers before the HTTPS redirect).
+          Conditional middleware registers unconditionally and reads its switch from configuration (tenant
+          resolution is inert when off; the view-as guard, when off, refuses every view-as token), so hosts
+          differ by configuration, not by pipeline shape. The one step a switch adds is MiniProfiler&#39;s, in a host composed with
+          <code>AddMmcaServiceHost</code> (<code>UseMiniProfiler</code>, <code>false</code> in the committed settings). The pipeline is adopted by all seven ADC/Store service hosts, Helpdesk, and the template;
           the gateways and Blazor UI hosts sit deliberately outside it. First concrete code:
           <a href="group-12-api-hosting-mapping.html"><code>group-12</code></a>.</p>
           </li>
           <li><p><strong>Vertical Slice Architecture.</strong> Within a module, a feature is a cohesive slice (command/query +
-          handler + validator + DTO + mapper together), not scattered across horizontal <code>Services/</code>,
-          <code>Repositories/</code>, <code>Validators/</code> folders. Adding a feature means adding a slice.</p>
+          handler + validator together in one use-case folder under its aggregate), not scattered across horizontal <code>Services/</code>,
+          <code>Repositories/</code>, <code>Validators/</code> folders. The DTO mappers sit beside the slices in the aggregate&#39;s <code>DTOs/</code>
+          folder, because several slices share them, and the DTOs themselves live in the module&#39;s <code>.Shared</code> project. Adding a feature means adding a slice.</p>
           </li>
           <li><p><strong>Modular Monolith → extractable services.</strong> Modules implement a common <code>IModule</code> contract and are
           discovered and registered in <strong>dependency (topological) order</strong> by a module loader. Each module can
@@ -270,7 +276,7 @@ Shared            (Result pattern, errors, DTOs, value objects)</code></pre>
           validators pin <code>ValidAlgorithms</code> so an attacker cannot force an algorithm swap. Downstream gRPC
           calls forward the already-validated JWT (ADR-007&#39;s <code>JwtForwardingClientInterceptor</code>). A call made
           with no user at all (a background consumer or job) is the exception: it can carry
-          HS256 service token, configured under <code>Grpc:ServiceToken</code> on both ends. This is the
+          an HS256 service token, configured under <code>Grpc:ServiceToken</code> on both ends. This is the
           auth half of the extraction promise in the previous bullet: token validation survives the
           issuer/validator split without a rewrite.
           <em>Adoption note (verified by source):</em> the guarantee is scoped to <em>cross-service</em> auth. The
@@ -299,8 +305,9 @@ Shared            (Result pattern, errors, DTOs, value objects)</code></pre>
           suite covers (chromium, firefox, webkit) are listed in <code>MMCA.ADC/AGENTS.md</code>.</p>
           </li>
           <li><p><strong>Event-driven integration + the Outbox pattern.</strong> When an aggregate changes, its domain events are
-          serialized into an <code>OutboxMessage</code> row <strong>in the same transaction</strong> as the data, then a background
-          processor delivers them at-least-once. This avoids the &quot;save then publish and hope&quot; dual-write bug.
+          serialized into <code>OutboxMessage</code> rows <strong>in the same transaction</strong> as the data. After the commit, local
+          events are dispatched in-process, and a background processor publishes the integration events and
+          retries any local event whose dispatch did not finish, so delivery is at-least-once. This avoids the &quot;save then publish and hope&quot; dual-write bug.
           The outbox is on by default when a broker is configured and off for the <code>InProcess</code> provider, and a
           local event that nothing in the host handles gets no row
           (<a href="https://ivanball.github.io/docs/adr/100-outbox-opt-in-resolved-from-messaging-mode.html" target="_blank" rel="noopener">ADR-100</a>).
@@ -322,9 +329,14 @@ Shared            (Result pattern, errors, DTOs, value objects)</code></pre>
           <code>EntityTypeConfiguration&lt;TEntity, TId&gt;</code> base (which reads the attribute and applies the matching
           table/container/schema/key conventions) over <code>EntityTypeConfigurationBase&lt;TEntity, TId&gt;</code>,
           <a href="group-07-persistence-ef-core.html"><code>group-07</code></a>. So <strong>swapping just that base (or attribute) re-points the
-          same entity to a different engine</strong> with no configuration-body edits and no change to the domain or
-          application layer. One limit applies to Cosmos, which generates no keys: an entity marked
-          <code>[IdValueGenerated]</code> fails the Cosmos model build, so it must assign its own id first. The engine is
+          same entity to a different engine</strong> with no change to the domain or application layer. The
+          configuration body stays the same unless it holds hand-written SQL: an index filter in SQL Server
+          brackets, or a <code>HasSoftDeleteFilter()</code> call left on its SQL Server default, must be changed for
+          PostgreSQL. Cosmos has limits of its own. It generates no keys, so an entity marked
+          <code>[IdValueGenerated]</code> fails the Cosmos model build and must assign its own id first. It also has no outbox
+          table, so events raised by an aggregate stored there are dispatched in-process only: nothing retries them, and
+          an integration event raised that way does not reach a broker. A host that configures no connection for the
+          declared engine stores the entity in an engine it does configure. The engine is
           resolved up front by the <code>EntityDataSourceRegistry</code>, the
           right <code>DbContext</code> is built per data source, cross-source relationships auto-degrade, and a cross-source
           filter goes through <code>CrossSourceSpecification</code> (so even a &quot;published-event&quot; predicate stays
@@ -351,9 +363,10 @@ Shared            (Result pattern, errors, DTOs, value objects)</code></pre>
           <a href="https://ivanball.github.io/docs/adr/075-audit-trail.html" target="_blank" rel="noopener">ADR-075</a> extends the same idea to
           an opt-in field-level <strong>audit trail</strong>: its own <code>SaveChangesInterceptor</code>, registered last so it
           diffs freshly stamped values
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.Model.cs</code>), writes per-property <code>AuditTrailEntries</code> in the same transaction as
-          the data, with <code>[Pii]</code> values captured redacted (opt-in twice: <code>AddAuditTrail</code> plus an
-          <code>IAuditedEntity</code> marker per entity; retention is an ADR-074 scheduled purge).</p>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.Model.cs</code>), writes <code>AuditTrailEntries</code> (one row per changed property of an update, one summary row for an
+          insert or a hard delete) in the same transaction as
+          the data, with <code>[Pii]</code> values captured redacted (opt-in twice: the host calls <code>AddAuditTrail</code> and sets
+          <code>AuditTrail:Enabled</code>, and each audited entity carries the <code>IAuditedEntity</code> marker; retention is an ADR-074 scheduled purge).</p>
           </li>
           <li><p><strong>Multi-tenancy as a persistence-layer commitment (<a href="https://ivanball.github.io/docs/adr/073-multi-tenancy-model.html" target="_blank" rel="noopener">ADR-073</a>).</strong>
           Tenancy is not per-handler filtering: a second <strong>named</strong> EF query filter, <code>&quot;Tenant&quot;</code>, composes by
@@ -361,7 +374,8 @@ Shared            (Result pattern, errors, DTOs, value objects)</code></pre>
           cached model per source serves every tenant (a scope with no tenant sees no tenant-owned rows; seeing all of them takes an explicit
           <code>SetAllTenants()</code>). <code>TenantResolutionMiddleware</code> sets <code>ITenantContext</code> from the signed token claim
           (a request header only where the host opts in), a dedicated
-          <code>SaveChangesInterceptor</code> stamps writes and refuses cross-tenant ones, the outbox drains the shared
+          <code>SaveChangesInterceptor</code> stamps saves and refuses cross-tenant ones (<code>ExecuteUpdate</code> and
+          <code>ExecuteDelete</code> do not pass through it), the outbox drains the shared
           database plus each tenant-owned one, the caching decorators prefix keys with the tenant, and DB-per-tenant is
           a per-tenant connection-string override under the same <code>DataSourceKey</code>.
           <em>Adoption note (verified by source):</em> like the polyglot machinery above, this is a real, tested
@@ -413,7 +427,7 @@ Shared            (Result pattern, errors, DTOs, value objects)</code></pre>
           </tr>
           <tr>
           <td>004</td>
-          <td>Cross-service token validation through OIDC discovery and JWKS: user tokens are signed asymmetrically (RS256 by default, or PS256 or ES384) and only the issuer holds the private key</td>
+          <td>Cross-service token validation through OIDC discovery and JWKS: user tokens are signed asymmetrically (RS256 by default, or PS256 or ES384) and only the issuer holds the private key; HS256 with a shared key is an option for a single-host app only</td>
           <td><a href="group-08-auth.html">g08</a></td>
           </tr>
           <tr>
@@ -498,7 +512,7 @@ Shared            (Result pattern, errors, DTOs, value objects)</code></pre>
           </tr>
           <tr>
           <td>021</td>
-          <td>Consumer-side inbox idempotency: <code>EfInboxStore</code> dedups broker redeliveries by <code>MessageId</code> and consumer, so each handler runs once per message; on by default for a broker transport</td>
+          <td>Consumer-side inbox idempotency: <code>EfInboxStore</code> dedups broker redeliveries by <code>MessageId</code> and consumer, so a redelivery skips every handler already recorded for the message (a crash before the record re-runs that handler, so handlers stay idempotent); on by default for a broker transport</td>
           <td><a href="group-04-events-outbox.html">g04</a></td>
           </tr>
           <tr>
@@ -508,17 +522,17 @@ Shared            (Result pattern, errors, DTOs, value objects)</code></pre>
           </tr>
           <tr>
           <td>023</td>
-          <td>Security-response headers + pluggable CSP (<code>ICspPolicyProvider</code>); the baseline CSP sets <code>script-src</code> and <code>style-src</code> at exactly the strength Blazor and MudBlazor need, and the UI hosts register the shared <code>BlazorCspPolicyProvider</code></td>
+          <td>Security-response headers + pluggable CSP (<code>ICspPolicyProvider</code>); the baseline CSP sets <code>script-src</code> and <code>style-src</code> at exactly the strength Blazor and MudBlazor need, and the ADC and Store UI hosts register the shared <code>BlazorCspPolicyProvider</code></td>
           <td><a href="group-16-aspire-orchestration.html">g16</a>/<a href="group-25-adc-host-composition.html">g25</a></td>
           </tr>
           <tr>
           <td>024</td>
-          <td>Two-channel notifications: a durable <code>UserNotification</code> inbox <strong>and</strong> a transient SignalR push, behind <code>IPushNotificationSender</code></td>
+          <td>Two-channel notifications: a durable <code>UserNotification</code> inbox <strong>and</strong> a transient SignalR push, which goes through <code>IPushNotificationSender</code></td>
           <td><a href="group-10-notifications.html">g10</a></td>
           </tr>
           <tr>
           <td>025</td>
-          <td>Startup warm-up + readiness gating: <code>WarmupHostedService</code> + a <code>ready</code>-tagged <code>WarmupReadinessGate</code> hold <code>/health/ready</code> until warm</td>
+          <td>Startup warm-up + readiness gating: a <code>ready</code>-tagged health check over <code>WarmupReadinessGate</code> holds <code>/health/ready</code> until <code>WarmupHostedService</code> has run every warm-up task (a task that fails or times out does not keep it closed)</td>
           <td><a href="group-16-aspire-orchestration.html">g16</a></td>
           </tr>
           <tr>
@@ -533,7 +547,7 @@ Shared            (Result pattern, errors, DTOs, value objects)</code></pre>
           </tr>
           <tr>
           <td>028</td>
-          <td>Day/Dark theme: <code>ThemeService</code> holds and persists the choice (cookie/localStorage/<code>PreferredTheme</code>), and the shared <code>MmcaThemeProviders</code> component binds it to <code>MudThemeProvider</code>&#39;s <code>IsDarkMode</code></td>
+          <td>Day/Dark theme: <code>ThemeService</code> holds the choice and persists it to a cookie and localStorage, <code>ThemeToggle</code> also saves it to a signed-in user&#39;s <code>PreferredTheme</code>, and the shared <code>MmcaThemeProviders</code> component binds it to <code>MudThemeProvider</code>&#39;s <code>IsDarkMode</code></td>
           <td><a href="group-15-common-ui-framework.html">g15</a></td>
           </tr>
           <tr>
@@ -553,7 +567,7 @@ Shared            (Result pattern, errors, DTOs, value objects)</code></pre>
           </tr>
           <tr>
           <td>032</td>
-          <td><del>Password hashing: PBKDF2-HMAC-SHA512 (600k iters) with by-salt-length migration of legacy records</del> <strong>superseded by <a href="https://ivanball.github.io/docs/adr/102-pbkdf2-only-password-hashing.html" target="_blank" rel="noopener">ADR-102</a></strong> (PBKDF2-only, the legacy branch deleted)</td>
+          <td><del>Password hashing: PBKDF2-HMAC-SHA512 (600k iters) with by-salt-length migration of legacy records</del> <strong>superseded by <a href="https://ivanball.github.io/docs/adr/102-pbkdf2-only-password-hashing.html" target="_blank" rel="noopener">ADR-102</a></strong> (PBKDF2-only, the legacy branch deleted), itself superseded by <a href="https://ivanball.github.io/docs/adr/133-versioned-password-hash-work-factor.html" target="_blank" rel="noopener">ADR-133</a></td>
           <td><a href="group-08-auth.html">g08</a></td>
           </tr>
           <tr>
@@ -623,12 +637,12 @@ Shared            (Result pattern, errors, DTOs, value objects)</code></pre>
           </tr>
           <tr>
           <td>046</td>
-          <td>HTTP API versioning: one <code>AddCommonApiVersioning</code> (header <code>api-version</code>, default 1.0); <code>ServiceInfoControllerBase</code> v1.0-deprecated + v2.0 exemplar, fitness-asserted per repo</td>
+          <td>HTTP API versioning: one <code>AddCommonApiVersioning</code> (header <code>api-version</code>, default 1.0); <code>ServiceInfoControllerBase</code> v1.0-deprecated + v2.0 exemplar, asserted by a shared integration contract test in ADC and Store</td>
           <td><a href="group-12-api-hosting-mapping.html">g12</a>/<a href="group-20-conference-api-grpc.html">g20</a></td>
           </tr>
           <tr>
           <td>047</td>
-          <td>Soft-deleted-user session revocation: <code>SoftDeletedUserMiddleware</code> 401s an authenticated caller whose <code>User.IsDeleted</code>, via a 30s-cached <code>ISoftDeletedUserValidator</code>, bounding the stateless-JWT revocation window</td>
+          <td>Soft-deleted-user session revocation: <code>SoftDeletedUserMiddleware</code> 401s an authenticated caller whose account was deleted or locked, via a marker in the shared cache read on every host, with an uncached <code>ISoftDeletedUserValidator</code> query (deletion only) as the fallback on the Identity host, bounding the stateless-JWT revocation window</td>
           <td><a href="group-12-api-hosting-mapping.html">g12</a></td>
           </tr>
           <tr>
@@ -658,7 +672,7 @@ Shared            (Result pattern, errors, DTOs, value objects)</code></pre>
           </tr>
           <tr>
           <td>053</td>
-          <td>Dual-registry package publishing: one tag pushes the same nupkgs to nuget.org (the documented install path) and GitHub Packages (mirror), authenticated keylessly through GitHub OIDC trusted publishing rather than a stored API key</td>
+          <td>Dual-registry package publishing: one tag pushes the same nupkgs to nuget.org (the documented install path, authenticated keylessly through GitHub OIDC trusted publishing rather than a stored API key) and GitHub Packages (the mirror, pushed with a repository token)</td>
           <td><a href="devops-cicd.html">devops-cicd</a></td>
           </tr>
           <tr>
@@ -668,17 +682,17 @@ Shared            (Result pattern, errors, DTOs, value objects)</code></pre>
           </tr>
           <tr>
           <td>055</td>
-          <td>Repository + Specification contract: the read side is ISP-split into <code>IEntityReader</code> (id lookups) and <code>IEntityQuerier</code> (collections, projections, counts), and a fitness rule fails the build on raw <code>IQueryable</code> surfaces in Application code</td>
+          <td>Repository + Specification contract: the read side is ISP-split into <code>IEntityReader</code> (id lookups) and <code>IEntityQuerier</code> (collections, projections, counts), and a fitness rule fails the build when module Application code reads the raw <code>IQueryable</code> property <code>TableNoTracking</code> outside a per-repo allowlist</td>
           <td><a href="group-03-querying-specifications.html">g03</a>/<a href="group-07-persistence-ef-core.html">g07</a></td>
           </tr>
           <tr>
           <td>056</td>
-          <td>One render mode for the whole routable tree, chosen at the root on the shared <code>Routes</code> component: <code>InteractiveAuto</code> with prerendering left on. The double fetch that prerendering causes is removed in the pages, not by weakening the mode: ADC&#39;s public detail pages carry their data across with <code>[PersistentState]</code>, and <code>DataGridListPageBase</code> fetches only after the first interactive render</td>
+          <td>One render mode for the routable tree, chosen at the root on the <code>Routes</code> component: <code>InteractiveAuto</code> with prerendering left on in ADC and Store (Helpdesk runs <code>InteractiveServer</code>, and the shared <code>/Error</code> page opts out and renders statically). The double fetch that prerendering causes is removed in the pages, not by weakening the mode: ADC&#39;s public detail pages carry their data across with <code>[PersistentState]</code>, and <code>DataGridListPageBase</code> fetches only after the first interactive render</td>
           <td><a href="group-15-common-ui-framework.html">g15</a>/<a href="group-21-conference-ui.html">g21</a></td>
           </tr>
           <tr>
           <td>057</td>
-          <td>Expand/contract schema evolution enforced in CI: adding columns, tables and indexes is safe in any release, while a migration added by a PR whose <code>Up()</code> drops one, or renames a column or table, fails the merge check unless it carries an <code>EXPAND-CONTRACT-OVERRIDE</code> marker, because production rollback is revision-only and never un-migrates</td>
+          <td>Expand/contract schema evolution enforced in CI (ADC and Store): adding nullable columns, tables and indexes is safe in any release, while a migration added by a PR whose <code>Up()</code> drops one, or renames a column or table, fails the merge check unless it carries an <code>EXPAND-CONTRACT-OVERRIDE</code> marker, because production rollback is revision-only and never un-migrates</td>
           <td><a href="devops-cicd.html">devops-cicd</a>/<a href="group-07-persistence-ef-core.html">g07</a></td>
           </tr>
           <tr>
@@ -698,12 +712,12 @@ Shared            (Result pattern, errors, DTOs, value objects)</code></pre>
           </tr>
           <tr>
           <td>061</td>
-          <td>Runtime secrets live in Azure Key Vault and reach each Container App as a <code>keyVaultUrl</code> reference resolved by a user-assigned managed identity (one shared identity by default, one per app in production in both apps), consumed only through <code>secretRef</code> (no inline values); SQL managed-identity auth sits behind <code>useManagedIdentitySql</code>, false in the templates and on in production in both apps</td>
+          <td>Runtime secrets live in Azure Key Vault and reach each Container App as a <code>keyVaultUrl</code> reference resolved by a user-assigned managed identity (one shared identity by default, one per app in production in both apps), consumed through <code>secretRef</code> with no inline values (with the shared identity the hosts also read the vault directly as a configuration source; with per-app identities that source is off); SQL managed-identity auth sits behind <code>useManagedIdentitySql</code>, false in the templates and on in production in both apps</td>
           <td><a href="devops-iac.html">devops-iac</a></td>
           </tr>
           <tr>
           <td>062</td>
-          <td>SLO alerting as code: <code>sloAlertSpecs</code> in each consumer&#39;s Bicep materializes KQL scheduled query rules (401/499 and hub traffic excluded) on one action group, and a framework test base pairs every alert with a severity-correct <code>OPERATIONS.md</code> triage section, failing the build in either direction</td>
+          <td>SLO alerting as code: <code>sloAlertSpecs</code> in each consumer&#39;s Bicep materializes KQL scheduled query rules (401/499 and hub traffic excluded) on one action group, and a framework test base pairs every alert in that array with a severity-correct <code>OPERATIONS.md</code> triage section, failing the build in either direction</td>
           <td><a href="devops-iac.html">devops-iac</a>/<a href="group-29-testing-infrastructure.html">g29</a></td>
           </tr>
           <tr>
@@ -718,22 +732,22 @@ Shared            (Result pattern, errors, DTOs, value objects)</code></pre>
           </tr>
           <tr>
           <td>065</td>
-          <td>Scaffolding templates derived from the reference app: the <code>dotnet new</code> pack <code>MMCA.Templates</code> (<code>mmca-app</code>/<code>mmca-module</code>/<code>mmca-command</code>/<code>mmca-query</code>/<code>mmca-page</code>) is staged at pack time from the MMCA.Helpdesk tree itself (no second copy to drift); generated apps ship <code>build/add-module.ps1</code>, which performs the seven wire-ups the module template can only print, plus the first migration; a <code>template-smoke</code> CI job builds a generated app package-mode and sweeps for residual <code>Helpdesk</code>/<code>Ticket</code> tokens</td>
+          <td>Scaffolding templates derived from the reference app: the <code>dotnet new</code> pack <code>MMCA.Templates</code> (<code>mmca-app</code>/<code>mmca-module</code>/<code>mmca-command</code>/<code>mmca-query</code>/<code>mmca-page</code>) is staged at pack time from the MMCA.Helpdesk tree itself (no second copy to drift); generated apps ship <code>build/add-module.ps1</code>, which performs the seven steps the module template can only print, the first migration included; a <code>template-smoke</code> CI job builds a generated app package-mode and sweeps for residual <code>Helpdesk</code>/<code>Ticket</code> tokens</td>
           <td><a href="group-14-module-system-composition.html">g14</a>/<a href="devops-cicd.html">devops-cicd</a></td>
           </tr>
           <tr>
           <td>066</td>
-          <td>Broker transport selection + dev/prod parity: one <code>IMessageBus</code> behind the <code>MessageBus:Provider</code> name (<code>InProcess</code> for tests and the monolith, <code>RabbitMq</code> wired by the AppHost&#39;s <code>WithBroker</code> locally, <code>AzureServiceBus</code> injected by both apps&#39; Bicep in production; <code>PostgreSql</code> is also built in and <code>AmazonSqs</code> ships as an adapter), one shared retry and redelivery policy for every transport, and a Service Bus emulator test tier proving the production binding</td>
+          <td>Broker transport selection + dev/prod parity: one <code>IMessageBus</code> behind the <code>MessageBus:Provider</code> name (<code>InProcess</code> is the default when no provider is set, <code>RabbitMq</code> is wired by the AppHost&#39;s <code>WithBroker</code> locally, <code>AzureServiceBus</code> is injected by both apps&#39; Bicep in production; <code>PostgreSql</code> is also built in, while <code>AzureServiceBus</code> and <code>AmazonSqs</code> ship as adapters), one shared retry and redelivery policy for every transport, and a Service Bus emulator test tier proving the production binding</td>
           <td><a href="group-14-module-system-composition.html">g14</a>/<a href="group-28-common-cloud-provider-adapters.html">g28</a>/<a href="group-16-aspire-orchestration.html">g16</a></td>
           </tr>
           <tr>
           <td>067</td>
-          <td>Shared Blazor shell + <code>IUIModule</code> composition: the framework package ships the router, layout, nav menu and routable shell pages; each module contributes <code>NavItems</code>, an <code>Assembly</code> for <code>AdditionalAssemblies</code> route discovery, and app-bar/layout extension points, enumerated by <code>Routes.razor</code> at runtime (the UI-layer counterpart of ADR-059&#39;s <code>IModule</code>; Helpdesk keeps its own shell)</td>
+          <td>Shared Blazor shell + <code>IUIModule</code> composition: the framework package ships the router, layout, nav menu and routable shell pages; each module contributes <code>NavItems</code>, an <code>Assembly</code> for <code>AdditionalAssemblies</code> route discovery, and app-bar/layout extension points, read at runtime by <code>Routes.razor</code> (assemblies), <code>NavMenu</code> and <code>MainLayout</code> (the UI-layer counterpart of ADR-059&#39;s <code>IModule</code>; Helpdesk keeps its own shell)</td>
           <td><a href="group-15-common-ui-framework.html">g15</a>/<a href="group-25-adc-host-composition.html">g25</a></td>
           </tr>
           <tr>
           <td>068</td>
-          <td>Value objects as validated domain primitives: four sealed <code>record</code> types (<code>Email</code>, <code>Money</code>, <code>Currency</code>, <code>Address</code>) over an abstract <code>ValueObject</code> base, each a private constructor plus a <code>Result</code>-returning <code>Create</code> factory (fitness-enforced), mapped via <code>OwnsMoney</code> or value converters (no schema change); the deliberate opposite of ADR-048&#39;s identifier aliases (identifiers cross boundaries, domain values carry invariants)</td>
+          <td>Value objects as validated domain primitives: four sealed <code>record</code> types (<code>Email</code>, <code>Money</code>, <code>Currency</code>, <code>Address</code>) over an abstract <code>ValueObject</code> base, each a private constructor plus a <code>Result</code>-returning static factory (<code>Create</code>, whose <code>Result</code> return type a fitness test enforces, or <code>FromCode</code> for <code>Currency</code>), mapped via <code>OwnsMoney</code>, <code>OwnsAddress</code> or value converters (no schema change); the deliberate opposite of ADR-048&#39;s identifier aliases (identifiers cross boundaries, domain values carry invariants)</td>
           <td><a href="group-02-domain-building-blocks.html">g02</a></td>
           </tr>
           <tr>
@@ -768,7 +782,7 @@ Shared            (Result pattern, errors, DTOs, value objects)</code></pre>
           </tr>
           <tr>
           <td>075</td>
-          <td>Audit trail: an optional <code>SaveChangesInterceptor</code>, registered last so it diffs freshly stamped values, writes per-property <code>AuditTrailEntries</code> in the <strong>same transaction</strong> as the data; opt-in twice (<code>AddAuditTrail</code> + <code>IAuditedEntity</code> per entity), <code>[Pii]</code> values captured redacted, retention via an ADR-074 scheduled purge</td>
+          <td>Audit trail: an optional <code>SaveChangesInterceptor</code>, registered last so it diffs freshly stamped values, writes <code>AuditTrailEntries</code> (one per changed property of an update, one summary for an insert or a delete) in the <strong>same transaction</strong> as the data; opt-in per host (<code>AddAuditTrail</code> plus <code>AuditTrail:Enabled</code>, off by default) and per entity (<code>IAuditedEntity</code>), <code>[Pii]</code> values captured redacted, retention via an ADR-074 scheduled purge</td>
           <td><a href="group-07-persistence-ef-core.html">g07</a></td>
           </tr>
           <tr>
@@ -788,7 +802,7 @@ Shared            (Result pattern, errors, DTOs, value objects)</code></pre>
           </tr>
           <tr>
           <td>079</td>
-          <td>Shared HTTP middleware pipeline: <code>UseCommonMiddlewarePipeline</code> fixes one middleware order for every REST/gRPC host (exception handler through controllers), with the load-bearing adjacencies commented in code; conditional middleware registers unconditionally and stays inert by config (the ADR-014 decorator-order sibling, for the HTTP side)</td>
+          <td>Shared HTTP middleware pipeline: <code>UseCommonMiddlewarePipeline</code> gives every REST/gRPC host one default middleware order (exception handler through controllers) that a host can adjust through <code>MiddlewarePipelineBuilder</code>, whose <code>Build()</code> throws when a load-bearing ordering is broken; conditional middleware registers unconditionally and stays inert by config (the ADR-014 decorator-order sibling, for the HTTP side)</td>
           <td><a href="group-12-api-hosting-mapping.html">g12</a></td>
           </tr>
           <tr>
@@ -803,7 +817,7 @@ Shared            (Result pattern, errors, DTOs, value objects)</code></pre>
           </tr>
           <tr>
           <td>082</td>
-          <td>Two-tier cross-origin posture: service hosts get named allow-listed CORS policies from one <code>AddCommonCors</code> (origins from config, empty by default), selected inside the shared pipeline; the gateways get a default policy restricting only origins, because a reverse proxy must forward arbitrary client headers</td>
+          <td>Two-tier cross-origin posture: service hosts get a named allow-list CORS policy from one <code>AddCommonCors</code> (origins from config, empty by default), selected inside the shared pipeline; the gateways get a default policy restricting only origins, because a reverse proxy must forward arbitrary client headers; in Development both tiers allow any origin</td>
           <td><a href="group-12-api-hosting-mapping.html">g12</a>/<a href="group-16-aspire-orchestration.html">g16</a></td>
           </tr>
           <tr>
@@ -828,7 +842,7 @@ Shared            (Result pattern, errors, DTOs, value objects)</code></pre>
           </tr>
           <tr>
           <td>087</td>
-          <td>Broker poison-message handling (amends 009): the framework&#39;s receive pipeline applies in-process retries and then delayed redelivery (one minute, ten minutes, one hour by default) the same way on every transport, dead-letters an exhausted message with one Error log and a count on the <code>MMCA.Common.Broker</code> meter, and puts a circuit breaker on the outbox broker publish only; a per-query DB breaker is rejected (does not compose with EF&#39;s execution strategy)</td>
+          <td>Broker poison-message handling (amends 009): the framework&#39;s receive pipeline applies in-process retries and then delayed redelivery (one minute, ten minutes, one hour by default) the same way on every transport, except that Amazon SQS caps each delay at 15 minutes, and dead-letters an exhausted message with one Error log and a count on the <code>MMCA.Common.Broker</code> meter; on the send side a circuit breaker guards the outbox broker publish only; a per-query DB breaker is rejected (does not compose with EF&#39;s execution strategy)</td>
           <td><a href="group-14-module-system-composition.html">g14</a>/<a href="group-04-events-outbox.html">g04</a></td>
           </tr>
           <tr>
@@ -848,17 +862,17 @@ Shared            (Result pattern, errors, DTOs, value objects)</code></pre>
           </tr>
           <tr>
           <td>091</td>
-          <td>Cache-backed password reset (extends 029/032): the reset credential is one <code>ICacheService</code> record (256-bit token, only its SHA-256 stored, 30-minute TTL, single live token per address, 5 validation attempts, 3 requests per 60 minutes) rather than three columns on the user row, and <code>ForgotPasswordHandlerBase</code> returns success on every path so the endpoint is not an account-enumeration oracle</td>
+          <td>Cache-backed password reset (extends 029/032): the reset credential is one <code>ICacheService</code> record (256-bit token, only its SHA-256 stored, 30-minute TTL, single live token per address, 5 validation attempts, 3 requests per 60 minutes) rather than three columns on the user row, and <code>ForgotPasswordHandlerBase</code> answers every address alike (the request only schedules an internal command and never looks the address up), so the endpoint is not an account-enumeration oracle</td>
           <td><a href="group-08-auth.html">g08</a>/<a href="group-14-module-system-composition.html">g14</a></td>
           </tr>
           <tr>
           <td>092</td>
-          <td>Core Web Vitals budget as a shipped test contract and deploy gate: <code>WebVitalsCollector</code> installs <code>PerformanceObserver</code> hooks as a Playwright init script, <code>WebVitalsBudget</code> defaults to the good band (LCP 2500, FCP 1800, TTFB 800 ms, CLS 0.1, INP 500), a breach throws naming the page, and both apps&#39; assertions ride the chromium <code>e2e-gate</code></td>
+          <td>Core Web Vitals budget as a shipped test contract and deploy gate: <code>WebVitalsCollector</code> installs <code>PerformanceObserver</code> hooks as a Playwright init script, <code>WebVitalsBudget</code> defaults to the good band for LCP (2500 ms), FCP (1800 ms) and CLS (0.1) plus ceilings for TTFB (800 ms) and a single-interaction INP sample (500 ms), a breach throws naming the page, and both apps&#39; assertions ride the chromium <code>e2e-gate</code></td>
           <td><a href="group-29-testing-infrastructure.html">g29</a>/<a href="devops-cicd.html">devops-cicd</a></td>
           </tr>
           <tr>
           <td>093</td>
-          <td>Container image build posture: eleven four-stage Dockerfiles where the GitHub Packages token is a BuildKit secret (never an <code>ARG</code>/<code>ENV</code>), there is deliberately no separate <code>dotnet build</code> stage (publish re-restores; the RID split made every image compile twice, about 75 s), and <code>PublishReadyToRun=true</code> on the nine service/gateway images only; every base image is digest-pinned and every final stage runs as a non-root user (<code>USER $APP_UID</code>)</td>
+          <td>Container image build posture: eleven multi-stage Dockerfiles where the GitHub Packages token is a BuildKit secret (never an <code>ARG</code>/<code>ENV</code>), there is deliberately no separate <code>dotnet build</code> stage (publish does its own restore and build; on the ReadyToRun images a build step writes to a different path, so the image would compile twice, about 75 s), and <code>PublishReadyToRun=true</code> on the nine service/gateway images only; every base image is digest-pinned and every final stage runs as a non-root user (<code>USER $APP_UID</code>)</td>
           <td><a href="devops-aspire.html">devops-aspire</a>/<a href="devops-cicd.html">devops-cicd</a></td>
           </tr>
           <tr>
@@ -873,22 +887,22 @@ Shared            (Result pattern, errors, DTOs, value objects)</code></pre>
           </tr>
           <tr>
           <td>096</td>
-          <td>Best-effort side-effect contract: one <code>BestEffort.ExecuteAsync(operation, logger, action, ct)</code> helper awaits the side effect and turns any failure into exactly one Warning plus one <code>besteffort.dispatch.failed</code> increment on its own <code>MMCA.Common.BestEffort</code> meter; caller cancellation is rethrown rather than swallowed, and the operation name stays a low-cardinality constant</td>
+          <td>Best-effort side-effect contract: one <code>BestEffort.ExecuteAsync(operation, logger, action, ct)</code> helper awaits the side effect and turns any failure into exactly one Warning plus one <code>besteffort.dispatch.failed</code> increment on its own <code>MMCA.Common.BestEffort</code> meter; caller cancellation is rethrown rather than swallowed, and the operation name must stay low-cardinality because it becomes a metric tag</td>
           <td><a href="group-03-querying-specifications.html">g03</a>/<a href="group-22-engagement-module.html">g22</a></td>
           </tr>
           <tr>
           <td>097</td>
-          <td>Multi-device refresh sessions (supersedes 050): refresh tokens become rows in a <code>RefreshSessions</code> table, one per signed-in device, stored as an unsalted SHA-256 hex digest (every lookup is by hash and the input is 64 bytes of CSPRNG output), chained on rotation via <code>ReplacedByTokenHash</code>; <code>RefreshSession</code> is a flat framework record (no audit stamps, no soft delete, no concurrency token, because a revoked row must stay findable for the reuse check), <code>IRefreshSessionStore</code> is the persistence contract and <code>RefreshSessionCleanupService</code> sweeps expired rows</td>
+          <td>Multi-device refresh sessions (supersedes 050): refresh tokens become rows in a <code>RefreshSessions</code> table, one live row per signed-in device, stored as an unsalted SHA-256 hex digest (a presented token is looked up by its hash, and the input is 64 bytes of CSPRNG output), chained on rotation via <code>ReplacedByTokenHash</code>; <code>RefreshSession</code> is a flat framework record (no audit stamps, no soft delete, no concurrency token, because a revoked row must stay findable for the reuse check), <code>IRefreshSessionStore</code> is the persistence contract and <code>RefreshSessionCleanupService</code> deletes rows revoked or expired longer ago than the retention window</td>
           <td><a href="group-08-auth.html">g08</a>/<a href="group-07-persistence-ef-core.html">g07</a></td>
           </tr>
           <tr>
           <td>098</td>
-          <td>Aspire for orchestration, not for service integration tests or production dashboards: each AppHost composes the local stack and every host calls <code>AddServiceDefaults</code>/<code>MapDefaultEndpoints</code>, but integration testing stays <code>WebApplicationFactory</code> + Testcontainers (<code>SqlServerIntegrationTestFixtureBase&lt;TEntryPoint&gt;</code> per service, <code>CrossServiceFixtureBase</code> for the multi-host tier) and <code>DistributedApplicationTestingBuilder</code> is confined to the AppHost tier of <a href="https://ivanball.github.io/docs/adr/117-apphost-integration-test-base.html" target="_blank" rel="noopener">ADR-117</a>; production observability is Application Insights, not the Aspire dashboard</td>
+          <td>Aspire for orchestration, not for service integration tests or production dashboards: each AppHost composes the local stack and every host calls <code>AddServiceDefaults</code>/<code>MapDefaultEndpoints</code>, but integration testing stays <code>WebApplicationFactory</code> against a real SQL Server (<code>SqlServerIntegrationTestFixtureBase&lt;TEntryPoint&gt;</code> per service, on a throwaway database; <code>CrossServiceFixtureBase</code> for the multi-host tier, on Testcontainers) and <code>DistributedApplicationTestingBuilder</code> is confined to the AppHost tier of <a href="https://ivanball.github.io/docs/adr/117-apphost-integration-test-base.html" target="_blank" rel="noopener">ADR-117</a>; production observability is Application Insights, not the Aspire dashboard</td>
           <td><a href="devops-testing.html">devops-testing</a>/<a href="group-29-testing-infrastructure.html">g29</a>/<a href="devops-aspire.html">devops-aspire</a></td>
           </tr>
           <tr>
           <td>099</td>
-          <td>Generic write-side entity commands (the half 034 left at create and delete): the module writes one <code>IEntityUpdateApplier&lt;TEntity, TUpdateRequest, TIdentifierType&gt;.ApplyAsync</code> that calls the aggregate&#39;s own guarded methods, so invariants and events keep exactly one home; <code>UpdateEntityCommand</code> carries id, request and <code>RowVersion</code> and reuses the existing concurrency/idempotency markers, <code>MutateEntityHandlerCore</code> hosts the shared load-apply-save sequence, and <code>CrudEntityControllerBase</code> exposes it over HTTP</td>
+          <td>Generic write-side entity commands (the half 034 left at create and delete): the module writes one <code>IEntityUpdateApplier&lt;TEntity, TUpdateRequest, TIdentifierType&gt;.ApplyAsync</code> that calls the aggregate&#39;s own guarded methods, so invariants and events keep exactly one home; <code>UpdateEntityCommand</code> carries id, request and <code>RowVersion</code> and invalidates the entity&#39;s cache prefix, <code>MutateEntityHandlerCore</code> hosts the shared load-apply-save sequence, and <code>CrudEntityControllerBase</code> exposes it as a PUT under the existing <code>[Idempotent]</code> and <code>[SupportsIfMatch]</code> attributes</td>
           <td><a href="group-05-cqrs-pipeline.html">g05</a>/<a href="group-12-api-hosting-mapping.html">g12</a></td>
           </tr>
           <tr>
@@ -908,7 +922,7 @@ Shared            (Result pattern, errors, DTOs, value objects)</code></pre>
           </tr>
           <tr>
           <td>103</td>
-          <td>bUnit component-test tier as a package: <code>MMCA.Common.Testing.UI</code> ships <code>BunitComponentTestBase</code>, which fixes once the choices every consumer UI test tree would otherwise re-derive (bUnit v2 on the xUnit v3 / Microsoft Testing Platform line, <code>BunitContext</code> and <code>Render&lt;T&gt;</code> isolated behind <code>RenderUnderTest</code>/<code>RenderAs</code>, the MudBlazor service set and the JS-interop stubs), so a move off that bUnit line changes one file</td>
+          <td>bUnit component-test tier as a package: <code>MMCA.Common.Testing.UI</code> ships <code>BunitComponentTestBase</code>, which fixes once the choices every consumer UI test tree would otherwise re-derive (bUnit v2 on the xUnit v3 / Microsoft Testing Platform line, <code>BunitContext</code> and <code>Render&lt;T&gt;</code> wrapped by <code>RenderUnderTest</code>/<code>RenderAs</code>, the MudBlazor service set and loose JS interop), so most of a move off that bUnit line lands in one file (some consumer tests still call <code>Render&lt;T&gt;</code> directly)</td>
           <td><a href="group-29-testing-infrastructure.html">g29</a></td>
           </tr>
           <tr>
@@ -933,7 +947,7 @@ Shared            (Result pattern, errors, DTOs, value objects)</code></pre>
           </tr>
           <tr>
           <td>108</td>
-          <td>One cross-replica mutual-exclusion primitive, <code>IDistributedLock</code> (<code>TryAcquireAsync(key, ttl, wait)</code>): non-reentrant, TTL-bounded, explicitly best-effort, owner-scoped idempotent release; Redis-backed where a connection exists, a warn-once process-local fallback where not; it collapses duplicate work and is never the only guard on an invariant persistence can enforce</td>
+          <td>One cross-replica mutual-exclusion primitive, <code>IDistributedLock</code> (<code>TryAcquireAsync(key, ttl, wait)</code>): non-reentrant, TTL-bounded on Redis (the process-local fallback ignores the TTL), explicitly best-effort, owner-scoped idempotent release; Redis-backed where a connection exists, a warn-once process-local fallback where not; it collapses duplicate work and is never the only guard on an invariant persistence can enforce</td>
           <td><a href="group-05-cqrs-pipeline.html">g05</a>/<a href="group-14-module-system-composition.html">g14</a></td>
           </tr>
           <tr>
@@ -948,7 +962,7 @@ Shared            (Result pattern, errors, DTOs, value objects)</code></pre>
           </tr>
           <tr>
           <td>111</td>
-          <td>AI session scoring governed as a production dependency: the model call sits behind <code>IAiScoringService</code> (declared in Application, carrying <code>ModelId</code> + <code>PromptVersion</code>, both persisted with every score), a golden-replay + prompt-contract evaluation suite is a deploy precondition, the untrusted half of the prompt is delimited, escaped and redacted, the response is schema-constrained, and token spend is metered and alerted against a budgeted ceiling</td>
+          <td>AI session scoring governed as a production dependency: the model call sits behind <code>IAiScoringService</code> (declared in Application, carrying <code>ModelId</code> + <code>PromptVersion</code>, both persisted with every score), a golden-replay + prompt-contract evaluation suite runs with the pull request tests and again, with a live judge, before a deploy that touches the scoring code, the untrusted half of the prompt is delimited, escaped and redacted, the response is schema-constrained, and token spend is metered and alerted against a budgeted ceiling</td>
           <td><a href="group-18-conference-application.html">g18</a>/<a href="group-19-conference-infrastructure.html">g19</a>/<a href="devops-cicd.html">devops-cicd</a></td>
           </tr>
           <tr>
@@ -973,7 +987,7 @@ Shared            (Result pattern, errors, DTOs, value objects)</code></pre>
           </tr>
           <tr>
           <td>116</td>
-          <td>Identity completions as opt-in bases, not features: two-factor (<code>ITwoFactorService</code> plus a challenge step), email confirmation, operator-editable stored permission grants (<code>IPermissionGrantStore</code>, <code>IPermissionCatalog</code>) and the user/role administration API (<code>UsersAdminControllerBase</code>, <code>RolesAdminControllerBase</code>) ship as contracts and abstract bases behind their own <code>Add*</code> calls; a consumer that adopts none observes no change</td>
+          <td>Identity completions as opt-in bases, not features: two-factor (<code>ITwoFactorService</code> plus a challenge step), email confirmation, operator-editable stored permission grants (<code>IPermissionGrantStore</code>, <code>IPermissionCatalog</code>) and the user/role administration API (<code>UsersAdminControllerBase</code>, <code>RolesAdminControllerBase</code>) ship as contracts and abstract bases, the first three behind their own <code>Add*</code> calls and the administration API as controllers the app derives; a consumer that adopts none observes no change</td>
           <td><a href="group-08-auth.html">g08</a>/<a href="group-14-module-system-composition.html">g14</a>/<a href="group-12-api-hosting-mapping.html">g12</a>/<a href="group-15-common-ui-framework.html">g15</a></td>
           </tr>
           <tr>
@@ -988,27 +1002,27 @@ Shared            (Result pattern, errors, DTOs, value objects)</code></pre>
           </tr>
           <tr>
           <td>119</td>
-          <td>Delete behavior is an explicit business rule: <code>RestrictDeleteByDefaultConvention</code> sets Restrict on every relationship nobody configured when the model is finalized, a cascade is an opt-in with a stated reason, and the finished model records which of the two each foreign key is</td>
+          <td>Delete behavior is an explicit business rule: <code>RestrictDeleteByDefaultConvention</code> sets Restrict on every non-ownership relationship nobody configured when the model is finalized, any other cascade is an explicit opt-in, and the finished model records each foreign key&#39;s source (explicit, convention or ownership)</td>
           <td><a href="group-07-persistence-ef-core.html">g07</a></td>
           </tr>
           <tr>
           <td>120</td>
-          <td>Governed language-model boundary: <code>MMCA.Common.AI</code> owns the LLM call as one optional package, the provider half is the official SDK&#39;s <code>IChatClient</code> adapter, governance is a pipeline of delegating clients (<code>BoundedChatClient</code> bounds, <code>UsageRecordingChatClient</code> meters), prompts are versioned <code>PromptContract</code>s the framework hashes, and tools are off until a host turns them on</td>
+          <td>Governed language-model boundary: <code>MMCA.Common.AI</code> owns the LLM call as one optional package, the provider half is a separate adapter package per vendor (<code>MMCA.Common.AI.Anthropic</code>, <code>MMCA.Common.AI.OpenAI</code>), governance is a pipeline of delegating clients (<code>BoundedChatClient</code> bounds, <code>UsageRecordingChatClient</code> meters), prompts are versioned <code>PromptContract</code>s the framework hashes, and tools are off until a host turns them on</td>
           <td><a href="group-27-common-ai-integration.html">g27</a></td>
           </tr>
           <tr>
           <td>121</td>
-          <td>Ephemeral in-process work queue (supersedes 052): best-effort work owned by one process runs as a bounded 1024-item <code>Channel&lt;T&gt;</code> singleton plus a <code>SingleReader</code> hosted drain the host cancels and awaits; a newer live tally replaces the one still waiting for the same poll or question, <code>DropOldest</code> is the last resort when the drain is stuck, nothing starts an untracked <code>Task</code> from a request, and nothing that must run lands here</td>
+          <td>Ephemeral in-process work queue (supersedes 052): best-effort work owned by one process runs as a bounded <code>Channel&lt;T&gt;</code> singleton (1024 items for live broadcasts, one slot for the bookmark cache-eviction signal) plus a <code>SingleReader</code> hosted drain the host cancels and awaits; a newer live tally replaces the one still waiting for the same poll or question, <code>DropOldest</code> is the last resort when the drain is stuck, nothing starts an untracked <code>Task</code> from a request, and nothing that must run lands here</td>
           <td><a href="group-22-engagement-module.html">g22</a>/<a href="group-23-engagement-live-layer.html">g23</a></td>
           </tr>
           <tr>
           <td>122</td>
-          <td>Dev-only relaxations are environment-gated and fail closed: <code>SensitiveDataLoggingGate</code>, <code>SmtpTransportSecurity</code> and the AI telemetry gate apply a relaxation only when the environment is positively identified as Development; an absent or unparseable environment yields the production posture</td>
+          <td>Dev-only relaxations are environment-gated and fail closed: <code>SensitiveDataLoggingGate</code>, <code>SmtpTransportSecurity</code> and the AI telemetry gate permit their relaxation only when the environment is positively identified as Development, and an absent or unrecognized environment yields the production posture; the one override is an explicit <code>Smtp:EnableSsl</code> value, which wins in any environment (<code>false</code> outside Development logs a warning)</td>
           <td><a href="group-07-persistence-ef-core.html">g07</a>/<a href="group-14-module-system-composition.html">g14</a>/<a href="group-27-common-ai-integration.html">g27</a></td>
           </tr>
           <tr>
           <td>123</td>
-          <td>Speaker-published session materials: <code>SessionAsset</code> is its own Conference aggregate (a server-minted GUID id, plain <code>EventId</code> / <code>SessionId</code> keys, not a child of the Sessionize-synced <code>Session</code>), written by the session&#39;s own speakers or an organizer, stored public-read under an unguessable blob name, and admitted only by the framework&#39;s byte-level <code>DocumentContentSniffer</code> gate</td>
+          <td>Speaker-published session materials: <code>SessionAsset</code> is its own Conference aggregate (a server-minted GUID id, plain <code>EventId</code> / <code>SessionId</code> keys, not a child of the Sessionize-synced <code>Session</code>), written by the session&#39;s own speakers, an organizer or a content editor; an uploaded file is admitted only through the framework&#39;s byte-level <code>DocumentContentSniffer</code> gate and stored public-read under an unguessable blob name, while a link carries only its URL</td>
           <td><a href="group-17-conference-domain.html">g17</a>/<a href="group-18-conference-application.html">g18</a>/<a href="group-21-conference-ui.html">g21</a></td>
           </tr>
           <tr>
@@ -1018,7 +1032,7 @@ Shared            (Result pattern, errors, DTOs, value objects)</code></pre>
           </tr>
           <tr>
           <td>125</td>
-          <td>Parameterized SQL only: hand-written SQL has exactly one door, <code>IRawSqlQueryExecutor</code>, whose two entry points accept <code>FormattableString</code> and nothing else (a concatenated statement does not compile), <code>EFRawSqlQueryExecutor</code> names the relational-only limit, and <code>RawSqlConventionTestsBase</code> bans the four <code>*Raw</code> EF members in module code as a fitness gate</td>
+          <td>Parameterized SQL only: Application code runs hand-written SQL queries through <code>IRawSqlQueryExecutor</code>, whose two entry points accept <code>FormattableString</code> and nothing else (a concatenated statement does not compile), <code>EFRawSqlQueryExecutor</code> names the relational-only limit, and <code>RawSqlConventionTestsBase</code> bans the four <code>*Raw</code> EF members in module code as a fitness gate (EF&#39;s own interpolated forms stay allowed)</td>
           <td><a href="group-07-persistence-ef-core.html">g07</a>/<a href="group-29-testing-infrastructure.html">g29</a></td>
           </tr>
           <tr>
@@ -1038,7 +1052,7 @@ Shared            (Result pattern, errors, DTOs, value objects)</code></pre>
           </tr>
           <tr>
           <td>129</td>
-          <td>The tactical aggregate contract: entities are sealed classes over <code>BaseEntity</code> / <code>AuditableBaseEntity</code> / <code>AuditableAggregateRootEntity</code>, built only through a <code>Create</code> returning <code>Result&lt;T&gt;</code>, with private setters, child access through the root and invariants in static <code>*Invariants</code> classes; <code>EntityConventionTestsBase</code> gates construction, encapsulation and placement</td>
+          <td>The tactical aggregate contract: entities are sealed classes over <code>BaseEntity</code> / <code>AuditableBaseEntity</code> / <code>AuditableAggregateRootEntity</code>, built only through static <code>Create*</code> factories returning <code>Result&lt;T&gt;</code>, with private setters, child access through the root and invariants in static <code>*Invariants</code> classes; <code>EntityConventionTestsBase</code> gates construction, encapsulation and placement</td>
           <td><a href="group-29-testing-infrastructure.html">g29</a></td>
           </tr>
           <tr>
@@ -1053,7 +1067,7 @@ Shared            (Result pattern, errors, DTOs, value objects)</code></pre>
           </tr>
           <tr>
           <td>132</td>
-          <td>Build strictness: all four repos treat compiler and code-analysis warnings as errors, run the five analyzer packages from root props with every analyzer diagnostic defaulting to error severity through the shared <code>.editorconfig</code> baseline, and give each CI test run a <code>--minimum-expected-tests</code> floor so a silently skipped tier fails instead of passing empty</td>
+          <td>Build strictness: all four repos treat compiler and code-analysis warnings as errors, run the five analyzer packages from root props with every analyzer diagnostic defaulting to error severity through the shared <code>.editorconfig</code> baseline, and give every CI test run except Common&#39;s load tier and ADC&#39;s live AI judge a <code>--minimum-expected-tests</code> floor, so a run that finds too few tests fails instead of passing empty</td>
           <td><a href="devops-cicd.html">devops-cicd</a>/<a href="devops-testing.html">devops-testing</a></td>
           </tr>
           <tr>
@@ -1063,7 +1077,7 @@ Shared            (Result pattern, errors, DTOs, value objects)</code></pre>
           </tr>
           <tr>
           <td>134</td>
-          <td>Cloud-neutral core with vendor adapter packages: the core packages reference no cloud SDK; <code>MMCA.Common.Azure</code> (with its small <code>MMCA.Common.Azure.Startup</code> half), <code>MMCA.Common.Aws</code> and <code>MMCA.Common.Gcp</code> (plus <code>MMCA.Common.Testing.Azure</code>) each implement the provider-neutral abstractions behind one opt-in registration call per capability, a no-op until its configuration key is set (the two broker transport calls always register, and <code>MessageBus:Provider</code> selects one)</td>
+          <td>Cloud-neutral core with vendor adapter packages: the core packages reference no cloud SDK beyond the two packages the Cosmos DB engine needs; <code>MMCA.Common.Azure</code> (with its small <code>MMCA.Common.Azure.Startup</code> half), <code>MMCA.Common.Aws</code> and <code>MMCA.Common.Gcp</code> (<code>MMCA.Common.Testing.Azure</code> holds only the Service Bus emulator test fixture) each implement the provider-neutral abstractions behind one opt-in registration call per capability, a no-op until its configuration key is set (the two broker transport calls always register, and <code>MessageBus:Provider</code> selects one)</td>
           <td><a href="group-28-common-cloud-provider-adapters.html">g28</a>/<a href="group-14-module-system-composition.html">g14</a></td>
           </tr>
           <tr>
@@ -1093,12 +1107,12 @@ Shared            (Result pattern, errors, DTOs, value objects)</code></pre>
           </tr>
           <tr>
           <td>140</td>
-          <td>Machine clients through the OAuth 2.0 client credentials grant, off by default (<code>MachineClients:Enabled</code>): each client is backed one to one by its own service-account user created through a consumer-supplied <code>IServiceAccountProvisioner</code>, receives a short-lived token whose permissions come from that user&#39;s role, never signs in interactively, is revoked by writing the soft-deleted marker, and can never be backed by a role that could escalate</td>
+          <td>Machine clients through the OAuth 2.0 client credentials grant, off by default (<code>MachineClients:Enabled</code>): each client is backed one to one by its own service-account user created through a consumer-supplied <code>IServiceAccountProvisioner</code>, receives a short-lived token whose permissions come from that user&#39;s role, never signs in interactively, is revoked by stamping its row and writing the soft-deleted marker for its user, and can never be backed by a role that could escalate</td>
           <td><a href="group-08-auth.html">g08</a>/<a href="group-24-identity-module.html">g24</a></td>
           </tr>
           <tr>
           <td>141</td>
-          <td>Two .NET framework lines from one tree: libraries multi-target <code>net10.0;net11.0</code> from <code>build/Frameworks.props</code> and every package ships both assets under one version, an application switches with <code>MmcaNet</code> (default <code>net11.0</code>) and never multi-targets, and version-specific code is forward-only (<code>#if NET11_0_OR_GREATER</code> with the existing code as the <code>#else</code>)</td>
+          <td>Two .NET framework lines from one tree: libraries multi-target <code>net10.0;net11.0</code> from <code>build/Frameworks.props</code> and every package ships both assets under one version, ADC and Store switch with <code>MmcaNet</code> (default <code>net11.0</code> in ADC, <code>net10.0</code> in Store) and never multi-target, and version-specific code is forward-only (<code>#if NET11_0_OR_GREATER</code> with the existing code as the <code>#else</code>)</td>
           <td><a href="devops-cicd.html">devops-cicd</a></td>
           </tr>
           <tr>
@@ -1118,7 +1132,7 @@ Shared            (Result pattern, errors, DTOs, value objects)</code></pre>
           </tr>
           <tr>
           <td>145</td>
-          <td>Opt-in cursor paging: <code>[SupportsCursorPaging]</code> adds <code>GET {controller}/cursor</code> (a keyset read over one sort column validated against the response contract, page size clamped rather than rejected) beside the unchanged offset <code>paged</code> read, which stays the grid&#39;s read because it gives random access and a total</td>
+          <td>Opt-in cursor paging: <code>[SupportsCursorPaging]</code> adds <code>GET {controller}/cursor</code> (a keyset read over one sort column validated against the response contract, an oversized page clamped rather than rejected) beside the unchanged offset <code>paged</code> read, which stays the grid&#39;s read because it gives random access and a total</td>
           <td><a href="group-03-querying-specifications.html">g03</a>/<a href="group-12-api-hosting-mapping.html">g12</a></td>
           </tr>
           <tr>
@@ -1128,17 +1142,17 @@ Shared            (Result pattern, errors, DTOs, value objects)</code></pre>
           </tr>
           <tr>
           <td>147</td>
-          <td>Test gaps found by risk ratchets and traceability fitness functions: the shared <code>coverage-ratchet</code> action fails only on NEW risk against committed baselines that only shrink (<code>check: crap</code> fails a new method above CRAP 30 or a baselined one whose CRAP rose), and three fitness bases plus a route recorder apply the same only-shrinks rule to traceability</td>
+          <td>Test gaps found by risk ratchets and traceability fitness functions: the shared <code>coverage-ratchet</code> action fails only on NEW risk against committed baselines meant only to shrink (<code>check: crap</code> fails a new method above CRAP 30 or a baselined one whose CRAP rose), three fitness bases apply the same rule to traceability, and an opt-in E2E route recorder only logs the routes a run reaches for the gap report</td>
           <td><a href="group-29-testing-infrastructure.html">g29</a>/<a href="devops-cicd.html">devops-cicd</a></td>
           </tr>
           <tr>
           <td>148</td>
-          <td>An optional framework table (job store, change trail, refresh sessions, permission grants, view-as grants, feature-flag overrides, passkeys, machine clients, webhook subscriptions) is an <code>IModelContributor</code> registered by its feature&#39;s own <code>AddX</code> call: <code>AppliesTo</code> gates it per physical data source, <code>Phase</code> places it before or after the entity passes, and the base context runs whatever applies without knowing any of them by name</td>
+          <td>An optional framework table (job store, change trail, refresh sessions, permission grants, view-as grants, feature-flag overrides, passkeys, machine clients, webhook subscriptions) is an <code>IModelContributor</code>, registered by its feature&#39;s own <code>AddX</code> call or, for refresh sessions, view-as grants and passkeys, by <code>AddInfrastructure</code> and inert until enabled: <code>AppliesTo</code> gates it per physical data source, <code>Phase</code> places it before or after the entity passes, and the base context runs whatever applies without knowing any of them by name</td>
           <td><a href="group-07-persistence-ef-core.html">g07</a></td>
           </tr>
           <tr>
           <td>149</td>
-          <td>Crypto agility for token signing: outside Development a host refuses to start with any configured RSA key (signing, validation, JWKS or additional) below <code>Jwt:MinimumRsaKeySizeBits</code> (default 3072, never below 2048) or any EC key not on P-384; keys rotate by <code>kid</code> with the outgoing public key published beside the new one, and discovery advertises the algorithms actually configured, so a later algorithm change is a configuration step</td>
+          <td>Crypto agility for token signing: outside Development a host refuses to start with any configured key (signing, validation, JWKS or additional) it cannot read (except a missing or unreadable <code>Jwks:RsaPublicKeyPath</code> file, which fails at first use) or any RSA key below <code>Jwt:MinimumRsaKeySizeBits</code> (default 3072, never below 2048), and in every environment with an EC key not on P-384; keys rotate by <code>kid</code> with the outgoing public key published beside the new one, and discovery advertises the algorithms actually configured, so a later algorithm change is a configuration step</td>
           <td><a href="group-08-auth.html">g08</a>/<a href="group-12-api-hosting-mapping.html">g12</a></td>
           </tr>
           <tr>
@@ -1154,7 +1168,7 @@ Shared            (Result pattern, errors, DTOs, value objects)</code></pre>
           <p>These are <em>not</em> first-party and get no per-type sections. Versions are from
           <code>MMCA.Common/Directory.Packages.props</code> and <code>MMCA.ADC/Directory.Packages.props</code> (Central Package
           Management, see §4). Both repos build for .NET 10 and .NET 11 (<a href="https://ivanball.github.io/docs/adr/141-two-framework-lines-from-one-tree.html" target="_blank" rel="noopener">ADR-141</a>), so the
-          Microsoft packages carry one version per line; Common ships both, and ADC runs on .NET 11. What each
+          Microsoft packages tied to a .NET version carry one version per line; Common ships both, and ADC runs on .NET 11. What each
           is and why it&#39;s here:</p>
           <p><strong>Web / API</strong></p>
           <ul>
@@ -1170,7 +1184,7 @@ Shared            (Result pattern, errors, DTOs, value objects)</code></pre>
           <li><strong>FluentValidation 12</strong>: request/command validators, run by a pipeline decorator.</li>
           <li><strong>Riok.Mapperly 4.3.1</strong>: a <em>source-generated</em>, compile-time object mapper (no runtime reflection).
           Note <a href="https://ivanball.github.io/docs/adr/001-manual-dto-mapping.html" target="_blank" rel="noopener">ADR-001</a> chose manual DTO mapping over reflection-based AutoMapper; Mapperly is the
-          compile-time, allocation-free way to keep mapping explicit and fast.</li>
+          compile-time, reflection-free way to keep mapping explicit and fast.</li>
           <li><strong>No DI scanning library</strong>: assembly scanning and <strong>decorator registration</strong> (how the CQRS decorator
           pipeline is wired) are the framework&#39;s own helpers
           (<code>MMCA.Common/Source/Build/DependencyInjection/ServiceCollectionDecoration.cs</code>). Scrutor is
@@ -1195,7 +1209,7 @@ Shared            (Result pattern, errors, DTOs, value objects)</code></pre>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerMessageBus.cs</code>) is
           <code>IMessageBus</code>&#39;s broker implementation and publishes through the transport&#39;s <code>IBrokerPublisher</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Broker/IBrokerPublisher.cs</code>). An
-          <code>IBrokerTransport</code> only moves bytes, while the framework&#39;s <code>BrokerReceivePipeline</code> owns origin
+          <code>IBrokerTransport</code> only moves bytes (one exception: the PostgreSQL receiver applies its own delivery limit), while the framework&#39;s <code>BrokerReceivePipeline</code> owns origin
           restore, the inbox, retry, redelivery and the dead-letter decision
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/IBrokerTransport.cs</code>; <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/BrokerReceivePipeline.cs</code>).
           RabbitMQ and PostgreSQL are built in, Azure Service Bus and Amazon SQS/SNS ship in <code>MMCA.Common.Azure</code>
@@ -1225,23 +1239,24 @@ Shared            (Result pattern, errors, DTOs, value objects)</code></pre>
           <li><strong>MudBlazor 9.16.0</strong>: the Blazor <strong>component library</strong> and design system (grids, dialogs, forms,
           theme). Used by both <code>MMCA.Common.UI</code> and the ADC UIs.</li>
           <li><strong>Microsoft.AspNetCore.Components.</strong>*: Blazor (Server + WebAssembly) runtime and authorization.</li>
-          <li><strong>Polly 8</strong> (via <code>Microsoft.Extensions.Http.Resilience</code>), retry/timeout/circuit-breaker resilience
+          <li><strong>Polly 8</strong> (via <code>Microsoft.Extensions.Http.Resilience</code>, plus direct references where code builds its own policy, such as the client-side retry in <code>MMCA.Common.UI</code>), retry/timeout/circuit-breaker resilience
           on outbound HTTP/gRPC clients.</li>
           </ul>
           <p><strong>Hosting / observability (.NET Aspire)</strong></p>
           <ul>
-          <li><strong>Aspire.Hosting 17.0.2</strong> (+ SQL Server, PostgreSQL, RabbitMQ, Azure CosmosDB integrations), local <strong>orchestration</strong>: the
+          <li><strong>Aspire.Hosting 17.0.2</strong> (+ SQL Server, PostgreSQL, RabbitMQ, Redis, Azure CosmosDB integrations), local <strong>orchestration</strong>: the
           AppHost spins up every service, database, broker, and a dashboard with one command.</li>
           <li><strong>OpenTelemetry</strong> (Api/Exporter/Instrumentation) + <strong>Azure.Monitor.OpenTelemetry.AspNetCore</strong>,
           structured logs, distributed traces, and metrics, exported to Azure Application Insights. The Azure
           exporter ships in <code>MMCA.Common.Azure.Startup</code>, so the core stays cloud-neutral.</li>
           <li><strong>Microsoft.Extensions.ServiceDiscovery</strong>: resolves service names to endpoints (local and cloud).</li>
           <li><strong>Serilog.AspNetCore</strong>: the host logging bootstrap beside the OpenTelemetry pipeline.</li>
-          <li><strong>No health-check library</strong>: <code>MMCA.Common.Aspire</code> ships its own readiness probes for RabbitMQ,
+          <li><strong>No health-check library</strong>: <code>MMCA.Common.Aspire</code> ships its own health checks for RabbitMQ,
           Redis, and the relational engines (<code>RabbitMqHealthCheck</code>, <code>RedisPingHealthCheck</code>,
           <code>SqlServerHealthCheck</code>, <code>PostgreSqlHealthCheck</code>, <code>SqliteHealthCheck</code>, in
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Health/</code>). The Redis one sends only a <code>PING</code>, because
-          the common community check fails against Azure Managed Redis.</li>
+          <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Health/</code>). Only the database ones gate readiness; the
+          RabbitMQ and Redis ones are tagged optional and show on <code>/health</code> alone. The Redis one sends only a
+          <code>PING</code>, because the common community check fails against Azure Managed Redis.</li>
           </ul>
           <p><strong>Auth / crypto</strong></p>
           <ul>
@@ -1252,9 +1267,10 @@ Shared            (Result pattern, errors, DTOs, value objects)</code></pre>
           </ul>
           <p><strong>Versioning / build</strong></p>
           <ul>
-          <li><strong>No versioning package</strong>: the release workflow passes the git tag (<code>vX.Y.Z</code>) as the build and
-          package version, so releases are tag-driven; every other build is <code>0.0.0-dev</code>
-          (<code>MMCA.Common/Directory.Build.props</code>).</li>
+          <li><strong>No versioning package</strong>: the release workflow passes the git tag (<code>vX.Y.Z</code>, without the <code>v</code>) as the
+          build and package version, so releases are tag-driven; every other build is <code>0.0.0-dev</code>
+          (<code>MMCA.Common/Directory.Build.props</code>), except the throwaway packages the <code>package-consumption</code> CI job
+          packs for its own check.</li>
           </ul>
           <p><strong>Analyzers (all at <em>error</em> severity, see §4)</strong></p>
           <ul>
@@ -1267,11 +1283,12 @@ Shared            (Result pattern, errors, DTOs, value objects)</code></pre>
           <li><strong>Microsoft Testing Platform (MTP)</strong>: the test <em>runner</em> (<code>global.json</code> sets
           <code>&quot;runner&quot;: &quot;Microsoft.Testing.Platform&quot;</code>), <strong>not</strong> VSTest. This changes how you run a single test
           (see §5).</li>
-          <li><strong>bUnit 2</strong>: Blazor component testing (the v2 line is the one compatible with xUnit v3 / MTP).</li>
+          <li><strong>bUnit 2</strong>: Blazor component testing, on the v2 API (<code>BunitContext</code>, <code>Render</code>).</li>
           <li><strong>Microsoft.Playwright 1.66</strong> + <strong>Deque.AxeCore.Playwright 4.14</strong>: browser E2E and <strong>axe-core</strong>
           accessibility (WCAG 2.1 AA) scanning.</li>
-          <li><strong>Testcontainers 4</strong> (MsSql, PostgreSql, Redis, RabbitMq, ServiceBus, LocalStack, Firestore): the real-server integration
-          tiers beside the fast Sqlite tier, with <strong>Respawn</strong> resetting the database between tests.</li>
+          <li><strong>Testcontainers 4</strong> (MsSql, PostgreSql, Redis, RabbitMq, ServiceBus, LocalStack, Firestore): the container-backed integration
+          tiers beside the fast Sqlite tier. In the per-service SQL Server tiers <strong>Respawn</strong> resets the database
+          before each test (<code>SqlServerIntegrationTestFixtureBase</code>).</li>
           <li><strong>BenchmarkDotNet</strong>: the benchmark suite behind the <code>performance-smoke</code> regression gate
           (<a href="https://ivanball.github.io/docs/adr/060-performance-regression-gate.html" target="_blank" rel="noopener">ADR-060</a>).</li>
           <li><strong><code>MMCA.Common.Testing.Architecture</code></strong>: <strong>architecture fitness tests</strong> on the framework&#39;s own rule
@@ -1295,19 +1312,20 @@ Shared            (Result pattern, errors, DTOs, value objects)</code></pre>
           lock files too, one set per framework line. CI runs the shared <code>nuget-vulnerability-audit</code> action
           (<code>dotnet list package --vulnerable</code>) and fails on any vulnerable package that is not on the reviewed
           accept-list. <strong>MassTransit is
-          banned</strong> by a build-time test (<code>DependencyVersionTests</code>, over
+          banned</strong> by an architecture test (<code>DependencyVersionTests</code>, over
           <code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/DependencyVersionTestsBase.cs</code>),
-          so any <code>MassTransit*</code> PackageVersion fails the build by design. <code>[Rubric §32, Dependency &amp; Supply-Chain]</code></li>
+          so any <code>MassTransit*</code> PackageVersion fails the test run by design. <code>[Rubric §32, Dependency &amp; Supply-Chain]</code></li>
           <li><strong><code>TreatWarningsAsErrors</code> globally</strong>, and <strong>five analyzers at <em>error</em> severity.</strong> The code must be
           warning-free to compile. <code>[Rubric §15, Best Practices &amp; Code Quality]</code></li>
           <li><strong><code>.editorconfig</code> enforces style at error severity</strong> (<code>MMCA.Common/.editorconfig</code>): file-scoped
-          namespaces (<code>csharp_style_namespace_declarations = file_scoped:error</code>), braces always
-          required (<code>csharp_prefer_braces = true:error</code>), <code>var</code> only when the type is apparent, expression-bodied members preferred, all accessibility modifiers
-          required, no <code>this.</code> qualification, <code>readonly</code> where possible,
-          interfaces begin with <code>I</code> (error). The naming rules below that (private fields
+          namespaces (<code>csharp_style_namespace_declarations = file_scoped:error</code>), <code>var</code> required when the type is apparent, expression-bodied members preferred, all accessibility modifiers
+          required, <code>readonly</code> where possible,
+          interfaces begin with <code>I</code> (error). Some declared styles are not checked by the build, among them braces
+          (<code>csharp_prefer_braces = true:error</code>, but the brace diagnostics <code>IDE0011</code>, <code>SA1503</code> and <code>S121</code> are set to
+          <code>none</code>, and single-line <code>if</code> bodies without braces are common), no <code>this.</code> qualification, and a conditional expression for a simple return (<code>IDE0046</code> is <code>none</code>). The naming rules below that (private fields
           <code>_camelCase</code>, constants <code>PascalCase</code>) are declared at <code>warning</code>, which <code>TreatWarningsAsErrors</code>
-          promotes to a build break anyway. Test files relax method-naming and complexity rules via the
-          <code>[Tests/**/*.cs]</code> section.</li>
+          promotes to a build break anyway. Test files relax nesting-depth, exception-handling and dispose rules, among others, via the
+          <code>[Tests/**/*.cs]</code> section; the cyclomatic-complexity rule (<code>S1541</code>) still applies to them.</li>
           </ul>
           <h3 id="c-extensiont-types-read-this-once">C# <code>extension(T)</code> types, read this once</h3>
           <p><a id="c-extensiont-types--read-this-once"></a></p>
@@ -1320,7 +1338,7 @@ Shared            (Result pattern, errors, DTOs, value objects)</code></pre>
         <span class="hljs-keyword">public</span> <span class="hljs-built_in">bool</span> IsIdValueGenerated =&gt; ...;   <span class="hljs-comment">// usable as typeof(Order).IsIdValueGenerated</span>
     }
 }</code></pre>
-          <p>The codebase uses this heavily for <strong>DI registration</strong>, every <code>DependencyInjection.cs</code> adds methods
+          <p>The codebase uses this heavily for <strong>DI registration</strong>, where a <code>DependencyInjection.cs</code> adds methods
           like <code>AddApplication()</code> directly onto <code>IServiceCollection</code> through an <code>extension(IServiceCollection)</code>
           block. You&#39;ll first meet the syntax in <a href="group-02-domain-building-blocks.html"><code>group-02</code></a>
           (<code>EntityTypeExtensions</code>). (A practical note for the leveling: references written <em>inside</em> an extension block belong
@@ -1333,27 +1351,31 @@ Shared            (Result pattern, errors, DTOs, value objects)</code></pre>
           <code>MMCA.Common.*</code> project under <code>Source/</code> (<code>MMCA.Common/Directory.Build.props</code>), inspects
           <code>ProjectReference</code>s before build and <strong>fails</strong> with a descriptive error if a layer references a
           forbidden upstream layer. It also checks package references: a broker client or gRPC package in a
-          core layer, or a cloud SDK outside its adapter, fails the same way. Applications get the matching
+          core layer, or a cloud SDK outside its adapter, fails the same way (the two Cosmos DB
+          database packages are the named exemptions). Applications get the matching
           check for their own modules from <code>MMCA.Common.Shared.targets</code>, which ships inside the
           <code>MMCA.Common.Shared</code> package.</li>
           <li><strong>Runtime (test)</strong>, <code>Tests/Architecture/MMCA.Common.Architecture.Tests</code> (the <code>ArchitectureTypes</code> engine) asserts the
           same rules against compiled assemblies: layer flow, <strong>domain purity</strong>, and <strong>microservice
           extraction</strong> rules (e.g. <em>Application/Domain/Shared must never reference a broker client or gRPC
-          directly</em>; application code publishes through <code>IEventBus</code> instead). The rule bodies themselves live once in the shipped
+          directly</em>; application code publishes through <code>IEventBus</code> instead). The shared rule bodies live once in the shipped
           <strong><code>MMCA.Common.Testing.Architecture</code></strong> package (one of the lockstep-released packages, see <code>FACTS.md</code>): a reusable rule library +
-          abstract <code>*TestsBase</code> classes that each repo&#39;s arch-test project subclasses, supplying only a
-          repo-specific <code>IArchitectureMap</code>, so <code>MMCA.Common</code> and <code>MMCA.ADC</code> (and, outside this guide&#39;s
-          scope, MMCA.Store and MMCA.Helpdesk) all enforce one rule set
-          (<a href="https://ivanball.github.io/docs/adr/015-architecture-fitness-functions.html" target="_blank" rel="noopener">ADR-015</a>).</li>
+          abstract <code>*TestsBase</code> classes that each repo&#39;s arch-test project subclasses, supplying a
+          repo-specific <code>IArchitectureMap</code> plus its own allowlists and paths, so <code>MMCA.Common</code> and <code>MMCA.ADC</code> (and, outside this guide&#39;s
+          scope, MMCA.Store and MMCA.Helpdesk) all draw on one rule library
+          (<a href="https://ivanball.github.io/docs/adr/015-architecture-fitness-functions.html" target="_blank" rel="noopener">ADR-015</a>). A few
+          framework-only rules, such as <code>PasskeysIsolationTests</code>, are written directly in Common&#39;s own test project.</li>
           </ol>
-          <p>When you move a type between packages, expect <em>both</em> gates to react. This is the codebase&#39;s
+          <p>When you move a type between packages, either gate can react: the compile-time one when a project or
+          package reference changes, the test one when the compiled dependencies do. This is the codebase&#39;s
           &quot;executable governance&quot;, covered fully in the architecture-tests chapter.</p>
           <hr>
           <h2 id="5-the-solution--test-layout">5. The solution / test layout</h2>
           <ul>
           <li><strong><code>*.slnx</code></strong>: the human solution (XML format). <code>*.slnf</code>, a <strong>solution filter</strong> used in CI to build
           a subset: <code>MMCA.ADC.CI.slnf</code> for the fast build-and-test run and <code>MMCA.ADC.Integration.slnf</code> for the
-          tiers that need a real SQL Server (Store has the same pair).</li>
+          per-service integration tiers, which need a real SQL Server (Store has the same pair). The E2E and
+          cross-service tiers are in neither filter.</li>
           <li><strong>Microsoft Testing Platform</strong>, not VSTest. To run one test class/method you target the test
           project and pass an MTP filter after <code>--</code>:<pre class="doc-pre" tabindex="0" data-lang="Shell"><code class="language-bash hljs">dotnet <span class="hljs-built_in">test</span> --project Tests/&lt;path&gt;/&lt;Name&gt;.Tests.csproj -- --filter-method <span class="hljs-string">&quot;*Pattern*&quot;</span>
 <span class="hljs-comment">#                                                      -- --filter-class  &quot;*FooTests*&quot;</span></code></pre>
@@ -1363,10 +1385,12 @@ Shared            (Result pattern, errors, DTOs, value objects)</code></pre>
           <code>MMCA.ADC.CI.slnf</code> runs (<code>MMCA.ADC/.github/workflows/deploy.yml</code>) and <code>11250</code> on each framework leg
           of MMCA.Common&#39;s full solution run (<code>MMCA.Common/.github/workflows/ci.yml</code>). The floors move with
           the suites, so read the workflow for the current value.</li>
-          <li>Some projects are <strong>deliberately excluded</strong> from Common&#39;s <code>.slnx</code> so the main test run stays fast:
+          <li>Some projects are <strong>deliberately excluded</strong> from Common&#39;s <code>.slnx</code> so the main run stays fast and needs no
+          browser, Docker or MAUI workload:
           the UI gallery and its browser tests (<code>MMCA.Common.UI.Gallery</code>, <code>MMCA.Common.UI.E2E.Tests</code>, run by
-          the <code>ui-e2e</code> job), the MAUI package, and the test tiers that need containers. Each runs in its own
-          CI job and is built by csproj path.</li>
+          the <code>ui-e2e</code> job), the MAUI package, the benchmarks (the <code>performance-smoke</code> job), the load tests (their
+          own workflow), the AppHost tier with its sample host, and the test tiers that need containers. They
+          run in CI jobs of their own and are built by csproj path.</li>
           </ul>
           <hr>
           <h2 id="6-the-34-category-architecture-evaluation-lens">6. The 34-category architecture-evaluation lens</h2>

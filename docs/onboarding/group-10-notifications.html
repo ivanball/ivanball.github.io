@@ -184,10 +184,11 @@
           <li><strong>The OS-level native push (<a href="https://ivanball.github.io/docs/adr/044-native-push-delivery.html" target="_blank" rel="noopener">ADR-044</a>).</strong> A separate best-effort channel reaches devices the
           SignalR hub cannot (app backgrounded or killed), through
           <a href="group-07-persistence-ef-core.html#inativepushsender"><code>INativePushSender</code></a> and the device
-          registrations managed by <a href="#devicescontroller"><code>DevicesController</code></a>. The sender itself and its
-          Azure Notification Hubs implementation live in
-          <a href="group-07-persistence-ef-core.html#inativepushsender">Group 07</a>; this chapter covers only the
-          request record and the registration endpoint.</li>
+          registrations managed by <a href="#devicescontroller"><code>DevicesController</code></a>. The sender contract is
+          in <a href="group-07-persistence-ef-core.html#inativepushsender">Group 07</a> and its Azure Notification Hubs
+          implementation in
+          <a href="group-28-common-cloud-provider-adapters.html#azurenotificationhubnativepushsender">Group 28</a>; this
+          chapter covers only the request record, the installation-id rule and the registration endpoint.</li>
           <li><strong>Ephemeral live-channel events (<a href="https://ivanball.github.io/docs/adr/039-live-channel-push.html" target="_blank" rel="noopener">ADR-039</a>).</strong> A distinct, never-persisted fan-out to a <em>group</em>
           of subscribed connections (for example <code>event:1</code> or <code>session:123</code>), used by the ADC Engagement
           live layer for poll and question updates. This rides the same hub but through
@@ -202,8 +203,8 @@
           for system mail
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Mail/SmtpEmailSender.cs</code>). Two safety
           decisions ride on that per-call client: TLS is resolved once at construction by
-          <code>SmtpTransportSecurity</code> from the settings, the configuration, and the host environment, rather than
-          left to a caller, and the client&#39;s timeout is set explicitly from
+          <code>SmtpTransportSecurity</code> from the <code>Smtp:EnableSsl</code> configuration key or, when that key is unset, from
+          the host environment (on everywhere except Development), rather than left to a caller, and the client&#39;s timeout is set explicitly from
           <code>SmtpSettings.TimeoutSeconds</code> instead of inheriting <code>SmtpClient</code>&#39;s 100-second default, which is
           longer than the callers sitting in front of it
           (<a href="https://ivanball.github.io/docs/adr/070-fail-fast-configuration-contract.html" target="_blank" rel="noopener">ADR-070</a>). The same
@@ -401,15 +402,16 @@
           (a failed schedule rolls the page back, so the retry delivers it again); a short page ends the walk
           and moves a still-<code>Pending</code> notification to <code>Sent</code>.</li>
           </ul>
-          <p>A page the internal-command processor dead-letters is the one way the walk can stop short: no later page is scheduled,
-          so the recipients past its cursor are not delivered. That case has its own handler.
+          <p>When the internal-command processor dead-letters a page, the walk stops short: no later page is scheduled,
+          so the recipients past its cursor are not delivered. (A notification deleted mid-walk ends it early too, as
+          the first step above says.) The dead letter has its own handler.
           <a href="#deliverpushnotificationpagedeadletterhandler"><code>DeliverPushNotificationPageDeadLetterHandler</code></a>, an
           <a href="group-14-module-system-composition.html#iinternalcommanddeadletterhandlerin-tcommand"><code>IInternalCommandDeadLetterHandler&lt;DeliverPushNotificationPageInternalCommand&gt;</code></a>
           the internal-command processor runs after it stamps the dead letter, marks the notification <code>Failed</code>
           and logs one Warning carrying the
           <a href="group-14-module-system-composition.html#internalcommanddeadletternotice"><code>InternalCommandDeadLetterNotice</code></a>&#39;s
-          reason and attempt count, so the organizer&#39;s history shows the failure instead of a notification
-          left <code>Pending</code> forever. It is idempotent (an already failed or since-deleted notification is left
+          reason and attempt count, so the organizer&#39;s history shows the failure. The processor
+          logs a callback that throws and does not retry it, so in that case the notification stays <code>Pending</code>. The handler is idempotent (an already failed or since-deleted notification is left
           alone), and requeuing the dead page resumes the walk from its cursor while the status stays <code>Failed</code>,
           as it does after a failed live leg
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/PushNotifications/UseCases/Send/DeliverPushNotificationPageDeadLetterHandler.cs</code>).
@@ -466,10 +468,12 @@
           <a href="#sendpushnotificationrequest"><code>SendPushNotificationRequest</code></a> rather than a positional parameter, so
           every pre-existing caller keeps compiling and an omitted key means &quot;unscoped&quot;
           (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Notifications/PushNotifications/SendPushNotificationRequest.cs</code>);
-          <a href="#sendpushnotificationrequestvalidator"><code>SendPushNotificationRequestValidator</code></a> caps its length at
-          128 and, when one is present, requires <code>NotificationScopeKey.IsValid</code>, because a key of any other
-          shape would reach no scoped reader; the domain re-checks the length bound in
-          <a href="#pushnotification"><code>PushNotification</code></a><code>.Create</code>
+          <a href="#pushnotification"><code>PushNotification</code></a><code>.Create</code> caps its length at 128.
+          <a href="#sendpushnotificationrequestvalidator"><code>SendPushNotificationRequestValidator</code></a> states the same cap and
+          also requires <code>NotificationScopeKey.IsValid</code> when a key is present, because a key of any other shape
+          would reach no scoped reader. That validator is registered for the request type only, and no validator
+          is registered for <code>SendPushNotificationCommand</code>, so the command pipeline does not run it on a send and
+          the shape of the key is not checked there
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/PushNotifications/UseCases/Send/SendPushNotificationRequestValidator.cs</code>, <code>MMCA.Common/Source/Core/MMCA.Common.Domain/Notifications/PushNotifications/PushNotification.cs</code>).
           On the read side the scope is a <strong>view filter, not a security boundary</strong>, and the code says so in as
           many words: a read that supplies a scope sees the notifications carrying that scope <em>plus</em> every
@@ -477,10 +481,11 @@
           the <code>un.UserId == query.UserId</code>
           predicate that every inbox read carries. ADC&#39;s Engagement UI is the producer of the key in practice:
           <a href="group-22-engagement-module.html#currenteventnotificationscopeprovider"><code>CurrentEventNotificationScopeProvider</code></a>
-          resolves <code>event:{EventId}</code> for the conference currently in focus, caches it for five minutes, and
-          deliberately answers <code>event:0</code> (a well-formed key no row carries, hence an empty inbox) rather than
-          <code>null</code> when it cannot resolve one, because on that contract <code>null</code> means unscoped and would widen an
-          attendee&#39;s inbox to every event
+          resolves <code>event:{EventId}</code> for the conference currently in focus and caches it for five minutes. When a
+          lookup finds no event it answers the last key it resolved or, if it never resolved one, <code>event:0</code> (a
+          well-formed key that names no event, so the inbox shows only the unscoped notifications and any sent
+          from a client in the same state, because the send service stamps the key it is given). It never answers
+          <code>null</code>, because on that contract <code>null</code> means unscoped and would widen an attendee&#39;s inbox to every event
           (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Services/Notifications/CurrentEventNotificationScopeProvider.cs</code>).</p>
           <h2 id="the-inbox-side">The inbox side</h2>
           <p>Reading and acknowledging notifications is the query/command counterpart, served by
@@ -501,7 +506,7 @@
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/UserNotifications/UseCases/GetInbox/GetMyNotificationsHandler.cs</code>).</li>
           <li>The <strong>unread count</strong> (<a href="#getunreadnotificationcountquery"><code>GetUnreadNotificationCountQuery</code></a> /
           <a href="#getunreadnotificationcounthandler"><code>GetUnreadNotificationCountHandler</code></a>), served
-          <code>[ResponseCache(NoStore = true)]</code> so the bell badge is never stale. Its join to <code>PushNotification</code> is
+          <code>[ResponseCache(NoStore = true)]</code> so no HTTP cache answers the bell badge with an old count. Its join to <code>PushNotification</code> is
           introduced <strong>only</strong> for
           a scoped count, because an unconditional join would drag <code>PushNotification</code>&#39;s soft-delete global
           query filter into the unscoped count and change a number no caller asked to change
@@ -535,9 +540,10 @@
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/PushNotifications/UseCases/GetHistory/GetNotificationHistoryHandler.cs</code>).
           List reads that go through the generic query service take a different path again:
           <a href="#pushnotificationdtoprojector"><code>PushNotificationDTOProjector</code></a> is itself a Mapperly <code>[Mapper]</code>
-          whose generated <code>ProjectTo</code> returns the DTO&#39;s columns instead of whole rows, inlining the
-          status enum-to-string mapping as a conditional the database can translate (a SQL <code>CASE</code>) because the
-          mapper&#39;s custom status method cannot run inside an expression tree; its equivalence with
+          whose generated <code>ProjectTo</code> returns the DTO&#39;s columns instead of whole rows, writing
+          the status as a plain <code>Status.ToString()</code> that EF Core translates (a cast, since the column already
+          stores the status name) because the mapper&#39;s custom status method cannot run inside an expression tree;
+          its equivalence with
           <a href="#pushnotificationdtomapper"><code>PushNotificationDTOMapper</code></a> is pinned by a test
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/PushNotifications/DTOs/PushNotificationDTOProjector.cs</code>).
           Merely registering it switches those reads onto server-side projection, while the shipped history
@@ -576,14 +582,15 @@
           <a href="group-14-module-system-composition.html#tenantdeliveryaddress"><code>TenantDeliveryAddress</code></a>, so the hub and
           the sender agree on the format. Channel groups are <strong>not</strong> qualified: two tenants that use one channel
           key share the group, so a multi-tenant app puts the tenant in its channel keys and checks it in its
-          join authorizer. With tenancy off, every address is the bare user id.</p>
+          join authorizer. With tenancy off, a user&#39;s address is the bare user id and
+          a broadcast goes to every connection.</p>
           <p>The entitlement check is <code>IChannelJoinAuthorizer</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Notifications/IChannelJoinAuthorizer.cs</code>),
           an optional constructor dependency defaulted to <code>null</code>, and the reason
           it exists is that <strong>shape is not entitlement</strong>: the pattern proves a key is well formed, not that the
-          caller may read what is published to it, and the keys are consecutive integers, so enumerating them
-          costs nothing. Without one the hub <strong>fails closed</strong>: every join is refused with a <code>HubException</code>
-          and a Warning per refusal, and <code>AddPushNotifications</code> adds
+          caller may read what is published to it, and the keys end in plain integers (event ids are
+          consecutive), so guessing them is cheap. Without one the hub <strong>fails closed</strong>: every join is refused
+          with a <code>HubException</code>, each well-formed one within the limits also logs a Warning, and <code>AddPushNotifications</code> adds
           <a href="group-14-module-system-composition.html#channeljoinauthorizermissingwarningservice"><code>ChannelJoinAuthorizerMissingWarningService</code></a>
           to name the missing interface once at startup
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Notifications.cs</code>).
@@ -611,7 +618,9 @@
           lookup and never cached. The answer depends only on the
           channel, never on the caller (a privileged reader is admitted before the lookup), so one entry serves
           every attendee joining that channel, and refusals are cached as well as admissions, because a refused
-          join is the cheap one to repeat and leaving it uncached would keep the very load the cache removes.
+          join is the cheap one to repeat and leaving it uncached would keep the very load the cache removes. A
+          lookup that failed because Conference was unreachable is remembered as a refusal in the same way, so a
+          retry within the entry&#39;s lifetime is refused without asking again.
           The cache owns its own <code>MemoryCache</code> capped at <code>MaxEntries</code> (4,096), so enumerating keys cannot grow
           it without bound (past the cap an answer is simply not remembered, costing a lookup, never a wrong
           answer), and each answer lives <code>EntryLifetime</code> (30 seconds), which is how long a change of visibility
@@ -671,11 +680,12 @@
           section and resolved by peers as <code>_grpc.notification</code> through the
           <code>services__notification__grpc__0</code> entry
           (<code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs</code>). The host maps the hub
-          itself at <code>/hubs/notifications</code> via <code>MapNotificationHub()</code> (the path coming
+          itself at <code>/hubs/notifications</code> via <code>MapNotificationHub()</code> (which maps nothing unless
+          <code>PushNotifications:Enabled</code> is true, off by default and on in this host; the path comes
           from <code>PushNotificationSettings.HubPath</code>, <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/Push/PushNotificationSettings.cs</code>) and both
           gRPC services on that dedicated endpoint. Both are authorized, but against
           different callers, and the difference is deliberate. The live-channel ingress WRITES (it fans poll
-          results and approved questions out to every connected client), so it is never left to internal-only
+          results and approved questions out to every client joined to the channel), so it is never left to internal-only
           reach; its one caller, Engagement&#39;s
           <a href="group-22-engagement-module.html#livechannelpublishprocessor"><code>LiveChannelPublishProcessor</code></a> background
           drain, has no HttpContext and so no user bearer, and instead presents its own service token
@@ -726,7 +736,8 @@
           The request record bounds the property with the same constant, and both verbs apply the check, to the PUT
           body and to the
           DELETE route value, refusing a bad id with a 400 <code>PushDevice.InvalidInstallationId</code> before any
-          registrar call
+          registrar call (a missing, empty or over-long id in the PUT body gets its 400 from model validation, without
+          that code)
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Notifications/DevicesController.cs</code>).
           Both verbs scope ownership the same way: each reads <code>currentUserService.UserId</code> and passes it to the
           registrar, so a PUT can only register <em>the caller&#39;s own</em> installation and a DELETE only removes one
@@ -753,7 +764,7 @@
           (<code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Grpc/UserNotificationExportGrpcService.cs</code>).
           The export produces
           <a href="#usernotificationexportitemdto"><code>UserNotificationExportItemDTO</code></a> rows (id, title, sent/read dates,
-          and the scope the notification was sent under, but never the body) scoped strictly to the requesting
+          and the scope the notification was sent under, but never the body) scoped strictly to the requested
           user through a <code>where un.UserId == userId</code> filter on an unpaged, newest-first join
           (<code>MMCA.ADC/Source/Modules/Notification/MMCA.ADC.Notification.Application/UserNotificationExportService.cs</code>, <code>MMCA.ADC/Source/Modules/Notification/MMCA.ADC.Notification.Shared/UserNotifications/UserNotificationExportItemDTO.cs</code>).
           The module&#39;s application registration binds the interface to that service with <code>TryAddScoped</code>,
@@ -779,11 +790,12 @@
           <a href="group-15-common-ui-framework.html#inotificationscopeprovider"><code>INotificationScopeProvider</code></a> for the
           scope to pass, and the UI&#39;s SignalR client listens on the hub&#39;s <code>ReceiveNotification</code> /
           <code>ReceiveChannelEvent</code> methods. The ADC Engagement live layer
-          (<a href="group-23-engagement-live-layer.html">Group 23</a>) is the busiest producer of live-channel events, and
+          (<a href="group-23-engagement-live-layer.html">Group 23</a>) is the one producer of live-channel events in ADC, and
           recipients are resolved through the <a href="group-24-identity-module.html#iattendeequeryservice">Identity module</a>.
           Read this chapter as the answer to one question: how does a single &quot;notify everyone&quot; intent become a
           durable inbox row, a real-time toast, an OS push, and (for the live layer) an ephemeral group event,
-          without any of the four ever taking the others down, and without a retried request doing it twice.</p>
+          without a failed toast or OS push undoing the inbox rows, without a failed group event failing the
+          command that raised it, and without a retried request that repeats its <code>Idempotency-Key</code> creating a second notification.</p>
           <h3 id="entry">Entry</h3>
           <blockquote>
           <p>MMCA.ADC.Notification.Service · <code>MMCA.ADC.Notification.Service.Live</code> · <code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Live/LiveChannelVisibilityCache.cs</code> · Level 0 · record (private sealed, nested)</p>
@@ -876,7 +888,8 @@
           low-level detail implements it.</li>
           <li><strong>Walkthrough</strong>: <code>SendAsync(string to, string subject, string body, bool isHtml = false, CancellationToken cancellationToken = default)</code>: explicit recipient, HTML flag defaulting to plain text.
           <code>SendAsync(string subject, string body, bool isHtml = false, CancellationToken cancellationToken = default)</code>: the same message routed to the implementation&#39;s configured default/system recipient, so
-          callers that always mail the operators do not repeat the address. In the SMTP implementation that
+          callers that always mail the operators do not repeat the address. Neither the framework nor its three
+          consumer repositories call this overload: every send names its recipient. In the SMTP implementation that
           address is <code>SmtpSettings.To</code>, reached through a settings field captured once from <code>IOptions</code>
           and forwarded to the explicit-recipient overload.</li>
           <li><strong>Why it&#39;s built this way</strong>: keeping the interface in Application (and the SMTP dependency in
@@ -896,6 +909,9 @@
           and MMCA.ADC&#39;s concrete
           <a href="group-24-identity-module.html#forgotpasswordhandler">ForgotPasswordHandler</a> passes its own sender through
           (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/ForgotPassword/ForgotPasswordHandler.cs</code>).
+          Its email-confirmation and sign-in-link handlers do the same, and one ADC handler sends for itself:
+          <a href="group-24-identity-module.html#sendsigninlinkinternalcommandhandler">SendSignInLinkInternalCommandHandler</a>,
+          the ticket invitation.
           Beyond its own Identity handlers, MMCA.Store sends from seven places in its Sales module. Six are
           internal-command handlers: the order paid, payment failed, shipped, cancelled and delivered emails, and
           the guest order link. The event handlers (<code>OrderPaidHandler</code>, <code>OrderPaymentFailedSagaHandler</code> and their
@@ -925,7 +941,7 @@
           <a href="#livechannelpublishergrpcadapter">LiveChannelPublisherGrpcAdapter</a>
           (<code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Contracts/LiveChannelPublisherGrpcAdapter.cs</code>).</li>
           <li><strong>Concept introduced</strong>: <strong>ephemeral fan-out versus durable notification.</strong> This is the distinction that
-          splits the whole group in two: live channel events (poll-results-changed, a new session question) are
+          splits the whole group in two: live channel events (poll-results-changed, an approved session question) are
           fire-and-forget to whoever is watching <em>right now</em>, while push notifications are durable and land in an
           inbox (<a href="https://ivanball.github.io/docs/adr/039-live-channel-push.html" target="_blank" rel="noopener">ADR-039</a>). The interface
           deliberately speaks in strings (a <code>channelKey</code>, an application-defined <code>eventName</code>, a <code>payloadJson</code>
@@ -1044,17 +1060,18 @@
           <code>title</code>, <code>body</code>, and an optional <code>Dictionary&lt;string, string&gt;? metadata</code>. That
           dictionary carries typed extras (a deep-link URL, a notification type, per the XML doc)
           without a bespoke strongly-typed payload per notification kind, so a new notification variety needs no
-          interface change. <code>[Rubric §6, CQRS &amp; Event-Driven Design]</code> assesses whether a capability like push is
-          factored once and reused broadly, and this single port serves every push-emitting feature. It is the
+          interface change. <code>[Rubric §3, Clean Architecture]</code> assesses whether a capability like push is reached through a port,
+          and this single port serves both of its callers (named below). It is the
           user-targeted counterpart to <a href="#ilivechannelpublisher">ILiveChannelPublisher</a>&#39;s channel fan-out. The
-          port itself stores nothing: the durability of a broadcast comes from the inbox rows its framework caller
+          port itself stores nothing: the durability of a sent notification comes from the inbox rows its framework caller
           writes first (<a href="https://ivanball.github.io/docs/adr/024-push-notifications.html" target="_blank" rel="noopener">ADR-024</a>).</li>
           <li><strong>Walkthrough</strong>:
           <code>SendToUserAsync(UserIdentifierType userId, string title, string body, Dictionary&lt;string, string&gt;? metadata = null, CancellationToken cancellationToken = default)</code>: one user. <code>SendToUsersAsync(IEnumerable&lt;UserIdentifierType&gt; userIds, ...)</code>: an
           explicit set. <code>BroadcastAsync(string title, string body, ...)</code>: all connected clients. The
           three methods differ only in targeting; body and metadata are identical. The contract takes no tenant:
           with <code>Tenancy:Enabled</code> the SignalR implementation reads the tenant of the scope it was resolved in and
-          keeps all three shapes inside that tenant, so a caller resolves the port from the scope the work runs in.</li>
+          keeps all three shapes inside that tenant, so a caller resolves the port from the scope the work runs in.
+          In a scope with no resolved tenant, <code>BroadcastAsync</code> reaches every connection of every tenant.</li>
           <li><strong>Why it&#39;s built this way</strong>: three targeting methods rather than one &quot;audience&quot; parameter keeps each
           call site&#39;s intent explicit and lets the SignalR implementation map each one onto SignalR&#39;s own targets
           (<code>Clients.User</code>, <code>Clients.Users</code> in batches of 100, and <code>Clients.All</code> or the tenant&#39;s group). The
@@ -1212,7 +1229,7 @@
           <a href="group-22-engagement-module.html#iuserengagementexportservice">IUserEngagementExportService</a>: a single
           interface the caller depends on, satisfied by an in-process implementation when the module is co-hosted
           (<code>MMCA.ADC/Source/Modules/Notification/MMCA.ADC.Notification.Application/DependencyInjection.cs</code>)
-          and by a gRPC adapter that <code>Replace</code>s that registration when it is not
+          and by a gRPC adapter registered through <code>Replace</code> when it is not
           (<code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Contracts/DependencyInjection.cs</code>). The
           <code>[ServiceContract]</code> attribute is the machine-readable half of the same idea: it marks the interface as
           a cross-module boundary that architecture fitness tests can find and police.
@@ -1223,7 +1240,7 @@
           <code>[Rubric §30, Compliance/Privacy/Data Governance]</code>: it is one leg of the data-subject-access
           aggregation. <code>[Rubric §9, API &amp; Contract Design]</code>: the contract is a plain async method over DTOs, so
           the same shape serves both the in-process and the wire binding (the <code>.proto</code> mirror lives at
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Contracts/Protos/user_notification_export.proto</code>, whose comments record that identifier aliases are <code>int</code> on the wire and dates travel as round-trip
+          <code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Contracts/Protos/user_notification_export.proto</code>, whose comments record that the <code>int</code> identifier aliases are <code>int32</code> on the wire and dates travel as round-trip
           ISO 8601 strings, <code>user_notification_export.proto</code>).</li>
           <li><strong>Walkthrough</strong>: one method,
           <code>GetUserNotificationExportAsync(UserIdentifierType userId, CancellationToken cancellationToken)</code>, returning <code>IReadOnlyList&lt;UserNotificationExportItemDTO&gt;</code> newest-first. Note the token has
@@ -1298,8 +1315,9 @@
           <ul>
           <li><strong>What it is</strong>: an <code>internal sealed</code> startup check that fails the host when
           <code>AddNotificationApplicationServices()</code> was called but nothing registered an
-          <a href="#inotificationrecipientprovider">INotificationRecipientProvider</a>. Without it, every send would fail
-          with no recipients (the XML doc).</li>
+          <a href="#inotificationrecipientprovider">INotificationRecipientProvider</a>. Without it, every send would fail:
+          <a href="#sendpushnotificationhandler">SendPushNotificationHandler</a> takes the provider in its constructor, so the
+          container could not build it.</li>
           <li><strong>Depends on</strong>: <code>IServiceProviderIsService</code> (primary constructor), which answers whether a
           service is registered without resolving it; implements
           <code>IValidateOptions&lt;</code><a href="#notificationsettings">NotificationSettings</a><code>&gt;</code>. Externals:
@@ -1309,7 +1327,7 @@
           only because <code>ValidateOnStart()</code> runs every registered validator for that type while the host starts,
           which gives a registration check a fail-fast moment that is neither registration time nor the first
           send. Checking at start rather than at registration is what lets the host register its provider before
-          or after the notification services. <code>[Rubric §15, Best Practices &amp; Code Quality]</code> assesses
+          or after the notification services. <code>[Rubric §17, DevOps &amp; Deployment]</code> assesses
           fail-fast configuration; this follows the contract of
           <a href="https://ivanball.github.io/docs/adr/070-fail-fast-configuration-contract.html" target="_blank" rel="noopener">ADR-070</a>: a missing
           provider surfaces once, at startup, with a message that names the fix, instead of as a failure on
@@ -1351,7 +1369,8 @@
           through the private <code>LookUpVisibilityAsync</code>, whether the event or session is published, and
           any failed lookup is a refusal. The method
           never re-derives a role check: it re-derives the same published/unpublished question the public agenda
-          already answers, so the live channel cannot show a caller more than the REST reads already would.
+          already answers, so a join is admitted only for a subject the REST reads would also show (give or take
+          the short life of a cached answer).
           <code>[Rubric §11, Security]</code> assesses whether a boundary check fails closed: an unparseable key or an
           unknown scope returns <code>false</code>, and a failed lookup yields no value from
           <code>TryGetValue</code>, so the join is refused rather than admitted.
@@ -1386,9 +1405,10 @@
           a pattern a host configuration could widen.</li>
           </ul>
           </li>
-          <li><strong>Why it&#39;s built this way</strong>: re-deriving public visibility from the same live-validation service the
-          REST agenda reads keeps the live channel and the public agenda from disagreeing about what is visible,
-          instead of maintaining a second, parallel visibility rule inside the hub. Caching the answer by channel
+          <li><strong>Why it&#39;s built this way</strong>: asking the same Conference live-validation service that Engagement&#39;s live
+          layer asks (the remarks) avoids a second visibility rule inside the hub. The REST agenda does not go
+          through that service: it filters with its own specifications, on the same published flag and session
+          statuses. Caching the answer by channel
           key (not by caller) is sound because the privileged short-circuit runs before the cache is consulted,
           so every cached answer is the ordinary attendee&#39;s answer.</li>
           <li><strong>Where it&#39;s used</strong>: registered as a scoped <code>IChannelJoinAuthorizer</code> by the Notification service
@@ -1453,9 +1473,10 @@
           successful <a href="group-01-result-error-handling.html#pagedcollectionresultt">PagedCollectionResult&lt;T&gt;</a>.</li>
           <li><strong>Why it&#39;s built this way</strong>: both repositories are read through <code>TableNoTracking</code>, which is correct for
           a read (no change-tracking overhead since nothing is saved). Server-side projection into the DTO means
-          only the needed columns cross the wire, and the count runs against the <em>same</em> joined expression so the
-          total is consistent with the page. Note the count and the page are two round trips against one composed
-          <code>IQueryable</code>, the standard cost of a paged read. The scope predicate is applied to the push-notification
+          only the needed columns cross the wire, and the count runs against the <em>same</em> joined expression, so it
+          counts by the same rule the page is cut from. Note the count and the page are two round trips against one composed
+          <code>IQueryable</code>, the standard cost of a paged read; a notification that arrives between them can make them
+          differ by one. The scope predicate is applied to the push-notification
           side <em>before</em> the join rather than after it, so an unscoped read composes exactly the query it always
           did. The <code>un.Id</code> tie-break after <code>CreatedOn</code> makes the sort a total order: without it, two notifications
           created in the same instant have no defined relative order, so they could swap places between two
@@ -1464,8 +1485,8 @@
           Its page size is the clamped request (<code>window.PageSize</code>) rather than <code>window.Take</code>: a page past the
           32-bit offset range reads nothing (<code>Take</code> 0), and a zero page size would report zero pages for a
           non-empty inbox. The clamp matters
-          because the <code>[Range]</code> attributes at the API boundary do not
-          protect a direct in-process caller.</li>
+          because the <code>[Range]</code> attributes at the API boundary only require a value of 1 or more, so a huge page
+          size or page number arrives over HTTP too, and they do not protect a direct in-process caller at all.</li>
           <li><strong>Where it&#39;s used</strong>: injected as a closed <code>IQueryHandler</code> into <a href="#inboxcontroller">InboxController</a>,
           which is how it reaches the CQRS decorator pipeline described in
           <a href="group-05-cqrs-pipeline.html">Group 05</a>.</li>
@@ -1571,7 +1592,9 @@
           that this aggregate has no navigations to batch-load.</li>
           <li>The <a href="#pushnotificationdtomapper">PushNotificationDTOMapper</a> twice, as the concrete type and as the
           <code>IEntityDTOMapper&lt;...&gt;</code> interface, so both the query service (which resolves the
-          interface) and any direct consumer get the same scoped instance shape.</li>
+          interface) and a direct consumer such as <a href="#sendpushnotificationhandler">SendPushNotificationHandler</a>
+          (which takes the concrete type) can each resolve one. They are two registrations, so two instances
+          per scope.</li>
           <li>The <a href="#pushnotificationdtoprojector">PushNotificationDTOProjector</a> twice, as the concrete type and as the <code>IEntityDTOProjector&lt;...&gt;</code> interface. The comment
           records what this pair does and does not reach: registering it is what makes a <code>PushNotification</code>
           list read through <code>IEntityQueryService.GetAllAsync</code> use projection pushdown, because the query
@@ -1591,7 +1614,9 @@
           <li>Every FluentValidation validator in the
           <a href="#sendpushnotificationrequestvalidator">SendPushNotificationRequestValidator</a> assembly, internal
           types included, through <code>includeInternalTypes: true</code>.
-          Note this one is a plain <code>AddValidatorsFromAssemblyContaining</code>, not a <code>TryAdd</code>.</li>
+          Note this one is a plain <code>AddValidatorsFromAssemblyContaining</code>, not a <code>TryAdd</code>. It registers the
+          send validator for <code>SendPushNotificationRequest</code>, not for the command, and nothing here adds the
+          <code>CommandRequestValidator</code> bridge, so the validating decorator does not run it on a send.</li>
           <li>The paged delivery handler,
           <a href="#deliverpushnotificationpageinternalcommandhandler">DeliverPushNotificationPageInternalCommandHandler</a>
           for <a href="#deliverpushnotificationpageinternalcommand">DeliverPushNotificationPageInternalCommand</a>. The comment records why it is registered here with the other handlers:
@@ -1614,7 +1639,7 @@
           <code>services.AddNotificationApplicationServices()</code> call (see
           <a href="00-primer.html#c-extensiont-types-read-this-once">primer §4</a>). Making the recipient provider a required
           registration checked at startup, rather than a silent empty default, means a host that forgot it learns
-          so on the first start, not when a broadcast reaches nobody.</li>
+          so on the first start, not when the first send fails or reaches nobody.</li>
           <li><strong>Where it&#39;s used</strong>: called by ADC&#39;s <code>AddModuleNotificationApplication()</code>, after it registers the
           attendee recipient provider and the data-export service
           (<code>MMCA.ADC/Source/Modules/Notification/MMCA.ADC.Notification.Application/DependencyInjection.cs</code>); no
@@ -1692,13 +1717,14 @@
           <code>System.ComponentModel.DataAnnotations</code> (<code>[Required]</code>, <code>[MaxLength]</code>) from the BCL to bound the wire
           shape.</li>
           <li><strong>Concept introduced, the annotated request record.</strong> This is the first push-side inbound contract in
-          the chapter, and it shows the framework&#39;s convention for a client-supplied DTO: a <code>sealed record</code>
-          with <code>required init</code> members plus DataAnnotations that ASP.NET model binding validates before a
-          handler ever runs. Two <code>const string</code> platform values are published on the type itself,
-          <code>FcmV1Platform = &quot;fcmv1&quot;</code> and <code>ApnsPlatform = &quot;apns&quot;</code>, so the accepted platform tokens have one source of truth rather
-          than being sprinkled around as magic strings. <code>[Rubric §9, API &amp; Contract Design]</code> assesses whether
+          the chapter, and the only record in <code>MMCA.Common.Shared</code> that carries DataAnnotations: a <code>sealed record</code>
+          with <code>required init</code> members whose attributes ASP.NET model validation checks before the
+          action runs. Two <code>const string</code> platform values are published on the type itself,
+          <code>FcmV1Platform = &quot;fcmv1&quot;</code> and <code>ApnsPlatform = &quot;apns&quot;</code>, and the vendor registrars name them in their
+          refusal messages. They are not the only spelling of those tokens: the MAUI token providers and the
+          registrars&#39; own case-insensitive matching use literals. <code>[Rubric §9, API &amp; Contract Design]</code> assesses whether
           request contracts are explicit, bounded, and self-describing: the
-          <code>[MaxLength(DeviceInstallationId.MaxLength)]</code> (128), <code>[MaxLength(16)]</code>, and <code>[MaxLength(1024)]</code> caps pin the payload and column sizes right on the contract. A
+          <code>[MaxLength(DeviceInstallationId.MaxLength)]</code> (128), <code>[MaxLength(16)]</code>, and <code>[MaxLength(1024)]</code> caps bound the payload right on the contract. A
           <code>[MaxLength]</code> bounds only the length: the character set of the installation id is enforced by the
           controller through <code>DeviceInstallationId.IsValid</code>, as the member&#39;s doc comment says. <code>[Rubric §11, Security]</code> shows in the design rule the
           doc comment states: ownership is stamped server-side from the
@@ -1710,8 +1736,9 @@
           a token rotation updates the same installation rather than creating a duplicate.</li>
           <li><strong>Why it&#39;s built this way</strong>: the doc comment attributes the shape to
           <a href="https://ivanball.github.io/docs/adr/044-native-push-delivery.html" target="_blank" rel="noopener">ADR-044</a> (native push delivery).
-          A stable client id plus a rotating platform channel is the installation model both FCM v1 and APNs
-          expect, and keeping ownership server-stamped keeps the trust boundary at the authenticated request.
+          A stable client id plus a rotating platform channel is the installation model of Azure Notification
+          Hubs, which the AWS and Google Cloud adapters reproduce with a registry of their own (FCM and APNs know
+          only the platform token). Keeping ownership server-stamped keeps the trust boundary at the authenticated request.
           Sourcing the id cap from <a href="#deviceinstallationid">DeviceInstallationId</a> keeps the binding-time length
           check and the controller&#39;s shape check on one number.</li>
           <li><strong>Where it&#39;s used</strong>: bound as the <code>[FromBody]</code> parameter of the registration action on
@@ -1764,7 +1791,7 @@
           <li><strong>Concept introduced</strong>: <strong>commands opt into pipeline behavior through marker interfaces.</strong> This record
           declares no base list at all, and neither does its single-row sibling
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/UserNotifications/UseCases/MarkRead/MarkNotificationReadCommand.cs</code>).
-          That is a decision, not an omission: the Transactional decorator only opens a transaction for a command
+          That has a consequence: the Transactional decorator only opens a transaction for a command
           that implements <a href="group-05-cqrs-pipeline.html#itransactional">ITransactional</a> and otherwise passes it
           straight through
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/TransactionalCommandDecorator.cs</code>),
@@ -1846,9 +1873,10 @@
           Enforced on the framework&#39;s <a href="#notificationscontroller">NotificationsController</a> and again in the CQRS
           pipeline, where <a href="#sendpushnotificationcommand">SendPushNotificationCommand</a> and
           <a href="#getnotificationhistoryquery">GetNotificationHistoryQuery</a> name it as their required permission. The
-          framework UI gates the push-notifications navigation entry and the send and history pages on the same
-          constant
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Notifications/NotificationUIModule.cs</code>), and ADC&#39;s
+          framework UI gates the push-notifications navigation entry
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Notifications/NotificationUIModule.cs</code>) and the send
+          and history pages (the page policy in
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs</code>) on the same constant, and ADC&#39;s
           <a href="group-24-identity-module.html#attendeesgrpcservice">AttendeesGrpcService</a> accepts it from a user caller.</li>
           </ul>
           <h3 id="notificationscopekey">NotificationScopeKey</h3>
@@ -1869,13 +1897,14 @@
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/Push/PushNotificationSettings.cs</code>), the
           regex <a href="#notificationhub">NotificationHub</a> enforces before a client may join a group
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/NotificationHub.cs</code>), so every key the
-          factories produce is a key the hub accepts by construction, unless a host overrides the pattern in
-          configuration. <code>[Rubric §15, Best Practices &amp; Code Quality]</code> assesses whether shared literals are centralized: the alternative is a hand-written
+          factories produce from a non-negative id is a key the hub accepts, unless a host overrides the pattern in
+          configuration (a negative id formats as <code>event:-1</code>, which the pattern refuses). <code>[Rubric §15, Best Practices &amp; Code Quality]</code> assesses whether shared literals are centralized: the alternative is a hand-written
           interpolation at each call site. <code>[Rubric §12, Performance &amp; Scalability]</code> shows in <code>[GeneratedRegex]</code>: the regex is compiled at
           build time by the source generator rather than parsed at runtime, and it carries a 1000 ms match
           timeout. <code>[Rubric §27, i18n]</code> is the subtle one: <code>ForEvent</code> and <code>ForSession</code> format the identifier
-          under <code>CultureInfo.InvariantCulture</code> so a thread culture with
-          non-ASCII digits cannot produce a key that its own <code>Pattern</code> would reject.</li>
+          under <code>CultureInfo.InvariantCulture</code>, so the key does not depend on the thread culture. The remarks give
+          non-ASCII digits as the reason, but .NET formats an integer with ASCII digits in every culture; only the
+          negative sign varies.</li>
           <li><strong>Walkthrough</strong>: four constants first, <code>EventPrefix = &quot;event&quot;</code>, <code>SessionPrefix = &quot;session&quot;</code>, <code>Pattern = &quot;^(event|session):[0-9]+\\z&quot;</code>, and <code>MetadataKey = &quot;scopeKey&quot;</code>.
           The pattern ends in the regex anchor <code>\z</code>, not <code>$</code>, and its remarks say why: <code>$</code> also
           matches just before a trailing newline, so <code>event:1\n</code> would pass a <code>$</code>-anchored check; the remarks
@@ -1892,9 +1921,13 @@
           <code>IsMatch</code> semantics identical.</li>
           <li><strong>Why it&#39;s built this way</strong>: a scope key crosses three subsystems (the send request, the persisted
           aggregate, and the SignalR group name), so its shape is a contract. Putting the format, the prefixes,
-          and the regex on one type makes a change to any of them a compile-time coordinated edit.</li>
-          <li><strong>Where it&#39;s used</strong>: ADC&#39;s Engagement module builds every live-channel and points-subject key through
-          it, <a href="group-23-engagement-live-layer.html#livepollchannel">LivePollChannel</a>
+          and the regex on one type keeps a change to any of them in one file. The compiler does not tie them
+          together (<code>Pattern</code> spells the two prefixes out again): <code>NotificationScopeKeyTests</code> does, by checking the
+          prefixes, the pattern text and that keys from both factories pass <code>IsValid</code>
+          (<code>MMCA.Common/Tests/Core/MMCA.Common.Shared.Tests/Notifications/NotificationScopeKeyTests.cs</code>).</li>
+          <li><strong>Where it&#39;s used</strong>: ADC&#39;s Engagement module builds its event and session keys through it, for live
+          channels and points subjects alike (the <code>sponsor:{id}</code> points key is formatted by <code>PointsSubjectKeys</code>
+          itself): <a href="group-23-engagement-live-layer.html#livepollchannel">LivePollChannel</a>
           (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Shared/LivePolls/LivePollChannel.cs</code>),
           <a href="group-22-engagement-module.html#pointssubjectkeys">PointsSubjectKeys</a>
           (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Shared/Points/PointsSubjectKeys.cs</code>),
@@ -1903,8 +1936,9 @@
           (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Services/Notifications/CurrentEventNotificationScopeProvider.cs</code>)
           so the hub guard still accepts it. ADC&#39;s <a href="#livechanneljoinauthorizer">LiveChannelJoinAuthorizer</a>
           compares a parsed key&#39;s prefix with <code>EventPrefix</code> and <code>SessionPrefix</code>, and
-          <a href="#sendpushnotificationrequestvalidator">SendPushNotificationRequestValidator</a> refuses a send whose key
-          fails <code>IsValid</code>. The <code>Pattern</code> constant is consumed as a settings default by
+          <a href="#sendpushnotificationrequestvalidator">SendPushNotificationRequestValidator</a> has a rule that refuses
+          a key that fails <code>IsValid</code>, although the send pipeline does not run that validator (its own section
+          explains why). The <code>Pattern</code> constant is consumed as a settings default by
           <a href="group-14-module-system-composition.html#pushnotificationsettings">PushNotificationSettings</a>.</li>
           </ul>
           <h3 id="pushnotificationstatus">PushNotificationStatus</h3>
@@ -1946,14 +1980,17 @@
           input cap, character counter and length rule from these constants, and its test exercises the title
           boundary through them
           (<code>MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Pages/Notifications/NotificationSendTests.cs</code>).
-          The server validates against the domain constants, so the two pairs are kept equal by hand: no test
-          compares them.</li>
+          The server validates against the domain constants, so the two pairs must stay equal:
+          <code>RequestLimits_EqualTheDomainLimits</code> compares them
+          (<code>MMCA.Common/Tests/Core/MMCA.Common.Domain.Tests/Notifications/PushNotificationInvariantsTests.cs</code>).</li>
           <li><strong>Walkthrough</strong>: two positional parameters; two <code>public const int</code> limits;
           and <code>ScopeKey</code> as a nullable <code>init</code> property rather than a third positional parameter,
           which the comment notes was deliberate so every existing caller keeps compiling. Null,
           the default, sends an unscoped notification that every read sees. No validation attributes live on
-          this record: the content invariants are enforced server-side by the request validator and by the
-          <a href="#pushnotification">PushNotification</a> aggregate&#39;s <code>Create</code> factory.</li>
+          this record: the content invariants are enforced server-side by the
+          <a href="#pushnotification">PushNotification</a> aggregate&#39;s <code>Create</code> factory. The
+          <a href="#sendpushnotificationrequestvalidator">SendPushNotificationRequestValidator</a> states them too, but the
+          send pipeline does not run it.</li>
           <li><strong>Why it&#39;s built this way</strong>: mirroring rather than importing the domain constant keeps
           <code>MMCA.Common.Shared</code> free of a dependency on <code>MMCA.Common.Domain</code>, which is what lets a client
           project reference the contracts assembly alone <code>[Rubric §3, Clean Architecture]</code>.</li>
@@ -2017,7 +2054,7 @@
           that platform was not attempted or not recorded (doc comments); like <code>Status</code>, the unit
           travels as a string rather than an enum. <code>DedupKey</code> is deliberately absent from the DTO: it is
           internal idempotency plumbing, not something a reader needs.</li>
-          <li><strong>Where it&#39;s used</strong>: returned by the notification-history query and rendered on the organizer&#39;s
+          <li><strong>Where it&#39;s used</strong>: returned by the send command and the notification-history query, and rendered on the organizer&#39;s
           push-notification admin view, where the notification list turns the native counts into per-platform
           phone delivery lines
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Notifications/NotificationList.razor.cs</code>).</li>
@@ -2244,7 +2281,7 @@
           containing any character outside <code>AllowedChars</code> (<code>ContainsAnyExcept</code>).
           <code>ValidatePayload</code> rejects a payload whose UTF-8 byte count
           exceeds the cap; a null payload passes.</li>
-          <li>Every refusal is an <code>RpcException</code> with <code>StatusCode.InvalidArgument</code> built by <code>InvalidArgument</code>, thrown before the publisher is reached, with messages formatted
+          <li>Every refusal is an <code>RpcException</code> with <code>StatusCode.InvalidArgument</code> built by <code>InvalidArgument</code>, thrown before the publisher is reached, with the numbers in the size messages formatted
           under <code>CultureInfo.InvariantCulture</code>. <code>[Rubric §11, Security]</code>: input bounding is what limits the
           blast radius of every call the <code>ServiceCaller</code> policy admits.</li>
           </ul>
@@ -2254,7 +2291,7 @@
           <code>.RequireAuthorization(ServiceTokenDefaults.ServiceCallerPolicy)</code>
           (<code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs</code>). The comment above that
           mapping gives the reasoning. <code>[Rubric §11, Security]</code>: the edge <strong>writes</strong> (it fans
-          poll results and approved questions out to every connected client), so it is never left to the
+          poll results and approved questions out to every client joined to the channel), so it is never left to the
           internal-only reach (<code>external:false</code> ACA ingress, never routed by the Gateway) alone. Its one caller
           is Engagement&#39;s <a href="group-22-engagement-module.html#livechannelpublishprocessor">LiveChannelPublishProcessor</a>
           background drain, which runs with no <code>HttpContext</code> and so has no user bearer to forward; Engagement&#39;s
@@ -2286,11 +2323,11 @@
           (its only constructor dependency, injected via the primary constructor).
           It talks to <a href="#livechannelgrpcservice">LiveChannelGrpcService</a> on the far side.</li>
           <li><strong>Concept introduced, the hand-written adapter over a generated gRPC client.</strong> <code>[Rubric §1, SOLID]</code>
-          assesses dependency inversion: Engagement&#39;s live handlers depend only on <code>ILiveChannelPublisher</code>, and
-          whether that resolves to the in-process SignalR publisher or this remote adapter is a composition-root
-          decision (class doc). <code>[Rubric §7, Microservices Readiness]</code>
+          assesses dependency inversion: Engagement&#39;s live handlers enqueue on <code>ILiveChannelPublishQueue</code>, the
+          drain behind that queue depends only on <code>ILiveChannelPublisher</code>, and whether that
+          resolves to the in-process SignalR publisher or this remote adapter is a composition-root decision. <code>[Rubric §7, Microservices Readiness]</code>
           assesses whether a module survives extraction: this class is exactly the piece that makes the extracted
-          topology work without touching a single handler.
+          topology work without touching the handlers or the drain.
           <code>[Rubric §29, Resilience &amp; Business Continuity]</code> assesses graceful degradation, and the policy is
           enforced one layer up. Live channel events are ephemeral by contract
           (<a href="https://ivanball.github.io/docs/adr/039-live-channel-push.html" target="_blank" rel="noopener">ADR-039</a>), but a failure
@@ -2322,7 +2359,7 @@
           </ul>
           </li>
           <li><strong>Why it&#39;s built this way</strong>: writing the adapter by hand (rather than letting consumers inject the
-          generated client directly) is what keeps the gRPC dependency out of the Engagement handlers. The
+          generated client directly) is what keeps the gRPC dependency out of the Engagement module. The
           best-effort policy is stated once, in the caller&#39;s <code>BestEffort</code> wrapper, so a swallow here would only
           blind that wrapper. Its sibling
           <a href="#usernotificationexportservicegrpcadapter">UserNotificationExportServiceGrpcAdapter</a> also lets
@@ -2356,13 +2393,17 @@
           The public HTTP request is the small <code>Title</code>/<code>Body</code>/<code>ScopeKey</code> record; the command additionally carries
           server-derived context (<code>SentByUserId</code>, taken from the caller&#39;s token, not the body) so the client
           cannot spoof the sender. Exposing <code>Request</code> satisfies the
-          <code>ICommandWithRequest&lt;SendPushNotificationRequest&gt;</code> contract, which lets the generic validating command
-          decorator run <a href="#sendpushnotificationrequestvalidator">SendPushNotificationRequestValidator</a>
-          automatically in the pipeline. <code>[Rubric §6, CQRS &amp; Event-Driven]</code>, <code>[Rubric §11, Security]</code>.</li>
+          <code>ICommandWithRequest&lt;SendPushNotificationRequest&gt;</code> contract, which is what lets a
+          <code>CommandRequestValidator</code> bridge the command to its request&#39;s validators. No registration adds that
+          bridge for this command: <code>AddNotificationApplicationServices</code> lists its services by hand and the
+          module scan, which adds the bridge, reads only a module&#39;s own assembly. The pipeline therefore does
+          not run <a href="#sendpushnotificationrequestvalidator">SendPushNotificationRequestValidator</a> on a send, and
+          the checks that hold are those in <a href="#pushnotification">PushNotification</a><code>.Create</code>. <code>[Rubric §6, CQRS &amp; Event-Driven]</code>, <code>[Rubric §11, Security]</code>.</li>
           <li><strong>Walkthrough</strong>: a two-parameter positional record implementing
           <code>ICommandWithRequest&lt;SendPushNotificationRequest&gt;</code>, <code>ITransactional</code> and <code>IRequiresPermission</code>,
           plus two body members.<ul>
-          <li><code>Request</code> is the validated DTO; <code>SentByUserId</code> is the audit/authorization context.</li>
+          <li><code>Request</code> is the request body as the client sent it; <code>SentByUserId</code> is the sender recorded on the
+          notification row and mixed into the dedup key.</li>
           <li><code>Permission</code> returns
           <a href="#notificationpermissions">NotificationPermissions</a><code>.Manage</code> (<code>&quot;notifications:manage&quot;</code>, <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Notifications/NotificationPermissions.cs</code>), the same
           permission the send endpoint&#39;s policy already requires (the property&#39;s doc comment).
@@ -2426,8 +2467,9 @@
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/NotificationRecipientProviderValidator.cs</code>).
           <code>[Rubric §3, Clean Architecture]</code> is why the class lives in ADC&#39;s module rather than in Common:
           recipient policy is business-specific and must not leak into the reusable framework.
-          <code>[Rubric §7, Microservices Readiness]</code>: the provider talks to Identity through an interface, so when
-          Identity is extracted the same call becomes a gRPC hop with no change here.</p>
+          <code>[Rubric §7, Microservices Readiness]</code>: the provider talks to Identity through an interface. Identity
+          runs in its own process, so in the Notification host that interface resolves to a gRPC adapter
+          (<code>AddIdentityAttendeeClient</code>), and nothing here knows it.</p>
           </li>
           <li><p><strong>Walkthrough</strong>: a primary-constructor class taking <code>IAttendeeQueryService</code>. Both members of the interface are non-async
           expression-bodied methods that return the <code>Task</code> from Identity directly (no <code>await</code>, so no extra
@@ -2449,8 +2491,8 @@
           </li>
           <li><p><strong>Why it&#39;s built this way</strong>: keeping the provider a thin bridge means the &quot;who is a recipient&quot;
           decision has exactly one place to change, and the Identity module stays the owner of the attendee
-          roster. Asking for a page at a time, rather than the whole roster, means no delivery page ever loads
-          every attendee.</p>
+          roster. Asking for a page at a time, rather than the whole roster, means a delivery page never holds more
+          than <code>NotificationSettings.DeliveryPageSize</code> attendee ids.</p>
           </li>
           <li><p><strong>Where it&#39;s used</strong>: registered as the scoped <code>INotificationRecipientProvider</code> in the Notification
           module&#39;s application-layer <a href="#dependencyinjection-1">DependencyInjection</a>
@@ -2497,8 +2539,9 @@
           </blockquote>
           <ul>
           <li><strong>What it is</strong>: the Notification half of ADC&#39;s cross-service data-subject export (PRIVACY.md section 12). It
-          returns every notification row for one user, joined to its push content, unpaged and newest first, so
-          Identity&#39;s export aggregator can include a person&#39;s inbox in their downloadable data.</li>
+          returns every live notification row for one user, joined to its push content, unpaged and newest first, so
+          Identity&#39;s export aggregator can include a person&#39;s inbox in their downloadable data. Rows the retention
+          sweep has soft-deleted are left out by the global query filter.</li>
           <li><strong>Depends on</strong>: <a href="#iusernotificationexportservice">IUserNotificationExportService</a> (implements it, the
           interface lives in <code>MMCA.ADC.Notification.Shared</code>),
           <a href="group-07-persistence-ef-core.html#iunitofwork">IUnitOfWork</a>,
@@ -2508,11 +2551,12 @@
           <li><strong>Concept, the privacy export read.</strong> <code>[Rubric §30, Compliance/Privacy/Data Governance]</code> assesses
           whether a person can obtain the data held about them; this class is one section of that answer. It
           performs the same join as the inbox query but strips paging and always constrains to the requested
-          user&#39;s rows, so it can never return another subject&#39;s data.
+          user&#39;s rows. It does not check who is asking: that check sits in front of it, in
+          <a href="#usernotificationexportgrpcservice">UserNotificationExportGrpcService</a>.
           <code>[Rubric §12, Performance &amp; Scalability]</code> shows in the two <code>TableNoTracking</code> reads: the
           export is read-only, so change tracking is disabled. Note the class is <code>internal sealed</code>:
-          only the interface is public, so nothing outside the assembly can bind to the implementation
-          <code>[Rubric §1, SOLID]</code>.</li>
+          only the interface is public, so nothing outside the assembly but its own test project
+          (<code>InternalsVisibleTo</code>) can bind to the implementation <code>[Rubric §1, SOLID]</code>.</li>
           <li><strong>Walkthrough</strong>: <code>GetUserNotificationExportAsync</code> gets both repositories from the unit
           of work, builds a LINQ query-syntax join of <code>UserNotification</code> to <code>PushNotification</code> on
           <code>PushNotificationId</code>, filters <code>where un.UserId == userId</code> and orders by
@@ -2520,16 +2564,16 @@
           <a href="#usernotificationexportitemdto">UserNotificationExportItemDTO</a> including the <code>ScopeKey</code>,
           materializes through the queryable executor, and returns a fresh list via a collection
           expression.</li>
-          <li><strong>Why it&#39;s built this way</strong>: reusing the inbox join keeps the export consistent with what the user
-          sees in-app, while the no-tracking, unpaged read matches a one-shot export rather than an interactive
+          <li><strong>Why it&#39;s built this way</strong>: using the inbox join without a scope filter gives the export the same rows
+          as an unscoped inbox read, whatever scope the app&#39;s own inbox is showing, while the no-tracking, unpaged read matches a one-shot export rather than an interactive
           page.</li>
           <li><strong>Where it&#39;s used</strong>: registered as the scoped
           <a href="#iusernotificationexportservice">IUserNotificationExportService</a> by the module&#39;s application-layer
           <a href="#dependencyinjection-1">DependencyInjection</a>
           (<code>MMCA.ADC/Source/Modules/Notification/MMCA.ADC.Notification.Application/DependencyInjection.cs</code>);
-          consumed by Identity&#39;s export aggregation over the cross-module interface (in-process when co-hosted,
-          cross-process via the Notification service&#39;s gRPC ingress when extracted). There is no
-          disabled-module stub: the Identity host, which never loads the Notification module, swaps in
+          its one caller is <a href="#usernotificationexportgrpcservice">UserNotificationExportGrpcService</a> in the
+          Notification host, which answers Identity&#39;s export aggregation over gRPC. There is no
+          disabled-module stub: the Identity host, which never loads the Notification module, registers
           <a href="#usernotificationexportservicegrpcadapter">UserNotificationExportServiceGrpcAdapter</a>
           (<code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Contracts/DependencyInjection.cs</code>).</li>
           </ul>
@@ -2551,8 +2595,8 @@
           <li><strong>Concept introduced</strong>: none new; note the contrast with the inbox handler. History reads a <em>single</em>
           table (the sent artifacts) with no <code>UserId</code> filter and no scope narrowing, and maps entities to DTOs
           with an explicit <a href="#pushnotificationdtomapper">PushNotificationDTOMapper</a> rather than an inline LINQ
-          projection, which means it materializes whole entities before mapping. <code>[Rubric §6, CQRS &amp; Event-Driven]</code>: a separate read model and handler for the admin history view, sharing nothing with the
-          inbox read but the underlying table. <code>[Rubric §15, Best Practices &amp; Code Quality]</code>: the paging
+          projection, which means it materializes whole entities before mapping. <code>[Rubric §6, CQRS &amp; Event-Driven]</code>: a separate read model and handler for the admin history view, sharing with the inbox
+          read only the <code>PushNotification</code> table and the paging helper. <code>[Rubric §15, Best Practices &amp; Code Quality]</code>: the paging
           arithmetic that both this handler and the inbox handler need lives once in
           <a href="group-03-querying-specifications.html#pagingmath">PagingMath</a>, whose own remarks name both notification
           reads among its callers and tell every caller to route through it rather than open-code the multiply.</li>
@@ -2595,7 +2639,7 @@
           <li><strong>Concept, the <code>extension(IServiceCollection)</code> registration block.</strong> DI wiring here uses the C# 14
           extension-member syntax, which lets a library add methods
           directly to <code>IServiceCollection</code> (taught in the
-          <a href="00-primer.html#2-architectural-styles-this-codebase-commits-to">primer</a>).
+          <a href="00-primer.html#c-extensiont-types-read-this-once">primer</a>).
           <code>[Rubric §3, Clean Architecture]</code> is visible in the split of responsibility: this method registers the
           module&#39;s <em>app-specific</em> choices (attendees as recipients, the export service) and then calls the
           framework&#39;s <code>AddNotificationApplicationServices()</code> for the reusable handlers, mapper,
@@ -2869,10 +2913,13 @@
           <code>AddValidatorsFromAssemblyContaining&lt;SendPushNotificationRequestValidator&gt;(includeInternalTypes: true)</code>
           in the notification Application DI
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/DependencyInjection.cs</code>), which also
-          makes this class the assembly anchor for every notification validator; invoked by the Validating
-          command decorator in the CQRS pipeline (against the embedded <code>Request</code>, via
-          <a href="group-05-cqrs-pipeline.html#icommandwithrequestout-trequest">ICommandWithRequest&lt;out TRequest&gt;</a>) before
-          <a href="#sendpushnotificationhandler">SendPushNotificationHandler</a> runs
+          makes this class the assembly anchor for that scan. That registers it as
+          <code>IValidator&lt;SendPushNotificationRequest&gt;</code>. The Validating command decorator asks for validators of the
+          command, and nothing registers one for
+          <a href="#sendpushnotificationcommand">SendPushNotificationCommand</a>, so these rules do not run before
+          <a href="#sendpushnotificationhandler">SendPushNotificationHandler</a>. The title, body and key length limits
+          still hold, because <a href="#pushnotification">PushNotification</a><code>.Create</code> enforces them; the shape rule for
+          the scope key does not
           (<a href="https://ivanball.github.io/docs/adr/014-cqrs-decorator-pipeline.html" target="_blank" rel="noopener">ADR-014</a>).</p>
           </li>
           </ul>
@@ -2904,8 +2951,8 @@
           and the scheduler writes on this request&#39;s own unit of work, so the audit row and the first page&#39;s
           queue row commit together or not at all. That is what keeps the dedup short-circuit honest: a
           committed row always has its delivery queued, so answering a retry with the existing row never hides
-          a send nothing will deliver. The returned notification is <code>Pending</code>; the last delivery page moves it
-          to <code>Sent</code>, or a page whose live leg failed to <code>Failed</code>
+          a send nothing will deliver. A newly accepted notification is returned as <code>Pending</code>; the last delivery page moves it
+          to <code>Sent</code>, while a page whose live leg failed, or one the queue dead-letters, moves it to <code>Failed</code>
           (<a href="https://ivanball.github.io/docs/adr/114-internal-commands-durable-job-queue.html" target="_blank" rel="noopener">ADR-114</a>).</li>
           <li><strong>Walkthrough</strong> (teaching order)<ol>
           <li><strong>null guard and deduplication gate</strong>: the command&#39;s
@@ -2978,7 +3025,7 @@
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/DependencyInjection.cs</code>) and
           dispatched from <a href="#notificationscontroller">NotificationsController</a> (mounted into ADC by the
           Notification DI facade); the real-time legs then land on connected clients through
-          <a href="#notificationhub">NotificationHub</a> and, for native push, through the configured OS notification hub,
+          <a href="#notificationhub">NotificationHub</a> and, for native push, through the configured native push adapter,
           one page at a time.</li>
           <li><strong>Caveats / not-in-source</strong>: there is no automatic redelivery of a failed live push: a page whose
           live leg throws marks the notification <code>Failed</code> and the walk carries on with the next page.</li>
@@ -3027,8 +3074,8 @@
           <code>DateTime.SpecifyKind</code> before <code>ToString(&quot;O&quot;, ...)</code>: the class doc
           (and, for every contract at once, the doc of <code>GrpcWireFormat</code>) explains why: SQL Server hands back <code>DateTimeKind.Unspecified</code> values and
           the <code>&quot;O&quot;</code> format omits the <code>Z</code> marker for that kind, so the stamp only restores the marker the wire
-          contract promises (the stored values are already UTC). Writing the format once in the framework means
-          this server and its client adapter cannot drift apart.</li>
+          contract promises (the stored values are already UTC). The format is written once in the
+          framework, and this server and its client adapter both call it.</li>
           <li><strong>Why it&#39;s built this way (security posture)</strong>: this endpoint <strong>requires the end user&#39;s
           authorization</strong>, where <a href="#livechannelgrpcservice">LiveChannelGrpcService</a> admits only a service token: it is
           mapped with <code>.RequireAuthorization()</code> and no named policy
@@ -3038,15 +3085,16 @@
           service itself answers only for the caller&#39;s own <code>UserId</code> or for an Organizer (the export privilege
           Identity&#39;s export endpoint grants), refusing anything else with <code>PermissionDenied</code> (class doc). There is no service-caller bypass: the
           edge takes the default policy, which authenticates only the user bearer, so a service token never
-          reaches the check (class doc). An authenticated caller therefore cannot read another user&#39;s
+          reaches the check (class doc). A caller who is not an Organizer therefore cannot read another user&#39;s
           inbox by naming that user&#39;s id on the wire. It is served on the same dedicated <code>Http2</code>-only &quot;grpc&quot; Kestrel endpoint as the live-channel
           ingress (<a href="https://ivanball.github.io/docs/adr/012-grpc-host-transport.html" target="_blank" rel="noopener">ADR-012</a> mixed-endpoint
           profile).</li>
           <li><strong>Where it&#39;s used</strong>: mapped by the Notification service&#39;s <code>Program.cs</code>; the wire is
           dialed by its client half
           <a href="#usernotificationexportservicegrpcadapter">UserNotificationExportServiceGrpcAdapter</a>, which runs
-          inside the Identity service&#39;s export aggregator and stitches this Notification slice into the full
-          data-subject export. The in-process implementation it wraps is
+          inside the Identity service, where
+          <a href="group-24-identity-module.html#exportuserdatahandler">ExportUserDataHandler</a> assembles this
+          Notification slice into the full data-subject export. The in-process implementation it wraps is
           <a href="#usernotificationexportservice">UserNotificationExportService</a>.</li>
           </ul>
           <hr>
@@ -3073,8 +3121,8 @@
           degradation. <code>[Rubric §29, Resilience &amp; Business Continuity]</code> assesses degradation strategy per call
           site: both adapters let transport failures propagate, and each caller decides what a failure means.
           The live-channel caller swallows it inside <code>BestEffort</code> because a dropped ephemeral event is harmless;
-          <strong>this</strong> adapter&#39;s caller marks the Notifications section of the export <code>Available = false</code> rather
-          than silently emit an empty one (class doc).
+          the export handler behind <strong>this</strong> adapter&#39;s caller marks the Notifications section <code>Available = false</code>
+          rather than silently emit an empty one (<code>RunSectionAsync</code> in <code>ExportUserDataHandlerBase</code>).
           <code>[Rubric §9, API &amp; Contract Design]</code> on version tolerance: the projection treats an empty proto3 string
           as &quot;absent&quot; in two places, so a peer replica that predates a field still deserializes.</li>
           <li><strong>Walkthrough</strong><ul>
@@ -3121,8 +3169,10 @@
           <code>services.Replace(...)</code>
           (<code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Contracts/DependencyInjection.cs</code>); the one caller
           today is the Identity service&#39;s composition root
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs</code>), whose
-          <a href="group-24-identity-module.html#exportuserdatahandler">ExportUserDataHandler</a> consumes the interface.</li>
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs</code>). There
+          <a href="group-24-identity-module.html#notificationuserdataexportsection">NotificationUserDataExportSection</a>
+          consumes the interface, as one of the export sections
+          <a href="group-24-identity-module.html#exportuserdatahandler">ExportUserDataHandler</a> runs.</li>
           </ul>
           <hr>
           <h3 id="dependencyinjection-2">DependencyInjection</h3>
@@ -3156,9 +3206,9 @@
           call that registers the default it overwrites. The second method carries no ordering
           rule: the Identity host names only its own module, so no in-process export service exists there and
           <code>Replace</code> simply adds the scoped adapter, whatever the registration order.
-          <code>[Rubric §7, Microservices Readiness]</code> and <code>[Rubric §3, Clean Architecture]</code>: the only thing that
-          changes between the co-hosted monolith and the extracted topology is which descriptor sits in the
-          container.</li>
+          <code>[Rubric §7, Microservices Readiness]</code> and <code>[Rubric §3, Clean Architecture]</code>: the code that
+          uses either port is the same in the co-hosted monolith and in the extracted topology; which
+          descriptor sits in the container is decided at the composition root.</li>
           <li><strong>Walkthrough</strong>: one <code>extension(IServiceCollection services)</code> block with
           two methods, each defaulting <code>serviceName</code> to <code>&quot;_grpc.notification&quot;</code> and returning the collection for
           chaining.<ul>
@@ -3170,7 +3220,7 @@
           instead, Notification maps this edge under the service-only <code>ServiceCaller</code> policy, and the calling
           host must register <code>AddServiceTokenClient</code>. <code>[Rubric §11, Security]</code>.</li>
           <li><code>AddNotificationUserExportClient(string serviceName = &quot;_grpc.notification&quot;)</code> registers
-          <code>AddTypedGrpcClient&lt;UserNotificationExportService.UserNotificationExportServiceClient&gt;(serviceName)</code>, with no service token, so the end user&#39;s JWT is forwarded; it then <code>Replace</code>s
+          <code>AddTypedGrpcClient&lt;UserNotificationExportService.UserNotificationExportServiceClient&gt;(serviceName)</code>, without the service-token opt-in, so a call carries only the end user&#39;s forwarded JWT; it then <code>Replace</code>s
           <code>IUserNotificationExportService</code> with
           <a href="#usernotificationexportservicegrpcadapter">UserNotificationExportServiceGrpcAdapter</a>, also scoped.</li>
           <li>The <strong>named-endpoint</strong> default is the subtle part. <code>&quot;_grpc.notification&quot;</code> is Aspire
@@ -3183,8 +3233,9 @@
           </ul>
           </li>
           <li><strong>Why it&#39;s built this way</strong>: putting both registrations in the <code>.Contracts</code> project (next to the
-          <code>.proto</code> and the adapters) means a consuming service adds one line and inherits the correct endpoint,
-          interceptor, resilience policy, and lifetime, with no knowledge of Notification&#39;s Kestrel layout. The
+          <code>.proto</code> and the adapters) means a consuming service makes one call (plus <code>AddServiceTokenClient</code> for
+          the live-channel client) and inherits the correct endpoint, interceptors, resilience policy, and
+          lifetime, with no knowledge of Notification&#39;s Kestrel layout. The
           second method&#39;s doc also records the consumer-side contract (the
           <code>GET /users/{userId}/export</code> document, PRIVACY.md section 12): the export aggregation is
           best-effort per section, so if this peer stays unreachable after the resilience pipeline the Identity
@@ -3223,7 +3274,7 @@
           apps override this with <a href="#signalrpushnotificationsender">SignalRPushNotificationSender</a> via
           <code>AddPushNotifications()</code>. The paged delivery handler
           (<a href="#deliverpushnotificationpageinternalcommandhandler">DeliverPushNotificationPageInternalCommandHandler</a>,
-          which the send handler schedules) always calls the port; whether anything reaches a browser is
+          whose first page the send handler schedules) calls the port for every page it delivers; whether anything reaches a browser is
           a composition-root decision.</li>
           <li><strong>Where it&#39;s used</strong>: registered as the default <code>IPushNotificationSender</code> by <code>AddInfrastructure</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs</code>); superseded by the
@@ -3352,11 +3403,14 @@
           credentials in the clear.</li>
           </ul>
           </li>
-          <li><strong>Walkthrough</strong>: one constructor, storing into <code>_smtpSettings</code> and <code>_enableSsl</code>.<ul>
+          <li><strong>Walkthrough</strong>: one constructor, storing into <code>_smtpSettings</code> and <code>_enableSsl</code>, and one static flag.<ul>
           <li><code>SmtpEmailSender(IOptions&lt;SmtpSettings&gt;, IConfiguration, IHostEnvironment, ILogger&lt;SmtpEmailSender&gt;)</code>: null-checks the options
           (<code>ArgumentNullException.ThrowIfNull</code>), unwraps <code>.Value</code> once, and resolves
-          <code>_enableSsl</code> via <code>SmtpTransportSecurity.Resolve(...)</code>, which can log a one-time warning when a
-          deployed host disables TLS deliberately. There is no settings-only constructor, so every instance,
+          <code>_enableSsl</code> via <code>SmtpTransportSecurity.Resolve(...)</code>. When a deployed host disables TLS
+          deliberately, one warning is logged per process: the sender is transient, so a static flag,
+          <code>_cleartextWarned</code>, lets only the first one built pass its logger to <code>Resolve</code>
+          (<code>ManySendersOfAHostWithTlsOff_WarnOnce</code> in
+          <code>MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Mail/SmtpEmailSenderTests.cs</code> pins it). There is no settings-only constructor, so every instance,
           container-built or hand-built, goes through the same TLS resolution.</li>
           <li><code>SendAsync(to, subject, body, isHtml, cancellationToken)</code>: guards the three
           strings with <code>ArgumentException.ThrowIfNullOrEmpty</code>, builds the client
@@ -3381,9 +3435,9 @@
           and still refuses only a non-ASCII local part. <code>[Rubric §27, i18n]</code>.</li>
           </ul>
           </li>
-          <li><strong>Why it&#39;s built this way</strong>: a per-send client keeps the sender stateless and thread-safe with no
-          connection lifecycle to manage, acceptable for the low volume of system/admin mail this channel
-          carries. The type&#39;s doc comment is explicit that a new client is created and disposed <strong>per send</strong>, no pooled long-lived
+          <li><strong>Why it&#39;s built this way</strong>: a per-send client keeps sending stateless and thread-safe with no
+          connection lifecycle to manage, acceptable for the one-at-a-time transactional mail this channel
+          carries (password reset, email confirmation, sign-in links and Store&#39;s order mail). The type&#39;s doc comment is explicit that a new client is created and disposed <strong>per send</strong>, no pooled long-lived
           connection. A single constructor that always resolves TLS leaves no path that reads <code>EnableSsl</code>
           verbatim. Unlike push, email has <strong>no</strong> null-object default:
           <code>SmtpEmailSender</code> itself is what <code>AddInfrastructure</code> registers as <code>IEmailSender</code>
@@ -3432,7 +3486,7 @@
           (here called channels). This hub keeps only the membership half of that contract:
           <code>JoinChannelAsync</code>/<code>LeaveChannelAsync</code> add or remove the calling connection to a SignalR group, and
           delivery is done elsewhere through <code>IHubContext</code>. Keeping the hub free of message construction means
-          the sender and publisher services can be tested and scaled independently of the connection surface.<ul>
+          the sender and publisher services can be tested without a live connection.<ul>
           <li><code>[Rubric §11, Security]</code> assesses whether the boundary authenticates and constrains input. The class
           carries a class-level <code>[Authorize]</code>, so only
           authenticated connections can open the hub, and every channel key is validated against a configured
@@ -3459,7 +3513,7 @@
           in its <code>IChannelJoinAuthorizer</code>
           (<a href="https://ivanball.github.io/docs/adr/073-multi-tenancy-model.html" target="_blank" rel="noopener">ADR-073</a>).</li>
           <li><code>[Rubric §12, Performance &amp; Scalability]</code> assesses whether hot paths avoid repeated work. The
-          compiled <code>Regex</code> is cached in a static <code>ConcurrentDictionary</code> keyed by the pattern string so join/leave calls never recompile it,
+          <code>Regex</code> instance is cached in a static <code>ConcurrentDictionary</code> keyed by the pattern string so join/leave calls do not build it again,
           and each match runs under a 1-second timeout (<code>ChannelKeyMatchTimeout</code>) to bound worst-case matching
           (a defense against catastrophic-backtracking, ReDoS-style input).</li>
           </ul>
@@ -3476,8 +3530,10 @@
           <li>The shared method-name constants: <code>ReceiveNotificationMethod</code> = <code>&quot;ReceiveNotification&quot;</code> and
           <code>ReceiveChannelEventMethod</code> = <code>&quot;ReceiveChannelEvent&quot;</code> are the client-listen method names the sender
           and publisher target; <code>JoinChannelMethod</code> = <code>&quot;JoinChannel&quot;</code> and <code>LeaveChannelMethod</code> = <code>&quot;LeaveChannel&quot;</code>
-          are the server methods clients invoke. Exposing them as constants keeps both ends of the wire from
-          drifting on a magic string.</li>
+          are the server methods clients invoke. The hub, the sender and the publisher share these constants;
+          the shipped client,
+          <a href="group-15-common-ui-framework.html#notificationhubservice">NotificationHubService</a>, does not reference them and
+          repeats the four strings as private constants of its own, so a rename has to be made on both sides.</li>
           <li><code>ChannelKeyMatchTimeout</code> (1 second) and the <code>ChannelKeyRegexCache</code> (<code>StringComparer.Ordinal</code>) back the
           validation helper.</li>
           <li><code>ConnectionsPerUser</code>: a static <code>ConcurrentDictionary&lt;string, int&gt;</code>,
@@ -3558,14 +3614,15 @@
           </ul>
           </li>
           <li><strong>Why it&#39;s built this way</strong>: routing delivery through <code>IHubContext</code> instead of hub instance methods
-          lets the framework construct and send messages from anywhere (background senders, a gRPC ingress)
+          lets the framework construct and send messages from any code in the host (background senders, a gRPC ingress)
           without holding a live hub instance, and it is the shape SignalR scale-out (a Redis backplane) expects.
           The thin hub plus a configured channel-key pattern is the framework default; the pattern lives in
           <a href="group-14-module-system-composition.html#pushnotificationsettings">PushNotificationSettings</a> (it defaults
           to <a href="#notificationscopekey">NotificationScopeKey</a><code>.Pattern</code>, <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/Push/PushNotificationSettings.cs</code>) so a host
           tunes which channels exist without touching code. None of the connection cap, the per-connection join
-          bounds, or the join authorizer changes the wire contract: each surfaces as a <code>HubException</code> on the
-          existing methods. The cap is zero-safe (a non-positive <code>MaxConnectionsPerUser</code> disables it), and so are the join bounds (a non-positive <code>ChannelJoinsPerMinute</code> turns the
+          bounds, or the join authorizer changes the wire contract: the join bounds and the authorizer
+          surface as a <code>HubException</code> on the existing <code>JoinChannel</code> call, and a connection over the cap is
+          refused while it opens (<code>OnConnectedAsync</code> throws). The cap is zero-safe (a non-positive <code>MaxConnectionsPerUser</code> disables it), and so are the join bounds (a non-positive <code>ChannelJoinsPerMinute</code> turns the
           budget off; a non-positive <code>MaxChannelsPerConnection</code> lifts the channel cap); the
           authorizer is deliberately not: a missing one refuses every join rather
           than letting any authenticated caller into any well-formed channel, so forgetting the registration
@@ -3607,8 +3664,8 @@
           <li><strong>Concept, one grant map two callers can share.</strong> The binding is a named, static <code>Apply</code> method
           rather than an inline lambda at a call site, so a second host
           applies the identical grant instead of restating it: the token-minting Identity host also calls it (see
-          Usage below), so the role that may broadcast push notifications cannot drift between the service that
-          enforces the capability and the service that mints the token carrying it.
+          Usage below), so the service that enforces the capability and the service that mints the token
+          carrying it run the same code to decide which role may broadcast push notifications.
           <code>[Rubric §11, Security]</code> assesses whether a role-to-permission binding has one source of truth: a
           second caller of the same map is exactly the case this guards against, an accidental second grant that
           disagrees with the first.</li>
@@ -3771,9 +3828,11 @@
           extra coordination.</li>
           <li><strong>Where it&#39;s used</strong>: created by
           <a href="#deliverpushnotificationpageinternalcommandhandler">DeliverPushNotificationPageInternalCommandHandler</a>,
-          one page of recipients at a time, for each recipient; read by <a href="#getmynotificationsquery">GetMyNotificationsQuery</a>&#39;s handler for the inbox; flipped
+          one page of recipients at a time, for each recipient; read by <a href="#getmynotificationsquery">GetMyNotificationsQuery</a>&#39;s handler for the inbox and by
+          <a href="#getunreadnotificationcounthandler">GetUnreadNotificationCountHandler</a> for the badge count; flipped
           by <a href="#marknotificationreadhandler">MarkNotificationReadHandler</a> and its mark-all sibling behind
-          <a href="#inboxcontroller">InboxController</a>. Its rows are also the data
+          <a href="#inboxcontroller">InboxController</a>; soft-deleted past the retention window by
+          <a href="group-14-module-system-composition.html#notificationcleanupservice">NotificationCleanupService</a>. Its rows are also the data
           <a href="#usernotificationexportservice">UserNotificationExportService</a> projects into the data-subject export.</li>
           </ul>
           <hr>
@@ -3783,30 +3842,33 @@
           </blockquote>
           <ul>
           <li><strong>What it is</strong>: the domain rule set for a push notification&#39;s text. It owns the two length limits
-          (title 200, body 2000) and the two checks that enforce them, so nothing else has to restate what a
-          valid notification title or body looks like.</li>
+          (title 200, body 2000) and the two checks that enforce them, and the other server-side layers read
+          the limits from here.</li>
           <li><strong>Depends on</strong>: <a href="group-02-domain-building-blocks.html#commoninvariants">CommonInvariants</a> (every check
           delegates to it) and <a href="group-01-result-error-handling.html#result">Result</a> (<code>Result.Combine</code>). Externals:
-          <code>System.Globalization</code> (<code>CultureInfo.InvariantCulture</code> for the message text). It depends on no entity,
-          not even <a href="#pushnotification">PushNotification</a>, which is what lets three different layers reference it
-          without creating a cycle.</li>
+          <code>System.Globalization</code> (<code>CultureInfo.InvariantCulture</code> for the message text). Its code uses no entity,
+          not even <a href="#pushnotification">PushNotification</a>: both checks take plain strings.</li>
           <li><strong>Concept</strong>: the static invariant class is taught at
           <a href="group-02-domain-building-blocks.html#commoninvariants">CommonInvariants</a>; this is that pattern applied
           to one aggregate. What is worth studying here is the <strong>single source of truth for a length limit</strong>.
           <code>TitleMaxLength</code> and <code>BodyMaxLength</code> are read in three places that would otherwise drift apart: the
           domain factory
           (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Notifications/PushNotifications/PushNotification.cs</code>),
-          the request validator that rejects bad input before a command ever reaches a handler
+          the request validator, whose rules mirror the factory&#39;s but do not run on a send
           (<a href="#sendpushnotificationrequestvalidator">SendPushNotificationRequestValidator</a>, <code>MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/PushNotifications/UseCases/Send/SendPushNotificationRequestValidator.cs</code>),
           and the EF column definition
           (<a href="group-07-persistence-ef-core.html#pushnotificationconfiguration">PushNotificationConfiguration</a>, <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Configuration/EntityTypeConfiguration/Notifications/PushNotificationConfiguration.cs</code>).
-          Raising a limit is therefore one edit plus a migration, not four edits and a production truncation.
+          The compose form cannot read them, because the Shared contract does not reference Domain, so
+          <a href="#sendpushnotificationrequest">SendPushNotificationRequest</a> repeats the two numbers as <code>const</code> and the
+          test <code>RequestLimits_EqualTheDomainLimits</code> fails when the pairs differ
+          (<code>MMCA.Common/Tests/Core/MMCA.Common.Domain.Tests/Notifications/PushNotificationInvariantsTests.cs</code>).
+          Raising a limit is therefore an edit here, the same edit on the request contract, and a migration.
           <code>[Rubric §4, DDD]</code> assesses whether business rules live in the domain rather than in the layers that
           happen to call it: the rule is stated once, in the Domain assembly, and the Application and
           Infrastructure layers consume it rather than duplicate it.
           <code>[Rubric §8, Data Architecture]</code> assesses whether domain constraints and the physical schema agree:
-          the <code>HasMaxLength</code> call literally reads the domain value, so the column can never be narrower or wider
-          than the rule that guards it.</li>
+          the <code>HasMaxLength</code> call literally reads the domain value, so the EF model always agrees with the rule;
+          the physical column follows once the migration that carries a changed limit has run.</li>
           <li><strong>Walkthrough</strong><ul>
           <li><code>TitleMaxLength = 200</code> and <code>BodyMaxLength = 2000</code> are <code>public static readonly int</code>, not <code>const</code>. The distinction has a visible consequence: a <code>static readonly</code> value is resolved
           at runtime, so it cannot be used as an attribute argument. That is why the one length an attribute
@@ -3830,9 +3892,9 @@
           (<code>CommonInvariants.cs</code>), which is exactly why each rule pairs it with the non-empty check.</li>
           </ul>
           </li>
-          <li><strong>Why it&#39;s built this way</strong>: keeping the rules in a static class rather than on the entity lets the
-          Application and Infrastructure layers reference them without referencing an aggregate they have no
-          business constructing, and keeps the entity factory readable as a list of named rules.</li>
+          <li><strong>Why it&#39;s built this way</strong>: keeping the rules in a static class rather than on the entity gives the
+          validator and the EF configuration one place to read the limits from, and keeps the entity factory
+          readable as a list of named rules.</li>
           <li><strong>Where it&#39;s used</strong>: <a href="#pushnotification">PushNotification</a><code>.Create</code> combines both checks with its own
           dedup-key and scope-key length checks (<code>PushNotification.cs</code>);
           <a href="#sendpushnotificationrequestvalidator">SendPushNotificationRequestValidator</a> reuses the values for
@@ -3857,11 +3919,14 @@
           <code>[MapProperty]</code>) and the BCL <code>ArgumentNullException</code>.</li>
           <li><strong>Concept</strong>: compile-time DTO mapping (<a href="https://ivanball.github.io/docs/adr/001-manual-dto-mapping.html" target="_blank" rel="noopener">ADR-001</a>).
           The <code>[Mapper]</code> attribute makes the Mapperly source generator emit the body of the <code>partial</code>
-          <code>MapToDTO</code> at build time, so the projection costs no reflection at runtime and a property that stops
-          matching is a compile error rather than a silent null.
+          <code>MapToDTO</code> at build time, so the mapping costs no reflection at runtime and a DTO property with no
+          matching entity member fails the build rather than staying silently null (Mapperly reports the
+          warning RMG012, and the repository builds with <code>TreatWarningsAsErrors</code>). The reverse case, an entity
+          member the DTO does not carry, is not reported: <code>Directory.Build.props</code> suppresses RMG020 for this
+          project.
           <code>[Rubric §9, API &amp; Contract Design]</code> assesses whether the domain type is kept off the wire: this
-          mapper is the one place a <code>PushNotification</code> becomes a contract object, so the entity never leaks into
-          a response body.
+          mapper and its projector twin are the two places a <code>PushNotification</code> becomes a
+          <code>PushNotificationDTO</code>, so the entity never leaks into a response body.
           <code>[Rubric §15, Best Practices &amp; Code Quality]</code> assesses whether generated code replaces hand-copied
           boilerplate: the only hand-written lines here are the collection helper and one enum converter.</li>
           <li><strong>Walkthrough</strong><ul>
@@ -3917,18 +3982,19 @@
           mapping must be expressible in that tree. That constraint explains the status handling:
           <a href="#pushnotificationdtomapper">PushNotificationDTOMapper</a> renders <code>Status</code> with a custom method
           (<code>Use = nameof(MapStatusToString)</code>), and a projection cannot call a method the provider has never
-          heard of. Mapperly&#39;s enum-to-string mapping <em>is</em> expressible, so it is inlined as a conditional over the
-          known members, which the provider emits as a SQL <code>CASE</code>, producing exactly the strings
-          <code>PushNotificationStatus.ToString()</code> would (class remarks).
+          heard of. Without that override Mapperly writes a plain <code>Status.ToString()</code> into the expression, which
+          EF Core does translate. Because the column already stores the status name (<code>HasConversion&lt;string&gt;()</code> in
+          <a href="group-07-persistence-ef-core.html#pushnotificationconfiguration">PushNotificationConfiguration</a>), the
+          SQL only casts the stored text; EF Core writes a <code>CASE</code> over the members for an enum stored as a
+          number, which is the form the class remarks describe. Either way the strings are the ones
+          <code>PushNotificationStatus.ToString()</code> gives.
           The opt-in is a registration, not a code change in any handler.
           <a href="group-03-querying-specifications.html#entityqueryservicetentity-tentitydto-tidentifiertype"><code>EntityQueryService&lt;TEntity, TEntityDTO, TIdentifierType&gt;</code></a>
           declares a five-argument constructor and a six-argument one that additionally takes an
           <code>IEntityDTOProjector&lt;...&gt;</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.cs</code>). The container
           picks the longer constructor when a projector is registered and the shorter one when it is not,
-          because one parameter set is a strict superset of the other; that is the documented reason it is a
-          second constructor rather than an optional parameter, since
-          <code>Microsoft.Extensions.DependencyInjection</code> has no notion of an optional dependency.
+          because one parameter set is a strict superset of the other.
           So registering <strong>this</strong> class in
           <a href="#dependencyinjection">DependencyInjection</a> (the Application-layer one, earlier in this chapter) is the
           entire opt-in gesture.
@@ -3950,8 +4016,8 @@
           <li><code>[Mapper]</code> marks the class for the Mapperly source generator; <code>public sealed partial class</code> lets the generator supply the member body in the other half of the partial type.</li>
           <li><code>ProjectTo(IQueryable&lt;PushNotification&gt; source)</code> is the one member, declared
           <code>public partial</code> and implementing the interface member directly. Mapperly writes the body: a
-          <code>source.Select(x =&gt; new PushNotificationDTO { ... })</code> whose initializer includes the inlined status
-          conditional. Nothing is enumerated here: the returned queryable is still open for the pipeline&#39;s
+          <code>source.Select(x =&gt; new PushNotificationDTO { ... })</code> whose initializer turns the status into
+          text with <code>ToString()</code>. Nothing is enumerated here: the returned queryable is still open for the pipeline&#39;s
           <code>Where</code>, <code>OrderBy</code>, <code>Skip</code>, and <code>Take</code>.</li>
           </ul>
           </li>
@@ -3981,8 +4047,9 @@
           (<code>MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/PushNotificationProjectionTranslationTests.cs</code>),
           which runs <code>ProjectTo</code> through a real SQLite provider.</li>
           <li><strong>Caveats / not-in-source</strong>: the generated body is not in the repository (it is emitted at build
-          time), so the exact SQL <code>CASE</code> shape is not readable from these files; the tests above assert the
-          observable result rather than the generated text.</li>
+          time), so neither it nor the SQL it leads to is readable from these files; apart from checking
+          that the SQL holds a <code>SELECT</code> and no <code>*</code>, the tests above assert the observable result rather than the
+          generated text.</li>
           </ul>
           <hr>
           <h3 id="devicescontroller">DevicesController</h3>
@@ -4004,10 +4071,9 @@
           and <a href="group-01-result-error-handling.html#error">Error</a>. Externals: ASP.NET Core MVC (<code>[ApiController]</code>,
           <code>[Route]</code>, <code>[HttpPut]</code>, <code>[HttpDelete]</code>, <code>ProblemDetails</code>), <code>Asp.Versioning</code> (<code>[ApiVersion(&quot;1.0&quot;)]</code>), <code>Microsoft.AspNetCore.Authorization</code> (<code>[Authorize]</code>), and
           <code>Microsoft.FeatureManagement.Mvc</code> (<code>[FeatureGate]</code>).</li>
-          <li><strong>Concept introduced, the ownership-stamped resource whose id comes from the client.</strong> Every other
-          controller in this group addresses server-generated ids. A device installation id is a
-          <strong>client-generated GUID</strong> instead, because the device mints it before it has ever talked to the server
-          (class doc). Two consequences are visible in the code. First, the owner is never taken
+          <li><strong>Concept introduced, the ownership-stamped resource whose id comes from the client.</strong> The inbox
+          controller addresses a server-generated notification id. A device installation id is a
+          <strong>client-generated GUID</strong> instead, minted on the device (class doc). Two consequences are visible in the code. First, the owner is never taken
           from the request: both actions re-derive <code>userId</code> from <code>ICurrentUserService.UserId</code>
           and pass it to the registrar, so a caller cannot register or delete a device on someone else&#39;s behalf.
           Because the id is client-supplied, both actions also refuse one that fails
@@ -4041,8 +4107,8 @@
           <li><code>DeleteAsync(string installationId, ...)</code>: the id arrives from the route
           (<code>[HttpDelete(&quot;{installationId}&quot;)]</code>). The same null-user guard runs, then the
           same id-shape check on the route value, then
-          <code>registrar.DeleteAsync(userId.Value, installationId, cancellationToken)</code>, the
-          ownership-scoped overload, and the action answers 204 on any non-failure.</li>
+          <code>registrar.DeleteAsync(userId.Value, installationId, cancellationToken)</code>, which is scoped to the
+          owner (the port has no unscoped delete), and the action answers 204 on any non-failure.</li>
           </ul>
           </li>
           <li><strong>Why it&#39;s built this way</strong>: the controller is wrapped in
@@ -4166,7 +4232,7 @@
           <a href="#pushnotificationdto">PushNotificationDTO</a>,
           <a href="group-12-api-hosting-mapping.html#idempotentattribute">IdempotentAttribute</a> and
           <a href="group-08-auth.html#idempotencyheaders">IdempotencyHeaders</a>. Externals: ASP.NET Core MVC,
-          <code>Asp.Versioning</code>, <code>Microsoft.FeatureManagement.Mvc</code>, and <code>System.Globalization</code> (<code>CultureInfo</code>).</li>
+          <code>Asp.Versioning</code>, <code>Microsoft.FeatureManagement.Mvc</code>, and <code>System.ComponentModel.DataAnnotations</code> (<code>[Range]</code>).</li>
           <li><strong>Concept</strong>: the feature-gated, handler-injecting controller shape is taught at
           <a href="#inboxcontroller">InboxController</a>. What differs here is the authorization boundary:
           <code>[HasPermission(NotificationPermissions.Manage)]</code> restricts both actions to callers holding
@@ -4178,9 +4244,9 @@
           attribute.
           <code>[Rubric §11, Security]</code> assesses least privilege: the write side carries its own stricter,
           capability-based gate instead of reusing the authenticated-only one the inbox uses.
-          <code>[Rubric §9, API &amp; Contract Design]</code> assesses REST correctness: <code>SendAsync</code> answers <code>Created(...)</code>
-          with a relative <code>Location</code> URI built from the new notification&#39;s id (this controller has no by-id
-          read behind that URI).</li>
+          <code>[Rubric §9, API &amp; Contract Design]</code> assesses REST correctness: <code>SendAsync</code> answers 201
+          with the notification as the body and no <code>Location</code> header, because no endpoint reads a single
+          notification and a client that followed such an address would get a 404.</li>
           <li><strong>Concept introduced, two-level retry safety (response replay plus delivery dedup).</strong> The send path is
           protected twice over, and the doc comment spells out why one level is not enough.
           <code>[Idempotent]</code> makes the <a href="group-12-api-hosting-mapping.html#idempotencyfilter">IdempotencyFilter</a>
@@ -4207,7 +4273,7 @@
           <code>new SendPushNotificationCommand(request, userId.Value) { DedupKey = dedupKey }</code>. The
           result is branched with <code>!result.TryGetValue(out var created)</code>: a failure goes to
           <code>HandleFailure(result.Errors)</code>, and a success returns
-          <code>Created(new Uri(string.Create(CultureInfo.InvariantCulture, $&quot;/notifications/{created.Id}&quot;), UriKind.Relative), created)</code>, so the success path reads the bound <code>created</code> value rather than a null-forgiving
+          <code>Created((Uri?)null, created)</code>, so the success path reads the bound <code>created</code> value rather than a null-forgiving
           <code>result.Value!</code>.</li>
           <li><code>GetHistoryAsync</code>: <code>[HttpGet]</code> with <code>[Range(1, int.MaxValue)]</code> paging,
           <code>pageSize</code> defaulting to 10. It runs
@@ -4249,8 +4315,8 @@
           <code>AddControllers().AddNotificationControllers()</code> (the API-layer
           <a href="#dependencyinjection-4">DependencyInjection</a>).</li>
           <li><strong>Concept, the module composition root as a single ordered method.</strong> Where the application-layer
-          <a href="#dependencyinjection-1">DependencyInjection</a> registers only ADC&#39;s policy choices, this one composes
-          every layer of the module in one readable sequence, so a reader can see the module&#39;s entire surface
+          <a href="#dependencyinjection-1">DependencyInjection</a> registers only the application services (ADC&#39;s recipient
+          provider and export service, plus the framework&#39;s notification handlers), this one composes every layer of the module in one readable sequence, so a reader can see the module&#39;s entire surface
           without opening five files. <code>[Rubric §3, Clean Architecture]</code> assesses layer separation: the calls
           descend from application to infrastructure to presentation in that order, and the framework pieces
           (<code>AddPushNotifications</code>, <code>AddAzureNotificationHubsPush</code>, <code>AddNotificationControllers</code>) come from
@@ -4258,7 +4324,7 @@
           permission grant are app-specific. The native-push vendor is
           chosen here, at the module edge, by calling the Azure Notification Hubs adapter from the separate
           <code>MMCA.Common.Azure</code> package, rather than inside the framework&#39;s core
-          infrastructure. <code>[Rubric §11, Security]</code> shows in that grant: the doc comment states the whole authorization story for the module in one place, that
+          infrastructure. <code>[Rubric §11, Security]</code> shows in that grant: the doc comment states the module&#39;s one role grant in one place, that
           <a href="#notificationpermissions">NotificationPermissions</a><code>.Manage</code> is held by
           <a href="group-24-identity-module.html#rolenames">RoleNames</a><code>.Organizer</code> and by no other role, so an attendee cannot
           broadcast and no content editor holds a notification capability it was not given. The map itself
@@ -4266,10 +4332,13 @@
           here, because the token-minting Identity host applies the identical binding.</li>
           <li><strong>Walkthrough</strong>: an <code>extension(IServiceCollection services)</code> block containing
           <code>AddNotificationModule(IConfiguration)</code>. It calls
-          <code>AddModuleNotificationApplication()</code> for ADC&#39;s handlers and policies,
+          <code>AddModuleNotificationApplication()</code> for ADC&#39;s recipient provider and data-export service and the
+          framework&#39;s notification handlers,
           <code>AddNotificationInfrastructure(configuration)</code> for the EF configuration, the
           <code>NotificationSettings</code> bound from the <code>Notifications</code> section, and the retention sweep unless
-          <code>Notifications:RetentionEnabled</code> is false (its doc comment), <code>AddPushNotifications(configuration)</code> for the SignalR sender and hub, and <code>AddAzureNotificationHubsPush(configuration)</code>
+          <code>Notifications:RetentionEnabled</code> is false (its doc comment), <code>AddPushNotifications(configuration)</code> for SignalR with the push sender and the
+          live-channel publisher (the host maps the hub itself, with <code>MapNotificationHub()</code> in
+          <code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs</code>), and <code>AddAzureNotificationHubsPush(configuration)</code>
           for the native third channel over Azure Notification Hubs. The comment on that call
           records that it is a no-op unless the <code>NativePush</code> configuration section is enabled and complete,
           which is why it is safe to call unconditionally in every environment. Then the single grant,
@@ -4305,7 +4374,7 @@
           live in <code>MMCA.Common.API</code>, a referenced package, and the member&#39;s own documentation
           records that a referencing host usually discovers them already: the SDK-generated
           <code>MvcApplicationPartsAssemblyInfo</code> lists every referenced assembly that depends on MVC, and adding
-          the part again is a no-op. The call therefore states the dependency rather than switching something
+          the part again maps no controller twice. The call therefore states the dependency rather than switching something
           on. What decides is
           <a href="#notificationcontrollerfeatureprovider">NotificationControllerFeatureProvider</a>: in a host composed
           with <code>AddAPI</code>, each controller is routed and documented only when the built host holds the services it
