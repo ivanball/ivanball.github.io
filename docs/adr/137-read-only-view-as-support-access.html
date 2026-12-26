@@ -727,6 +727,18 @@
           history on or off (ADR-075, Revision 2026-12-23). The sweep on each grant stays, and is all the pruning a
           host without <code>AddAuditTrail</code>, <code>AddScheduledJobs</code> and <code>Scheduler:Enabled</code> gets. The token, the per-request
           check and the user-visible record are unchanged.</p>
+          <h2 id="revision-2026-12-26">Revision (2026-12-26)</h2>
+          <p>The rule in point 6 is unchanged: on a service without the grant store, a cache error refuses the view-as
+          request. Until Common v1.357.0 the guard could not see that error. Every read of <code>ICacheService</code> answers a
+          failing store as a miss, so &quot;cannot read the grant-ended marker&quot; looked like &quot;not ended&quot;.</p>
+          <p>The guard now asks <code>ICrossServiceKeyProbe.ExistsAsync</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/ICrossServiceKeyProbe.cs</code>), which reads the
+          shared store directly and throws when it cannot be read, and it answers 401 until the store can be read
+          again (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/ViewAsGuardMiddleware.cs</code>). The staff
+          member&#39;s own session is not affected.</p>
+          <p>Starting and ending a view also drops the list pages&#39; saved search and filters from the browser tab, so they
+          do not cross between the staff member and the viewed account. The staff member&#39;s own saved filters are lost
+          with them.</p>
           <h2 id="related">Related</h2>
           <p><a href="014-cqrs-decorator-pipeline.html">ADR-014</a> (the decorator pipeline the view-as decorator now heads),
           <a href="020-permission-based-authorization.html">ADR-020</a> (the <code>users:view-as</code> permission),
@@ -762,6 +774,7 @@
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#revision-2026-12-22">Revision (2026-12-22)</a></li>
             <li><a href="#revision-2026-12-23">Revision (2026-12-23)</a></li>
+            <li><a href="#revision-2026-12-26">Revision (2026-12-26)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

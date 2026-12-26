@@ -472,6 +472,21 @@ history on or off (ADR-075, Revision 2026-12-23). The sweep on each grant stays,
 host without `AddAuditTrail`, `AddScheduledJobs` and `Scheduler:Enabled` gets. The token, the per-request
 check and the user-visible record are unchanged.
 
+## Revision (2026-12-26)
+The rule in point 6 is unchanged: on a service without the grant store, a cache error refuses the view-as
+request. Until Common v1.357.0 the guard could not see that error. Every read of `ICacheService` answers a
+failing store as a miss, so "cannot read the grant-ended marker" looked like "not ended".
+
+The guard now asks `ICrossServiceKeyProbe.ExistsAsync`
+(`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/ICrossServiceKeyProbe.cs`), which reads the
+shared store directly and throws when it cannot be read, and it answers 401 until the store can be read
+again (`MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/ViewAsGuardMiddleware.cs`). The staff
+member's own session is not affected.
+
+Starting and ending a view also drops the list pages' saved search and filters from the browser tab, so they
+do not cross between the staff member and the viewed account. The staff member's own saved filters are lost
+with them.
+
 ## Related
 [ADR-014](014-cqrs-decorator-pipeline.md) (the decorator pipeline the view-as decorator now heads),
 [ADR-020](020-permission-based-authorization.md) (the `users:view-as` permission),
