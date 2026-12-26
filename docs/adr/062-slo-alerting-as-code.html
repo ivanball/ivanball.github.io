@@ -363,7 +363,10 @@
           re-pointed. No decision changed. Revised 2026-12-18: ADC&#39;s <code>scheduledQueryAlertSpecs</code> gains a tenth entry,
           <code>mcp-tool-refusals</code>, so the ungated space is thirty-three declared alerts (ADC nineteen, Store fourteen), all
           with triage, while ADC&#39;s runbook preamble and Governance caveat still count eighteen; every moved template,
-          runbook and Common sample anchor is re-pointed. No decision changed.</p>
+          runbook and Common sample anchor is re-pointed. No decision changed. Revised 2026-12-25: both templates gain an
+          <code>origin-refused</code> rule, so the ungated space is thirty-five declared alerts (ADC twenty, Store fifteen), all with
+          triage, and ADC&#39;s runbook preamble and Governance caveat count twenty, which matches its template. No decision
+          changed.</p>
           <h2 id="context">Context</h2>
           <p>ADR-041 standardized what the fleet <strong>emits</strong>: RED histograms off the CQRS pipeline, an outbox
           dead-letter counter, correlation ids, exporters, and the cost knobs that keep ingestion affordable.
@@ -558,17 +561,19 @@
           parameterized threshold (<code>SampleDeploymentObservabilityTests.cs</code>). It runs against a sample template, not a deployed environment.</p>
           <p><strong>Coverage boundary inside the templates.</strong> The gate covers exactly the alerts declared between the two parse
           anchors: six specs on ADC (the five shared SLOs plus <code>ai-scoring-token-ceiling</code>) and five on Store.
-          Thirty-three further alerts are declared outside that window, nineteen on ADC and fourteen on Store, nine of
+          Thirty-five further alerts are declared outside that window, twenty on ADC and fifteen on Store, nine of
           them (three on ADC, six on Store) provisioned only when <code>enableSecuritySignalAlerts</code> is on. ADC provisions a
-          ten-entry <code>scheduledQueryAlertSpecs</code> array (<code>MMCA.ADC/infra/main.bicep</code>, keys <code>outbox-dead-letter</code>,
+          eleven-entry <code>scheduledQueryAlertSpecs</code> array (<code>MMCA.ADC/infra/main.bicep</code>, keys <code>outbox-dead-letter</code>,
           <code>sql-dependency-failures</code>, <code>revision-activation-failed</code>, <code>signalr-backplane-errors</code>, the last watching
           warning-or-above lines from the Notification service&#39;s SignalR Redis backplane logger, <code>outbox-backlog-age</code>
           (an outbox row waiting more than 15 minutes for dispatch), <code>outbox-broker-circuit-open</code>,
           <code>live-broadcast-dropped</code> (Engagement dropping a live-channel broadcast under backpressure),
           <code>native-push-failed</code> (an OS-level push send failing for at least one recipient),
-          <code>internal-command-backlog-age</code> (a due internal command waiting more than 15 minutes) and <code>mcp-tool-refusals</code>
+          <code>internal-command-backlog-age</code> (a due internal command waiting more than 15 minutes), <code>mcp-tool-refusals</code>
           (more than 10 refused or failed MCP tool calls in 15 minutes, read from the warning-or-above lines under the
-          <code>MMCA.Common.Mcp.ToolCalls</code> logger category), each described in the comment above the array, all materialized
+          <code>MMCA.Common.Mcp.ToolCalls</code> logger category) and <code>origin-refused</code> (any Error line that holds
+          <code>and origin signing is enforced</code>, which <code>OriginSigner</code> writes when it refuses the identity on a broker message, an
+          outbox row or an internal command, <a href="150-authenticated-origin-on-background-hops.html">ADR-150</a>), each described in the comment above the array, all materialized
           by one loop and pinned to severity 2), a <code>broker-dead-letter</code> metric alert over the Service Bus namespace
           (severity 2), a <code>log-ingestion-cap-reached</code> rule (severity 2) whose query matches <code>ApproachingQuota</code> as well
           as <code>OverQuota</code>, <code>auth-failure-spike</code> (severity 2), <code>forbidden-burst</code> (severity 3) and <code>key-ring-access</code>
@@ -578,12 +583,13 @@
           <code>key-vault-secret-read</code> (severity 2), which fires on a secret read by a principal outside the app identities,
           and <code>registry-push</code> (severity 2), which fires on an image push or import by anything other than the deploy
           identity. The last is a severity 1 gateway-availability metric alert over a three-location Standard
-          availability web test (<code>kind: &#39;standard&#39;</code>). Store declares fourteen as standalone resources rather than from
-          an array. Eight are unconditional: the <code>outbox-dead-letter</code> scheduled query rule
+          availability web test (<code>kind: &#39;standard&#39;</code>). Store declares fifteen as standalone resources rather than from
+          an array. Nine are unconditional: the <code>outbox-dead-letter</code> scheduled query rule
           (<code>MMCA.Store/infra/main.bicep</code>, severity 2), a <code>broker-dead-letter</code> metric alert (severity 2), the
           <code>revision-activation-failed</code> rule over <code>ContainerAppSystemLogs_CL</code> (severity 2) that closes the gap where a
           revision whose readiness never went green left the previous revision serving and paged nobody,
-          <code>internal-command-backlog-age</code> (severity 2), the same threshold and shape as ADC&#39;s, <code>auth-failure-spike</code>
+          <code>internal-command-backlog-age</code> (severity 2), the same threshold and shape as ADC&#39;s, <code>origin-refused</code>
+          (severity 2), the same query as ADC&#39;s, <code>auth-failure-spike</code>
           (severity 2), <code>forbidden-burst</code> (severity 3), <code>log-ingestion-quota</code> (severity 2), and the outside-in Gateway
           availability web test with its severity 1 metric alert. Six more are security signals declared
           <code>if (enableSecuritySignalAlerts)</code>: <code>sql-auth-failures</code> (severity 2), <code>signin-failures</code> (severity 2),
@@ -600,15 +606,16 @@
           sign-ins from the <code>mmca.auth.signin</code> counter plus the other <code>/Auth</code> 401 and 429 requests weighted by
           <code>ItemCount</code> and halved for the two hops (<code>MMCA.ADC/infra/main.bicep</code>), because head sampling made a row count
           undercount real traffic; on Store it pages above 50 on a raw row count of <code>/Auth</code> 401 and 429 requests
-          (<code>MMCA.Store/infra/main.bicep</code>). Every one of those thirty-three sits after its own template&#39;s <code>sloAlerts</code>
+          (<code>MMCA.Store/infra/main.bicep</code>). Every one of those thirty-five sits after its own template&#39;s <code>sloAlerts</code>
           loop closes (<code>MMCA.ADC/infra/main.bicep</code>, <code>MMCA.Store/infra/main.bicep</code>) and therefore outside the parse
           window, so the pairing gate neither requires nor forbids runbook sections for any of them.</p>
           <p>Both consumers write triage for all of that ungated space, and both keep it out of the gate&#39;s
           reach on purpose. Each repo&#39;s <code>OPERATIONS.md</code> carries an <code>## Operational alert runbooks</code> section of
           <code>####</code> headings with numbered triage steps, one per ungated alert. Store&#39;s
-          (<code>MMCA.Store/infra/OPERATIONS.md</code>) holds all fourteen: <code>store-alert-outbox-dead-letter</code> (sev 2), <code>store-alert-broker-dead-letter</code> (sev 2),
+          (<code>MMCA.Store/infra/OPERATIONS.md</code>) holds all fifteen: <code>store-alert-outbox-dead-letter</code> (sev 2), <code>store-alert-broker-dead-letter</code> (sev 2),
           <code>store-alert-revision-activation-failed</code> (sev 2),
-          <code>store-alert-internal-command-backlog-age</code> (sev 2), <code>store-alert-gateway-availability</code>
+          <code>store-alert-internal-command-backlog-age</code> (sev 2), <code>store-alert-origin-refused</code> (sev 2),
+          <code>store-alert-gateway-availability</code>
           (sev 1), <code>store-alert-auth-failure-spike</code> (sev 2), <code>store-alert-forbidden-burst</code>
           (sev 3) and <code>store-alert-log-ingestion-quota</code> (sev 2), then, under a <code>### Security signal alert runbooks</code> subheading that states the parameter gate,
           <code>store-alert-sql-auth-failures</code> (sev 2), <code>store-alert-signin-failures</code> (sev 2),
@@ -616,29 +623,29 @@
           <code>###</code> headings that contain the <code>-alert-</code> infix
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/ObservabilityConventionTestsBase.cs</code>).
           ADC&#39;s (<code>MMCA.ADC/infra/OPERATIONS.md</code>) sits after its six <code>###</code> SLO sections and holds all
-          nineteen: <code>adc-prod-alert-outbox-dead-letter</code> (sev 2), <code>adc-prod-alert-broker-dead-letter</code>
+          twenty: <code>adc-prod-alert-outbox-dead-letter</code> (sev 2), <code>adc-prod-alert-broker-dead-letter</code>
           (sev 2), <code>adc-prod-alert-sql-dependency-failures</code> (sev 2),
           <code>adc-prod-alert-revision-activation-failed</code> (sev 2),
           <code>adc-prod-alert-signalr-backplane-errors</code> (sev 2), <code>adc-prod-alert-outbox-backlog-age</code>
           (sev 2), <code>adc-prod-alert-outbox-broker-circuit-open</code> (sev 2),
           <code>adc-prod-alert-live-broadcast-dropped</code> (sev 2), <code>adc-prod-alert-native-push-failed</code>
           (sev 2), <code>adc-prod-alert-internal-command-backlog-age</code> (sev 2),
-          <code>adc-prod-alert-mcp-tool-refusals</code> (sev 2), <code>adc-prod-alert-log-ingestion-cap-reached</code>
+          <code>adc-prod-alert-mcp-tool-refusals</code> (sev 2), <code>adc-prod-alert-origin-refused</code> (sev 2),
+          <code>adc-prod-alert-log-ingestion-cap-reached</code>
           (sev 2), <code>adc-prod-alert-auth-failure-spike</code> (sev 2), <code>adc-prod-alert-forbidden-burst</code> (sev 3),
           <code>adc-prod-alert-key-ring-access</code> (sev 2), <code>adc-prod-alert-sql-auth-failures</code> (sev 2), <code>adc-prod-alert-key-vault-secret-read</code> (sev 2), <code>adc-prod-alert-registry-push</code>
           (sev 2) and <code>adc-prod-alert-gateway-availability</code> (sev 1), named with the full
-          deployed names its SLO headings already use. Its preamble&#39;s count is one behind the template: it says
-          eighteen signals, lists nine of the ten <code>scheduledQueryAlertSpecs</code> entries (omitting
-          <code>mcp-tool-refusals</code>), the seven standalone rules (three behind the flag) and the two
-          metric alerts, and says all eighteen carry triage (<code>MMCA.ADC/infra/OPERATIONS.md</code>), while the
-          section itself holds nineteen headings.
+          deployed names its SLO headings already use. Its preamble&#39;s count matches the template: it lists the eleven
+          <code>scheduledQueryAlertSpecs</code> entries, the seven standalone rules (three behind the flag) and the two
+          metric alerts, and says all twenty carry triage (<code>MMCA.ADC/infra/OPERATIONS.md</code>), and the section holds
+          twenty headings.
           The headings are <code>####</code> rather than <code>###</code> in both repos, because <code>RunbookHeadingRegex</code> is <code>^###\s+.*$</code>
           (<code>ObservabilityConventionTestsBase.cs</code>) and does not match a <code>####</code> line: an <code>###</code> heading
           naming a non-spec alert would read to <code>EveryRunbookAlertSection_MapsToAProvisionedAlert</code> as an orphan
           section and fail the build. Each runbook states that reasoning inline, above its own first <code>####</code>
           heading (<code>MMCA.Store/infra/OPERATIONS.md</code>, <code>MMCA.ADC/infra/OPERATIONS.md</code>). So the
-          triage exists and is discoverable at 3am for all thirty-three ungated alerts (Store fourteen of
-          fourteen, ADC nineteen of nineteen), while the gate sees exactly six paired alerts on ADC and five on
+          triage exists and is discoverable at 3am for all thirty-five ungated alerts (Store fifteen of
+          fifteen, ADC twenty of twenty), while the gate sees exactly six paired alerts on ADC and five on
           Store. The ungated space is not symmetric. Store does not port <code>sql-dependency-failures</code>, deliberately,
           because its own <code>dependency-failures</code> SLO rule already spans SQL, gRPC and HTTP, which the template
           records beside the outbox rule (<code>MMCA.Store/infra/main.bicep</code>), so a narrower SQL-scoped twin
@@ -713,15 +720,15 @@
           or dashboard resource is declared, never what it shows; it runs for both consumers by default.</li>
           <li><strong>Only the spec-window alerts are covered.</strong> ADC&#39;s outbox dead-letter, SQL dependency,
           revision-activation, SignalR backplane-errors, outbox backlog-age, outbox broker-circuit-open,
-          live-broadcast-dropped, native-push-failed, internal-command backlog-age, mcp-tool-refusals,
+          live-broadcast-dropped, native-push-failed, internal-command backlog-age, mcp-tool-refusals, origin-refused,
           broker dead-letter, log-ingestion-cap, auth-failure-spike, forbidden-burst, key-ring-access and
           gateway-availability alerts plus its three gated security signals (SQL auth failures, Key Vault secret reads, registry
           pushes), and Store&#39;s outbox dead-letter, broker dead-letter, revision-activation, internal-command
-          backlog-age, auth-failure-spike, forbidden-burst, log-ingestion-quota and gateway-availability
+          backlog-age, origin-refused, auth-failure-spike, forbidden-burst, log-ingestion-quota and gateway-availability
           alerts plus its six gated security signals (SQL auth failures, sign-in failures, Stripe webhook
           signature, Key Vault secret reads, registry pushes, key-ring access) are declared but ungated, so
-          all thirty-three can be added, renamed or re-tiered with no <strong>build</strong> consequence. That is not the
-          same as no consequence. All thirty-three have written triage today (Store
+          all thirty-five can be added, renamed or re-tiered with no <strong>build</strong> consequence. That is not the
+          same as no consequence. All thirty-five have written triage today (Store
           <code>MMCA.Store/infra/OPERATIONS.md</code>; ADC <code>MMCA.ADC/infra/OPERATIONS.md</code>), but the cost of the honour system has already been paid once:
           ADC&#39;s <code>signalr-backplane-errors</code> rule (<code>MMCA.ADC/infra/main.bicep</code>) shipped with no <code>####</code>
           section and nothing failed until the 2026-10-19 drift wave wrote one by hand. Because those
@@ -730,12 +737,11 @@
           caveat themselves, in their Governance sections (<code>MMCA.Store/infra/OPERATIONS.md</code>;
           <code>MMCA.ADC/infra/OPERATIONS.md</code>), and both state the gated count their template
           declares (six on ADC, five on Store) and the floor their subclass sets. ADC&#39;s caveat, like its
-          preamble, says eighteen operational alerts, all with triage, where its template declares
-          nineteen; Store&#39;s states no ungated count, and its preamble counts eight signals plus the six gated security signals
+          preamble, says twenty operational alerts, all with triage, as its template declares;
+          Store&#39;s states no ungated count, and its preamble counts nine signals plus the six gated security signals
           (<code>MMCA.Store/infra/OPERATIONS.md</code>). Nothing checks either count sentence, because the gate
-          matches headings, not prose: ADC&#39;s runbook carried a stale count of nine until it was corrected by
-          hand, and its count is stale again at eighteen since <code>mcp-tool-refusals</code> landed (with its <code>####</code>
-          section, so the triage exists and only the count is behind).</li>
+          matches headings, not prose: ADC&#39;s runbook carried a stale count of nine, and later of eighteen, until each
+          was corrected by hand.</li>
           <li><strong>The template is not the inventory of the resource group.</strong> The superseded metric alerts are gone
           from both templates, but an incremental ARM deployment does not delete what it stops declaring, so
           their unsuffixed names stay occupied in the resource group, and the template says so
@@ -1021,6 +1027,21 @@
           headings, not prose. The runbook fix belongs to an ADC PR.</li>
           <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
+          <h2 id="revision-2026-12-25">Revision (2026-12-25)</h2>
+          <p>Re-verified against the ADC and Store releases on MMCA.Common v1.356.0. No decision changed. What changed is the
+          size of the ungated space.</p>
+          <ol>
+          <li><strong>Both consumers alert on a refused origin.</strong> ADC adds <code>origin-refused</code> to <code>scheduledQueryAlertSpecs</code>
+          (<code>MMCA.ADC/infra/main.bicep</code>) and Store declares <code>originRefusedAlert</code> (<code>MMCA.Store/infra/main.bicep</code>), severity
+          2 on both, on the first Error line that holds <code>and origin signing is enforced</code>. The rule is needed because the
+          signer&#39;s line no longer says &quot;dead-lettered&quot;
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/OriginSigning/OriginSigner.cs</code>), so the
+          <code>outbox-dead-letter</code> rule does not see it
+          (<a href="087-broker-poison-message-handling.html">ADR-087</a>, Revision (2026-12-25)). The ungated space is thirty-five
+          (ADC twenty, Store fifteen), superseding the thirty-three of 2026-12-18.</li>
+          <li><strong>ADC&#39;s runbook count matches again.</strong> Its preamble and Governance caveat say twenty
+          (<code>MMCA.ADC/infra/OPERATIONS.md</code>), so item 2 of the 2026-12-18 Revision no longer holds.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p>ADR-041 (the telemetry this alerts on top of: it defines emission, instrumentation and cost knobs and
           stops before thresholds, severities and runbooks), ADR-009 (recovery objectives and the drilled
@@ -1055,6 +1076,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2026-12-25">Revision (2026-12-25)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

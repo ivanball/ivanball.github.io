@@ -66,6 +66,8 @@ sites across forty-one files; see the Revision (2026-12-06) at the end. Revised 
 `IReadRepository` exposes one raw query, `TableNoTracking`; `GetByIdAsync` with includes has no default for
 `asTracking`; and the query service takes its specification inside a request object; see Revision
 (2026-12-24).
+Revised 2026-12-25 (MMCA.Common v1.356.0): the container no longer registers `IRepository<,>`, so the unit of
+work is the only source of a repository; see the Revision (2026-12-25) at the end.
 
 ## Context
 Every read an application handler performs has to come from somewhere, and the shape of that contract
@@ -272,18 +274,20 @@ narrows one site, the reference app's by-id query handler, whose local is typed 
 describing it in the comments its template staging script carries
 (`MMCA.Helpdesk/build/templates/stage.ps1`).
 
-What has not changed is the wiring, and that is deliberate. `IUnitOfWork` hands out only the
+The wiring has one door, and that is deliberate. `IUnitOfWork` hands out only the
 composites (`IRepository` at
-`Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IUnitOfWork.cs`, `IReadRepository`), and the container registers only the open generic `IRepository<,>`
-(`Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs`). Every narrowed holder is
+`Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IUnitOfWork.cs`, `IReadRepository`), and the container registers no repository type at all, only
+`IRepositoryFactory` and `IUnitOfWork`
+(`Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs`), because only the unit of work knows the
+data source of an entity. Every narrowed holder is
 assigned from `IUnitOfWork.GetReadRepository<,>()` (or `GetRepository<,>()` where the same handler
 also writes) and narrows by an implicit reference conversion at the assignment, because
 `IReadRepository` derives from both narrow interfaces (`IRepository.cs`). Nothing
-constructor-injects `IEntityReader` or `IEntityQuerier`, and nothing should: the unit of work is
+constructor-injects a repository or one of its narrow interfaces, and nothing can: the unit of work is
 where an entity's physical data source resolves to the right context and where the repository
-instance is cached for the scope, so a narrow interface resolved straight from the container would
+instance is cached for the scope, so a repository resolved straight from the container would
 bypass both. The ISP split is therefore the declared dependency shape at read-only call sites in all
-three consumer applications, sitting on an unchanged registration surface
+three consumer applications, with the unit of work as the only source of a repository
 (`IRepository.cs`).
 
 ## Rationale
@@ -856,3 +860,11 @@ code. MMCA.Common v1.353.0 removes the second ways to do the same read and makes
 4. **The exemptions shrink.** `MarkNotificationReadHandler` reads through the repository and left Common's
    list, so five files remain there and eleven across Common and ADC. ADC's narrowing is seventy-five sites
    across forty-two files, still with one outside its Application projects.
+
+## Revision (2026-12-25)
+The contract is unchanged. MMCA.Common v1.356.0 removes the open generic `IRepository<,>` registration the
+earlier Revisions record
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs`): it handed out a repository outside
+the unit of work. A handler takes `IUnitOfWork` and calls `GetRepository<TEntity, TIdentifierType>()`. The compiler
+does not see a constructor that still takes `IRepository<,>`; it fails when the service is resolved
+(`MMCA.Common/UPGRADING.md`).

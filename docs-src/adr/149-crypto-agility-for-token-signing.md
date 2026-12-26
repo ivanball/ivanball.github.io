@@ -7,7 +7,9 @@ entry, the algorithm entry, the discovery entry) and deployed to MMCA.ADC and MM
 JWKS and OIDC discovery) and [ADR-050](050-jwt-refresh-token-rotation.md) (the refresh-token lifetime that
 bounds a rotation's overlap). Revised 2026-12-18: the predecessor 2048-bit key is retired in both apps
 (2026-12-06), and the deploy-time JWKS rotation guard and the boundary with
-[ADR-150](150-authenticated-origin-on-background-hops.md) are recorded.
+[ADR-150](150-authenticated-origin-on-background-hops.md) are recorded. Revised 2026-12-25 (MMCA.Common
+v1.356.0): the start-up check also refuses a key it cannot read, and an EC key that is not on P-384 fails in every
+environment.
 
 ## Context
 The NSA advisory of 2026-12-02 set a 3072-bit interim floor for classical RSA. Both production Identity
@@ -32,8 +34,11 @@ hosts signed RS256 with a 2048-bit key at the time (measured 2026-12-03). Three 
    `JwksKeyStrengthValidator` every JWKS key, the additional ones included, against the same floor
    (`.../Startup/Auth/JwksKeyStrengthValidator.cs`). The measure is `JwtKeyMaterial.StrengthShortfall`:
    an RSA modulus below the floor, or an EC key not on P-384
-   (`MMCA.Common/Source/Build/Auth/JwtKeyMaterial.cs`). In Development a shortfall logs one warning;
-   elsewhere it fails options validation and the host does not start (`JwtKeyStrengthValidator.cs`).
+   (`MMCA.Common/Source/Build/Auth/JwtKeyMaterial.cs`). A configured key that cannot be read (a placeholder, a
+   damaged PEM or a key of the other type) is a finding too, while an unset key is not checked. In Development an
+   RSA shortfall or an unreadable key logs one warning; elsewhere it fails options validation and the host does
+   not start. An EC key that is not on P-384 fails in every environment, because ES384 cannot use it
+   (`JwtKeyStrengthValidator.cs`).
    The floor may drop to 2048 only as a temporary override while an older public key is still configured
    for a rotation (step 2 below), and it returns to 3072 when that key is removed.
 2. **Rotation by `kid`, with the outgoing public key published beside the new one.** Identity signs with

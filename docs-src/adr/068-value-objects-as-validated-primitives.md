@@ -37,6 +37,8 @@ Revised 2026-12-18: the Decision and Rationale limit the validation guarantee to
 JSON round-trip constructors of `Email` and `Address` do not re-validate, and the Helpdesk trade-off is narrowed to the four value
 objects (Helpdesk does use a smart enumeration and a wrapper identifier); anchors refreshed after the
 v1.342.0 through v1.346.0 releases.
+Revised 2026-12-25 (v1.356.0): `Address.Create` also refuses a field over its maximum length and reports every
+violated rule; see Revision (2026-12-25) below.
 
 ## Context
 A domain model has two kinds of small type: the **identity** of a thing, and a **value** the thing
@@ -114,8 +116,9 @@ Model a domain value that carries an invariant as an **immutable record value ob
   objects, following the ADR-015 fitness-function approach.
 - **Shared constraints live in a static `*Invariants` class beside the type.**
   `EmailInvariants.EnsureEmailIsValid` (`EmailInvariants.cs`) and
-  `AddressInvariants.EnsureAddressLine1IsValid` (`AddressInvariants.cs`, composed through
-  `Result.Combine` at `Address.cs`) hold the checks, and the same classes own the length
+  `AddressInvariants.EnsureAddressIsValid` (`AddressInvariants.cs`; `Address.Create` runs the same rules
+  through `EnsureFieldsAreValid`, where `Result.Combine` collects the required first line and the six
+  length limits, so every violated rule is reported) hold the checks, and the same classes own the length
   constants that EF configurations and FluentValidation validators reuse instead of restating:
   `EmailInvariants.MaxLength` (`EmailInvariants.cs`) and the six address field lengths
   (`AddressInvariants.cs`). The split is applied **where the constraint is shared**, not
@@ -584,6 +587,16 @@ the value objects. Two statements were broader than the code and are narrowed.
    money field, so the trade-off now rests on Store's `Order.ContactEmail` and ADC's
    `Ticket.OrderEmail`.
 3. The code references in this ADR were re-checked against the source.
+
+## Revision (2026-12-25)
+Re-verified against MMCA.Common v1.356.0. The decision is unchanged; the `Address` factory checks more.
+
+1. **`Address.Create` enforces the six lengths.** It refused only an empty first line, so an over-long field
+   passed the factory. `AddressInvariants.EnsureFieldsAreValid`
+   (`MMCA.Common/Source/Core/MMCA.Common.Shared/ValueObjects/Contact/AddressInvariants.cs`) now also refuses a field
+   over its maximum (200, 200, 100, 100, 20 and 100 characters) with codes such as `Address.City.MaxLength`, and
+   `EnsureAddressIsValid` applies the same rules to an existing address. The limits are the constants the EF
+   mapping already used.
 
 ## Related
 ADR-048 (the deliberate opposite call for identifiers: primitives behind aliases, wrapper structs

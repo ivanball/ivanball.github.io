@@ -320,7 +320,10 @@
           a device that renewed since the list was drawn is signed out too; see Revision (2026-12-23).
           Revised 2026-12-24 (MMCA.Common v1.353.0): the session claims reach the app&#39;s mint hook in an
           <code>AccessTokenContext</code> instead of through an armed token service, and the display name is a hook of its
-          own; see Revision (2026-12-24).</p>
+          own; see Revision (2026-12-24).
+          Revised 2026-12-25 (MMCA.Common v1.356.0): the device lists show when a device signed in, not its last
+          renewal, through the new <code>IRefreshSessionStore.GetSignInStartsAsync</code>, which a custom store must implement
+          (Decision, the device-list bullet).</p>
           <h2 id="context">Context</h2>
           <p>ADR-050 stores a user&#39;s refresh token as a single nullable <code>RefreshToken</code> string plus its
           <code>RefreshTokenExpiry</code> on the app&#39;s <code>User</code> aggregate. That model settles rotation and reuse detection
@@ -632,8 +635,12 @@
           <code>ReplacedByTokenHash</code> are deliberately absent, because returning either would hand a caller a
           queryable index of credentials at rest for no gain. <strong><code>IsCurrent</code> is computed
           server-side from the caller&#39;s own <code>sid</code></strong>, never supplied by the client
-          (<code>ListActiveAsync</code>, <code>AuthSessionIssuer.cs</code>, which filters to sessions live at <code>now</code> and orders
-          newest first).</p>
+          (<code>ListActiveAsync</code>, <code>AuthSessionIssuer.cs</code>, through <code>SignedInDevices.ReadAsync</code>,
+          <code>.../Application/Auth/Sessions/SignedInDevices.cs</code>, which filters to sessions live at <code>now</code> and orders
+          the most recently renewed first). <strong><code>CreatedAt</code> is when the device signed in</strong>, not the live row&#39;s own
+          instant, which is only its last renewal: it is the earliest row the store still keeps of that sign-in
+          (<code>IRefreshSessionStore.GetSignInStartsAsync</code>), so a sign-in older than the retention period shows its
+          oldest kept row. The administrator&#39;s list reads through the same helper.</p>
           </li>
           <li><p><strong>Revoking a session you do not own is indistinguishable from revoking one that does not exist,
           and revoking one whose sign-in already ended says so without writing.</strong> (Revised 2026-12-23: a row that was

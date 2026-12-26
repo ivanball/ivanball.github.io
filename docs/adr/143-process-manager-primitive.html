@@ -271,7 +271,8 @@
           the event redelivered only when the outbox is enabled; with the outbox off (the in-process default) the
           failure is logged and not retried. Revised 2026-12-08: Store split <code>Order</code> into partial files (<code>DecideTimeout</code>
           now lives in <code>Order.Cancellation.cs</code>); the primitive and Store&#39;s adoption are unchanged. Revised 2026-12-18
-          (see Revision below).</p>
+          (see Revision below). Revised 2026-12-25 (MMCA.Common v1.356.0): <code>ArmForAsync</code> arms a timeout in the data source
+          that owns the process, and Store&#39;s payment deadline uses it (see Revision below).</p>
           <h2 id="context">Context</h2>
           <p>A long-running flow (a process that spans several events and has a deadline) had no framework shape.
           Each flow kept its state and its deadlines ad hoc on its own aggregate and its own handlers, and the
@@ -383,7 +384,13 @@
           The default <code>ProcessTimeoutScheduler</code> refuses a zero or negative delay with the validation error
           <code>ProcessManagers.TimeoutNotInFuture</code> and otherwise makes one <code>ScheduleAsync</code> call at the injected
           clock&#39;s now plus the delay, so the due instant comes from the same clock the handler later decides
-          with (<code>MMCA.Common/Source/Core/MMCA.Common.Application/ProcessManagers/ProcessTimeoutScheduler.cs</code>).</li>
+          with (<code>MMCA.Common/Source/Core/MMCA.Common.Application/ProcessManagers/ProcessTimeoutScheduler.cs</code>).
+          <code>ArmAsync</code> writes to the one configured data source. In a host with a database per module that can be
+          another module&#39;s database, outside the caller&#39;s transaction, so such a host calls
+          <code>ArmForAsync&lt;TOwner, TProcessId&gt;(timeout, after, ct)</code> instead: it makes one <code>ScheduleForAsync&lt;TOwner&gt;</code>
+          call, which writes the row to the data source that owns <code>TOwner</code>, normally the process aggregate, in the
+          caller&#39;s transaction. The process change and its timeout then commit or roll back together. The member has
+          no default body, because a default could only ignore the owner (<code>.../IProcessTimeoutScheduler.cs</code>).</li>
           <li><strong>The handler.</strong> <code>ProcessTimeoutHandlerBase&lt;TCommand, TProcess, TProcessId&gt;</code> is an
           <code>ICommandHandler&lt;TCommand, Result&gt;</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/ProcessManagers/ProcessTimeoutHandlerBase.cs</code>).
@@ -536,14 +543,16 @@
           (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/InternalCommands/ExpireUnpaidOrderInternalCommand.cs</code>).
           Both arming sites build a <code>ProcessTimeoutScheduler</code> over the internal-command scheduler and the
           clock (the checkout scheduler takes them through its constructor, the payment-failure handler resolves
-          them from the scope it creates), which writes the same row a direct <code>ScheduleAsync</code> wrote
+          them from the scope it creates) and call <code>ArmForAsync&lt;Order, OrderIdentifierType&gt;</code>, so the deadline is
+          written to the database that owns <code>Order</code>, exactly the row a direct <code>ScheduleForAsync&lt;Order&gt;</code> would write
           (<code>.../CheckOut/CheckOutDeadlineScheduler.cs</code>; <code>.../Orders/Saga/OrderPaymentFailedSagaHandler.cs</code>). The payment-failure handler stays a plain
           <code>IDomainEventHandler&lt;OrderPaymentFailed&gt;</code> (<code>.../Orders/Saga/OrderPaymentFailedSagaHandler.cs</code>).</p>
           <p><strong>A new adopter</strong> derives its aggregate from <code>ProcessManagerAggregateRoot&lt;TId&gt;</code> and overrides
           <code>DecideTimeout</code>; declares each timeout command consumer-owned with a stable <code>[InternalCommandName]</code>
           and one sealed <code>ProcessTimeoutHandlerBase</code> subclass; drives event steps with
           <code>ProcessDomainEventHandlerBase</code> subclasses that save for themselves; calls <code>AddProcessManagers()</code> in
-          the module&#39;s Application DI and re-arms the timeout from every step that moves the process; keeps a
+          the module&#39;s Application DI and re-arms the timeout from every step that moves the process, with
+          <code>ArmForAsync</code> when the host has a database per module; keeps a
           reconciliation sweep; and subclasses <code>ProcessTimeoutConventionTestsBase</code>, raising the floor to its
           known count (<code>MMCA.Common/UPGRADING.md</code>).</p>
           <h2 id="revision-2026-11-23">Revision (2026-11-23)</h2>
@@ -604,6 +613,20 @@
           <ol>
           <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
+          <h2 id="revision-2026-12-25">Revision (2026-12-25)</h2>
+          <p>Re-verified against MMCA.Common v1.356.0. The process aggregate, the step and timeout handler bases, the
+          registration and the convention gate are unchanged. What changed is where a timeout is written.</p>
+          <ol>
+          <li><strong><code>ArmForAsync</code> arms in the owner&#39;s data source.</strong> <code>IProcessTimeoutScheduler</code> gains
+          <code>ArmForAsync&lt;TOwner, TProcessId&gt;</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/ProcessManagers/IProcessTimeoutScheduler.cs</code>), and
+          <code>ProcessTimeoutScheduler</code> answers it with <code>IInternalCommandScheduler.ScheduleForAsync&lt;TOwner&gt;</code>. It returns
+          the results of <code>ArmAsync</code>, plus a failure for an owner no data source is registered for. A hand-written
+          scheduler, a test double included, must add the member (<code>MMCA.Common/UPGRADING.md</code>).</li>
+          <li><strong>Store&#39;s payment deadline uses it.</strong> <code>CheckOutDeadlineScheduler.ArmAsync</code> and
+          <code>OrderPaymentFailedSagaHandler.RearmExpiryDeadlineAsync</code> both arm for <code>Order</code>. The stored command name and
+          payload are unchanged.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <ul>
           <li><a href="003-outbox-dual-dispatch.html">ADR-003</a>: the outbox that, when enabled, redelivers the events
@@ -637,6 +660,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2026-12-25">Revision (2026-12-25)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

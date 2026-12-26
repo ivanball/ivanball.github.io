@@ -294,7 +294,9 @@
           Revised 2026-12-18: the Decision and Rationale limit the validation guarantee to the factories, since the
           JSON round-trip constructors of <code>Email</code> and <code>Address</code> do not re-validate, and the Helpdesk trade-off is narrowed to the four value
           objects (Helpdesk does use a smart enumeration and a wrapper identifier); anchors refreshed after the
-          v1.342.0 through v1.346.0 releases.</p>
+          v1.342.0 through v1.346.0 releases.
+          Revised 2026-12-25 (v1.356.0): <code>Address.Create</code> also refuses a field over its maximum length and reports every
+          violated rule; see Revision (2026-12-25) below.</p>
           <h2 id="context">Context</h2>
           <p>A domain model has two kinds of small type: the <strong>identity</strong> of a thing, and a <strong>value</strong> the thing
           carries. ADR-048 recorded the identity half: identifiers stay primitives named through a global-using
@@ -368,8 +370,9 @@
           objects, following the ADR-015 fitness-function approach.</li>
           <li><strong>Shared constraints live in a static <code>*Invariants</code> class beside the type.</strong>
           <code>EmailInvariants.EnsureEmailIsValid</code> (<code>EmailInvariants.cs</code>) and
-          <code>AddressInvariants.EnsureAddressLine1IsValid</code> (<code>AddressInvariants.cs</code>, composed through
-          <code>Result.Combine</code> at <code>Address.cs</code>) hold the checks, and the same classes own the length
+          <code>AddressInvariants.EnsureAddressIsValid</code> (<code>AddressInvariants.cs</code>; <code>Address.Create</code> runs the same rules
+          through <code>EnsureFieldsAreValid</code>, where <code>Result.Combine</code> collects the required first line and the six
+          length limits, so every violated rule is reported) hold the checks, and the same classes own the length
           constants that EF configurations and FluentValidation validators reuse instead of restating:
           <code>EmailInvariants.MaxLength</code> (<code>EmailInvariants.cs</code>) and the six address field lengths
           (<code>AddressInvariants.cs</code>). The split is applied <strong>where the constraint is shared</strong>, not
@@ -831,6 +834,16 @@
           <code>Ticket.OrderEmail</code>.</li>
           <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
+          <h2 id="revision-2026-12-25">Revision (2026-12-25)</h2>
+          <p>Re-verified against MMCA.Common v1.356.0. The decision is unchanged; the <code>Address</code> factory checks more.</p>
+          <ol>
+          <li><strong><code>Address.Create</code> enforces the six lengths.</strong> It refused only an empty first line, so an over-long field
+          passed the factory. <code>AddressInvariants.EnsureFieldsAreValid</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/ValueObjects/Contact/AddressInvariants.cs</code>) now also refuses a field
+          over its maximum (200, 200, 100, 100, 20 and 100 characters) with codes such as <code>Address.City.MaxLength</code>, and
+          <code>EnsureAddressIsValid</code> applies the same rules to an existing address. The limits are the constants the EF
+          mapping already used.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p>ADR-048 (the deliberate opposite call for identifiers: primitives behind aliases, wrapper structs
           rejected, because identifiers cross process boundaries constantly and carry no invariant), ADR-115
@@ -866,6 +879,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2026-12-25">Revision (2026-12-25)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

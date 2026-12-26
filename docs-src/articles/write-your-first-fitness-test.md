@@ -78,7 +78,7 @@ alongside it (which an MMCA consumer already has).
 The key design idea: the rule *bodies* ship in the package once. You do not copy them. You supply a tiny
 map of your assemblies and subclass the bases, and you inherit roughly the same suite that runs across
 MMCA.Common, MMCA.Store, MMCA.ADC and MMCA.Helpdesk (226 test methods across 90 abstract `*TestsBase`
-classes; the framework's own build executes 1,140 of them).
+classes; the framework's own build executes 1,146 of them).
 
 > **If you scaffolded with `dotnet new mmca-app`, steps 1 through 4 are already done.** The generated
 > solution ships the architecture-test project, the `IArchitectureMap`, and the reference app's set of

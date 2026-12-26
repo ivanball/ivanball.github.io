@@ -27,6 +27,8 @@ Revised 2026-12-19 (v1.347.0): the reader, the endpoint and the UI service take 
 Revised 2026-12-20 (v1.348.0): the reader and the explicit-event writer use the database that holds the entity (the configured `Default` is the fallback), and `RetentionDays` accepts `0`, which turns the purge off; see the Revision of that date below.
 Revised 2026-12-23 (MMCA.Common v1.352.0): the retention job also deletes view-as grants past their own
 retention; see Revision (2026-12-23).
+Revised 2026-12-25 (MMCA.Common v1.356.0): the items of an owned collection are recorded under their owner, and
+redaction covers a marked property of any visibility; see Revision (2026-12-25).
 
 ## Context
 The framework already answers "who touched this row last". Every `AuditableBaseEntity` carries
@@ -99,14 +101,23 @@ app-defined event rows shaped like a summary row, whose `Operation` is any name 
 modified property and adds one row per property whose value actually changed, skipping concurrency tokens
 and properties flagged modified but holding an equal value; a
 changed owned value object is captured as `navigation.property` rows, including on an owner left
-`Unchanged`. Clearing an optional owned reference to null leaves no owned
-entry and is not recorded. An `Added` or `Deleted` entity writes a single summary row with a
+`Unchanged`. An item added to, edited in or removed from an owned collection is captured the same way,
+as `navigation[key].property` rows under the owner's `EntityType` and `EntityKey`, such as
+`Lines[42].Sku`, so two items changed in one save can be told apart
+(`.../AuditTrail/AuditTrailSaveChangesInterceptor.Owned.cs`). Every such row has the operation `Modified`,
+because it is a change of the owner: an added item has null old values and a removed one null new values, and
+an item removed and added again under the same key is one edit. The key is left out of the name when it is
+itself redacted, or when the `[Pii]` navigation's item key is a value the application assigned. Clearing an
+optional owned reference to null leaves no owned
+entry and is not recorded, and neither is a value object nested inside another owned type. An `Added` or `Deleted` entity writes a single summary row with a
 null `PropertyName` (`.../AuditTrail/AuditTrailEntry.cs`). Every row goes through
 `context.Set<AuditTrailEntry>().Add(...)` into the same `SaveChanges` call as the data, so it
 commits or rolls back with it: the outbox mechanic of ADR-003, applied to a different payload. One
 exception: an inserted entity with a store-generated key has only a temporary key at capture, so after
-the save the interceptor rewrites that row's `EntityKey`. The fix-up is batched: one
-statement per chunk of up to `KeyFixUpBatchSize` (256) rows, as `ExecuteUpdateAsync` on the
+the save the interceptor rewrites that row's `EntityKey`. An item added to an owned collection under a
+store-generated key gets the same treatment: its rows are named without the key at capture, and the fix-up
+writes the full `PropertyName`. The fix-up is batched: one
+statement per column and chunk of up to `KeyFixUpBatchSize` (256) rows, as `ExecuteUpdateAsync` on the
 async save path and `ExecuteUpdate` on the sync one, each restricted to the chunk's row ids and
 setting a `CASE` on the row id so
 every row gets its own key, with the chunk padded to a power of two to bound the number of statement
@@ -143,7 +154,8 @@ carrying `[Sensitive]`, the credential members of an entity implementing `IAuthU
 through `EncryptedStringConverter`, which reaches the interceptor as decrypted plaintext and is redacted
 with no attribute needed (class doc). On the owned path a fifth condition applies:
 when the owner's navigation itself carries `[Pii]`, every value column of the owned entry is redacted
-whether or not the owned type marks its own members (class doc). The trail
+whether or not the owned type marks its own members (class doc). A marked property is found whatever its
+visibility, since an internal or private property can be a mapped column too. The trail
 stores the fact that a personal or secret field changed, and never its contents.
 Redacting on the way out instead would leave clear-text personal data at rest in a store that by
 construction survives the erasure of the row it describes.
@@ -197,6 +209,8 @@ windows.
 `(EntityType, EntityKey)`, which is exactly the index. It returns one page of `AuditHistoryEntryDTO`,
 newest first, with `page` 1-based and `pageSize` clamped to 1..500
 (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/IAuditTrailReader.cs`).
+An owned value object or an owned item has no history of its own: its rows carry the owner's type and key, so
+they come back in the owner's history, and `PropertyName` says which item and column each one is about.
 The DTO lives in Shared (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auditing/AuditHistoryEntryDTO.cs`), the same type the UI panel renders
 (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Auditing/AuditHistoryPanel.razor.cs`),
 and carries the trail row's columns except `TenantId` (`AuditHistoryEntryDTO.cs`). It replaces
@@ -663,6 +677,28 @@ grants older than `ViewAs:RetentionDays` (ADR-137). It runs first and follows th
 `AuditTrail:Enabled` false and `AuditTrail:RetentionDays` 0 are choices about the change history and do not
 stop it. On a host that does not hold the grant table the store answers without a query. The gate stays
 the one this record describes: `AddAuditTrail`, `AddScheduledJobs` and `Scheduler:Enabled`.
+
+## Revision (2026-12-25)
+Re-verified against MMCA.Common v1.356.0. The table, the opt-in gates and the reader are unchanged. Two
+capture rules are wider, and one refusal of the endpoint now matches this record.
+
+1. **Owned collections are recorded.** Only owned value objects were. An item added to, edited in or removed
+   from an owned collection of an audited entity now writes one `Modified` row per changed column, under the
+   owner's type and key and named with the item's own key
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailSaveChangesInterceptor.Owned.cs`,
+   `CaptureOwnedItems`, `OwnedColumnName`). An owner left `Unchanged` whose only change is a removed item is
+   captured too (`OwnedDependents.HaveChanges`,
+   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/OwnedDependents.cs`). An inserted
+   or deleted owner still writes its one summary row, with no row per item. An item key the database generates is
+   filled in after the insert, by the key fix-up and inside the save's transaction
+   (`HasPendingGeneratedKeys`, `TakeKeyFixes`). A reader needs no change: the rows are in the owner's history.
+2. **Redaction sees non-public properties.** `[Sensitive]` and `[Pii]` on an internal or private property now
+   redact its value; `CredentialPropertyNames` walks every declared property of the type and its base classes
+   (`AuditTrailSaveChangesInterceptor.cs`). Rows written before the upgrade are not rewritten.
+3. **A blank key answers with its documented code.** The `key` parameter of
+   `AuditHistoryControllerBase.GetHistoryAsync` is `string?`
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/AuditHistoryControllerBase.cs`), so a
+   blank route segment reaches the action and gets the 400 `AuditHistory.KeyRequired` the Decision names.
 
 ## Related
 [ADR-003](003-outbox-dual-dispatch.md) (the same-transaction write this copies wholesale, including the

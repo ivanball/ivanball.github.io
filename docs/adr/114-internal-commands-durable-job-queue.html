@@ -298,7 +298,9 @@
           view-as, and Decision 1 lists the current decorator chain, applied by the framework&#39;s own helper.
           Revised 2026-12-24 (MMCA.Common v1.353.0): the shared loop and a dedicated lane read their due rows
           through one method, and the explicit commit that skipped the pre-commit flush is gone; see Revision
-          (2026-12-24).</p>
+          (2026-12-24).
+          Revised 2026-12-25 (MMCA.Common v1.356.0): a process timeout can be armed in the data source that owns its
+          process (Decision, &quot;Process timeouts are internal commands&quot;).</p>
           <h2 id="context">Context</h2>
           <p>The framework has had two ways to move work off the request thread and neither of them is a job
           queue.</p>
@@ -526,7 +528,8 @@
           <p><strong>Process timeouts are internal commands.</strong> A process manager&#39;s timeout is an
           <code>IProcessTimeoutCommand&lt;TProcessId&gt;</code>, which derives from <code>IInternalCommand</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/ProcessManagers/IProcessTimeoutCommand.cs</code>).
-          <code>ProcessTimeoutScheduler</code> arms it with one <code>IInternalCommandScheduler.ScheduleAsync</code> call at the
+          <code>ProcessTimeoutScheduler</code> arms it with one <code>IInternalCommandScheduler</code> call, <code>ScheduleAsync</code> from <code>ArmAsync</code>
+          or <code>ScheduleForAsync&lt;TOwner&gt;</code> from <code>ArmForAsync</code>, which writes the row to the data source that owns <code>TOwner</code>, at the
           injected clock&#39;s now plus the delay, refusing a delay that is not strictly positive
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/ProcessManagers/ProcessTimeoutScheduler.cs</code>), and a consumer handles it with a subclass of <code>ProcessTimeoutHandlerBase</code>, an ordinary
           <code>ICommandHandler&lt;TCommand, Result&gt;</code>

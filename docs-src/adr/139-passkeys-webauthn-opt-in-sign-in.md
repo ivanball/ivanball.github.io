@@ -15,7 +15,8 @@ by `AddInfrastructure` ([ADR-148](148-model-contributors-for-optional-framework-
 `ApplicationDbContext`, and the `auth_time` step-up also gates two-factor enrollment. Revised 2026-12-08:
 `AuthenticationServiceBase` was split into partial files by concern. Revised 2026-12-18: deleting a passkey
 needs the same recent sign-in as registering one, and startup validation refuses an http origin outside
-loopback and an origin outside the relying party.
+loopback and an origin outside the relying party. Revised 2026-12-25 (MMCA.Common v1.356.0): a passkey sign-in
+applies the confirmed-address rule a password sign-in applies (Decision 7).
 
 ## Context
 A password plus a TOTP code is phishable: a convincing proxy page collects both and replays them
@@ -111,7 +112,9 @@ Registering or deleting a passkey needs an interactive sign-in at most ten minut
    library, so it does not depend on the library's own check
    (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Passkeys/PasskeyService.cs`).
 7. **A passkey sign-in is a normal sign-in with `mfa=passkey`.**
-   `AuthenticationServiceBase.SignInWithPasskeyAsync` runs the app's login-candidate check and mints
+   `AuthenticationServiceBase.SignInWithPasskeyAsync` runs the app's login-candidate check, then the
+   confirmed-address check (`CheckEmailConfirmed`, which refuses with `Authentication.EmailNotConfirmed`
+   when `RequireConfirmedEmail` is on, because a passkey says nothing about the mailbox), and mints
    through `IssueTokensCoreAsync`, passing the method `AuthClaimTypes.MultiFactorMethodPasskey`
    (`AuthenticationServiceBase.AlternateSignIn.cs`, candidate check, method and
    mint; `AuthClaimTypes.cs`), so the token pair, the refresh session and the sign-in history are

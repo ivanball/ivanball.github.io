@@ -273,7 +273,8 @@
           <code>ApplicationDbContext</code>, and the <code>auth_time</code> step-up also gates two-factor enrollment. Revised 2026-12-08:
           <code>AuthenticationServiceBase</code> was split into partial files by concern. Revised 2026-12-18: deleting a passkey
           needs the same recent sign-in as registering one, and startup validation refuses an http origin outside
-          loopback and an origin outside the relying party.</p>
+          loopback and an origin outside the relying party. Revised 2026-12-25 (MMCA.Common v1.356.0): a passkey sign-in
+          applies the confirmed-address rule a password sign-in applies (Decision 7).</p>
           <h2 id="context">Context</h2>
           <p>A password plus a TOTP code is phishable: a convincing proxy page collects both and replays them
           within the code&#39;s window. The only passwordless path the framework offered was the emailed sign-in
@@ -369,7 +370,9 @@
           library, so it does not depend on the library&#39;s own check
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Passkeys/PasskeyService.cs</code>).</li>
           <li><strong>A passkey sign-in is a normal sign-in with <code>mfa=passkey</code>.</strong>
-          <code>AuthenticationServiceBase.SignInWithPasskeyAsync</code> runs the app&#39;s login-candidate check and mints
+          <code>AuthenticationServiceBase.SignInWithPasskeyAsync</code> runs the app&#39;s login-candidate check, then the
+          confirmed-address check (<code>CheckEmailConfirmed</code>, which refuses with <code>Authentication.EmailNotConfirmed</code>
+          when <code>RequireConfirmedEmail</code> is on, because a passkey says nothing about the mailbox), and mints
           through <code>IssueTokensCoreAsync</code>, passing the method <code>AuthClaimTypes.MultiFactorMethodPasskey</code>
           (<code>AuthenticationServiceBase.AlternateSignIn.cs</code>, candidate check, method and
           mint; <code>AuthClaimTypes.cs</code>), so the token pair, the refresh session and the sign-in history are

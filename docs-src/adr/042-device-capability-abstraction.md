@@ -23,7 +23,8 @@ place. Revised 2026-12-06: `ISensitiveFileSaver` joins the default set (27 contr
 app-switcher snapshot protection, so a head with no lifecycle notifier is no longer a no-op. Revised
 2026-12-08: `AddMauiDeviceCapabilities` also registers the MAUI-only `IStagedFileViewer` (a further
 non-capability service, outside the 27 contracts). Revised 2026-12-18: the package-reference bullet names
-every MAUI package reference, not only two.
+every MAUI package reference, not only two. Revised 2026-12-25 (MMCA.Common v1.356.0): `ExternalLink` opens a
+page once on a phone and has a button form, and the bullet on it now states the allowed address schemes.
 
 ## Context
 The consumer apps ship the same Blazor component set through three heads: MAUI Blazor Hybrid
@@ -152,9 +153,18 @@ Add a per-capability contract layer to `MMCA.Common.UI` and a dedicated package,
   the extension twice still reports each crash once.
 
 - **Shared components adapt, never branch on platform.** `ExternalLink` renders a real new-tab
-  anchor on web heads and intercepts the click into the system browser where
-  `IExternalLinkService.InterceptsLinks` is true, because `target="_blank"` silently dead-ends
-  inside a BlazorWebView. `OfflineBanner` renders only when `IConnectivityStatusService` reports
+  anchor on web heads and opens the system browser where
+  `IExternalLinkService.InterceptsLinks` is true
+  (`Source/Presentation/MMCA.Common.UI/Components/Capabilities/ExternalLink.razor`). On such a head it
+  also prevents the click's default action, because the phone's web view opens a `target="_blank"`
+  anchor too and one tap would open the page twice. `Variant` picks the form: null is a text link, a
+  value gives the anchor the look of a `MudButton`, with `Color`, `Size` and `StartIcon`. A page's own
+  attributes (`aria-label`, `data-testid`) land on the anchor, except `target` and `rel`, which the
+  component sets itself. Only `http`, `https`, `mailto`, `tel`, `sms` and `otpauth` addresses, and
+  relative ones, become an anchor (`ExternalLinkScheme.IsSafeHref`,
+  `Source/Presentation/MMCA.Common.UI/Services/Capabilities/Interop/ExternalLinkScheme.cs`); any other
+  scheme, such as a stored `javascript:` value, renders the content as plain text. Shared components use
+  it instead of a raw `MudLink` or `MudButton` with `Target="_blank"`. `OfflineBanner` renders only when `IConnectivityStatusService` reports
   offline. Permission flows live INSIDE each MAUI implementation (check, rationale, request,
   degrade, never throw); components never see permission state.
 
@@ -317,3 +327,21 @@ windows. What changed is the completeness of the package-reference list.
    frameworks `Xamarin.AndroidX.Biometric` and `Xamarin.Firebase.Messaging`. The
    bullet now names them.
 2. The code references in this ADR were re-checked against the source.
+
+## Revision (2026-12-25)
+Re-verified against MMCA.Common v1.356.0. The decision and the contract counts are unchanged. What changed is
+`ExternalLink` (`Source/Presentation/MMCA.Common.UI/Components/Capabilities/ExternalLink.razor`).
+1. **One tap opens the page once.** The component opened the system browser and left the anchor's own opening
+   alive, so Android opened the page twice. Where `InterceptsLinks` is true the anchor now sits in a wrapper
+   that prevents the click's default action. The Decision bullet said that `target="_blank"` dead-ends inside a
+   BlazorWebView; the phone's web view opens it, and the bullet now says so.
+2. **It has a button form.** `Variant`, `Color`, `Size` and `StartIcon` give the anchor the look of a
+   `MudButton`, and other attributes pass through to the anchor, where they used to throw.
+3. **The scheme list is now stated here.** The rule itself is not new: `ExternalLinkScheme`
+   (`Source/Presentation/MMCA.Common.UI/Services/Capabilities/Interop/ExternalLinkScheme.cs`) is checked before the
+   component renders an anchor and again by `MauiExternalLinkService` and `BrowserExternalLinkService` before they
+   open an address.
+4. An Android head needs an `https` entry under `<queries>` in its manifest to open web links outside the app
+   (`MMCA.Common/UPGRADING.md`). Both apps declare it
+   (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/Platforms/Android/AndroidManifest.xml`,
+   `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/Platforms/Android/AndroidManifest.xml`).

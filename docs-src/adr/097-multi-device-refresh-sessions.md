@@ -65,6 +65,9 @@ a device that renewed since the list was drawn is signed out too; see Revision (
 Revised 2026-12-24 (MMCA.Common v1.353.0): the session claims reach the app's mint hook in an
 `AccessTokenContext` instead of through an armed token service, and the display name is a hook of its
 own; see Revision (2026-12-24).
+Revised 2026-12-25 (MMCA.Common v1.356.0): the device lists show when a device signed in, not its last
+renewal, through the new `IRefreshSessionStore.GetSignInStartsAsync`, which a custom store must implement
+(Decision, the device-list bullet).
 
 ## Context
 ADR-050 stores a user's refresh token as a single nullable `RefreshToken` string plus its
@@ -380,8 +383,12 @@ chained on rotation.
   `ReplacedByTokenHash` are deliberately absent, because returning either would hand a caller a
   queryable index of credentials at rest for no gain. **`IsCurrent` is computed
   server-side from the caller's own `sid`**, never supplied by the client
-  (`ListActiveAsync`, `AuthSessionIssuer.cs`, which filters to sessions live at `now` and orders
-  newest first).
+  (`ListActiveAsync`, `AuthSessionIssuer.cs`, through `SignedInDevices.ReadAsync`,
+  `.../Application/Auth/Sessions/SignedInDevices.cs`, which filters to sessions live at `now` and orders
+  the most recently renewed first). **`CreatedAt` is when the device signed in**, not the live row's own
+  instant, which is only its last renewal: it is the earliest row the store still keeps of that sign-in
+  (`IRefreshSessionStore.GetSignInStartsAsync`), so a sign-in older than the retention period shows its
+  oldest kept row. The administrator's list reads through the same helper.
 - **Revoking a session you do not own is indistinguishable from revoking one that does not exist,
   and revoking one whose sign-in already ended says so without writing.** (Revised 2026-12-23: a row that was
   only rotated away still names its sign-in, which is then ended.) `RevokeSessionByIdAsync`
