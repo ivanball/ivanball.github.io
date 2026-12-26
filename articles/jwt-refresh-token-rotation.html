@@ -233,7 +233,7 @@
           (<code>ResolveRotatableSessionAsync</code>) and then rotates it (<code>RotateSessionAsync</code>). Rotation mints a successor
           session that continues the presented one&#39;s sign-in (<code>CreateSuccessor</code>, which copies <code>SignInId</code>) and claims
           the presented row through <code>IRefreshSessionStore.TryRotateAsync</code>, which revokes it with reason <code>Rotated</code>
-          and links it to that successor via <code>ReplacedByTokenHash</code> (<code>EFRefreshSessionStore.cs</code>). The successor is a
+          (<code>Recovered</code> when a lost-response recovery rotates it) and links it to that successor via <code>ReplacedByTokenHash</code> (<code>EFRefreshSessionStore.cs</code>). The successor is a
           new row with a new id, so the access token handed back carries a new <code>sid</code> too. The consequence is the important part: the instant a
           successor is issued, the token that bought it is spent, and the rotated row it leaves behind is precisely
           what makes a replay visible. One carve-out keeps ordinary concurrency from reading as theft: a spent token
@@ -371,17 +371,18 @@
         <span class="hljs-keyword">or</span> RefreshSession.ReasonSessionCap
         <span class="hljs-keyword">or</span> RefreshSession.ReasonReuseDetected</span>)</span>;
 
-<span class="hljs-comment">// IsWithinRotationGrace: only a Rotated row, revoked less than ReuseGraceSeconds ago (0 turns it off).</span>
+<span class="hljs-comment">// IsWithinRotationGrace: only a rotated row (Rotated or Recovered), revoked less than ReuseGraceSeconds ago (0 turns it off).</span>
 <span class="hljs-function"><span class="hljs-built_in">bool</span> <span class="hljs-title">IsWithinRotationGrace</span>(<span class="hljs-params">RefreshSession s, DateTime now</span>)</span> =&gt;
     grace &gt; TimeSpan.Zero
-    &amp;&amp; s.ReasonRevoked == RefreshSession.ReasonRotated
+    &amp;&amp; RefreshSession.IsRotation(s.ReasonRevoked)
     &amp;&amp; s.RevokedAt <span class="hljs-keyword">is</span> { } revokedAt
     &amp;&amp; now - revokedAt &lt; grace;
 
 <span class="hljs-comment">// RotateSessionAsync: the store, not memory, decides which request owns the rotation.</span>
+<span class="hljs-comment">// rotationReason: Rotated for the presented session, Recovered for a successor rotated in its place.</span>
 <span class="hljs-keyword">var</span> refreshToken = tokenService.GenerateRefreshToken();
 <span class="hljs-keyword">var</span> successor = session.CreateSuccessor(refreshToken, now, now.Add(RefreshTokenLifetime), ipAddress, userAgent);
-<span class="hljs-keyword">if</span> (!<span class="hljs-keyword">await</span> refreshSessions.TryRotateAsync(session, successor.Value!, now, ct))
+<span class="hljs-keyword">if</span> (!<span class="hljs-keyword">await</span> refreshSessions.TryRotateAsync(session, successor.Value!, now, rotationReason, ct))
 {
     <span class="hljs-keyword">var</span> current = <span class="hljs-keyword">await</span> refreshSessions.FindByIdUntrackedAsync(session.Id, ct); <span class="hljs-comment">// the row as stored now</span>
     <span class="hljs-keyword">if</span> (current <span class="hljs-keyword">is</span> <span class="hljs-keyword">not</span> <span class="hljs-literal">null</span> &amp;&amp; !IsReuseSignal(current))

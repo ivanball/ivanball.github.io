@@ -192,7 +192,8 @@ same operational fact and both consume an attempt; the backoff is
 `RetryBackoffBaseSeconds * 2^(attempts-1)` with jitter in `[0.8, 1.2]`, capped at
 `MaxRetryBackoffSeconds` (`ComputeRetryBackoffSeconds`, delegating to the shared
 `PollingLoop.ComputeRetryBackoffSeconds` in 
-`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Polling/PollingLoop.cs`). A
+`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Polling/PollingLoop.cs`). A failure whose
+error states `RetryAfter` waits at least that long, up to one day (Common v1.357.0). A
 payload that no longer deserializes is dead-lettered on the first attempt as `payload_invalid`, because retrying cannot change the stored bytes. The divergence: an unresolvable
 command type (`type_unresolvable`) and a missing handler registration (`handler_missing`) are terminal on the FIRST attempt, where the outbox
 retries an unresolvable type once. An outbox row's type may live in an assembly that has simply not

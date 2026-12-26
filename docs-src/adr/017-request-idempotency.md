@@ -213,10 +213,8 @@ is the premise of adopting `[Idempotent]` widely: annotating an existing endpoin
 existing client sees, since a client that sends no key is guaranteed the old path.
 
 ### What this revision costs
-- **The gate covers POST only.** The Context above names POST, PUT and PATCH as the verbs exposed to
-  client retries; the rule keys on `[HttpPost]` (`ArchitectureRules.Idempotency.cs`). A `PUT` or
-  `PATCH` that should be deduplicated still gets no prompting, so two thirds of the stated problem is
-  outside the gate.
+- **The gate covers POST and conditional PUT.** A `PATCH`, or a `PUT` without `[SupportsIfMatch]`, gets no
+  prompting (`ArchitectureRules.Idempotency.cs`; the PUT rule since the Revision 2026-12-26).
 - **A justification is required to exist, not to be a reason.** `[NonIdempotent("")]` satisfies the
   compiler and the rule. The gate raises the cost of not thinking from zero to one string.
 - **Declared intent is not verified intent.** An action marked `[NonIdempotent]` because someone did
@@ -426,6 +424,19 @@ the offline queue keeps the write for its next pass ([ADR-144](144-offline-write
 
 The filter's three refusal answers moved to `IdempotencyFilter.Refusals.cs`; the citations in the Decision are
 updated.
+
+## Revision (2026-12-26)
+Two changes in Common v1.357.0.
+
+1. **A conditional PUT declares its intent too.** A PUT that states a version through `If-Match` moves that
+   version when it succeeds. If the answer is lost and the client's retry policy sends the request again,
+   the repeat meets the moved version and is refused, for a change that was saved.
+   `IdempotencyConventionTestsBase.ConditionalPutActions_ShouldDeclare_IdempotencyIntent` therefore requires
+   `[Idempotent]` or `[NonIdempotent(justification)]` on every PUT action with `[SupportsIfMatch]`
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Cqrs/IdempotencyConventionTestsBase.cs`).
+   The attribute alone changes nothing: the client must send a key that stays the same on a retry.
+2. **A keyed request is answered in JSON.** The stored answer is JSON, so the first answer and its replay now
+   have the same format whatever the `Accept` header asks for. A request without a key still negotiates.
 
 ## Related
 ADR-003 (handler idempotency for outbox/event consumers, a distinct concern), ADR-013 (Result is the

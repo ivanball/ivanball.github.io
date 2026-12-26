@@ -465,9 +465,9 @@
           the suite fails, while one that drops fewer tests than that still clears it.</p>
           <p>And the suite is a real gate, not a suggestion. CI collects coverage via <code>dotnet-coverage</code> (which wraps
           the MTP run and returns its exit code, so a test failure still fails the build) and <strong>enforces a
-          coverage floor</strong>: the unit tier must stay at or above <strong>68.3%</strong> line coverage as a regression backstop,
+          coverage floor</strong>: the unit tier must stay at or above <strong>88.5%</strong> line coverage as a regression backstop,
           gated on the unit tier alone rather than a gallery-diluted merged report. The unit tier measures
-          <strong>90.4%</strong> (the <code>coverage</code> job of the same CI run), so the floor sits about 22 points below the
+          <strong>90.6%</strong> in CI, so the floor sits about two points below the
           suite it guards.</p>
           <h2 id="the-ratchet-beside-the-floor-new-risk-only-adr-147">The ratchet beside the floor: new risk only (ADR-147)</h2>
           <p>A line floor bounds volume. It says nothing about where untested complexity lands, and a new, branchy,
@@ -508,8 +508,8 @@
           shape: it holds maturity at 4 with implementation at 9, and ADR-018 records the non-SQL engines as
           deliberately latent, with no production entity on them. The trade buys a fast, Docker-free inner loop
           at the cost of needing the consumer apps and CI to cover the SQL-Server-specific paths.</li>
-          <li><strong>The honest limits are mutation testing and the container tiers, not coverage.</strong> The unit tier holds a <strong>68.3%</strong> line-coverage
-          floor, enforced in CI, against a measured 90.4%. What holds category 14 below the top band starts with mutation testing: there is none
+          <li><strong>The honest limits are mutation testing and the container tiers, not coverage.</strong> The unit tier holds an <strong>88.5%</strong> line-coverage
+          floor, enforced in CI, against a measured 90.6%. What holds category 14 below the top band starts with mutation testing: there is none
           on the Core tier, so a green suite proves the lines run, not that every assertion would catch a
           mutant. Two structural gaps sit beside it. The integration tier is only partly a merge gate: Redis,
           RabbitMQ, package consumption and the AppHost tier are required checks, while PostgreSQL, SQL Server,

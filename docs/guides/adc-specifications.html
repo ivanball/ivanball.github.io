@@ -647,8 +647,12 @@
           <td><code>Platinum</code>, <code>Gold</code>, <code>Silver</code> or <code>Community</code> (required, BR-241)</td>
           </tr>
           <tr>
-          <td>LogoUrl, WebsiteUrl, LinkedInUrl</td>
-          <td>Optional absolute http or https URLs (max 2000 characters each)</td>
+          <td>LogoUrl</td>
+          <td>Optional absolute https URL (max 2000 characters); a page served over https cannot show an http image</td>
+          </tr>
+          <tr>
+          <td>WebsiteUrl, LinkedInUrl</td>
+          <td>Optional absolute http or https URLs (max 2000 characters each). A blank value is stored as none</td>
           </tr>
           <tr>
           <td>Description</td>
@@ -694,8 +698,12 @@
           <td><code>Community</code> (default) or <code>Special</code> (BR-257)</td>
           </tr>
           <tr>
-          <td>LogoUrl, WebsiteUrl</td>
-          <td>Optional absolute http or https URLs (max 2000 characters each)</td>
+          <td>LogoUrl</td>
+          <td>Optional absolute https URL (max 2000 characters)</td>
+          </tr>
+          <tr>
+          <td>WebsiteUrl</td>
+          <td>Optional absolute http or https URL (max 2000 characters). A blank value is stored as none</td>
           </tr>
           <tr>
           <td>Description</td>
@@ -1246,6 +1254,10 @@
           <td>When the speaker link last changed; orders link and unlink events so a late one is ignored</td>
           </tr>
           <tr>
+          <td>IgnoredUnlinkSpeakerId</td>
+          <td>The speaker of the last unlink event that did not match the current link; a late link event for that speaker is then ignored. Cleared when the account is erased</td>
+          </tr>
+          <tr>
           <td>IsServiceAccount</td>
           <td>Whether this is the service account of a machine client: a generated address, no password, never an attendee</td>
           </tr>
@@ -1508,7 +1520,7 @@
           </tr>
           <tr>
           <td>BR-87</td>
-          <td><code>Event.TimeZone</code> is a required IANA time zone identifier (e.g., &quot;America/New_York&quot;, &quot;Europe/London&quot;). Session <code>StartsAt</code> and <code>EndsAt</code> values are stored as <code>DateTime</code> representing <strong>local time in the event&#39;s time zone</strong> (not UTC, not <code>DateTimeOffset</code>). The <code>TimeZone</code> value is validated against the IANA time zone database. See section 10.20 for full storage semantics.</td>
+          <td><code>Event.TimeZone</code> is a required IANA time zone identifier (e.g., &quot;America/New_York&quot;, &quot;Europe/London&quot;). Session <code>StartsAt</code> and <code>EndsAt</code> values are stored as <code>DateTime</code> representing <strong>local time in the event&#39;s time zone</strong> (not UTC, not <code>DateTimeOffset</code>). The <code>TimeZone</code> value is validated against the IANA time zone database, and a Windows name (&quot;Eastern Standard Time&quot;) is refused. See section 10.20 for full storage semantics.</td>
           </tr>
           <tr>
           <td>BR-91</td>
@@ -1728,7 +1740,7 @@
           </tr>
           <tr>
           <td>BR-240</td>
-          <td><strong>Sponsor authoring shape:</strong> a sponsor carries a required <code>Name</code> (max 200 characters) and a required <code>Tier</code>, plus optional <code>LogoUrl</code>, <code>Description</code> and <code>WebsiteUrl</code> (max 2000 each), <code>LinkedInUrl</code> (max 2000), <code>TwitterHandle</code> (max 100), <code>BoothNumber</code> (max 50), a <code>Sort</code> order (must be &gt;= 0) and the exhibitor flag <code>IsExhibitor</code>. <code>LogoUrl</code>, <code>WebsiteUrl</code> and <code>LinkedInUrl</code>, when supplied, must be absolute <code>http</code> or <code>https</code> URLs. A <code>BoothNumber</code> is accepted even when <code>IsExhibitor</code> is false: the two fields are recorded independently rather than cross-validated. Every sponsor belongs to exactly one <strong>Event</strong> (<code>EventId</code> required), and the owning event is <strong>immutable after creation</strong>: <code>Update</code> does not accept an <code>EventId</code>, so moving a sponsor between events means deleting and re-creating it (the BR-140 pattern for sessions).</td>
+          <td><strong>Sponsor authoring shape:</strong> a sponsor carries a required <code>Name</code> (max 200 characters) and a required <code>Tier</code>, plus optional <code>LogoUrl</code>, <code>Description</code> and <code>WebsiteUrl</code> (max 2000 each), <code>LinkedInUrl</code> (max 2000), <code>TwitterHandle</code> (max 100), <code>BoothNumber</code> (max 50), a <code>Sort</code> order (must be &gt;= 0) and the exhibitor flag <code>IsExhibitor</code>. <code>LogoUrl</code>, when supplied, must be an absolute <code>https</code> URL; <code>WebsiteUrl</code> and <code>LinkedInUrl</code> may be <code>http</code> or <code>https</code>. A <code>BoothNumber</code> is accepted even when <code>IsExhibitor</code> is false: the two fields are recorded independently rather than cross-validated. Every sponsor belongs to exactly one <strong>Event</strong> (<code>EventId</code> required), and the owning event is <strong>immutable after creation</strong>: <code>Update</code> does not accept an <code>EventId</code>, so moving a sponsor between events means deleting and re-creating it (the BR-140 pattern for sessions).</td>
           </tr>
           <tr>
           <td>BR-241</td>
@@ -1748,7 +1760,7 @@
           </tr>
           <tr>
           <td>BR-256</td>
-          <td><strong>Partner authoring shape:</strong> a partner carries a required <code>Name</code> (max 200 characters) and a required <code>PartnerType</code>, plus optional <code>LogoUrl</code>, <code>Description</code> and <code>WebsiteUrl</code> (max 2000 each) and a <code>Sort</code> order (must be &gt;= 0). <code>LogoUrl</code> and <code>WebsiteUrl</code>, when supplied, must be <strong>absolute <code>http</code> or <code>https</code> URLs</strong>, because the Home page renders them directly as an image source and a link target; an empty value passes. Every partner belongs to exactly one <strong>Event</strong> (<code>EventId</code> required), and the owning event is <strong>immutable after creation</strong>: <code>Update</code> does not accept an <code>EventId</code>, so moving a partner between events means deleting and re-creating it (the BR-240 pattern for sponsors). Partners carry no tier, booth or social fields: a partner supports the event without buying a sponsorship package.</td>
+          <td><strong>Partner authoring shape:</strong> a partner carries a required <code>Name</code> (max 200 characters) and a required <code>PartnerType</code>, plus optional <code>LogoUrl</code>, <code>Description</code> and <code>WebsiteUrl</code> (max 2000 each) and a <code>Sort</code> order (must be &gt;= 0). <code>LogoUrl</code>, when supplied, must be an <strong>absolute <code>https</code> URL</strong> and <code>WebsiteUrl</code> an <strong>absolute <code>http</code> or <code>https</code> URL</strong>, because the Home page renders them directly as an image source and a link target; an empty value passes. Every partner belongs to exactly one <strong>Event</strong> (<code>EventId</code> required), and the owning event is <strong>immutable after creation</strong>: <code>Update</code> does not accept an <code>EventId</code>, so moving a partner between events means deleting and re-creating it (the BR-240 pattern for sponsors). Partners carry no tier, booth or social fields: a partner supports the event without buying a sponsorship package.</td>
           </tr>
           <tr>
           <td>BR-257</td>
@@ -2354,7 +2366,7 @@
           <p><strong>Alternate Flows:</strong></p>
           <ul>
           <li>Caller without the permission: HTTP 403</li>
-          <li>A <code>LogoUrl</code> or <code>WebsiteUrl</code> that is not an absolute <code>http</code> or <code>https</code> URL: HTTP 400 (BR-256)</li>
+          <li>A <code>LogoUrl</code> that is not an absolute <code>https</code> URL, or a <code>WebsiteUrl</code> that is not an absolute <code>http</code> or <code>https</code> URL: HTTP 400 (BR-256)</li>
           </ul>
           <p><strong>Business Rules:</strong> BR-256, BR-257, BR-258, BR-259, BR-260</p>
           <hr>
@@ -4764,7 +4776,7 @@ Voided
           </tr>
           <tr>
           <td><strong>Model</strong></td>
-          <td>Image fields (<code>Speaker.ProfilePicture</code>, <code>Event.VenueMapUrl</code>, <code>Sponsor.LogoUrl</code>, <code>Partner.LogoUrl</code>) store <strong>externally hosted URLs</strong>. The system DOES provide a managed file upload service (blob storage) for two surfaces only: user avatars (BR-116a, ADR-045) and session materials (BR-116b, ADR-123). Neither of those paths touches the image fields above. Deleting an avatar or a session file schedules the blob delete as an internal command, so the delete is retried until storage answers.</td>
+          <td>Image fields (<code>Speaker.ProfilePicture</code>, <code>Event.VenueMapUrl</code>, <code>Sponsor.LogoUrl</code>, <code>Partner.LogoUrl</code>) store <strong>externally hosted URLs</strong>. The system DOES provide a managed file upload service (blob storage) for two surfaces only: user avatars (BR-116a, ADR-045) and session materials (BR-116b, ADR-123). Neither of those paths touches the image fields above. Deleting an avatar or a session file schedules the blob delete as an internal command, so the delete is tried up to 5 times; after that the command is parked and a person finishes it.</td>
           </tr>
           <tr>
           <td><strong>Speaker images</strong></td>
@@ -6834,6 +6846,20 @@ Voided
           <td>No</td>
           <td>No</td>
           <td>When Conference made the last applied link change, so a late or repeated link event is dropped.</td>
+          </tr>
+          <tr>
+          <td>IgnoredUnlinkSpeakerId</td>
+          <td>SpeakerIdentifierType?</td>
+          <td>No</td>
+          <td>No</td>
+          <td>The speaker of the last unlink that did not match the current link. A link event for that speaker made at or before that unlink is ignored. Cleared on erasure.</td>
+          </tr>
+          <tr>
+          <td>IgnoredUnlinkOn</td>
+          <td>DateTime?</td>
+          <td>No</td>
+          <td>No</td>
+          <td>When Conference made that unlink. Cleared on erasure.</td>
           </tr>
           <tr>
           <td>LoginProvider</td>

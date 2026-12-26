@@ -118,7 +118,7 @@ automatically. The two axes are deliberately asymmetric: maturity (97.3%) runs a
 also honest in both directions, which is rarer than it sounds: every score states what today's evidence
 supports and nothing more, so a category holds a 9 only while its stated reasoning still carries an
 Exemplary verdict, and it moves *down* as readily as up when the next re-score reads the evidence
-(Testability scores 9 on a gated coverage floor of 68.3%). A rubric that only ever ratchets up is not
+(Testability scores 9 on a gated coverage floor of 88.5%). A rubric that only ever ratchets up is not
 being honest, and neither is one that only ratchets down. No category scores below 8 on implementation,
 and none below 3 on maturity. Most of the remaining implementation gap is
 structural rather than neglected: deployment execution, production SLOs, cost right-sizing and the

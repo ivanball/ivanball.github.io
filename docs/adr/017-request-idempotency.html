@@ -465,10 +465,8 @@
           existing client sees, since a client that sends no key is guaranteed the old path.</p>
           <h3 id="what-this-revision-costs">What this revision costs</h3>
           <ul>
-          <li><strong>The gate covers POST only.</strong> The Context above names POST, PUT and PATCH as the verbs exposed to
-          client retries; the rule keys on <code>[HttpPost]</code> (<code>ArchitectureRules.Idempotency.cs</code>). A <code>PUT</code> or
-          <code>PATCH</code> that should be deduplicated still gets no prompting, so two thirds of the stated problem is
-          outside the gate.</li>
+          <li><strong>The gate covers POST and conditional PUT.</strong> A <code>PATCH</code>, or a <code>PUT</code> without <code>[SupportsIfMatch]</code>, gets no
+          prompting (<code>ArchitectureRules.Idempotency.cs</code>; the PUT rule since the Revision 2026-12-26).</li>
           <li><strong>A justification is required to exist, not to be a reason.</strong> <code>[NonIdempotent(&quot;&quot;)]</code> satisfies the
           compiler and the rule. The gate raises the cost of not thinking from zero to one string.</li>
           <li><strong>Declared intent is not verified intent.</strong> An action marked <code>[NonIdempotent]</code> because someone did
@@ -673,6 +671,19 @@
           the offline queue keeps the write for its next pass (<a href="144-offline-writes-and-delta-reads.html">ADR-144</a>).</p>
           <p>The filter&#39;s three refusal answers moved to <code>IdempotencyFilter.Refusals.cs</code>; the citations in the Decision are
           updated.</p>
+          <h2 id="revision-2026-12-26">Revision (2026-12-26)</h2>
+          <p>Two changes in Common v1.357.0.</p>
+          <ol>
+          <li><strong>A conditional PUT declares its intent too.</strong> A PUT that states a version through <code>If-Match</code> moves that
+          version when it succeeds. If the answer is lost and the client&#39;s retry policy sends the request again,
+          the repeat meets the moved version and is refused, for a change that was saved.
+          <code>IdempotencyConventionTestsBase.ConditionalPutActions_ShouldDeclare_IdempotencyIntent</code> therefore requires
+          <code>[Idempotent]</code> or <code>[NonIdempotent(justification)]</code> on every PUT action with <code>[SupportsIfMatch]</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Cqrs/IdempotencyConventionTestsBase.cs</code>).
+          The attribute alone changes nothing: the client must send a key that stays the same on a retry.</li>
+          <li><strong>A keyed request is answered in JSON.</strong> The stored answer is JSON, so the first answer and its replay now
+          have the same format whatever the <code>Accept</code> header asks for. A request without a key still negotiates.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p>ADR-003 (handler idempotency for outbox/event consumers, a distinct concern), ADR-013 (Result is the
           response the filter caches/replays), ADR-014 (the filter keeps the handler thin), ADR-009 (the resilience
@@ -710,6 +721,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-23">Revision (2026-12-23)</a></li>
             <li><a href="#revision-2026-12-24">Revision (2026-12-24)</a></li>
+            <li><a href="#revision-2026-12-26">Revision (2026-12-26)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

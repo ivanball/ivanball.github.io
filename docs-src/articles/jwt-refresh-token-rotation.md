@@ -88,7 +88,7 @@ carries the session's id, then saves it and returns the token pair. Refresh runs
 (`ResolveRotatableSessionAsync`) and then rotates it (`RotateSessionAsync`). Rotation mints a successor
 session that continues the presented one's sign-in (`CreateSuccessor`, which copies `SignInId`) and claims
 the presented row through `IRefreshSessionStore.TryRotateAsync`, which revokes it with reason `Rotated`
-and links it to that successor via `ReplacedByTokenHash` (`EFRefreshSessionStore.cs`). The successor is a
+(`Recovered` when a lost-response recovery rotates it) and links it to that successor via `ReplacedByTokenHash` (`EFRefreshSessionStore.cs`). The successor is a
 new row with a new id, so the access token handed back carries a new `sid` too. The consequence is the important part: the instant a
 successor is issued, the token that bought it is spent, and the rotated row it leaves behind is precisely
 what makes a replay visible. One carve-out keeps ordinary concurrency from reading as theft: a spent token
@@ -234,17 +234,18 @@ static bool IsReuseSignal(RefreshSession s) =>
         or RefreshSession.ReasonSessionCap
         or RefreshSession.ReasonReuseDetected);
 
-// IsWithinRotationGrace: only a Rotated row, revoked less than ReuseGraceSeconds ago (0 turns it off).
+// IsWithinRotationGrace: only a rotated row (Rotated or Recovered), revoked less than ReuseGraceSeconds ago (0 turns it off).
 bool IsWithinRotationGrace(RefreshSession s, DateTime now) =>
     grace > TimeSpan.Zero
-    && s.ReasonRevoked == RefreshSession.ReasonRotated
+    && RefreshSession.IsRotation(s.ReasonRevoked)
     && s.RevokedAt is { } revokedAt
     && now - revokedAt < grace;
 
 // RotateSessionAsync: the store, not memory, decides which request owns the rotation.
+// rotationReason: Rotated for the presented session, Recovered for a successor rotated in its place.
 var refreshToken = tokenService.GenerateRefreshToken();
 var successor = session.CreateSuccessor(refreshToken, now, now.Add(RefreshTokenLifetime), ipAddress, userAgent);
-if (!await refreshSessions.TryRotateAsync(session, successor.Value!, now, ct))
+if (!await refreshSessions.TryRotateAsync(session, successor.Value!, now, rotationReason, ct))
 {
     var current = await refreshSessions.FindByIdUntrackedAsync(session.Id, ct); // the row as stored now
     if (current is not null && !IsReuseSignal(current))

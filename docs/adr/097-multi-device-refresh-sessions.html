@@ -370,8 +370,9 @@
           migration can reproduce it; the digest width is a constant the mapping reads.</li>
           <li><strong>Rotation leaves a walkable chain.</strong> <code>Revoke(revokedAt, reason, replacedByTokenHash)</code> records the
           successor&#39;s hash (the link), and refuses to revoke an already-revoked session
-          rather than overwriting the first reason and instant recorded. The five reasons are
-          constants on the entity: <code>Rotated</code>, <code>SignedOut</code>, <code>ReuseDetected</code>, <code>SessionCapExceeded</code> and
+          rather than overwriting the first reason and instant recorded. The six reasons are
+          constants on the entity: <code>Rotated</code>, <code>Recovered</code> (a rotation made by a lost-response recovery, see Revision
+          2026-12-26), <code>SignedOut</code>, <code>ReuseDetected</code>, <code>SessionCapExceeded</code> and
           <code>AccountDeleted</code>, the last written only by account erasure.</li>
           <li><strong>The rotation write is a claim the store arbitrates, not a mutation.</strong>
           <code>IRefreshSessionStore.TryRotateAsync</code> is a write that is not a revoke on a tracked instance (since
@@ -1266,6 +1267,17 @@
           </ol>
           <p>A class derived from <code>AuthenticationServiceBase</code> implements the two hooks and drops any field that held
           the name (<code>MMCA.Common/UPGRADING.md</code>, 1.353.0). ADC and Store have both done so.</p>
+          <h2 id="revision-2026-12-26">Revision (2026-12-26)</h2>
+          <p>A session that a lost-response recovery rotates is now revoked as <code>Recovered</code>, not <code>Rotated</code> (Common
+          v1.357.0). The recovery hands out a new pair in place of a successor whose token never reached the client,
+          so whoever presents that successor&#39;s token past the grace is a second holder, and the presentation revokes
+          the family.
+          A row marked <code>Recovered</code> does not qualify for a further recovery.</p>
+          <p><code>IRefreshSessionStore.TryRotateAsync</code> takes the reason as its <code>rotationReason</code> parameter
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/IRefreshSessionStore.cs</code>), and
+          <code>RefreshSession.IsRotation(reason)</code> answers for both values
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/RefreshSession.cs</code>). Code that lists ended sessions
+          asks that method instead of comparing with <code>Rotated</code>.</p>
           <h2 id="related">Related</h2>
           <p><a href="050-jwt-refresh-token-rotation.html">ADR-050</a> (the single-column model this record replaces, and the
           source of the rotation and reuse-detection policy it keeps),
@@ -1326,6 +1338,7 @@
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#revision-2026-12-23">Revision (2026-12-23)</a></li>
             <li><a href="#revision-2026-12-24">Revision (2026-12-24)</a></li>
+            <li><a href="#revision-2026-12-26">Revision (2026-12-26)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

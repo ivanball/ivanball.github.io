@@ -965,6 +965,10 @@
           collected subclass; the adoption paragraph and the coverage Trade-off now say so.</li>
           <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
+          <h2 id="revision-2026-12-26">Revision (2026-12-26)</h2>
+          <p><code>GracefulShutdownTestsBase</code> also fails when a hosted service ignores the stop signal (Common v1.357.0). The
+          host logs that case and returns from <code>IHost.StopAsync</code> normally, so the lifetime events alone did not show
+          it. A consumer&#39;s failing service has to pass its stopping token on.</p>
           <h2 id="related">Related</h2>
           <p>ADR-015 (the structural / registration fitness layer this complements; its stated non-goal, &quot;not
           runtime behavior&quot;, is exactly this ADR&#39;s scope, and the two tiers ship as two separate packages),
@@ -1007,6 +1011,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2026-12-26">Revision (2026-12-26)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

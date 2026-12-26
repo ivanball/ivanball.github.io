@@ -114,11 +114,11 @@ gates ([ADR-060](060-performance-regression-gate.md), [ADR-063](063-accessibilit
    its test executable with no `--minimum-expected-tests` (`MMCA.Common/.github/workflows/load-tests.yml`) and
    instead checks that all three scenario summaries were written; it is not a merge gate.
 7. **CI enforces line-coverage floors per tier, not on the merged report.** Common gates the unit,
-   architecture and bUnit tier with generated code excluded at `68.3` percent
+   architecture and bUnit tier with generated code excluded at `88.5` percent
    (`MMCA.Common/.github/workflows/ci.yml`, the floor and comparison on one line), merging the two
    per-framework unit reports first, and says why the merged all-tier report is not used: the gallery E2E tier
    dilutes it. ADC gates its own code (filtered to `MMCA.ADC.*` minus the test, `*.Service` host and
-   `*.Contracts` assemblies, `MMCA.ADC/.github/workflows/deploy.yml`) at `55.5` percent line coverage and adds
+   `*.Contracts` assemblies, `MMCA.ADC/.github/workflows/deploy.yml`) at `79.5` percent line coverage and adds
    an Application-layer branch floor of `77.5` percent, which also fails when the report covers fewer than
    four Application assemblies; both run on the `net11.0` unit leg only. Store does the same over
    `MMCA.Store.*` minus tests, the `*.Service` hosts and `*.Contracts`
@@ -335,6 +335,11 @@ pins and the standing of the CRAP-score ratchet.
    one differing comment in the ADC/Store shared `Directory.Build.props` block. Decision 5 carries the new run
    date.
 4. The code references in this ADR were re-checked against the source.
+
+## Revision (2026-12-26)
+Two floors rise to about two points under what CI measures: Common's unit floor from `68.3` to `88.5` percent
+(measured 90.6) and ADC's unit line floor from `55.5` to `79.5` percent (measured 81.8). Decision 7 carries
+the new values; the policy is unchanged.
 
 ## Related
 [ADR-015](015-architecture-fitness-functions.md) (fitness tests, the other executable-convention
