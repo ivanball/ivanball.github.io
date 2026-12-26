@@ -490,6 +490,12 @@ pwsh build/add-module.ps1 -Name Orders -Aggregate Order -Child Item -EventVerb P
 | `-Database` | `--database` | override the engine the solution is read to be running on: `sqlserver`, `sqlite` or `postgresql` |
 | `-SkipMigration` | | print the `dotnet ef migrations add` command instead of running it |
 | `-Resume` | | finish a run that died part-way: rerun the same command with it to keep the module as it is on disk and run every step after generation again |
+| `-KeepShared` | | complete a module of which only the `.Shared` project exists, keeping every file of it (1.109.0) |
+
+`-Aggregate`, `-Child` and `-Title` must not be a reserved word of C# in lower case (`Event`, `Case`,
+`Operator`): the generated code uses that form as a variable name. Since 1.109.0 the script refuses such a
+name before it writes anything. `dotnet new mmca-app` and `mmca-module` cannot check a value, so
+choose another name there too (`EventEntry`).
 
 Run it with `-?` for the full help, and run it **from the solution root**: it refuses to run anywhere
 else, and everything else it discovers there at run time (the solution file, which is also the app's
@@ -522,7 +528,9 @@ Five properties worth knowing before you run it:
   The steps before it have landed: make the edit, then finish with `-Resume`.
 - **A rerun is safe.** Every step after generation detects its own work and skips it with a note.
   Generating over a module that already exists is refused, so a run that died part-way is finished
-  with `-Resume`, which keeps the module as it is on disk and runs the remaining steps again.
+  with `-Resume`, which keeps the module as it is on disk and runs the remaining steps again. A module
+  that exists as its messages alone (its `.Shared` project, because another module already consumes them)
+  is completed with `-KeepShared`; until then it owns no database, so it gets no `DataSources` entry.
 - **It follows the solution's options with no parameter of its own.** In a solution generated with
   `--sign-in` it passes `--sign-in` to `mmca-module`, in one generated with `--no-tenancy` it passes
   `--no-tenancy`, in one with no Spanish resource it passes `--no-spanish`, and in one generated with

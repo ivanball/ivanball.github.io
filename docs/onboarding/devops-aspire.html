@@ -1179,7 +1179,7 @@ gateway.WithE2eGatewayRateLimitLift();</code></pre>
           in a <code>Referer</code> header nor sits in a cache.</p>
           <p>The default static policy is a <strong>complete hardened baseline</strong>, not a minimal one:</p>
           <pre class="doc-pre" tabindex="0"><code class="">default-src &#39;self&#39;; script-src &#39;self&#39; &#39;wasm-unsafe-eval&#39;; style-src &#39;self&#39; &#39;unsafe-inline&#39;;
-object-src &#39;none&#39;; base-uri &#39;self&#39;; form-action &#39;self&#39;; frame-ancestors &#39;none&#39;</code></pre>
+img-src &#39;self&#39; data:; object-src &#39;none&#39;; base-uri &#39;self&#39;; form-action &#39;self&#39;; frame-ancestors &#39;none&#39;</code></pre>
           <p>It ships <code>script-src</code> and <code>style-src</code> at exactly the strength Blazor (<code>&#39;wasm-unsafe-eval&#39;</code>) and MudBlazor
           (<code>&#39;unsafe-inline&#39;</code> styles) require, so an HTML host that never registers a provider still gets a functional
           policy instead of one silently missing both directives, while the JSON, WebSocket and static responses of

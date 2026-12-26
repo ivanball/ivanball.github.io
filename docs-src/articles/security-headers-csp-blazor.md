@@ -145,8 +145,8 @@ return _next(context);
 The default provider is `StaticCspPolicyProvider`, registered with
 `TryAddSingleton` so a host can override it. It computes its policy once in the constructor and returns the cached value for every request. The baseline itself lives on
 `SecurityHeadersSettings.ContentSecurityPolicy`: `default-src 'self'; script-src 'self'
-'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; form-action 'self';
-frame-ancestors 'none'`. Nothing is left out, including the two directives that blank a Blazor page when they
+'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self';
+form-action 'self'; frame-ancestors 'none'`. Nothing is left out, including the two directives that blank a Blazor page when they
 are wrong: the XML doc on the setting calls it a complete hardened baseline that ships `script-src` and
 `style-src` at exactly the strength Blazor (`'wasm-unsafe-eval'`) and MudBlazor (`'unsafe-inline'` styles)
 require. An HTML host that never registers its own provider gets a functional policy instead of

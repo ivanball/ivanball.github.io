@@ -8392,8 +8392,9 @@ survives a module being pulled out into its own service.
     calling `ResetForRetry` before every attempt after the first. A commit failure is thrown only after
     the strategy has finished, because an exception that reaches the strategy is judged for a retry, and a
     retry would run the operation again after a commit whose outcome is unknown.
-  - **`BeginTransaction`**: sets `TransactionActive`, then opens a transaction on every context that
-    supports one and has none. EF throws on a second `BeginTransaction` for the same connection.
+  - **`BeginTransactionAsync`**: sets `TransactionActive`, then opens a transaction on every context that
+    supports one and has none. EF throws on a second one for the same connection. It runs inside the attempt's
+    `try`, so a start that fails or is cancelled does not leave the scope marked as transactional.
   - **`RunTransactionalAttemptAsync`**: one attempt, begin to commit. A failed
     [`Result`](group-01-result-error-handling.md#result) rolls back and is returned, which is what makes
     [ADR-013](https://ivanball.github.io/docs/adr/013-result-pattern.html)'s Result-over-exceptions rule

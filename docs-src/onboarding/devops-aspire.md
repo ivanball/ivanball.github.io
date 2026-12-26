@@ -1180,7 +1180,7 @@ The default static policy is a **complete hardened baseline**, not a minimal one
 
 ```
 default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline';
-object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
 ```
 
 It ships `script-src` and `style-src` at exactly the strength Blazor (`'wasm-unsafe-eval'`) and MudBlazor

@@ -868,3 +868,10 @@ earlier Revisions record
 the unit of work. A handler takes `IUnitOfWork` and calls `GetRepository<TEntity, TIdentifierType>()`. The compiler
 does not see a constructor that still takes `IRepository<,>`; it fails when the service is resolved
 (`MMCA.Common/UPGRADING.md`).
+
+## Revision (2026-12-26)
+The contract is unchanged. The interfaces now say what a read with includes is (MMCA.Common v1.358.0): every list among the
+includes is read by a statement of its own, so another writer can commit between two of them and the parts of one
+result can be of different moments. A rule that must not see such a mix reads through `GetProjectedAsync` with the
+lists in the projection, which is one statement
+(`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IRepository.cs`).

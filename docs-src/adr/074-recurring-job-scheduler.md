@@ -21,7 +21,9 @@ anchors refreshed after the outbox claim path and the `ApplicationDbContext` sof
 model-contributor selection moved into partial-class files. Revised 2026-12-18: the Decision and the
 lease trade-off now describe lease renewal while a job runs (v1.282.0) and the outcome-stamp retry and
 per-job failure guard (v1.331.0), and no longer claim that an occurrence can never run twice or that
-start lag is bounded by one polling interval. The implementation lands in the MMCA.Common "enterprise capability wave" release
+start lag is bounded by one polling interval. Revised 2026-12-26 (MMCA.Common v1.358.0): an expression
+or a job name longer than its column stops only its own job, where it used to stop every job of the host, and the
+scheduler can be held back after a restore ([ADR-151](151-holding-background-work-back-after-a-restore.md)). The implementation lands in the MMCA.Common "enterprise capability wave" release
 and is opt-in: a host calls `AddScheduledJobs(configuration)` and sets `Scheduler:Enabled`. Until it does,
 the framework creates no table and starts no runner.
 
@@ -276,7 +278,9 @@ Helpdesk one.
   on a cycle (`ScheduledJobRunner.cs`), the first one after a 15-second startup delay, not at host
   startup, and the override setting carries no validation attribute (`SchedulerSettings.cs`). A malformed
   expression such as `* * * * ? ?` does not stop the host: it is logged and its row is parked at
-  `DateTime.MaxValue` with `LastOutcome` `Skipped` (`ScheduledJobRunner.cs`). Parsing cannot catch `0 3 * * 1`
+  `DateTime.MaxValue` with `LastOutcome` `Skipped` (`ScheduledJobRunner.cs`). An expression longer than its
+  column (128 characters) is parked the same way, and a job whose name is longer than that is left out; both are
+  logged as errors (`ScheduledJobRunner.Registrations.cs`). Parsing cannot catch `0 3 * * 1`
   written when `0 3 * * *` was meant. An expression that parses but has **no next occurrence**, such as
   `0 0 31 2 *` (31 February), parks the job the same way and more quietly: Cronos returns no occurrence
   rather than an error (`ScheduledJobRunner.cs`), so the row's `NextRunOn` becomes

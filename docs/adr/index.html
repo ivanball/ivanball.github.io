@@ -96,7 +96,7 @@
       <div class="doc-layout">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 150 ADRs</summary>
+        <summary>All 151 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html" aria-current="page">Overview</a></li>
@@ -250,6 +250,7 @@
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
         <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
+        <li><a href="151-holding-background-work-back-after-a-restore.html">151 · Holding Background Work Back After a Restore</a></li>
           </ol>
         </nav>
       </details>
@@ -259,7 +260,7 @@
           <h1 id="architecture-decision-records">Architecture Decision Records</h1>
           <p>Accepted ADRs explaining <em>why</em> the core cross-cutting patterns exist. Read these before changing a
           pattern they describe: they capture context and trade-offs that aren&#39;t obvious from the code.</p>
-          <p><strong>150 accepted ADRs</strong>, 001-150, numbered contiguously with one row per ADR in the table below.
+          <p><strong>151 accepted ADRs</strong>, 001-151, numbered contiguously with one row per ADR in the table below.
           This file owns the ADR count and range (<code>MMCA.Common/FACTS.md</code>): read them here rather than
           recounting, and when you add an ADR, update this line with its row. <code>tools/adr-index.ps1</code> in this
           repo re-derives both from the files and fails if this line, the table, or a link drifts from them;
@@ -1021,6 +1022,11 @@
           <td><a href="150-authenticated-origin-on-background-hops.html">150</a></td>
           <td>Authenticated origin on background hops</td>
           <td>A broker message, an outbox row and an internal-command row carry the user, roles, permissions and tenant of the request that caused them; each origin is signed with HMAC-SHA256 under a named key when it is written and verified before it is restored. Under <code>Enforce</code>, from a fixed <code>EnforceAfterUtc</code>, an unverified message is dead-lettered as <code>origin-unverified</code> and an unverified row runs without its captured user and tenant (an outbox row in a per-tenant database keeps that database&#39;s tenant). The default is <code>Permissive</code> with no key, which signs and checks nothing; keys rotate by key id. It does not cover anonymous origins, replay or a holder of the shared key. Revised 2026-12-24: since v1.354.0 an event handled in the process that raised it hands its origin on in memory, unsigned.</td>
+          </tr>
+          <tr>
+          <td><a href="151-holding-background-work-back-after-a-restore.html">151</a></td>
+          <td>Holding background work back after a restore</td>
+          <td><code>IBackgroundWorkHold</code> says which kinds of background work wait (outbox, receivers, internal commands, scheduled jobs, sweeps) while an application checks restored data. Off by default; the <code>BackgroundWork</code> section or the application&#39;s own implementation switches it, a source that reloads lifts it without a restart, named commands run meanwhile, a held loop touches no row, a hold that cannot be read holds, and a warning at start and every hour keeps it from being forgotten.</td>
           </tr>
           </tbody></table></div>
           <h2 id="writing-a-new-adr">Writing a new ADR</h2>
