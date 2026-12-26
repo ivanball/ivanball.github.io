@@ -733,6 +733,11 @@ subclass, in MMCA.Common), one incomplete Trade-offs list and the shape of three
    collected subclass; the adoption paragraph and the coverage Trade-off now say so.
 5. The code references in this ADR were re-checked against the source.
 
+## Revision (2026-12-26)
+`GracefulShutdownTestsBase` also fails when a hosted service ignores the stop signal (Common v1.357.0). The
+host logs that case and returns from `IHost.StopAsync` normally, so the lifetime events alone did not show
+it. A consumer's failing service has to pass its stopping token on.
+
 ## Related
 ADR-015 (the structural / registration fitness layer this complements; its stated non-goal, "not
 runtime behavior", is exactly this ADR's scope, and the two tiers ship as two separate packages),

@@ -353,9 +353,9 @@ the suite fails, while one that drops fewer tests than that still clears it.
 
 And the suite is a real gate, not a suggestion. CI collects coverage via `dotnet-coverage` (which wraps
 the MTP run and returns its exit code, so a test failure still fails the build) and **enforces a
-coverage floor**: the unit tier must stay at or above **68.3%** line coverage as a regression backstop,
+coverage floor**: the unit tier must stay at or above **88.5%** line coverage as a regression backstop,
 gated on the unit tier alone rather than a gallery-diluted merged report. The unit tier measures
-**90.4%** (the `coverage` job of the same CI run), so the floor sits about 22 points below the
+**90.6%** in CI, so the floor sits about two points below the
 suite it guards.
 
 ## The ratchet beside the floor: new risk only (ADR-147)
@@ -403,8 +403,8 @@ The shape is right, but the scorecard names real gaps and one is squarely in the
   shape: it holds maturity at 4 with implementation at 9, and ADR-018 records the non-SQL engines as
   deliberately latent, with no production entity on them. The trade buys a fast, Docker-free inner loop
   at the cost of needing the consumer apps and CI to cover the SQL-Server-specific paths.
-- **The honest limits are mutation testing and the container tiers, not coverage.** The unit tier holds a **68.3%** line-coverage
-  floor, enforced in CI, against a measured 90.4%. What holds category 14 below the top band starts with mutation testing: there is none
+- **The honest limits are mutation testing and the container tiers, not coverage.** The unit tier holds an **88.5%** line-coverage
+  floor, enforced in CI, against a measured 90.6%. What holds category 14 below the top band starts with mutation testing: there is none
   on the Core tier, so a green suite proves the lines run, not that every assertion would catch a
   mutant. Two structural gaps sit beside it. The integration tier is only partly a merge gate: Redis,
   RabbitMQ, package consumption and the AppHost tier are required checks, while PostgreSQL, SQL Server,

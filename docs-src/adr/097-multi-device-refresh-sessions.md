@@ -119,8 +119,9 @@ chained on rotation.
   migration can reproduce it; the digest width is a constant the mapping reads.
 - **Rotation leaves a walkable chain.** `Revoke(revokedAt, reason, replacedByTokenHash)` records the
   successor's hash (the link), and refuses to revoke an already-revoked session
-  rather than overwriting the first reason and instant recorded. The five reasons are
-  constants on the entity: `Rotated`, `SignedOut`, `ReuseDetected`, `SessionCapExceeded` and
+  rather than overwriting the first reason and instant recorded. The six reasons are
+  constants on the entity: `Rotated`, `Recovered` (a rotation made by a lost-response recovery, see Revision
+  2026-12-26), `SignedOut`, `ReuseDetected`, `SessionCapExceeded` and
   `AccountDeleted`, the last written only by account erasure.
 - **The rotation write is a claim the store arbitrates, not a mutation.**
   `IRefreshSessionStore.TryRotateAsync` is a write that is not a revoke on a tracked instance (since
@@ -1011,6 +1012,19 @@ display name in a field of its own because the hook could not read the database.
 
 A class derived from `AuthenticationServiceBase` implements the two hooks and drops any field that held
 the name (`MMCA.Common/UPGRADING.md`, 1.353.0). ADC and Store have both done so.
+
+## Revision (2026-12-26)
+A session that a lost-response recovery rotates is now revoked as `Recovered`, not `Rotated` (Common
+v1.357.0). The recovery hands out a new pair in place of a successor whose token never reached the client,
+so whoever presents that successor's token past the grace is a second holder, and the presentation revokes
+the family.
+A row marked `Recovered` does not qualify for a further recovery.
+
+`IRefreshSessionStore.TryRotateAsync` takes the reason as its `rotationReason` parameter
+(`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/IRefreshSessionStore.cs`), and
+`RefreshSession.IsRotation(reason)` answers for both values
+(`MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/RefreshSession.cs`). Code that lists ended sessions
+asks that method instead of comparing with `Rotated`.
 
 ## Related
 [ADR-050](050-jwt-refresh-token-rotation.md) (the single-column model this record replaces, and the

@@ -411,8 +411,8 @@ The second rule is the interesting one, and the class documentation explains the
 evaluated, capped or swapped.
 
 It ships the way every shared rule in this framework ships: as an abstract base subclassed in each repo's
-architecture tests with that repo's architecture map, one of 226 fitness test methods across 90
-abstract `*TestsBase` classes, while MMCA.Common's own build executes 1,146 methods in all, its own direct
+architecture tests with that repo's architecture map, one of 227 fitness test methods across 90
+abstract `*TestsBase` classes, while MMCA.Common's own build executes 1,151 methods in all, its own direct
 tests included (`MMCA.Common/FACTS.md`). A prompt or a bound must not become a type your domain depends on, and that sentence is a failing
 test rather than a code review comment.
 

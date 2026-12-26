@@ -370,11 +370,11 @@
           its test executable with no <code>--minimum-expected-tests</code> (<code>MMCA.Common/.github/workflows/load-tests.yml</code>) and
           instead checks that all three scenario summaries were written; it is not a merge gate.</li>
           <li><strong>CI enforces line-coverage floors per tier, not on the merged report.</strong> Common gates the unit,
-          architecture and bUnit tier with generated code excluded at <code>68.3</code> percent
+          architecture and bUnit tier with generated code excluded at <code>88.5</code> percent
           (<code>MMCA.Common/.github/workflows/ci.yml</code>, the floor and comparison on one line), merging the two
           per-framework unit reports first, and says why the merged all-tier report is not used: the gallery E2E tier
           dilutes it. ADC gates its own code (filtered to <code>MMCA.ADC.*</code> minus the test, <code>*.Service</code> host and
-          <code>*.Contracts</code> assemblies, <code>MMCA.ADC/.github/workflows/deploy.yml</code>) at <code>55.5</code> percent line coverage and adds
+          <code>*.Contracts</code> assemblies, <code>MMCA.ADC/.github/workflows/deploy.yml</code>) at <code>79.5</code> percent line coverage and adds
           an Application-layer branch floor of <code>77.5</code> percent, which also fails when the report covers fewer than
           four Application assemblies; both run on the <code>net11.0</code> unit leg only. Store does the same over
           <code>MMCA.Store.*</code> minus tests, the <code>*.Service</code> hosts and <code>*.Contracts</code>
@@ -594,6 +594,10 @@
           date.</li>
           <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
+          <h2 id="revision-2026-12-26">Revision (2026-12-26)</h2>
+          <p>Two floors rise to about two points under what CI measures: Common&#39;s unit floor from <code>68.3</code> to <code>88.5</code> percent
+          (measured 90.6) and ADC&#39;s unit line floor from <code>55.5</code> to <code>79.5</code> percent (measured 81.8). Decision 7 carries
+          the new values; the policy is unchanged.</p>
           <h2 id="related">Related</h2>
           <p><a href="015-architecture-fitness-functions.html">ADR-015</a> (fitness tests, the other executable-convention
           layer), <a href="016-lockstep-versioning-masstransit-pin.html">ADR-016</a> (lockstep package versioning, which
@@ -624,6 +628,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2026-12-26">Revision (2026-12-26)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>
