@@ -6,21 +6,21 @@
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0e151f" media="(prefers-color-scheme: dark)">
   <title>Phase 1b - Functional Group Taxonomy · MMCA · Ivan Ball-llovera</title>
-  <meta name="description" content="This is the primary axis of the guide. Every one of the 9,406 distinct first-party type nodes from 00-inventory.md is assigned to exactly one…">
+  <meta name="description" content="This is the primary axis of the guide. Every one of the 9,492 distinct first-party type nodes from 00-inventory.md is assigned to exactly one…">
   <link rel="canonical" href="https://ivanball.github.io/docs/onboarding/00-group-taxonomy.html">
   <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
   <link rel="alternate" type="application/rss+xml" title="Ivan Ball-llovera: deep dives on enterprise .NET" href="https://ivanball.github.io/feed.xml">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="Ivan Ball-llovera">
   <meta property="og:title" content="Phase 1b - Functional Group Taxonomy">
-  <meta property="og:description" content="This is the primary axis of the guide. Every one of the 9,406 distinct first-party type nodes from 00-inventory.md is assigned to exactly one…">
+  <meta property="og:description" content="This is the primary axis of the guide. Every one of the 9,492 distinct first-party type nodes from 00-inventory.md is assigned to exactly one…">
   <meta property="og:url" content="https://ivanball.github.io/docs/onboarding/00-group-taxonomy.html">
   <meta property="og:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <meta property="og:image:alt" content="Ivan Ball-llovera, Principal Software Architect">
   <meta property="og:locale" content="en_US">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Phase 1b - Functional Group Taxonomy">
-  <meta name="twitter:description" content="This is the primary axis of the guide. Every one of the 9,406 distinct first-party type nodes from 00-inventory.md is assigned to exactly one…">
+  <meta name="twitter:description" content="This is the primary axis of the guide. Every one of the 9,492 distinct first-party type nodes from 00-inventory.md is assigned to exactly one…">
   <meta name="twitter:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Platform","item":"https://ivanball.github.io/platform.html"},{"@type":"ListItem","position":2,"name":"Reference","item":"https://ivanball.github.io/docs/index.html"},{"@type":"ListItem","position":3,"name":"Onboarding Guide","item":"https://ivanball.github.io/docs/onboarding/index.html"},{"@type":"ListItem","position":4,"name":"Phase 1b - Functional Group Taxonomy","item":"https://ivanball.github.io/docs/onboarding/00-group-taxonomy.html"}]}</script>
   <script>(function(){try{var t=localStorage.getItem('mmca-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);if(localStorage.getItem('mmca-rail')==='hidden')document.documentElement.setAttribute('data-rail','hidden');if(localStorage.getItem('mmca-cites')==='shown')document.documentElement.setAttribute('data-cites','shown');}catch(e){}})();</script>
@@ -147,7 +147,7 @@
         <article class="doc-content">
           <p class="eyebrow doc-kicker">Onboarding guide</p>
           <h1 id="phase-1b---functional-group-taxonomy">Phase 1b - Functional Group Taxonomy</h1>
-          <p>This is the <strong>primary axis</strong> of the guide. Every one of the <strong>9,406</strong> distinct first-party type
+          <p>This is the <strong>primary axis</strong> of the guide. Every one of the <strong>9,492</strong> distinct first-party type
           nodes from <a href="00-inventory.html"><code>00-inventory.md</code></a> is assigned to <strong>exactly one</strong> functional group -
           its primary <em>home</em>: the capability or cross-cutting concern it most exists to serve. A type used
           across many groups (e.g. <code>Result&lt;T&gt;</code>, the entity base) lives in the one foundational group that
@@ -167,7 +167,7 @@
           disclosure) and is cross-linked in the chapter.</p>
           <h2 id="design-notes-boundary-decisions-worth-stating-up-front">Design notes (boundary decisions worth stating up front)</h2>
           <ul>
-          <li><strong>Cycles stay together where they can.</strong> The manifest lists 91 dependency cycles (SCCs), and 3 of
+          <li><strong>Cycles stay together where they can.</strong> The manifest lists 91 dependency cycles (SCCs), and 4 of
           them cross a group boundary. The <code>ApplicationDbContext</code> cycle (the contexts, the save interceptors,
           the data-source engines) lives in <strong>G07 Persistence</strong>, including the domain-event interceptor, which
           conceptually belongs to events; its two outbox helpers, <code>InProcessDispatch</code> and <code>OutboxFinalizer</code>,
@@ -251,14 +251,14 @@
           <tr>
           <td>G07</td>
           <td><strong>Persistence &amp; EF Core</strong><br/>group-07-persistence-ef-core.md</td>
-          <td>214</td>
+          <td>216</td>
           <td>L0-L15</td>
           <td>One sealed context per engine (SQL Server, PostgreSQL, SQLite, Cosmos) over the abstract ApplicationDbContext, interceptors, repositories, specifications evaluation, data-source routing (database-per-service), conventions, value generators, encryption, factories and design-time.</td>
           </tr>
           <tr>
           <td>G08</td>
           <td><strong>Authentication &amp; Authorization</strong><br/>group-08-auth.md</td>
-          <td>289</td>
+          <td>288</td>
           <td>L0-L12</td>
           <td>JWT validation through JWKS and OIDC discovery, current-user/claims, password hashing, cookie sessions, and policy/authorization plumbing.</td>
           </tr>
@@ -286,7 +286,7 @@
           <tr>
           <td>G12</td>
           <td><strong>API Hosting, Middleware, Idempotency &amp; DTO/Contract Mapping</strong><br/>group-12-api-hosting-mapping.md</td>
-          <td>173</td>
+          <td>174</td>
           <td>L0-L14</td>
           <td>The ASP.NET Core edge: controller bases, middleware, startup, model binders, JSON converters, feature management, idempotency, correlation, and manual DTO/request mapping.</td>
           </tr>
@@ -342,7 +342,7 @@
           <tr>
           <td>G20</td>
           <td><strong>ADC Conference - API, gRPC Contracts &amp; Service Host</strong><br/>group-20-conference-api-grpc.md</td>
-          <td>74</td>
+          <td>75</td>
           <td>L0-L15</td>
           <td>Conference REST controllers, the .Contracts gRPC surface, the extractable service host, and the gRPC adapter.</td>
           </tr>
@@ -405,12 +405,12 @@
           <tr>
           <td>G25</td>
           <td><strong>Testing &amp; Quality Infrastructure</strong><br/>group-29-testing-infrastructure.md</td>
-          <td>6013</td>
+          <td>6096</td>
           <td>L0-L19</td>
           <td>All test projects + the reusable Testing/Testing.E2E/Testing.UI bases, architecture-fitness tests, and the component Gallery harness; individual [Fact]s are rolled up by project (logged exception).</td>
           </tr>
           </tbody></table></div>
-          <p><strong>Reconciliation:</strong> 3393 production types across 28 groups + 6013 test/testing types in G25 = <strong>9406</strong> (matches the inventory&#39;s distinct-node count). No type appears twice; none dropped.</p>
+          <p><strong>Reconciliation:</strong> 3396 production types across 28 groups + 6096 test/testing types in G25 = <strong>9492</strong> (matches the inventory&#39;s distinct-node count). No type appears twice; none dropped.</p>
           <hr>
           <h2 id="group-membership">Group membership</h2>
           <h3 id="g01---result--error-handling">G01 - Result &amp; Error Handling</h3>
@@ -2329,7 +2329,7 @@
           </tbody></table></div>
           <h3 id="g07---persistence--ef-core">G07 - Persistence &amp; EF Core</h3>
           <blockquote>
-          <p><code>group-07-persistence-ef-core.md</code> | 214 types | One sealed context per engine (SQL Server, PostgreSQL, SQLite, Cosmos) over the abstract ApplicationDbContext, interceptors, repositories, specifications evaluation, data-source routing (database-per-service), conventions, value generators, encryption, factories and design-time.</p>
+          <p><code>group-07-persistence-ef-core.md</code> | 216 types | One sealed context per engine (SQL Server, PostgreSQL, SQLite, Cosmos) over the abstract ApplicationDbContext, interceptors, repositories, specifications evaluation, data-source routing (database-per-service), conventions, value generators, encryption, factories and design-time.</p>
           </blockquote>
           <div class="table-wrap"><table>
           <thead>
@@ -2582,6 +2582,12 @@
           </tr>
           <tr>
           <td>0</td>
+          <td><code>OwnedNavigation</code></td>
+          <td>record struct</td>
+          <td>MMCA.Common.Infrastructure.Persistence.AuditTrail</td>
+          </tr>
+          <tr>
+          <td>0</td>
           <td><code>PersistenceSettings</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.Persistence</td>
@@ -2675,12 +2681,6 @@
           <td><code>BatchedDelete</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.Persistence.Retention</td>
-          </tr>
-          <tr>
-          <td>1</td>
-          <td><code>CaptureContext</code></td>
-          <td>record struct</td>
-          <td>MMCA.Common.Infrastructure.Persistence.AuditTrail</td>
           </tr>
           <tr>
           <td>1</td>
@@ -2786,8 +2786,8 @@
           </tr>
           <tr>
           <td>1</td>
-          <td><code>PendingEntityKey</code></td>
-          <td>record</td>
+          <td><code>OwnedColumn</code></td>
+          <td>record struct</td>
           <td>MMCA.Common.Infrastructure.Persistence.AuditTrail</td>
           </tr>
           <tr>
@@ -2870,6 +2870,12 @@
           </tr>
           <tr>
           <td>2</td>
+          <td><code>PendingKey</code></td>
+          <td>record</td>
+          <td>MMCA.Common.Infrastructure.Persistence.AuditTrail</td>
+          </tr>
+          <tr>
+          <td>2</td>
           <td><code>PermissionGrantRefreshService</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.Persistence.Auth</td>
@@ -2897,6 +2903,12 @@
           <td><code>TenantDataSourceTarget</code></td>
           <td>record struct</td>
           <td>MMCA.Common.Infrastructure.Persistence.DataSources</td>
+          </tr>
+          <tr>
+          <td>3</td>
+          <td><code>CaptureContext</code></td>
+          <td>record struct</td>
+          <td>MMCA.Common.Infrastructure.Persistence.AuditTrail</td>
           </tr>
           <tr>
           <td>3</td>
@@ -3627,7 +3639,7 @@
           </tbody></table></div>
           <h3 id="g08---authentication--authorization">G08 - Authentication &amp; Authorization</h3>
           <blockquote>
-          <p><code>group-08-auth.md</code> | 289 types | JWT validation through JWKS and OIDC discovery, current-user/claims, password hashing, cookie sessions, and policy/authorization plumbing.</p>
+          <p><code>group-08-auth.md</code> | 288 types | JWT validation through JWKS and OIDC discovery, current-user/claims, password hashing, cookie sessions, and policy/authorization plumbing.</p>
           </blockquote>
           <div class="table-wrap"><table>
           <thead>
@@ -5068,18 +5080,6 @@
           </tr>
           <tr>
           <td>4</td>
-          <td><code>SetRolePermissionsRequestValidator</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Application.Auth.Validation</td>
-          </tr>
-          <tr>
-          <td>4</td>
-          <td><code>SetUserRolesRequestValidator</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Application.Auth.Validation</td>
-          </tr>
-          <tr>
-          <td>4</td>
           <td><code>StronglyTypedIdJsonConverterFactory</code></td>
           <td>class</td>
           <td>MMCA.Common.Shared.Identifiers</td>
@@ -5269,6 +5269,12 @@
           <td><code>RefreshSessionRevocation</code></td>
           <td>class</td>
           <td>MMCA.Common.Application.Auth</td>
+          </tr>
+          <tr>
+          <td>7</td>
+          <td><code>SignedInDevices</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Application.Auth.Sessions</td>
           </tr>
           <tr>
           <td>7</td>
@@ -5981,7 +5987,7 @@
           </tbody></table></div>
           <h3 id="g12---api-hosting-middleware-idempotency--dtocontract-mapping">G12 - API Hosting, Middleware, Idempotency &amp; DTO/Contract Mapping</h3>
           <blockquote>
-          <p><code>group-12-api-hosting-mapping.md</code> | 173 types | The ASP.NET Core edge: controller bases, middleware, startup, model binders, JSON converters, feature management, idempotency, correlation, and manual DTO/request mapping.</p>
+          <p><code>group-12-api-hosting-mapping.md</code> | 174 types | The ASP.NET Core edge: controller bases, middleware, startup, model binders, JSON converters, feature management, idempotency, correlation, and manual DTO/request mapping.</p>
           </blockquote>
           <div class="table-wrap"><table>
           <thead>
@@ -6111,6 +6117,12 @@
           <td><code>FeatureFlagValueKind</code></td>
           <td>enum</td>
           <td>MMCA.Common.Shared.FeatureFlags</td>
+          </tr>
+          <tr>
+          <td>0</td>
+          <td><code>Findings</code></td>
+          <td>class</td>
+          <td>MMCA.Common.API.Startup.Auth</td>
           </tr>
           <tr>
           <td>0</td>
@@ -13983,7 +13995,7 @@
           </tbody></table></div>
           <h3 id="g20---adc-conference---api-grpc-contracts--service-host">G20 - ADC Conference - API, gRPC Contracts &amp; Service Host</h3>
           <blockquote>
-          <p><code>group-20-conference-api-grpc.md</code> | 74 types | Conference REST controllers, the .Contracts gRPC surface, the extractable service host, and the gRPC adapter.</p>
+          <p><code>group-20-conference-api-grpc.md</code> | 75 types | Conference REST controllers, the .Contracts gRPC surface, the extractable service host, and the gRPC adapter.</p>
           </blockquote>
           <div class="table-wrap"><table>
           <thead>
@@ -14113,6 +14125,12 @@
           <td><code>ServiceInfoController</code></td>
           <td>class</td>
           <td>MMCA.ADC.Conference.API.Controllers</td>
+          </tr>
+          <tr>
+          <td>2</td>
+          <td><code>SessionAssetsOutputCachePolicy</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Conference.API.Caching</td>
           </tr>
           <tr>
           <td>3</td>
@@ -21165,7 +21183,7 @@
           </tbody></table></div>
           <h3 id="g25---testing--quality-infrastructure">G25 - Testing &amp; Quality Infrastructure</h3>
           <blockquote>
-          <p><code>group-29-testing-infrastructure.md</code> | 6013 types | All test projects + the reusable Testing/Testing.E2E/Testing.UI bases, architecture-fitness tests, and the component Gallery harness; individual [Fact]s are rolled up by project (logged exception).</p>
+          <p><code>group-29-testing-infrastructure.md</code> | 6096 types | All test projects + the reusable Testing/Testing.E2E/Testing.UI bases, architecture-fitness tests, and the component Gallery harness; individual [Fact]s are rolled up by project (logged exception).</p>
           </blockquote>
           <p>Rolled up by project (individual <code>[Fact]</code>s not sectioned - logged exception). Reusable test
           infrastructure assemblies (sectioned in full in the chapter) are marked <strong>(infra)</strong>.</p>
@@ -21180,7 +21198,7 @@
           </thead>
           <tbody><tr>
           <td><code>MMCA.ADC.Architecture.Tests</code> <strong>(infra)</strong></td>
-          <td>102</td>
+          <td>111</td>
           <td>L0-L14</td>
           <td></td>
           </tr>
@@ -21228,7 +21246,7 @@
           </tr>
           <tr>
           <td><code>MMCA.ADC.Conference.UI.Tests</code></td>
-          <td>191</td>
+          <td>194</td>
           <td>L0-L12</td>
           <td></td>
           </tr>
@@ -21360,7 +21378,7 @@
           </tr>
           <tr>
           <td><code>MMCA.ADC.Services.Tests</code></td>
-          <td>37</td>
+          <td>43</td>
           <td>L0-L16</td>
           <td></td>
           </tr>
@@ -21384,13 +21402,13 @@
           </tr>
           <tr>
           <td><code>MMCA.Common.Application.Tests</code></td>
-          <td>668</td>
+          <td>671</td>
           <td>L0-L15</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Architecture.Tests</code> <strong>(infra)</strong></td>
-          <td>736</td>
+          <td>751</td>
           <td>L0-L16</td>
           <td></td>
           </tr>
@@ -21444,7 +21462,7 @@
           </tr>
           <tr>
           <td><code>MMCA.Common.Domain.Tests</code></td>
-          <td>84</td>
+          <td>87</td>
           <td>L0-L8</td>
           <td></td>
           </tr>
@@ -21498,7 +21516,7 @@
           </tr>
           <tr>
           <td><code>MMCA.Common.Infrastructure.Tests</code></td>
-          <td>1015</td>
+          <td>1047</td>
           <td>L0-L19</td>
           <td></td>
           </tr>
@@ -21522,8 +21540,8 @@
           </tr>
           <tr>
           <td><code>MMCA.Common.ServiceHost.Tests</code></td>
-          <td>18</td>
-          <td>L0-L14</td>
+          <td>22</td>
+          <td>L0-L17</td>
           <td></td>
           </tr>
           <tr>
@@ -21594,7 +21612,7 @@
           </tr>
           <tr>
           <td><code>MMCA.Common.Testing.Tests</code></td>
-          <td>96</td>
+          <td>97</td>
           <td>L0-L13</td>
           <td></td>
           </tr>
@@ -21624,8 +21642,8 @@
           </tr>
           <tr>
           <td><code>MMCA.Common.UI.Tests</code></td>
-          <td>518</td>
-          <td>L0-L10</td>
+          <td>525</td>
+          <td>L0-L12</td>
           <td></td>
           </tr>
           <tr>

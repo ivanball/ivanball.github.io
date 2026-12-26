@@ -30,7 +30,7 @@ first: this chapter builds directly on them.
 
 ## The two kinds of event
 
-Everything starts with two marker interfaces in the Domain layer. [`IDomainEvent`](#idomainevent) is
+Everything starts with two interfaces in the Domain layer. [`IDomainEvent`](#idomainevent) is
 the base contract: a `DateOccurred` timestamp (when the *business* action happened, not when it was
 dispatched,
 `MMCA.Common.Domain/Interfaces/IDomainEvent.cs`) and a `MessageId` GUID used for
@@ -40,8 +40,8 @@ consumer-side deduplication.
 is semantic and load-bearing. A **domain event** is *intra-module* (raised and handled inside one
 bounded context); an **integration event** is *inter-module* (one module publishes, others react,
 for example Identity's `UserRegistered` consumed by another module). Because integration events *are*
-domain events, they ride the exact same outbox machinery; the system never needs a second capture
-pipeline. What differs is only how they are *delivered* after capture, which the routing rules below
+domain events, they ride the exact same outbox table and processor, whether an aggregate raises them or
+code publishes them through `IEventBus`. What differs is only how they are *delivered* after capture, which the routing rules below
 make precise.
 
 The base records supply the defaults. [`BaseDomainEvent`](#basedomainevent) stamps `DateOccurred` at
@@ -49,7 +49,7 @@ construction (`MMCA.Common.Domain/DomainEvents/BaseDomainEvent.cs`) and mints a 
 the values it was created with. Its remarks call out the trap that follows from being a `record`:
 structural equality is *not* a deduplication mechanism, because those two defaults differ per
 instance, so two logically identical events are never equal. Dedup is the
-inbox's job, keyed on `MessageId`. A second remark defends the creation-time stamp as a domain-modelling
+inbox's job, keyed on `MessageId` plus the handler's name. A second remark defends the creation-time stamp as a domain-modelling
 choice rather than an untestable clock: an event's occurrence instant *is* the moment the aggregate
 raises it, and threading a `TimeProvider` through every aggregate to move that stamp would not improve
 the model.
@@ -75,7 +75,7 @@ carrying a [`DomainEntityState`](group-02-domain-building-blocks.md#domainentity
 three near-identical event records; its own remarks reserve it for generic lifecycle events and send
 state-machine transitions such as `OrderPaid` back to `BaseDomainEvent`. [`OutputCacheEvictionRequested`](#outputcacheevictionrequested) is the
 framework's one concrete integration event
-(`MMCA.Common.Domain/IntegrationEvents/OutputCacheEvictionRequested.cs`): a tag list broadcast to every service that serves output-cached responses (one replica of each takes the message, so a Redis-backed output cache is what shares the eviction with the others), because ASP.NET Core's output cache is per host and a
+(`MMCA.Common.Domain/IntegrationEvents/OutputCacheEvictionRequested.cs`): a tag list broadcast to every service that subscribes to it with `RegisterOutputCacheEvictionConsumer()` (one replica of each takes the message, so a Redis-backed output cache is what shares the eviction with the others), because ASP.NET Core's output cache is per host and a
 write in the owning service otherwise leaves a stale response in front of every other replica. Its `Tags` list defaults to empty rather than being
 `required`, so a message arriving without the field deserializes into a harmless no-op instead of
 faulting a consumer, and it carries an explicit
@@ -125,8 +125,8 @@ through `EventNameResolver`, captures the current W3C trace id, span id and trac
 aggregate change land in **one atomic transaction**
 (`MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs`).
 This is the single most important guarantee in the chapter, and it holds wherever rows are written: on
-a relational context with the outbox on. That is every
-broker deployment and any monolith that sets `MessageBus:EnableOutbox=true`; a default in-process host
+a relational context with the outbox on. The outbox is on in every
+broker deployment and in any monolith that sets `MessageBus:EnableOutbox=true`; a default in-process host
 writes no rows at all, as the posture section below explains. Where it holds, if the business data committed, every event that
 needs a row is durably recorded; if the transaction rolled back, neither the data nor
 the events exist. There is no window where they
@@ -160,11 +160,12 @@ routing is what makes `AddDomainEvent(someIntegrationEvent)` broker-correct: wit
 would be dispatched locally and marked processed, silently never reaching the wire. On the asynchronous
 save path the local rows are also inserted already **leased**: each save stamps them with a
 `LockedUntil` of `LeaseSeconds` ahead under a fresh `LockToken`, so the processor cannot claim a local
-row while its in-process dispatch is still running; the synchronous path never dispatches in-process, so its rows go in unleased. When the context
+row while its in-process dispatch is still running, unless that work outlasts the lease; the synchronous path never dispatches in-process, so its rows go in unleased. When the context
 has no outbox table (Cosmos) *or* the outbox is off, which is what the in-process transport resolves to
 unless the host sets `MessageBus:EnableOutbox=true`, the interceptor writes no rows and falls back to
 dispatching *everything* in-process, since nothing would carry integration events to a processor
-anyway. One more subtlety: when the save runs inside
+anyway. That fallback runs on an asynchronous save only: a synchronous save dispatches nothing and leaves
+the events on their aggregates for a later asynchronous save. One more subtlety: when the save runs inside
 a Transactional command's transaction, all this post-save work is *deferred until after commit*
 by [`TransactionRunner`](group-07-persistence-ef-core.md#transactionrunner), which flushes it once the
 commit succeeds and drops it on rollback (`ApplicationDbContext` does the same for the transaction it
@@ -211,7 +212,7 @@ contract (including one deserialized from an outbox row written before an upgrad
 written against its successor; the domain-event branch is deliberately
 untouched, because intra-module handlers keep receiving the original type and instance.
 
-Handlers that perform side effects (email, downstream writes) derive from one of two bases, and the
+Two optional bases exist for handlers that perform side effects (email, downstream writes), and the
 contract of both is the opposite of what "safe" suggests.
 [`SafeDomainEventHandler<TDomainEvent>`](#safedomaineventhandlertdomainevent) logs the failure with
 handler and event context and then lets the exception **propagate unchanged**, through an exception
@@ -241,7 +242,7 @@ the broker path the per-handler inbox narrows that to the failed handler and the
 A delivered event runs a poll cycle later, on another thread and possibly in another process, so
 without help it would run as an anonymous, tenant-less system call: a handler reading
 `ICurrentUserService` would see nobody, its writes would carry the system audit sentinel, a
-shared-database host would read across tenants, and the delivery could not be joined back to the
+shared-database host would read no tenant-owned rows, and the delivery could not be joined back to the
 interaction that produced it. [`OutboxOrigin`](#outboxorigin) is the record struct that closes that
 gap: five positional values (user id, roles as a comma-separated list, permission claims as JSON, tenant id, correlation id,
 `MMCA.Common.Infrastructure/Persistence/Outbox/OutboxOrigin.cs`). The permissions value is an array of
@@ -296,7 +297,8 @@ A restored identity is only as trustworthy as the row or message it came from, s
 host configures keys under `MessageBus:OriginSigning`,
 [`OriginSigner`](group-14-module-system-composition.md#originsigner) computes an HMAC-SHA256 over the
 origin values and the payload. A save-changes interceptor signs each row, `BrokerMessageBus` signs each
-message, and the receiving side verifies before any handler runs. The default `Permissive` mode restores an
+message, and the receiving side verifies before any handler runs. An origin with no user, roles,
+permissions or tenant is neither signed nor checked. The default `Permissive` mode restores an
 unsigned or failed origin anyway, with a `Warning`. Under `Enforce` (from `EnforceAfterUtc`, when that is
 set), an outbox row that fails runs with no user and without the row's tenant, and a broker message that
 fails is dead-lettered without running a handler.
@@ -319,7 +321,7 @@ The processor never blindly polls on a fixed clock. Its loop is the shared `Poll
 [`OutboxCycleResult`](#outboxcycleresult), then waits on
 [`IOutboxSignal`](#ioutboxsignal) for whichever comes first: a **signal** (a writer called `Signal()`
 after persisting a row; [`OutboxSignal`](#outboxsignal) is a thin wrapper over the shared `WakeUpSignal`, a `SemaphoreSlim(0, 1)` whose single-permit cap deliberately absorbs a burst of surplus signals, since
-one batch drains everything anyway,
+one wake-up is enough: a full batch that makes progress re-polls at once,
 `MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxSignal.cs`, `MMCA.Common.Infrastructure/Persistence/Polling/WakeUpSignal.cs`), the moment the earliest
 pending-but-not-yet-eligible row *becomes* eligible (the **smart wait**), or the fallback
 `PollingIntervalSeconds` (computed by
@@ -341,8 +343,8 @@ raises it only to hold rows back deliberately, for example to give a failed in-p
 pause before the processor retries it. The smart wait means that even
 when the fallback interval is raised in a deployed environment (the default is 2s and the property's
 own remarks give 300 as an example of a deployed value that cuts idle polling), a signalled
-event still goes out promptly and a held-back row goes out as soon as its delay elapses. Batches are 50
-rows. One
+event still goes out promptly and a held-back row goes out as soon as its delay elapses. A batch is at most
+`BatchSize` rows, 50 by default. One
 unreachable database cannot starve the others: the targets are drained through the shared
 `PollingLoop.DrainAllAsync` with a per-source error callback, and a failing target simply contributes
 nothing (and zero backlog) to this cycle.
@@ -359,8 +361,8 @@ ids that carry *its own* token. That is scale-out
 safety by construction, not merely by the `minReplicas: 1` deployment convention. The claim is not the
 end of it, because one lease covers the whole batch and a slow batch could outlive it: before each row
 the remaining lease is checked against the clock, and once less than half of `LeaseSeconds` is left the
-processor flushes its buffered stamps and renews every not-yet-dispatched row of the batch in ONE
-statement guarded on the batch's lock token; a row that renewal finds under another token is skipped
+processor flushes its buffered stamps and renews every not-yet-dispatched row of the batch with a
+set-based update (one statement per 500 ids) guarded on the batch's lock token; a row that renewal finds under another token is skipped
 (`OutboxProcessor.Dispatch.cs`). Outcomes are written two ways. A failed row's retry or
 dead-letter state is written, token-guarded, as soon as that row is done (`OutboxProcessor.Outcomes.cs`).
 Delivered rows are buffered and stamped processed together, by one guarded set-based update per flush:
@@ -380,8 +382,8 @@ but only when the plain fetch returned a keyed row: the window is then fetched a
 their key blocks, so a blocked or bursty key occupies at most one of the `BatchSize` slots instead of
 the whole window. Within one cycle, `SelectOrderedCandidates`
 keeps at most the first row per key, and a cycle that deferred such
-key-mates, or whose key-aware fetch hid them, asks for an immediate re-poll once it delivers anything,
-rather than serializing a key at one row per polling interval. A
+key-mates, or whose key-aware fetch hid them, asks for an immediate re-poll once it delivers a row or
+dead-letters an unresolvable one, rather than serializing a key at one row per polling interval. A
 batch containing no keyed row skips that predicate entirely, so hosts that never declare a key pay
 nothing for the feature. The cost is head-of-line blocking,
 documented on the interface itself: a retrying keyed row blocks its successors until it succeeds or is
@@ -409,14 +411,15 @@ naming the fix (give the event an `[EventName]`), because the declaring assembly
 loaded yet; only the second attempt is terminal, and it dead-letters the row the same way (`ProcessedOn`
 left null, `DeadLetteredOn` and the reason stamped), counting it with `reason=type_unresolvable`. The row therefore leaves the poll, so an undeliverable payload
 cannot block the queue behind it, yet stays a dead letter an operator can find and replay. A host
-configured with `MaxRetries` of 1 gets no retry here either. Bus
+configured with `MaxRetries` of 1 gets no retry here, and neither does a row whose `RetryCount` is
+already above zero from another failure. Bus
 publishes additionally run inside a **circuit breaker** built from
 [`BrokerResilienceDefaults`](group-16-aspire-orchestration.md#brokerresiliencedefaults) and carrying no
 retry strategy of its own, since the outbox already owns retry; a host shutdown's
 `OperationCanceledException` does not count toward its failure ratio. The breaker wraps *only* the `IMessageBus` publish of an
 integration event: that is the broker hop on a host with broker messaging, but on a monolith the default
 `InProcessMessageBus` runs the integration-event handlers inside the breaker, so failing handlers can
-open it too. The pure domain-event branch and every database call stay outside it, since a breaker on
+open it too. The pure domain-event branch and the processor's own database calls stay outside it, since a breaker on
 those would open exactly when the processor most needs to persist retry state
 (`OutboxProcessor.Dispatch.cs`). An open circuit is a rejection, not a delivery attempt: the row does not
 spend a retry and cannot be dead-lettered by it, so a long outage cannot walk every undelivered row
@@ -439,8 +442,8 @@ backlog, so only a saturated batch pays for a `COUNT`. This is dense
 key-aware re-fetch and that count each run inside a named `OutboxPoll` activity which
 [`OutboxPollFilterProcessor`](group-16-aspire-orchestration.md#outboxpollfilterprocessor) (G16)
 suppresses from telemetry export, so a fleet of idle services polling around the clock does not flood
-Application Insights, and the per-message success line is `Debug` for the same reason. Each dispatched message also re-parents an `OutboxProcess` consumer
-activity onto the trace context stored on its row, so the broker hop stays linked to the request that
+Application Insights, and the per-message success line is `Debug` for the same reason. Each dispatched message whose row stores a trace context also re-parents an `OutboxProcess` consumer
+activity onto it (a row written with no ambient `Activity` gets no such activity), so the broker hop stays linked to the request that
 raised the event. The parent is rebuilt with the row's stored W3C trace flags, the request's sampling
 decision, so a parent-based sampler exports the delivery span only when the request itself was sampled,
 and a row with no stored flags reads as not sampled (`OutboxProcessor.Dispatch.cs`).
@@ -459,10 +462,10 @@ and re-dead-lettered row gets a full window again; every dead-letter deletion is
 with its count. The third sweep purges inbox rows older than
 the inbox's own `RetentionDays` (default 30, independent of the outbox window), read through
 [`InboxPosture`](#inboxposture), which reports `0` for a host with no inbox, so that sweep runs only
-where the inbox is enabled. Setting a window to `0` keeps those
-rows forever, and the service does not run at all only when all three windows are `0`. The purge is idempotent, so with a distributed lock registered
-(`AddInfrastructure` always registers one) it runs on one replica per interval rather than on every
-replica. Because payloads may contain personal data, this sweep is also part of
+where the inbox is enabled. A window that resolves to `0` keeps those
+rows forever. The service is registered only where the outbox is on, and there it stays idle only when all three windows are `0`. The purge is idempotent, and it takes the distributed lock
+`AddInfrastructure` registers. With Redis configured that lock is shared, so the purge runs on one replica
+per interval; without Redis the lock is local to the process and every replica runs it. Because payloads may contain personal data, this sweep is also part of
 the privacy posture of [ADR-005](https://ivanball.github.io/docs/adr/005-soft-delete-vs-erasure.html).
 Both background services take an injected `TimeProvider` so tests can drive an hour-scale loop deterministically instead of
 waiting on wall-clock time, a small but real `[Rubric §14, Testability]` win.
@@ -480,7 +483,8 @@ would, updates only the names that resolve to an `IIntegrationEvent`, and signal
 because the inbox is what turns a republish into a harmless duplicate, and it refuses a window that
 starts before the inbox horizon, because consumers dead-letter such old events unrun; both answers come
 from [`InboxPosture`](#inboxposture). It visits
-the same tenant-expanded targets in the same per-scope way the two background services do, and its validation failures come back as
+the same tenant-expanded targets in the same per-scope way the two background services do. Its validation failures, and a database
+that cannot be reached (`Outbox.DataSourceUnavailable`), come back as
 [`Result`](group-01-result-error-handling.md#result) errors rather than exceptions.
 
 ## The pluggable transport, and the posture flags that decide it
@@ -528,8 +532,8 @@ Whether the outbox exists at all is itself configuration, and it resolves from t
 [`MessageBusSettings`](group-14-module-system-composition.md#messagebussettings) exposes
 `IsOutboxEnabled` and `IsInboxEnabled`, each defaulting to ON for a broker provider and OFF for
 `InProcess` (`MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs`). A single-process
-application dispatches every event inside the process that raised it, so store-and-forward buys it two
-background services, a table and a poll loop and nothing else; a broker deployment cannot deliver at all
+application dispatches every event inside the process that raised it, so store-and-forward costs it two
+background services and a poll loop and buys only retry and delivery across a crash; a broker deployment cannot deliver at all
 without it. An explicit `EnableOutbox` wins in both directions for the in-process transport, so a monolith that
 wants at-least-once delivery across a crash sets `MessageBus:EnableOutbox=true`. `EnableInbox` counts only
 under a broker: the in-process transport has no inbox whatever it says. Turning the outbox OFF under a broker is refused at registration with
@@ -560,11 +564,12 @@ builds the same posture from configuration to hand the receive pipeline its hori
 
 The selection between transports is a pure DI swap: no application or domain code changes. That is the
 whole point of `[Rubric §7, Microservices Readiness]`: transport choices live at the edges, and the
-architecture transport-boundary rule forbids `Application`/`Domain`/`Shared` from referencing a broker
-client at all (RabbitMQ, Azure Service Bus, Amazon SQS and SNS, and MassTransit, which is banned outright)
-(`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Layering/ArchitectureRules.Transport.cs`, `MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Layering/MicroserviceExtractionTests.cs`, [ADR-007](https://ivanball.github.io/docs/adr/007-grpc-extraction.html) and
+architecture transport-boundary rule forbids `Application`/`Domain`/`Shared` from referencing the broker
+clients it names (RabbitMQ, Azure Service Bus, Amazon SQS and SNS, and MassTransit, which is banned outright)
+or gRPC and Protobuf (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Layering/ArchitectureRules.Transport.cs`, `MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Layering/MicroserviceExtractionTests.cs`, [ADR-007](https://ivanball.github.io/docs/adr/007-grpc-extraction.html) and
 [ADR-008](https://ivanball.github.io/docs/adr/008-service-extraction-topology.html)). Note the deliberate
-division of labor: the **`*EventBus`** types own *outbox persistence* (write and signal); the
+division of labor: the **`*EventBus`** types own *outbox persistence* (`BrokerEventBus` writes and signals;
+`InProcessEventBus` writes only with the outbox on, and dispatches in-process either way); the
 **`*MessageBus`** types own *delivery only* and are invoked by the processor when draining
 already-persisted rows.
 
@@ -581,7 +586,7 @@ event type with `RegisterIntegrationEventConsumer<TEvent>()` on the
 (`MMCA.Common.Infrastructure/Messaging/Broker/IBrokerConsumerBuilder.cs`). Each call adds one
 subscription that binds the event's topic to the host's single queue, and registering the same event (or
 the same event name) twice throws (`MMCA.Common.Infrastructure/Messaging/Consumers/BrokerConsumerBuilder.cs`).
-Because a host has one queue, two services consuming the same event never compete for one queue and there
+Because a host has one queue, named by `MessageBus:QueueName` or else its application name, two services consuming the same event do not compete as long as their queue names differ, and there
 is no per-consumer endpoint configuration; no separate fault consumer is registered either, since a
 message that exhausts its in-process retries and its redeliveries is dead-lettered by
 [`BrokerReceivePipeline`](group-14-module-system-composition.md#brokerreceivepipeline), which logs it once
@@ -663,9 +668,10 @@ is the value the column's `''` default backfills, so an upgrade never re-runs a 
 recorded.
 The event half of the row is the event's `[EventName]`, else its short type name, kept for diagnostics
 only: the consumer resolves it with `EventNameResolver.GetInboxName`, a staged row with
-`InboxConsumer.EventNameOf`, and the two apply the same rule. With the inbox enabled the EF store and the recorder are
-registered; with it disabled the no-op [`NoOpInboxStore`](#noopinboxstore) is registered, which never
-dedups and records nothing, and with no recorder nothing is staged
+`InboxConsumer.EventNameOf`, and the two apply the same rule. On a broker host with the inbox enabled the EF store and the recorder are
+registered; on a broker host with it disabled the no-op [`NoOpInboxStore`](#noopinboxstore) is registered, which never
+dedups and records nothing, and with no recorder nothing is staged. The in-process transport registers
+neither a store nor a recorder
 (`MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs`, `MMCA.Common.Infrastructure/Persistence/Inbox/NoOpInboxStore.cs`). The outbox is the
 *producer-side* idempotency mechanism; the inbox is its *consumer-side* mirror.
 Together they make the cross-service event flow effectively-once per handler on top of at-least-once transport
@@ -702,8 +708,8 @@ a multi-replica host needs the shared key ring, and a secret one replica cannot 
 `Webhooks.SecretUnreadable`, never as an exception
 (`MMCA.Common.Infrastructure/Webhooks/DataProtectionWebhookSecretProtector.cs`). The admin surface,
 [`WebhookSubscriptionsControllerBase`](#webhooksubscriptionscontrollerbase), lists, lists the publishable
-event types, creates, updates, rotates, disables, enables and deletes, every call scoped to the caller's
-tenant, with refusals such as `Webhooks.TargetNotAllowed` (400), `Webhooks.NotFound` (404, also for
+event types, creates, updates, rotates, disables, enables and deletes, every subscription call scoped to the caller's
+tenant (the event-type list is the host's one catalog), with refusals such as `Webhooks.TargetNotAllowed` (400), `Webhooks.NotFound` (404, also for
 another tenant's id) and `Webhooks.LimitReached` (409)
 (`MMCA.Common.API/Controllers/Webhooks/WebhookSubscriptionsControllerBase.cs`); that limit is
 `MaxSubscriptionsPerTenant`, 25 by default and soft under concurrent creates.
@@ -720,7 +726,8 @@ Delivery rides two pipelines this chapter already described.
 [`WebhookFanOutHandler<TEvent>`](#webhookfanouthandlertevent) is an ordinary
 [`ScopedIntegrationEventHandlerBase<TIntegrationEvent>`](#scopedintegrationeventhandlerbasetintegrationevent)
 subclass registered by `AddWebhookEvent<TEvent>(name)`, so it receives the event through whichever
-transport the host runs (`MMCA.Common.Application/Webhooks/Delivery/WebhookFanOutHandler.cs`). It
+transport the host runs; under a broker that takes a host which also registers the consumer for that event
+(`MMCA.Common.Application/Webhooks/Delivery/WebhookFanOutHandler.cs`). It
 returns at once unless webhooks are on and [`WebhookEventCatalog`](#webhookeventcatalog) knows the event's
 webhook name, lists the enabled subscriptions of the event's tenant that
 subscribe to that name, skips with one warning an event whose serialized payload exceeds
@@ -728,14 +735,16 @@ subscribe to that name, skips with one warning an event whose serialized payload
 [`DeliverWebhookInternalCommand`](#deliverwebhookinternalcommand) per matching subscription inside ONE
 transaction. The [`WebhookDeliveryId`](#webhookdeliveryid) is derived
 from the event's `MessageId` and the subscription id, so a redelivered event schedules rows with an
-unchanged `webhook-id`; a failed schedule throws so the outbox or the broker redelivers the event. Every delivery is therefore an internal-command row, and
+unchanged `webhook-id`; a failed schedule throws so the outbox or the broker redelivers the event (an
+in-process host with the outbox off only logs the failure). Every delivery is therefore an internal-command row, and
 its retries and dead-lettering come from the `InternalCommands` settings rather than a webhook-specific
 budget.
 
-Those rows are drained not by the shared internal-command loop but by
-[`WebhookDeliveryLane`](#webhookdeliverylane), a dedicated `InternalCommandLaneProcessor` keyed by
+Those rows are drained not by the shared internal-command loop but by the lane
+[`WebhookDeliveryLane`](#webhookdeliverylane) registers, a dedicated `InternalCommandLaneProcessor` keyed by
 subscription, so a slow or failing receiver cannot delay the other internal commands, a failing
-subscription is cooled down on its own, and two deliveries to one subscription never run at once
+subscription is cooled down on its own, and one replica never runs two deliveries to one subscription at
+once. Both the cooldown and that rule are per replica
 (`MMCA.Common.Infrastructure/Webhooks/WebhookDeliveryLane.cs`). The lane sends up to
 `DeliveryConcurrency` (default 4) deliveries at once per replica, starts no delivery after
 `TimeoutSeconds` (default 10) into a batch, and cools a failed subscription for
@@ -744,14 +753,15 @@ subscription is cooled down on its own, and two deliveries to one subscription n
 [`DeliverWebhookInternalCommandHandler`](#deliverwebhookinternalcommandhandler) runs each row: it reads
 the subscription under the tenant the processor restored for the row, posts the signed envelope, and maps
 the outcome onto the subscription's last-outcome columns and onto the row. A 2xx, a 410 and a refused
-target complete the row, because retrying cannot change them, and a 410 also disables the subscription. A
+target complete the row, because retrying cannot change them, and a 410 also disables the subscription. When another writer changes the
+row at the same moment, the store applies that disable again while the row still targets the same URL. A
 subscription that is missing, deleted or disabled completes the row without sending. Everything else fails
 it so the processor retries with backoff
 (`MMCA.Common.Application/Webhooks/Delivery/DeliverWebhookInternalCommandHandler.cs`).
 
 [`HttpWebhookSender`](#httpwebhooksender), the default [`IWebhookSender`](#iwebhooksender), sends one POST
-through the `MMCA.Webhooks` named client, signed once per readable secret with the current one first,
-and maps the outcome from the status code or the exception alone, never reading the response body; a
+through the `MMCA.Webhooks` named client, signed once per readable secret with the current one first
+(when the current one cannot be read, nothing is sent), and maps the outcome from the status code or the exception alone, never reading the response body; a
 target that fails the address policy is refused before anything is sent
 (`MMCA.Common.Infrastructure/Webhooks/HttpWebhookSender.cs`). The signature is the Standard
 Webhooks scheme in [`WebhookSignature`](#webhooksignature): a `whsec_`-prefixed secret of 32 random
@@ -800,12 +810,13 @@ loads the correlated process tracked, and hands it with a [`ProcessStepContext`]
 the subclass's `HandleStepAsync`
 (`MMCA.Common.Application/ProcessManagers/ProcessDomainEventHandlerBase.cs`). The step owns its
 saves: the base never calls `SaveChangesAsync`, and the transaction refuses to commit unsaved changes, so
-a step that forgets to save fails loudly. A missing process
+a step that forgets to save fails loudly. The one exception is newly scheduled internal commands, such as an
+armed timeout: when nothing else is unsaved, the transaction saves those rows itself. A missing process
 leaves the event handled; a failed `Result` rolls the unit back
 and the default `OnStepFailed` throws [`ProcessStepFailedException`](#processstepfailedexception), unless an
 override returns normally. With the outbox on, that throw makes the processor redeliver the event; with it
 off (the in-process default) the failure is logged and not retried. The context carries the event's scope, its unit of
-work, and the timeout scheduler, which is null unless the host called `AddProcessManagers()`
+work, and the timeout scheduler, which is null unless the module or the host called `AddProcessManagers()`
 (`MMCA.Common.Application/ProcessManagers/ProcessStepContext.cs`).
 
 Timeouts are internal commands, not timers. A step arms one through
@@ -813,7 +824,9 @@ Timeouts are internal commands, not timers. A step arms one through
 [`ProcessTimeoutScheduler`](#processtimeoutscheduler) refuses a zero or negative delay with
 `ProcessManagers.TimeoutNotInFuture` and otherwise writes one internal-command row due at the injected
 clock's now plus the delay, the same clock the handler later decides with
-(`MMCA.Common.Application/ProcessManagers/ProcessTimeoutScheduler.cs`). The row is a consumer-owned
+(`MMCA.Common.Application/ProcessManagers/ProcessTimeoutScheduler.cs`). `ArmAsync` writes the row to the one
+configured data source; `ArmForAsync<TOwner, TProcessId>` writes it to the database that owns the process, so
+in a host with a database per module the deadline still commits with the step. The row is a consumer-owned
 [`IProcessTimeoutCommand<TProcessId>`](#iprocesstimeoutcommandtprocessid)
 (`MMCA.Common.Application/ProcessManagers/IProcessTimeoutCommand.cs`), handled by a sealed subclass of
 [`ProcessTimeoutHandlerBase<TCommand, TProcess, TProcessId>`](#processtimeouthandlerbasetcommand-tprocess-tprocessid)
@@ -855,7 +868,8 @@ window closes. In monolith mode steps 2 and 3 collapse: with the outbox on, the 
 the same [`DomainEventDispatcher`](group-03-querying-specifications.md#domaineventdispatcher) that local events already flow through, and
 application code that publishes directly uses [`InProcessEventBus`](#inprocesseventbus) to write,
 dispatch, and finalize in one call; with the outbox off (the in-process default) that same call is a
-straight synchronous dispatch and no row is written at all. The *contracts the application code touches
+straight synchronous dispatch and no row is written at all (inside an open transaction the dispatch waits for
+the commit in both cases). The *contracts the application code touches
 never change*, which is exactly the property that lets a module graduate to its own service without a
 rewrite ([ADR-008](https://ivanball.github.io/docs/adr/008-service-extraction-topology.html)). For the
 mechanics of *why* each design choice was made,
@@ -888,8 +902,8 @@ edge) are the primary references.
 - **What it is**: the six outcomes [`ProcessTimeoutHandlerBase<TCommand, TProcess, TProcessId>`](#processtimeouthandlerbasetcommand-tprocess-tprocessid) can reach for one fired timeout: `ProcessMissing`, `NotApplicable`, `NotYetDue`, `Applied`, `Rejected`, `LostRace`.
 - **Depends on**: nothing first-party.
 - **Concept**: an application-layer widening of the aggregate's own verdict. The domain's [`ProcessTimeoutOutcome`](#processtimeoutoutcome) only knows what the aggregate decided; this enum adds the two outcomes only the handler can observe (no process row at all, and a save that lost a concurrency race). `[Rubric §13, Observability & Operability]` assesses whether a system tells an operator what it did; every handled timeout ends in exactly one of these values, handed to the `OnHandled` logging hook inside a [`ProcessTimeoutReport<TProcessId>`](#processtimeoutreporttprocessid).
-- **Walkthrough**: explicitly numbered members. Only `Applied = 3` means a save happened; every other member's doc comment records that nothing was saved, and `Rejected` adds that the row is not retried.
-- **Why it's built this way**: none of the six outcomes fails the internal-command row. The handler returns `Result.Success()` for all of them because each is decided by stored state, so a retry could not change it. The enum is therefore a reporting vocabulary, not a retry signal. Recorded in [ADR-143](https://ivanball.github.io/docs/adr/143-process-manager-primitive.html).
+- **Walkthrough**: explicitly numbered members. Only `Applied = 3` means a save succeeded. `LostRace = 5` means the save was tried and lost the concurrency race. The doc comments of the other four record that nothing was saved, and `Rejected` adds that the row is not retried.
+- **Why it's built this way**: none of the six outcomes fails the internal-command row. The handler returns `Result.Success()` for all of them. Four are decided by stored state, so a retry of the same row has nothing to add; `NotYetDue` also depends on the clock, but its row still completes, so a step that still wants the timeout arms it again; `LostRace` means another writer already moved the process, and that writer's change stands. The enum is therefore a reporting vocabulary, not a retry signal. Recorded in [ADR-143](https://ivanball.github.io/docs/adr/143-process-manager-primitive.html).
 - **Where it's used**: set by the handler base, which maps the domain outcome in a switch, and carried as the first positional member of [`ProcessTimeoutReport<TProcessId>`](#processtimeoutreporttprocessid). Store's `ExpireUnpaidOrderInternalCommandHandler` switches on it to pick a log line.
 
 ### InboxConsumer
@@ -1038,7 +1052,7 @@ edge) are the primary references.
   `Microsoft.Extensions.Logging.ILogger`, both taken through the primary constructor, constrained
   `where TIntegrationEvent : IIntegrationEvent`.
 - **Concept introduced, why a singleton handler has to open its own scope.**
-  `[Rubric §29, Resilience, Reliability & Business Continuity]` assesses whether repeated infrastructure ceremony is factored
+  `[Rubric §15, Best Practices & Code Quality]` assesses whether repeated infrastructure ceremony is factored
   out of business code, and `[Rubric §1, SOLID]` covers the template-method shape that does it. The
   class doc states the constraint:
   `IIntegrationEventHandler<T>` implementations are registered as **singletons** by the module scan,
@@ -1057,7 +1071,7 @@ edge) are the primary references.
   shutdown is not a delivery failure. `[Rubric §29, Resilience & Business Continuity]`: what propagating buys
   differs between the two delivery paths, which is the detail that distinguishes this class from its
   domain-event sibling. On the **outbox** path the message keeps its retry count, backs off, and dead-letters after
-  `Outbox:MaxRetries` attempts; on the **broker** path this handler's inbox row is never recorded and the framework broker receive pipeline
+  `Outbox:MaxRetries` attempts; on the **broker** path this handler's inbox row is not recorded, or is revoked when a save had already committed it, and the framework broker receive pipeline
   ([`BrokerReceivePipeline`](group-14-module-system-composition.md#brokerreceivepipeline)) retries,
   redelivers and then moves the message to the dead-letter queue. Delivery is at-least-once either way, so
   subclasses must be idempotent.
@@ -1090,8 +1104,9 @@ edge) are the primary references.
   `IUnitOfWork.ExecuteInTransactionAsync`; otherwise a crash between two saves loses the later ones. And
   a domain event raised by an aggregate in the inbox's own database is handled only after that database,
   row included, is written. If that event's handler writes to another database and the process dies
-  first, the message is not delivered again. The outbox recovers the event when it is on; with the
-  outbox off nothing does.
+  first, the message is not delivered again. With the outbox on, the outbox delivers
+  that event again, provided its handler saves its own work before it returns. With the outbox off, or with
+  a handler that leaves the save to the scope, nothing recovers the write.
 - **Walkthrough**
   - `RevokeBudgetSeconds = 5` caps the post-failure revoke.
   - `HandleAsync` null-guards the event and computes the consumer name once with
@@ -1170,10 +1185,10 @@ edge) are the primary references.
 
 - **What it is**: the contract for a consumer-owned internal command that fires a named timeout on one process aggregate.
 - **Depends on**: [`IInternalCommand`](group-14-module-system-composition.md#iinternalcommand); [`InternalCommandNameAttribute`](group-14-module-system-composition.md#internalcommandnameattribute) by convention.
-- **Concept**: a process timeout is not a new mechanism; it is an ordinary durable internal command ([ADR-114](https://ivanball.github.io/docs/adr/114-internal-commands-durable-job-queue.html)) with a due time. This interface only adds the correlation (`ProcessId`) the generic handler needs. The doc comment asks every implementation for a stable `[InternalCommandName]` and a handler derived from [`ProcessTimeoutHandlerBase<TCommand, TProcess, TProcessId>`](#processtimeouthandlerbasetcommand-tprocess-tprocessid), and the convention test base `ProcessTimeoutConventionTestsBase` in `MMCA.Common.Testing.Architecture` checks it (`[Rubric §34, Architecture Governance & Documentation]`).
+- **Concept**: a process timeout is not a new mechanism; it is an ordinary durable internal command ([ADR-114](https://ivanball.github.io/docs/adr/114-internal-commands-durable-job-queue.html)) with a due time. This interface only adds the correlation (`ProcessId`) the generic handler needs. The doc comment asks every implementation for a stable `[InternalCommandName]` and a handler derived from [`ProcessTimeoutHandlerBase<TCommand, TProcess, TProcessId>`](#processtimeouthandlerbasetcommand-tprocess-tprocessid), and the convention test base `ProcessTimeoutConventionTestsBase` in `MMCA.Common.Testing.Architecture` checks it in a repo that derives a test from it, as Store does (`[Rubric §34, Architecture Governance & Documentation]`).
 - **Walkthrough**: one member, `ProcessId`. It may be an explicit interface implementation over the command's own id property; `System.Text.Json` does not serialize explicit implementations, so adopting the interface does not change what stored rows carry.
 - **Why it's built this way**: keeping the payload shape stable lets an existing internal command become a process timeout without a data migration. See [ADR-143](https://ivanball.github.io/docs/adr/143-process-manager-primitive.html).
-- **Where it's used**: the parameter type of [`IProcessTimeoutScheduler`](#iprocesstimeoutscheduler)`.ArmAsync` and the `TCommand` constraint of the handler base. Store implements it with `ExpireUnpaidOrderInternalCommand`, the payment deadline of an order (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/InternalCommands/ExpireUnpaidOrderInternalCommand.cs`); ADC and Helpdesk have no implementation.
+- **Where it's used**: the parameter type of [`IProcessTimeoutScheduler`](#iprocesstimeoutscheduler)`.ArmAsync` and `.ArmForAsync`, and the `TCommand` constraint of the handler base. Store implements it with `ExpireUnpaidOrderInternalCommand`, the payment deadline of an order (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/InternalCommands/ExpireUnpaidOrderInternalCommand.cs`); ADC and Helpdesk have no implementation.
 
 ### IProcessTimeoutScheduler
 > MMCA.Common.Application · `MMCA.Common.Application.ProcessManagers` · `MMCA.Common/Source/Core/MMCA.Common.Application/ProcessManagers/IProcessTimeoutScheduler.cs` · Level 5 · interface
@@ -1181,8 +1196,10 @@ edge) are the primary references.
 - **What it is**: the one service of the process-manager primitive: arm a timeout command to run after a delay.
 - **Depends on**: [`IProcessTimeoutCommand<TProcessId>`](#iprocesstimeoutcommandtprocessid), [`Result`](group-01-result-error-handling.md#result).
 - **Concept**: see [`IProcessTimeoutCommand<TProcessId>`](#iprocesstimeoutcommandtprocessid). `[Rubric §6, CQRS & Event-Driven]` assesses whether long-running workflows are modelled explicitly; a step arms its next deadline through this interface instead of a timer, so the deadline survives a restart as a stored row.
-- **Walkthrough**: `ArmAsync<TProcessId>(timeout, after, cancellationToken)` returns `Task<Result<Guid>>`: the scheduled row id, a `ProcessManagers.TimeoutNotInFuture` validation failure for a zero or negative delay, or the internal command scheduler's own failure. The write inherits that scheduler's atomicity: enrolled in the active transaction when there is one, saved outright otherwise.
-- **Why it's built this way**: arming inside the step's transaction means the state change and its deadline commit or roll back together. See [ADR-143](https://ivanball.github.io/docs/adr/143-process-manager-primitive.html) and the earlier deferral in [ADR-086](https://ivanball.github.io/docs/adr/086-process-manager-deferred.html).
+- **Walkthrough**: two methods, both returning `Task<Result<Guid>>`.
+  - `ArmAsync<TProcessId>(timeout, after, cancellationToken)` returns the scheduled row id, a `ProcessManagers.TimeoutNotInFuture` validation failure for a zero or negative delay, or the internal command scheduler's own failure. The write inherits that scheduler's atomicity: enrolled in the active transaction when there is one, saved outright otherwise. The row goes to the one data source the `InternalCommands` settings name.
+  - `ArmForAsync<TOwner, TProcessId>(timeout, after, cancellationToken)` (constrained `where TOwner : class`) writes the row to the data source that owns `TOwner`, normally the process aggregate, in the caller's transaction. It returns the same results, plus the scheduler's failure for an owner no data source is registered for. The cancellation token has no default, and neither does the method: the doc comment says a default body could only ignore the owner, and the timeout would then commit in the wrong database without a word.
+- **Why it's built this way**: arming inside the step's transaction means the state change and its deadline commit or roll back together. In a host with a database per module only `ArmForAsync` gives that, because `ArmAsync` can write to a different database and then needs a second commit. See [ADR-143](https://ivanball.github.io/docs/adr/143-process-manager-primitive.html) and the earlier deferral in [ADR-086](https://ivanball.github.io/docs/adr/086-process-manager-deferred.html).
 - **Where it's used**: registered scoped by `AddProcessManagers()`, which Store's Sales module calls, and exposed to steps as [`ProcessStepContext`](#processstepcontext)`.Timeouts`.
 
 ### ProcessTimeoutScheduler
@@ -1191,9 +1208,9 @@ edge) are the primary references.
 - **What it is**: the [`IProcessTimeoutScheduler`](#iprocesstimeoutscheduler) implementation: a guard plus one call to the internal command scheduler.
 - **Depends on**: [`IInternalCommandScheduler`](group-14-module-system-composition.md#iinternalcommandscheduler), [`Error`](group-01-result-error-handling.md#error); BCL `TimeProvider`.
 - **Concept**: see [`IProcessTimeoutScheduler`](#iprocesstimeoutscheduler). `[Rubric §14, Testability]`: the clock is the injected `TimeProvider`, so a test fixes "now" and checks the due time exactly.
-- **Walkthrough**: `TimeoutNotInFutureCode = "ProcessManagers.TimeoutNotInFuture"`. `ArmAsync` null-checks the command, returns a validation failure for `after <= TimeSpan.Zero`, and otherwise calls `ScheduleAsync(timeout, timeProvider.GetUtcNow() + after, cancellationToken)`.
+- **Walkthrough**: `TimeoutNotInFutureCode = "ProcessManagers.TimeoutNotInFuture"`. `ArmAsync` null-checks the command, returns a validation failure for `after <= TimeSpan.Zero`, and otherwise calls `ScheduleAsync(timeout, timeProvider.GetUtcNow() + after, cancellationToken)`. `ArmForAsync<TOwner, TProcessId>` makes the same two checks and calls `ScheduleForAsync<TOwner>` with the same due time. It is an explicit interface implementation, so a caller needs an `IProcessTimeoutScheduler` reference to reach it. Both build the failure through the private `NotInFuture` helper, which records the calling method's name on the error.
 - **Why it's built this way**: no state of its own, so transactional behavior is exactly the internal command scheduler's ([ADR-114](https://ivanball.github.io/docs/adr/114-internal-commands-durable-job-queue.html)). `AddProcessManagers()` also adds `TimeProvider.System` with `TryAddSingleton`, so a host's own clock wins.
-- **Where it's used**: resolved through [`ProcessStepContext`](#processstepcontext) by process steps. Store constructs it directly, in `CheckOutDeadlineScheduler` and `OrderPaymentFailedSagaHandler`, over the scope's own internal-command scheduler and clock.
+- **Where it's used**: resolved through [`ProcessStepContext`](#processstepcontext) by process steps. Store constructs it directly, in `CheckOutDeadlineScheduler` and `OrderPaymentFailedSagaHandler`, over an internal-command scheduler and a clock, and both arm the order's payment deadline with `ArmForAsync<Order, OrderIdentifierType>`. Covered by `ProcessTimeoutSchedulerTests`; `InternalCommandSchedulerOwnerRoutingTests` checks that the row lands in the owner's database.
 
 ### ProcessTimeoutHandlerBase<TCommand, TProcess, TProcessId>
 > MMCA.Common.Application · `MMCA.Common.Application.ProcessManagers` · `MMCA.Common/Source/Core/MMCA.Common.Application/ProcessManagers/ProcessTimeoutHandlerBase.cs` · Level 8 · class (abstract)
@@ -1208,7 +1225,7 @@ edge) are the primary references.
   - On `Applied` it calls `SaveChangesAsync` once; a concurrency conflict becomes `LostRace`, otherwise `Applied`.
   - Extension points: abstract `ResolveTimeout`, virtual `DescribeState` returning null, virtual no-op `OnHandled`.
 - **Why it's built this way**: a `NotYetDue` decision schedules nothing new, so each step that still wants the timeout re-arms it and the host keeps a reconciliation sweep for the rest (compensation and reconciliation in [ADR-054](https://ivanball.github.io/docs/adr/054-saga-compensation-and-reconciliation.html)). One sealed subclass per command lets the module scan register a closed `ICommandHandler<TCommand, Result>` the decorator pipeline wraps. See [ADR-143](https://ivanball.github.io/docs/adr/143-process-manager-primitive.html).
-- **Where it's used**: consumer subclasses found by the module scan. Store has one, `ExpireUnpaidOrderInternalCommandHandler`, which cancels an order whose payment window has passed (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/InternalCommands/ExpireUnpaidOrderInternalCommandHandler.cs`); ADC and Helpdesk have none. The architecture rules in `ArchitectureRules.ProcessTimeouts.cs` check that every timeout command declares a stable name and has exactly one such handler.
+- **Where it's used**: consumer subclasses found by the module scan. Store has one, `ExpireUnpaidOrderInternalCommandHandler`, which cancels an order whose payment window has passed (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/InternalCommands/ExpireUnpaidOrderInternalCommandHandler.cs`); ADC and Helpdesk have none. The architecture rules in `ArchitectureRules.ProcessTimeouts.cs`, which Store's `ProcessTimeoutConventionTests` runs, check that every timeout command declares a stable name and has exactly one such handler.
 - **Caveats / not-in-source**: the only subclasses inside Common itself are test fixtures.
 
 ### ProcessStepContext
@@ -1232,7 +1249,7 @@ edge) are the primary references.
   - Inside `ExecuteInTransactionAsync` it loads by `CorrelateProcessId` with `asTracking: true`; a missing process calls `OnProcessMissing` and succeeds; otherwise it returns `HandleStepAsync` with a new [`ProcessStepContext`](#processstepcontext).
   - A failed result calls `OnStepFailed` after the rollback, whose default throws `ProcessStepFailedException` with the process type name and the id formatted invariantly.
   - Extension points: abstract `CorrelateProcessId` and `HandleStepAsync`, virtual `Includes`, `OnStepStarting`, `OnProcessMissing` and `OnStepFailed`.
-- **Why it's built this way**: the base never saves; the transaction refuses to commit unsaved changes, so a step that forgets to save fails loudly. A step's own exception propagates unchanged and cancellation is never caught. The redelivery that the default `OnStepFailed` throw buys depends on the outbox: on the in-process path the throw is logged and the event is not retried. An override of `OnStepFailed` that returns normally keeps the event handled. See [ADR-143](https://ivanball.github.io/docs/adr/143-process-manager-primitive.html), [ADR-054](https://ivanball.github.io/docs/adr/054-saga-compensation-and-reconciliation.html) and [ADR-086](https://ivanball.github.io/docs/adr/086-process-manager-deferred.html).
+- **Why it's built this way**: the base never saves; the transaction refuses to commit unsaved changes, so a step that forgets to save fails loudly (the one exception is internal-command rows, such as an armed timeout, which the transaction saves itself when nothing else is pending). A step's own exception propagates unchanged and cancellation is never caught. The redelivery that the default `OnStepFailed` throw buys depends on the outbox: on the in-process path the throw is logged and the event is not retried. An override of `OnStepFailed` that returns normally keeps the event handled. See [ADR-143](https://ivanball.github.io/docs/adr/143-process-manager-primitive.html), [ADR-054](https://ivanball.github.io/docs/adr/054-saga-compensation-and-reconciliation.html) and [ADR-086](https://ivanball.github.io/docs/adr/086-process-manager-deferred.html).
 - **Where it's used**: consumer subclasses found by the module scan. Store has one, `OrderCancelledSagaHandler`, which returns a cancelled order's stock and overrides `OnStepFailed` to keep the event handled (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Saga/OrderCancelledSagaHandler.cs`); ADC and Helpdesk have none.
 - **Caveats / not-in-source**: the only subclasses inside Common itself are test fixtures in `ProcessDomainEventHandlerBaseTests.cs`.
 
@@ -1309,8 +1326,9 @@ edge) are the primary references.
   a retry, no retry, or a disabled subscription.
 - **Walkthrough**: six explicitly numbered members. `Delivered = 0`: 2xx.
   `Rejected = 1`: any other status, redirects included; retried.
-  `Gone = 2`: 410, the subscription is disabled. `TargetRefused = 3`: a non-public address at connect time or a scheme the host does not
-  accept; retrying cannot change it. `TransportFailed = 4`: transport
+  `Gone = 2`: 410, the subscription is disabled. `TargetRefused = 3`: before anything is sent, a URL
+  that is not https or whose host is `localhost` or a non-public IP literal, or, at connect time, a host
+  that resolves to a non-public address; not retried. `TransportFailed = 4`: transport
   failure, timeouts included; retried. `SecretUnreadable = 5`: the current
   signing secret could not be read (it does not unprotect on this replica, or it is not a `whsec_`
   Base64 key), nothing was sent; retried.
@@ -1327,7 +1345,7 @@ edge) are the primary references.
 - **Depends on**: nothing first-party (string constants only).
 - **Concept**: a per-feature error-code catalog, the same convention the Result pattern uses everywhere (see [`Error`](group-01-result-error-handling.md#error)). `[Rubric §9, API & Contract Design]` assesses whether clients get stable, machine-readable failures; each constant's doc comment pins the error type and, for the codes the API returns, the HTTP status, so the code is the contract a subscriber-management client can switch on.
 - **Walkthrough**: nine codes are documented with an HTTP status: `NotFound` (404); the validation set `UrlInvalid`, `TargetNotAllowed`, `EventTypesRequired`, `TooManyEventTypes` (more than 20 distinct types, or a joined list over 2048 characters), `EventTypeUnknown`, `DescriptionTooLong` (over 200 characters), `SecretRequired` (400; the subscription service generates every secret itself, so this one guards the entity's factory); and `LimitReached` (409). Two never reach a subscription-API caller: `DeliveryFailed`, a queue-only failure (Unavailable, or Unexpected while webhooks are disabled) that makes the internal-command processor retry, and `SecretUnreadable` (Unexpected), raised when the signing secret cannot be read: it does not unprotect on the current replica, or it is not a `whsec_`-prefixed Base64 key. The delivery queue, the secret protector and `WebhookSignature.DecodeSecret` return it.
-- **Why it's built this way**: one class keeps the code strings in one place for the Application and Infrastructure code that returns them. The Domain cannot reference the Application layer, so the [`WebhookSubscription`](#webhooksubscription) entity repeats the same strings as literals. See [ADR-142](https://ivanball.github.io/docs/adr/142-outbound-webhooks-and-delivery-lane.html).
+- **Why it's built this way**: one class keeps the code strings in one place for the Application and Infrastructure code that returns them. The Domain cannot reference the Application layer, so the [`WebhookSubscription`](#webhooksubscription) entity repeats the five codes it returns (`UrlInvalid`, `DescriptionTooLong`, `EventTypesRequired`, `TooManyEventTypes`, `SecretRequired`) as literals. See [ADR-142](https://ivanball.github.io/docs/adr/142-outbound-webhooks-and-delivery-lane.html).
 - **Where it's used**: [`WebhookSubscriptionService`](#webhooksubscriptionservice), [`DnsWebhookTargetValidator`](#dnswebhooktargetvalidator), [`DataProtectionWebhookSecretProtector`](#dataprotectionwebhooksecretprotector), [`WebhookSignature`](#webhooksignature) and [`DeliverWebhookInternalCommandHandler`](#deliverwebhookinternalcommandhandler).
 
 ### WebhookEventRegistration
@@ -1362,7 +1380,7 @@ edge) are the primary references.
   | `AllowInsecureTargetsInDevelopment` | `false` | http, localhost and private targets; honoured only in Development, else ignored with one startup warning |
 
 - **Why it's built this way**: retries are deliberately absent. Each delivery is one internal-command row, so retry counts come from the `InternalCommands:*` settings; this class only owns what is webhook-specific. The `TimeoutSeconds` remarks explain why the timeout is kept low: one slow receiver holds at most one lane slot for up to that many seconds per attempt. See [ADR-142](https://ivanball.github.io/docs/adr/142-outbound-webhooks-and-delivery-lane.html).
-- **Where it's used**: [`WebhookDeliveryLane`](#webhookdeliverylane) for the lane's concurrency, cooldown and start budget; [`WebhookFanOutHandler<TEvent>`](#webhookfanouthandlertevent) for the switch and the payload cap; [`DeliverWebhookInternalCommandHandler`](#deliverwebhookinternalcommandhandler) for the switch; [`WebhookSubscriptionService`](#webhooksubscriptionservice) for the subscription limit and the secret grace period; [`WebhookSubscriptionModelContributor`](#webhooksubscriptionmodelcontributor) to decide whether the table is mapped; [`WebhookServiceCollectionExtensions`](#webhookservicecollectionextensions) and [`WebhookInsecureTargets`](#webhookinsecuretargets) for the HTTP client; and the startup check [`WebhookRegistrationValidator`](#webhookregistrationvalidator).
+- **Where it's used**: [`WebhookDeliveryLane`](#webhookdeliverylane) for the lane's concurrency, cooldown and start budget; [`WebhookFanOutHandler<TEvent>`](#webhookfanouthandlertevent) for the switch and the payload cap; [`DeliverWebhookInternalCommandHandler`](#deliverwebhookinternalcommandhandler) for the switch; [`WebhookSubscriptionService`](#webhooksubscriptionservice) for the subscription limit and the secret grace period; [`WebhookSubscriptionModelContributor`](#webhooksubscriptionmodelcontributor) to decide whether the table is mapped; [`EFWebhookSubscriptionStore`](#efwebhooksubscriptionstore) for `DataSourceName`; [`WebhookServiceCollectionExtensions`](#webhookservicecollectionextensions) for the HTTP client's timeout; and [`WebhookInsecureTargets`](#webhookinsecuretargets) for the development switch, on behalf of the HTTP client, [`HttpWebhookSender`](#httpwebhooksender), [`DnsWebhookTargetValidator`](#dnswebhooktargetvalidator) and the startup notice. The startup check [`WebhookRegistrationValidator`](#webhookregistrationvalidator) validates this options type but reads none of its values.
 
 ### WebhookSendOutcome
 > MMCA.Common.Application · `MMCA.Common.Application.Webhooks.Delivery` · `MMCA.Common/Source/Core/MMCA.Common.Application/Webhooks/Delivery/WebhookSendOutcome.cs` · Level 1 · record
@@ -1463,11 +1481,13 @@ edge) are the primary references.
   (G05).
 - **Concept**: `[Rubric §29, Resilience & Business Continuity]`: rather than a bespoke delivery table,
   each delivery is an internal-command row, so retry with backoff, dead-lettering and requeue come
-  from the existing internal-command queue. The rows are drained by a dedicated
-  [`InternalCommandLaneProcessor`](group-07-persistence-ef-core.md#internalcommandlaneprocessor), never by
+  from the existing internal-command queue. While webhooks are enabled the rows are drained by a dedicated
+  [`InternalCommandLaneProcessor`](group-07-persistence-ef-core.md#internalcommandlaneprocessor), not by
   the shared [`InternalCommandProcessor`](group-07-persistence-ef-core.md#internalcommandprocessor) loop,
   so a slow receiver cannot delay other internal commands
-  ([ADR-142](https://ivanball.github.io/docs/adr/142-outbound-webhooks-and-delivery-lane.html)).
+  ([ADR-142](https://ivanball.github.io/docs/adr/142-outbound-webhooks-and-delivery-lane.html)). A host
+  with `Webhooks:Enabled` false registers no lane, so its shared loop picks up any leftover row and the
+  handler fails it without sending.
 - **Walkthrough**: six positional members: `SubscriptionId`,
   `DeliveryId` (from [`WebhookDeliveryId`](#webhookdeliveryid)), `EventType`, `EventId` (the event's
   `MessageId`), `OccurredOn` (its `DateOccurred`) and `PayloadJson` (the event serialized by its runtime
@@ -1518,12 +1538,14 @@ edge) are the primary references.
   with `Webhooks.SecretUnreadable`, while a rejected or failed send is an `Error.Unavailable` with
   `Webhooks.DeliveryFailed`.
 - **Why it's built this way**: a delivery's own save means the outcome survives even when the row is
-  about to retry; recording a fixed refusal reason keeps resolved internal addresses out of the tenant
+  about to retry (a last-outcome stamp that loses a concurrency race is dropped; only a 410's disable is
+  saved again, on a fresh read); recording a fixed refusal reason keeps resolved internal addresses out of the tenant
   admin API, which returns `LastFailure`.
 - **Where it's used**: registered scoped as `ICommandHandler<DeliverWebhookInternalCommand, Result>`
   by `AddWebhookDelivery()`, inside the application pipeline so every decorator wraps it
   (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.Webhooks.cs`), and invoked by
-  the lane processor for rows on the [`WebhookDeliveryLane`](#webhookdeliverylane).
+  the lane processor for rows on the [`WebhookDeliveryLane`](#webhookdeliverylane), or by the shared
+  internal-command loop when webhooks are disabled and no lane is registered.
 
 ### WebhookRegistrationValidator
 > MMCA.Common.Application · `MMCA.Common.Application.Webhooks` · `MMCA.Common/Source/Core/MMCA.Common.Application/Webhooks/WebhookRegistrationValidator.cs` · Level 6 · class (internal sealed)
@@ -1551,7 +1573,7 @@ edge) are the primary references.
   [`IInternalCommandScheduler`](group-14-module-system-composition.md#iinternalcommandscheduler) (G14);
   BCL `System.Text.Json`.
 - **Concept**: `[Rubric §10, Messaging & Integration Architecture]`: the bridge from the internal event
-  stream to external HTTP subscribers. It consumes the same at-least-once integration event as any
+  stream to external HTTP subscribers. It consumes the same integration event as any
   other handler, and hands each delivery to the durable internal-command lane rather than posting
   inline ([ADR-142](https://ivanball.github.io/docs/adr/142-outbound-webhooks-and-delivery-lane.html)).
 - **Walkthrough**: two constructors: one with a logger and one that
@@ -1570,6 +1592,7 @@ edge) are the primary references.
   any schedule fails.
 - **Why it's built this way**: throwing on a failed schedule makes the outbox or broker redeliver the
   event, and the deterministic delivery id keeps the redelivered rows' `webhook-id` unchanged; one transaction means a partial fan-out is never committed.
+  With the outbox off (the in-process default) nothing redelivers it: the failure is logged and that event's deliveries are lost.
   Being inert without settings lets `AddWebhookEvent` register it in
   any host.
 - **Where it's used**: registered per event by `AddWebhookEvent<TEvent>(name)` as a singleton
@@ -1587,13 +1610,13 @@ edge) are the primary references.
 - **Concept introduced, domain events + idempotency keys.** `[Rubric §6, CQRS & Event-Driven]`
   (assesses reliable events, idempotent consumers, and events carrying enough context) and
   `[Rubric §4, DDD]` (aggregates raise events on state change). An aggregate does not call other
-  modules directly; it *records* that something happened (for example "SessionScored") as an
+  modules directly; it *records* that something happened (for example ADC's `SessionChanged`) as an
   `IDomainEvent`, and the framework dispatches it after the data is safely saved, the basis of the
   **Outbox pattern** ([ADR-003](https://ivanball.github.io/docs/adr/003-outbox-dual-dispatch.html)).
 - **Walkthrough**: two get-only properties. `DateOccurred` is the UTC time *when the domain action
   occurred*, not when it was dispatched, and the XML doc says exactly that. `MessageId` (a `Guid`) is a unique per-instance id
-  used for **consumer-side idempotency** (inbox dedup), so a redelivered event is processed once.
-  That `MessageId` is what makes consumers safe under at-least-once delivery: it is minted at event
+  used for **consumer-side idempotency** (inbox dedup): on a host with the inbox enabled, a
+  redelivery skips the handlers already recorded for that id. It is minted at event
   creation by [`BaseDomainEvent`](#basedomainevent) (alongside the
   `DateOccurred` default), survives outbox serialization inside the JSON payload and, for an
   integration event sent through a broker, travels with the message and lands in an
@@ -1631,7 +1654,8 @@ edge) are the primary references.
   a blank name and a zero or negative window, so an
   invalid timeout cannot exist. `Name` and `Window`
   are get-only. `DueAfter(lastTransitionOn)` is just
-  `lastTransitionOn + Window`: the due instant is always derived, never stored.
+  `lastTransitionOn + Window`: this record and the process aggregate base derive the due instant and never
+  store it (the scheduled internal-command row does store when it runs, but the aggregate does not trust it).
 - **Why it's built this way**: keeping the due instant a pure function of the stored last-transition
   time is what lets a stale or re-armed timeout become a no-op (the aggregate re-derives it and answers
   [`ProcessTimeoutDecision`](#processtimeoutdecision) `NotYetDue`); the record carries no process id
@@ -1653,10 +1677,10 @@ edge) are the primary references.
   is the default: the timeout does not apply to the process in its current state or by its name.
   `NotYetDue = 1`: it applies, but a stale or re-armed row fired early.
   `Applied = 2`: the aggregate transitioned. `Rejected = 3`: the aggregate refused the transition.
-- **Why it's built this way**: making the no-op the zero value means an aggregate that never overrides
-  `DecideTimeout` is safe by default (the base
+- **Why it's built this way**: the zero value is a no-op, so an unset outcome never reads as a transition.
+  An aggregate that never overrides `DecideTimeout` is safe too, because the base
   [`ProcessManagerAggregateRoot<TIdentifierType>`](#processmanageraggregateroottidentifiertype) returns
-  `NotApplicable`).
+  `NotApplicable`.
 - **Where it's used**: carried by [`ProcessTimeoutDecision`](#processtimeoutdecision); each member is mapped
   to the same-named member of [`ProcessTimeoutHandling`](#processtimeouthandling) by
   [`ProcessTimeoutHandlerBase<TCommand, TProcess, TProcessId>`](#processtimeouthandlerbasetcommand-tprocess-tprocessid),
@@ -1749,7 +1773,9 @@ edge) are the primary references.
   therefore leaves migrations unchanged.
 - **Where it's used**: the `TProcess` constraint of both process handler bases;
   the timeout base calls `DecideTimeout`. The adopter is MMCA.Store: its `Order` aggregate derives from
-  this class (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/Order.cs`), its
+  this class (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/Order.cs`) and overrides
+  `DecideTimeout` to measure from its own `PaymentWindowStartedOn`, falling back to
+  `GetLastTransitionOn()` only when that is null; its
   `ExpireUnpaidOrderInternalCommandHandler` from the timeout base and its `OrderCancelledSagaHandler`
   from the domain-event base.
 - **Caveats / not-in-source**: no MMCA.ADC aggregate derives from it, and ADC uses neither handler base.
@@ -1812,7 +1838,7 @@ edge) are the primary references.
 - **Concept**: the ambient consume marker is introduced at [`InboxConsumeScope`](#inboxconsumescope);
   this record is its payload. `[Rubric §6, CQRS & Event-Driven]` applies through that type.
 - **Walkthrough**: a positional record with two positional members and a small body.
-  - `MessageId` is the broker message id and `Consumer` is the handler's inbox consumer name, the
+  - `MessageId` is the integration event's `MessageId` and `Consumer` is the handler's inbox consumer name, the
     same name [`InboxMessage`](#inboxmessage) stores in its `Consumer` column.
   - `Staged` is a `bool` with a private setter, flipped only by
     `MarkStaged()`. Its doc names the reason the flag lives on the entry
@@ -1936,7 +1962,8 @@ edge) are the primary references.
   the posture, states that the broker default is ON, explains that at-least-once delivery means every
   redelivered message runs its handlers again and duplicates their side effects until each handler is
   idempotent on its own, gives the remedy (remove the setting or set it to `true`), and notes that the
-  `InboxMessages` table is already part of the model, so turning it back on needs no schema work.
+  `InboxMessages` table is already part of the model (a database that has not had that migration applied
+  still needs it before the inbox is turned back on).
 - **Why it's built this way**: registering the warning **only on the disabled branch** means a host
   that keeps the default never constructs this service at all, so the correct configuration pays
   nothing. Emitting it from `StartAsync` rather than from the DI registration puts it in the host's
@@ -1946,10 +1973,12 @@ edge) are the primary references.
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs`, the
   `AddHostedService` call). Covered by `InboxDisabledWarningServiceTests`
   (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Inbox/InboxDisabledWarningServiceTests.cs`),
-  which is what makes a log-only class testable at all (`[Rubric §14, Testability]`).
+  which captures the output with a hand-written `ILogger` and asserts exactly one Warning naming the
+  setting and its remedy, and nothing from `StopAsync` (`[Rubric §14, Testability]`).
 - **Caveats / not-in-source**: because the whole registration sits inside `AddBrokerMessaging`, which
   returns early for the in-process provider, a monolith host on that provider never
-  sees this warning. That is correct (in-process dispatch does not redeliver) but it does mean the
+  sees this warning. That provider wires no inbox at all, and with `MessageBus:EnableOutbox=true` its
+  [`OutboxProcessor`](#outboxprocessor) can still deliver an event more than once, so the
   absence of the line is not by itself evidence that dedup is on.
 
 `[Rubric §10, Messaging & Integration Architecture]` applies: this type sits on the path a message takes once it leaves the process (outbox, bus, consumer, or broker plumbing), which is what section 10 scores.
@@ -2147,7 +2176,7 @@ edge) are the primary references.
     `JsonException` at write time, inside the save that raised the event. Ignoring the cycle instead
     would write the back-reference as `null`, so the row would look healthy and the consumer would
     silently receive an event with data missing. The `IntegrationEventPayloadsHoldNoEntities`
-    architecture rule catches the usual cause at build time, and rows written under cycle-ignoring
+    architecture rule catches the usual cause when the architecture tests run, and rows written under cycle-ignoring
     options carry no reference metadata, so they still read back. The field is `internal`, not private, so the broker wire
     serializes with this same instance (`BrokerWire.JsonOptions`): one options object, so the outbox hop
     and the broker hop cannot drift. The same instance is reused on the read side, so the read and the write
@@ -2168,7 +2197,10 @@ edge) are the primary references.
     with an unexpired lease are skipped by other replicas' polls, making scale-out safe by construction,
     since without the lease two replicas would drain the same rows and double-dispatch every event. `LockToken` is the claim token written together with the lease, so the claiming
     replica processes only rows carrying **its own** token, which is what stops a race between two claim
-    updates from handing the same row to both.
+    updates from handing the same row to both. The lease has two more uses: an async save (for a local
+    event) and [`InProcessEventBus`](#inprocesseventbus) insert the row already leased while this process
+    dispatches it, and a failed delivery sets
+    `LockedUntil` to the end of its retry backoff.
   - **The dead-letter state** is explicit. `DeadLetteredOn` is the UTC instant the processor abandoned
     the row, null while it is still pending or once it is processed; a dead-lettered row is never
     claimed again until an operator replays it through `IOutboxAdministration.ReplayDeadLettersAsync`,
@@ -2350,8 +2382,9 @@ edge) are the primary references.
     to have run.
 - **Why it's built this way**: computing the posture once, from immutable inputs, makes the three
   consumers agree by construction rather than by each re-deriving the same condition. Returning a
-  nullable `TimeSpan` lets every reader express "no horizon" as a single pattern match
-  (`_inboxHorizon is { } horizon`) instead of two flag checks.
+  nullable `TimeSpan` lets the republish guard and the receive pipeline express "no horizon" as a single
+  pattern match on `_inboxHorizon` instead of two flag checks; the cleanup sweep reads `RetentionDays`
+  and runs only when it is above zero.
 - **Where it's used**: registered as a singleton by `AddInfrastructure`
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs`); taken by
   [`OutboxCleanupService`](#outboxcleanupservice), which reads `RetentionDays` into its inbox window,
@@ -2398,7 +2431,7 @@ edge) are the primary references.
   next to `DbContextFactory`), so a crash before it leaves the message unmarked and it is delivered
   again. The order cannot cover a domain event raised by an aggregate in the inbox's own database whose
   handler writes to another database: the message is already marked by then, and only an enabled outbox
-  recovers that event.
+  recovers that event, provided its handler saves its own work before it returns.
 - **Walkthrough**
   - `Stage(messageId, eventType, consumer)` null-guards its strings and returns without doing anything unless `InboxConsumeScope.Current` is set and its
     [`Entry`](#entry) `Matches` this message and this handler. Otherwise it first calls
@@ -2499,7 +2532,8 @@ edge) are the primary references.
   - `ResolveContext` routes to the configured outbox data source by
     resolving `OutboxSettings.DataSource`/`DatabaseName` through
     [`IDataSourceResolver`](group-07-persistence-ef-core.md#idatasourceresolver) and asking
-    the factory for that context, so the inbox lands in the same database as the outbox.
+    the factory for that context, so the inbox lands in the database an event published without an
+    owner is written to.
 - **Why it's built this way**: dedup by `MessageId` (the [`IDomainEvent`](#idomainevent) member
   introduced at Level 0) plus the handler's consumer name makes redelivery safe without distributed
   locks, and storing the row in the consumer's *own* database keeps it within the
@@ -2564,9 +2598,9 @@ edge) are the primary references.
   failed finalize;
   by [`BrokerEventBus`](#brokereventbus) after writing its outbox batch, or after the commit when the batch was written inside an open
   transaction (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerEventBus.cs`), and by
-  [`OutboxAdministration`](#outboxadministration) after a replay
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxAdministration.cs`)
-  and after a republish.
+  [`OutboxAdministration`](#outboxadministration) after a replay or a republish that reset at least one row
+  (`SignalWhenReset` in
+  `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxAdministration.Visit.cs`).
   `WaitAsync` is handed by the [`OutboxProcessor`](#outboxprocessor) to the shared
   `PollingLoop.RunAsync` as its wait delegate
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs`),
@@ -2833,8 +2867,8 @@ edge) are the primary references.
 - **Depends on**: [`DataSource`](group-07-persistence-ef-core.md#datasource) (the engine enum) and
   [`DataSourceKey`](group-07-persistence-ef-core.md#datasourcekey) (for its `DefaultName` constant),
   both imported through `MMCA.Common.Application.Interfaces.Infrastructure.Persistence`. Externals: `System.ComponentModel.DataAnnotations` for the `[Range]` attributes.
-- **Concept introduced, options binding with a static `SectionName`.** Note the convention that runs
-  through every settings class in the framework: `public static readonly string SectionName = "Outbox";` is the single source of truth for the section name, referenced at the bind
+- **Concept introduced, options binding with a static `SectionName`.** Note the convention that most
+  bound settings classes in the framework follow: a static `SectionName` (here `public static readonly string SectionName = "Outbox";`, a `const` in others) is the single source of truth for the section name, referenced at the bind
   call instead of duplicating the literal (`DependencyInjection.cs`). The properties are
   `init`-only, so once materialized from configuration they are immutable for the process lifetime.
 
@@ -2923,8 +2957,8 @@ edge) are the primary references.
   (**[ADR-003](https://ivanball.github.io/docs/adr/003-outbox-dual-dispatch.html)** outbox,
   **[ADR-006](https://ivanball.github.io/docs/adr/006-database-per-service.html)**
   database-per-service): a host with no `Outbox` section that has the outbox switched on gets a working
-  at-least-once processor writing to its single default database, while a multi-service deployment
-  overrides `PollingIntervalSeconds`, `DataSource` and `DatabaseName` to tune cost and routing. A dead-letter
+  at-least-once processor over its single default database, while the ADC and Store production
+  templates override `DatabaseName`, `PollingIntervalSeconds` and `DeadLetterRetentionDays` per service. A dead-letter
   window above `0` keeps that sweep running when the processed window is off, and the inbox window is separate from both.
   The `[Range]` guards give fail-fast validation at startup rather than a bad value surfacing
   mid-cycle
@@ -2984,7 +3018,8 @@ edge) are the primary references.
 ### InProcessDispatch
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Outbox.Processing` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/InProcessDispatch.cs` · Level 9 · class (internal static partial)
 
-- **What it is**: the shared helper both in-process dispatch paths call once a save has committed. It dispatches the events one at a time with per-event failure isolation, in two flavours (events
+- **What it is**: the shared helper both in-process dispatch paths call: after the save (or the open transaction)
+  commits, or directly when [`InProcessEventBus`](#inprocesseventbus) publishes with no outbox row to save and no transaction open. It dispatches the events one at a time with per-event failure isolation, in two flavours (events
   an outbox row backs, and events none backs), and it hands undelivered rows back to the
   [`OutboxProcessor`](#outboxprocessor) early by releasing their lease.
 - **Depends on**: [`IDomainEventDispatcher`](#idomaineventdispatcher), [`IDomainEvent`](#idomainevent),
@@ -3033,8 +3068,9 @@ edge) are the primary references.
     treats a failure as best effort: logged as a Warning (`LogLeaseReleaseFailed`), never thrown, since the lease expires on its own and a failure here must not escape work
     that already committed.
 - **Why it's built this way**: one dispatch per event is what makes a failure cost only that event (and
-  its key-mates), so the rows of events that did succeed can be finalized and the processor re-runs
-  nothing that already ran. Holding back a failed key's successors keeps the in-process path consistent
+  its key-mates), so the rows of events that did succeed can be finalized and the processor does not
+  deliver those events again. The failed event is retried whole, so its handlers that ran before the
+  throwing one run again. Holding back a failed key's successors keeps the in-process path consistent
   with the ordered delivery the processor's claim enforces, and releasing the lease turns "retry after
   `LeaseSeconds`" into "retry on the processor's next cycle" (the interceptor also signals the
   processor; the bus leaves the retry to the polling interval). Sharing one helper keeps the two callers
@@ -3097,7 +3133,7 @@ edge) are the primary references.
   stays cheap; the durability net is the background [`OutboxProcessor`](#outboxprocessor), which
   does **not** use this helper (`OutboxProcessor.Outcomes.cs` has its own writes, guarded by the batch's
   lock token: `FlushDeliveredAsync` stamps delivered rows in batches and `StampAsync` writes a failed
-  row's `RetryCount`, `LastError` and lease, and both drop an outcome whose lease another replica has
+  row's `RetryCount`, `LastError`, lease and dead-letter columns, and both drop an outcome whose lease another replica has
   taken).
 - **Where it's used**: `MarkProcessedAsync` is called by
   [`DomainEventSaveChangesInterceptor`](group-07-persistence-ef-core.md#domaineventsavechangesinterceptor)
@@ -3545,10 +3581,10 @@ edge) are the primary references.
   only terminal states for an undelivered event are "eventually deleted by the retention sweep" and
   "edited by hand in production SQL"
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IOutboxAdministration.cs`).
-  Every method returns a `Result`: an unknown source name, a paging bound out of range or a refused
-  republish comes back as a failure an operator screen renders. A database that cannot be reached is
-  not translated, although the interface doc lists it as an expected failure: `VisitAsync` has no
-  catch, so that exception reaches the caller. Note also what
+  Every method returns a `Result`: an unknown source name, a paging bound out of range, a refused
+  republish or a database that cannot be reached comes back as a failure an operator screen renders.
+  The last one is `Outbox.DataSourceUnavailable`, an `ErrorType.Unavailable` error (HTTP 503) that
+  names the source. Note also what
   [`OutboxDeadLetter`](group-07-persistence-ef-core.md#outboxdeadletter) does **not** carry: the event
   payload is deliberately not projected, because it can contain personal data
   ([ADR-005](https://ivanball.github.io/docs/adr/005-soft-delete-vs-erasure.html)) and nothing an
@@ -3633,7 +3669,15 @@ edge) are the primary references.
     the shared `scopeFactory.CreateTenantScope(target)` extension
     ([`TenantDataSourceTargets`](group-07-persistence-ef-core.md#tenantdatasourcetargets)) that sets the
     tenant *before* the context is asked for, because the tenant is what routes the scoped factory to
-    that tenant's database and is also what the query filter reads.
+    that tenant's database and is also what the query filter reads. It lives in
+    `OutboxAdministration.Visit.cs`, the second file of this partial class.
+  - **An unreachable database.** `VisitAsync<T>` returns a `Result<T>`. It catches a provider error
+    (`DbException`) or EF's `RetryLimitExceededException`, logs it at Warning with the exception
+    (`LogSourceUnavailable`) and returns the `Outbox.DataSourceUnavailable` failure. Cancellation and
+    every other exception propagate. All four operations visit their targets in order and stop at the
+    first failure, so a replay or a republish can leave rows already reset on an earlier source. Those
+    rows stay reset, and `SignalWhenReset` wakes the processor for them before the failure is returned.
+    Naming a source that answers still works, for the three operations that take a source name.
 - **Why it's built this way**: reusing the processor's exact target expansion means an operator screen
   can never show a different set of databases than the one being drained, including per-tenant copies
   ([ADR-073](https://ivanball.github.io/docs/adr/073-multi-tenancy-model.html)). Keying the dead-letter and pending queries on
@@ -3855,7 +3899,8 @@ edge) are the primary references.
   create or rotate time.
 - **Walkthrough**: nine positional members: `Id`, `Url`,
   `Description`, `EventTypes` (ordinal-sorted, `"*"` for all), `IsEnabled`, `CreatedOn`, and
-  the delivery health fields `LastDeliveredOn`, `LastFailedOn` and `LastFailure`, all UTC.
+  the delivery health fields `LastDeliveredOn` and `LastFailedOn` (UTC instants, like `CreatedOn`) and
+  `LastFailure` (the reason text of the last failure).
   The same CA1054/CA1056 suppressions as the request records apply.
 - **Why it's built this way**: surfacing the last-success and last-failure stamps on the list lets an
   operator see a broken receiver without reading logs, a small `[Rubric §13, Observability &
@@ -3884,8 +3929,8 @@ edge) are the primary references.
   The sender then catches it both directly and as the `InnerException` of a wrapping
   `HttpRequestException`, so the classification holds either way.
 - **Where it's used**: thrown by [`WebhookConnectCallback`](#webhookconnectcallback), caught by
-  [`HttpWebhookSender`](#httpwebhooksender); exercised by `HttpWebhookSenderTests.cs`, `WebhookConnectCallbackTests.cs`
-  and `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Webhooks/DeliverWebhookInternalCommandHandlerTests.cs`.
+  [`HttpWebhookSender`](#httpwebhooksender); exercised by `HttpWebhookSenderTests.cs` and
+  `WebhookConnectCallbackTests.cs`.
 - **Caveats / not-in-source**: whether `HttpClient` surfaces the callback's exception wrapped or bare
   is runtime behavior of the BCL, not visible here; the double catch exists so the code does not depend
   on it.
@@ -4126,8 +4171,9 @@ edge) are the primary references.
   Continuity]` assesses failure isolation; webhook receivers are third-party and can be slow or down,
   so they get their own processor (a bulkhead) on top of the internal-command queue of
   [ADR-114](https://ivanball.github.io/docs/adr/114-internal-commands-durable-job-queue.html). Keying rows
-  by subscription means a failing subscription is cooled down on its own and two deliveries to one
-  subscription never run at once.
+  by subscription means that, within one replica, a failing subscription is cooled down on its own and two
+  deliveries to one subscription never run at once. Both guards live in process memory, so two replicas
+  can each run a delivery to the same subscription at the same time.
 - **Walkthrough**:
   - `LaneName = "webhooks"`, the `lane` metric tag and log value;
     `CommandType` is the stored command name computed from the type.
@@ -4182,7 +4228,8 @@ edge) are the primary references.
     `AddDataProtection()`.
   - `AddKeyRingPersistenceNotice("webhook signing secrets")`: records the signing secrets as
     data kept under the key ring and registers, once however many callers ask, a startup Warning for a
-    host running outside Development with no key-ring persistence configured
+    host running outside Development with no key-ring persistence configured, except on Azure App
+    Service, where the notice stays silent
     (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DataProtection/KeyRingPersistenceNotice.cs`).
   - The `MMCA.Webhooks` client: `Timeout` from `TimeoutSeconds`; a `SocketsHttpHandler`
     with no redirects, no proxy, no cookies, `ActivityHeadersPropagator = null` and the
@@ -4248,8 +4295,10 @@ edge) are the primary references.
   collects the events of the saved aggregates and, once the save (or the surrounding transaction) has
   committed, calls `DispatchAsync` for the local ones, one event at a time through the shared internal
   [`InProcessDispatch`](#inprocessdispatch) helper. With the outbox on, it first writes
-  [`OutboxMessage`](#outboxmessage) rows and leaves integration events to the processor; with the outbox
-  off, it dispatches every captured event itself. The background
+  [`OutboxMessage`](#outboxmessage) rows and leaves integration events to the processor; a local event
+  whose exact type has no handler in the host gets neither a row nor a dispatch. With the outbox
+  off, it dispatches every captured event itself. Only the asynchronous save dispatches in-process: after
+  a synchronous `SaveChanges` with the outbox on, the processor delivers the rows. The background
   [`OutboxProcessor`](#outboxprocessor) routes non-integration events through the dispatcher, and
   [`InProcessMessageBus`](#inprocessmessagebus) and [`InProcessEventBus`](#inprocesseventbus) route
   integration events through it, the event bus by way of the same `InProcessDispatch` helper.
@@ -4326,7 +4375,8 @@ edge) are the primary references.
   [`EntityChangedEvent<TIdentifierType>`](#entitychangedeventtidentifiertype); it is the generic
   constraint on [`SafeDomainEventHandler<TDomainEvent>`](#safedomaineventhandlertdomainevent)
   (`MMCA.Common.Application/DomainEvents/SafeDomainEventHandler.cs`); instances are captured into
-  [`OutboxMessage`](#outboxmessage) rows when the outbox is on, and routed by
+  [`OutboxMessage`](#outboxmessage) rows when the outbox is on (except a local event that no handler in
+  the host handles), and routed by
   [`DomainEventDispatcher`](group-03-querying-specifications.md#domaineventdispatcher).
 
 ### IEventBus
@@ -4714,14 +4764,15 @@ edge) are the primary references.
     per-tenant limit.
   - `AddAsync` adds and saves; `SaveAsync` saves an administrative change to a row from `FindAsync`.
   - `RecordOutcomeAsync` saves a delivery's last-outcome columns
-    and swallows a concurrency conflict, because a concurrent admin change or another delivery
+    and never throws on a concurrency conflict, because a concurrent admin change or another delivery
     outcome has already moved the row.
-    `[Rubric §29, Resilience & Business Continuity]`: a lost last-outcome stamp is not allowed to fail a
-    delivery that already happened. The same save carries the disable that a `410 Gone` answer triggers,
-    so a conflict drops that too, and the subscription stays enabled until a later delivery is answered
-    410 again.
+    `[Rubric §29, Resilience & Business Continuity]`: a lost last-outcome stamp is dropped, not allowed to
+    fail a delivery that already happened. An outcome that disables the subscription (the endpoint
+    answered `410 Gone`) is not dropped: the contract asks for it to be applied again to the row as the
+    other writer left it, while that row still exists and still targets the same URL.
 - **Why it's built this way**: separating `SaveAsync` from `RecordOutcomeAsync` gives the two writers
-  different conflict policies, strict for an operator's change, best-effort for delivery bookkeeping.
+  different conflict policies: strict for an operator's change, best-effort for delivery bookkeeping,
+  with the 410 disable retried.
 - **Where it's used**: implemented by [`EFWebhookSubscriptionStore`](#efwebhooksubscriptionstore)
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Webhooks/EFWebhookSubscriptionStore.cs`),
   registered scoped
@@ -4753,7 +4804,9 @@ edge) are the primary references.
   and [`WebhookErrorCodes`](#webhookerrorcodes).
 - **Concept, cheap checks before expensive ones, domain rules in the aggregate.** The class doc lists
   the contract: caller's tenant only, event types are `"*"` or registered in the catalog, targets pass the validator, and a new secret is generated, stored
-  only protected, and returned once. `[Rubric §4, DDD]`: the service owns cross-cutting checks
+  only protected, and returned once. It adds that a definition is checked whole before the tenant's
+  subscriptions are counted and before the host is resolved, so an invalid request is a validation
+  failure (400) even at the limit, not a 409. `[Rubric §4, DDD]`: the service owns cross-cutting checks
   (catalog, tenant limit, DNS) while the aggregate's `Create`, `Update`, `RotateSecret`, `Disable`,
   `Enable`, and `Delete` own the entity invariants. `[Rubric §11, Security]`: the plaintext secret
   exists only in the returned response; the row receives `secretProtector.Protect(secret)`.
@@ -4767,8 +4820,8 @@ edge) are the primary references.
     empty so the domain answers `EventTypesRequired`. `CheckDefinition` runs first, then the tenant count against `MaxSubscriptionsPerTenant` with a `Webhooks.LimitReached` conflict
     (default 25, range 1 to 500), then the DNS target check. The secret comes from
     `WebhookSignature.GenerateSecret()`, and the aggregate's `Create` runs last, with the protected form;
-    it applies the remaining rules (such as missing or too many event types, an over-long description or a
-    URL fragment). The row is then saved and returned with the plaintext once.
+    it runs the same definition rules again and adds the secret check. The row is then saved and returned
+    with the plaintext once.
   - `UpdateAsync` finds the caller's own row, re-runs the
     definition and target checks, calls `subscription.Update` and saves. It does
     not re-check the limit, because an update does not add a row.
@@ -4782,14 +4835,16 @@ edge) are the primary references.
     including another tenant's id, collapses to the one `Webhooks.NotFound` error the private
     `NotFound` helper builds.
   - `CheckDefinition` collects errors rather than stopping at the
-    first: a URL that is blank or not absolute gives `UrlInvalid`, and every event type that
-    is neither `WebhookSubscription.AllEventTypes` nor in the catalog is reported, de-duplicated, in
+    first. It starts from the aggregate's own rules, through the internal
+    `WebhookSubscription.ValidateDefinition` (URL shape and length, description length, missing or too
+    many event types), then reports every event type that
+    is neither `WebhookSubscription.AllEventTypes` nor in the catalog, de-duplicated, in
     one `EventTypeUnknown` error.
   - `ValidateTargetAsync` builds the absolute `Uri` only
     after `CheckDefinition` has proved it parses.
 - **Why it's built this way**: running the database count and the DNS lookup only after
-  `CheckDefinition` keeps an unparsable URL or an unknown event type from costing a query or a network
-  call (a definition only the aggregate rejects does cost both), and collapsing every
+  `CheckDefinition` keeps an invalid definition from costing a count query or a network
+  call, and collapsing every
   ownership miss into one error keeps tenant boundaries opaque.
   [ADR-142](https://ivanball.github.io/docs/adr/142-outbound-webhooks-and-delivery-lane.html) covers
   the rotation window and the show-once secret.
@@ -4907,7 +4962,10 @@ edge) are the primary references.
     `Webhooks.EventTypesRequired`; the types are trimmed, de-duplicated
     and ordinal-sorted before joining with `,`, and more than 20 types
     or a joined string over 2048 characters yields `Webhooks.TooManyEventTypes`. The normalization makes the stored column canonical, so two
-    subscriptions listing the same types store the same string.
+    subscriptions listing the same types store the same string. The method `Create` and `Update` call is
+    private; a second, `internal` overload returns only the errors, so
+    [`WebhookSubscriptionService`](#webhooksubscriptionservice) can refuse a bad request before its count
+    and its name lookup.
   - Reads: `IsEnabled()` is `DisabledOn is null`; `GetEventTypes()` splits
     the column; `Subscribes(eventType)` matches the type or `"*"`
     ordinally.
@@ -5389,9 +5447,14 @@ edge) are the primary references.
     simply not found; `CountAsync` counts the tenant's rows.
   - `AddAsync` adds and saves through the factory; `SaveAsync`
     only saves, because the row came from the tracked `FindAsync` (comment).
-  - `RecordOutcomeAsync` saves and swallows a concurrency conflict recognized by
+  - `RecordOutcomeAsync` saves and does not throw on a concurrency conflict recognized by
     `IConcurrencyConflictDetector`: the delivery already
     happened, so a lost last-outcome stamp is dropped rather than failing the row into a retry (comment).
+    An outcome that disables the subscription (a 410) is retried instead. After a conflict the method
+    reloads the row and stops when `StillTargets` is false: the row is gone or deleted, is already
+    disabled, or has another URL. Otherwise it applies the failure and the disable again and saves, which
+    keeps the other writer's edits. `MaxDisableSaves` caps this at five saves; after that it gives up
+    without throwing.
   - `ResolveDataSourceKey()` delegates to
     `FrameworkTableTargets.ResolveHome<WebhookSubscription>(registry, dataSourceResolver,
     settings.Value.DataSourceName)`, the one resolution every
@@ -5463,10 +5526,11 @@ edge) are the primary references.
   - Two readonly fields resolve the constructor's clock and posture: `_timeProvider` is assigned
     `timeProvider` directly with no fallback, so the caller (`AddServices`,
     or a test constructing this type directly) must supply one; `_outboxEnabled` falls back to `true`
-    when no `MessageBusSettings` options are registered. The outbox default
-    is documented as a compatibility choice: a host that resolves no
-    `MessageBusSettings` options keeps the outbox path, so the opt-out is only ever taken because
-    configuration asked for it.
+    when no `MessageBusSettings` options are registered. The parameter's doc
+    gives the reason for that default: a host that resolves no
+    `MessageBusSettings` options keeps the outbox path. Once the options are bound, which
+    `AddInfrastructure` always does, an unset `EnableOutbox` resolves to off on the in-process provider,
+    so there the opt-out needs no explicit setting.
   - Four public overloads funnel into the private `PublishBatchAsync(events, owner, ct)` and
     are non-`async`, returning its task directly: `PublishAsync` passes no owner and
     `PublishForAsync<TOwner>` passes `typeof(TOwner)`. In each pair the single overload wraps one event,

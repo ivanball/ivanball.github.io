@@ -200,7 +200,7 @@
           the ~20-minute chromium <code>e2e-gate</code> instead of sitting on the critical path. Nothing is rolled out
           there: <code>build-images</code> only publishes and scans images, and the <code>deploy</code> job still waits on every gate
           before <code>main.bicep</code> points a container app at any of them. That gate list, the <code>needs</code> of the <code>deploy</code>
-          job, is <code>supply-chain</code>, <code>cost-guard</code>, the <code>freshness</code> job with its <strong>four</strong> steps (<code>dr-freshness</code>,
+          job, is <code>changes</code> (a docs-only diff deploys nothing), <code>supply-chain</code>, <code>cost-guard</code>, the <code>freshness</code> job with its <strong>four</strong> steps (<code>dr-freshness</code>,
           <code>load-freshness</code>, <code>cross-service-freshness</code> and <code>cross-browser-freshness</code>), <code>foundation</code>,
           <code>build-images</code>, and two conditional gates that may also be skipped: the chromium <code>e2e-gate</code> on a UI
           diff and <code>ai-eval-gate</code> on a scoring-code diff. There is no separate test gate on the push: the
@@ -304,9 +304,10 @@ workspaceCapping: { dailyQuotaGb: dailyQuotaGb }   // parameter, default 5</code
           carries the platform audit streams (Key Vault <code>AuditEvent</code>, storage blob
           read/write/delete, Service Bus operational, ACR, SQL security audit: roughly 0.1 to 0.3 GB/day more
           at conference scale), so a conference-day spike cannot trip it while a genuine loop still hits a
-          ceiling. The same description says <code>-1</code> removes the cap entirely, but <code>@minValue(1)</code> rejects that
-          value, so lifting the cap means editing the decorator too. <strong>The cap being reached pages on its
-          own</strong>, from the cap-exempt <code>_LogOperation</code> table (described below).</p>
+          ceiling. The parameter accepts 1 to 50 and has no value that removes the cap, and
+          <a href="group-29-testing-infrastructure.html#logingestioncapparametertests"><code>LogIngestionCapParameterTests</code></a>
+          fails the build when the description tells an operator to set a value outside that range. <strong>The cap being
+          reached pages on its own</strong>, from the cap-exempt <code>_LogOperation</code> table (described below).</p>
           <p>[Rubric §13, Observability &amp; Operability] assesses whether the system exposes structured logs,
           distributed traces, and metrics in a queryable store. The single workspace is the convergence
           point: container-app stdout/stderr, platform system logs, ASP.NET Core structured logs, and
@@ -315,13 +316,13 @@ workspaceCapping: { dailyQuotaGb: dailyQuotaGb }   // parameter, default 5</code
           <pre class="doc-pre" tabindex="0"><code class="">sku: Basic
 adminUserEnabled: false   // #11/#17, managed-identity pull only</code></pre>
           <p>The <code>adminUserEnabled: false</code> setting is the central credential-hardening
-          decision for image pull. Without it, every container app would need a stored registry admin
-          password. With it disabled, images are pulled exclusively with a managed identity&#39;s <code>AcrPull</code> role
+          decision for image pull. An enabled admin user is a static username and password that can both pull
+          and push. With it disabled, that password does not exist, and images are pulled exclusively with a managed identity&#39;s <code>AcrPull</code> role
           assignment: the shared UAMI&#39;s, or each app&#39;s own when <code>usePerAppIdentities</code> is on (both bootstrapped
           out-of-band, see the UAMI section below). The deploy push likewise uses
           the GitHub deploy identity&#39;s <code>AcrPush</code> role, not the admin credential.</p>
           <p>[Rubric §11, Security] assesses elimination of long-lived credentials. Disabling the admin user
-          removes the one static credential that would otherwise be needed for every pull, a concrete,
+          removes the registry&#39;s shared static credential, a concrete,
           verifiable hardening choice recorded directly in the Bicep.</p>
           <h3 id="acr-audit-logging">ACR audit logging</h3>
           <p>A diagnostic setting named <code>audit-to-log-analytics</code> is attached to the registry and forwards two
@@ -339,8 +340,8 @@ adminUserEnabled: false   // #11/#17, managed-identity pull only</code></pre>
           an image-substitution incident is scopeable after the fact rather than invisible.</p>
           <h3 id="acr-scheduled-purge-task">ACR scheduled purge task</h3>
           <p>The registry has no garbage collection of its own at Basic tier: the retention policy feature is
-          Premium-only. Every deploy pushes a <code>sha</code> tag plus <code>:latest</code> for six images
-          along with buildx cache layers, and without a purge nothing deletes any of them, so the ACR Data
+          Premium-only. Every deploy leaves a <code>sha</code> tag on six images (a <code>net11.0</code> deploy also
+          moves <code>:latest</code>) and exports buildx cache layers for the ones it rebuilds, and without a purge nothing deletes any of them, so the ACR Data
           Stored meter only
           ratchets upward. The comment records the measured shape of that ratchet: $0.49/day climbing to
           $0.69/day within nine days in 2026-08.</p>
@@ -375,7 +376,7 @@ steps:
           <tbody><tr>
           <td><code>--untagged</code></td>
           <td>deletes manifests with no tag at all</td>
-          <td>superseded <code>:latest</code> targets, pure waste the moment they are orphaned</td>
+          <td>a manifest left behind when its last tag is deleted or moved still bills for storage (moving <code>:latest</code> alone orphans nothing, because the old image keeps its <code>sha</code> tag)</td>
           </tr>
           <tr>
           <td><code>--ago 3d</code></td>
@@ -402,9 +403,9 @@ steps:
           the ten most recently written of the cache tags past the one-hour mark, more than the six one
           framework line uses, and <code>--ago 1h --untagged</code> is the part that reclaims space, because a manifest
           the current deploy&#39;s cache push has already orphaned is garbage the moment it is written. The second
-          command is the only rule that retires a cache tag outright: one not written for
-          30 days (a retired or renamed image, a framework line long since left) goes, and nothing a regular
-          deploy reads ever reaches that age. It runs before the untagged sweep so the manifests it orphans
+          command retires cache tags by age: one not written for
+          30 days (a retired or renamed image, a framework line long since left) goes, while the tag of an image
+          rebuilt at least once a month never reaches that age. It runs before the untagged sweep so the manifests it orphans
           are reclaimed in the same run. MMCA.Store&#39;s registry carries the same
           three rules in the same order, with <code>mmca-.*:.*</code> as its first filter.</p>
           <p>The last of the three purges runs a second time, from <code>deploy.yml</code> itself, as the last step of the
@@ -538,7 +539,7 @@ steps:
           <p><strong>File:</strong> <code>MMCA.ADC/infra/main.bicep</code></p>
           <p><code>main.bicep</code> declares every application-layer Azure resource: Application Insights; an action group and
           the alert rules that notify it (six SLO scheduled query rules from <code>sloAlertSpecs</code>, one of them the
-          AI-scoring token ceiling; ten operational ones from <code>scheduledQueryAlertSpecs</code>; seven standalone ones,
+          AI-scoring token ceiling; eleven operational ones from <code>scheduledQueryAlertSpecs</code>; seven standalone ones,
           three of them behind a default-off flag; and two metric alerts, for broker dead letters and for Gateway
           availability); the availability web test behind the second of those; a saved SLO workbook; the monthly cost
           budget; SQL Server with the four per-service databases and its Defender for SQL policy (declared
@@ -552,9 +553,9 @@ steps:
           <code>service</code> tag on top of it so the same report splits by service.</p>
           <h3 id="parameters-1">Parameters</h3>
           <p>Parameters divide into the categories below:</p>
-          <p><strong>Infrastructure coordinates</strong> (supplied from Phase 1 foundation outputs):</p>
+          <p><strong>Infrastructure coordinates</strong>:</p>
           <ul>
-          <li><code>acrName</code>, <code>logAnalyticsName</code>, links back to foundation resources.</li>
+          <li><code>acrName</code>, <code>logAnalyticsName</code>, links back to foundation resources, supplied from the Phase 1 outputs.</li>
           <li><code>environmentName</code>, <code>location</code>, <code>sqlLocation</code>. <code>sqlLocation</code> is separate because SQL can sit in another
           region than the apps, and it did until 2026-12, when the subscription could not create SQL servers
           in East US 2 and each round trip to West US 2 took about 67 ms. The pipeline passes <code>eastus2</code>, the
@@ -618,7 +619,7 @@ steps:
           (see the SQL section), and Entra sign-in to Redis and to Service Bus, each followed by turning the
           keys off. A keys-off switch takes effect only on top of its sign-in switch, and
           <code>sqlEntraOnlyAuthentication</code> only together with managed-identity SQL and an Entra administrator.</li>
-          <li><code>storageAllowSharedKeyAccess</code>, default <code>false</code>, keeps account-key and SAS access
+          <li><code>storageAllowSharedKeyAccess</code>, default <code>false</code>, keeps account-key and account-SAS access
           off on the blob storage account, <code>enableSessionAssetMalwareScanning</code>, default <code>false</code>, is the
           Defender for Storage switch on the same account (a cost decision), and <code>dataProtectionKeyVaultKeyUri</code>, default
           empty, switches on at-rest encryption of the DataProtection key ring (described in the storage
@@ -667,8 +668,7 @@ steps:
           <li><code>hasAiApiKey</code>, gates the AI provider key&#39;s secret reference and its
           <code>Ai__ApiKey</code> env var on Conference, and is the <code>enabled</code> value of the AI token-ceiling alert.</li>
           <li><code>hasPreviousRsaKey</code>, gates the previous signing key on Identity during a JWKS rotation.</li>
-          <li><code>hasSmtpPassword</code>, gates the SMTP password <code>secretRef</code> on Identity and
-          Notification.</li>
+          <li><code>hasSmtpPassword</code>, gates the SMTP password <code>secretRef</code> on Identity.</li>
           <li><code>hasSyntheticTrafficSecret</code>, gates the Gateway&#39;s synthetic-traffic secret and the
           rate-limiter bypass env var.</li>
           <li><code>hasTrustedCallerSecret</code>, gates the trusted-caller secret and env var on the Gateway, which checks
@@ -809,9 +809,8 @@ steps:
           rather than by any MMCA.Common code.</li>
           </ul>
           <p>Every one of the six apps gets all seven: Identity, Conference, Engagement, Notification, Gateway,
-          UI. They are declared once as Bicep variables and spliced into each <code>env</code> array by
-          name, which is what keeps a cost decision from being applied to five apps and forgotten on the
-          sixth.</p>
+          UI. They are declared once as Bicep variables, so a value changes in one place. Each app&#39;s <code>env</code> array
+          still lists them by name, and no test checks that list, so a new app has to add all seven itself.</p>
           <p>The Gateway carries one more, and it is the only per-host entry in the set:
           <code>Logging__LogLevel__Yarp: &#39;Warning&#39;</code> (<code>yarpLogLevelEnv</code>).
           YARP writes two Information lines per proxied request (<code>HttpForwarder</code> events 9 and 56) to stdout,
@@ -976,16 +975,20 @@ steps:
           so a parse-anchor drift that found fewer specs fails rather than passing vacuously. That gate is covered in
           <a href="group-29-testing-infrastructure.html#observabilityconventiontestsbase">group 29</a>; it is not
           duplicated here. Note the coverage boundary, which the runbook itself spells out:
-          only alerts inside that parse window are gated, so the operational rules
-          and the availability alert below are provisioned but ungated, and their triage deliberately sits
-          under <code>####</code> headings so the parser does not read them as SLO runbook sections.</p>
+          only alerts inside that parse window are scored by that gate, so the triage of the operational rules
+          and the availability alert below deliberately sits
+          under <code>####</code> headings so the parser does not read them as SLO runbook sections. An ADC test covers the
+          loop-declared part of them:
+          <a href="group-29-testing-infrastructure.html#originrefusedalerttests"><code>OriginRefusedAlertTests</code></a><code>.EveryLogAlert_HasARunbookSection</code>
+          fails when an entry of <code>scheduledQueryAlertSpecs</code> has no <code>####</code> section. The standalone rules and the two
+          metric alerts have no such check.</p>
           <h3 id="operational-and-availability-alerts">Operational and availability alerts</h3>
-          <p>Beyond the six SLOs, <code>main.bicep</code> provisions <strong>ten</strong> more scheduled query rules from
+          <p>Beyond the six SLOs, <code>main.bicep</code> provisions <strong>eleven</strong> more scheduled query rules from
           <code>scheduledQueryAlertSpecs</code>, all severity 2 on a
           15-minute evaluation over a 15-minute window, each a <code>Count</code> of its query&#39;s
-          rows compared against the spec&#39;s <code>threshold</code>. The comment block above them records one rule every query follows: a log call that passes an exception is
-          exported as an <code>AppExceptions</code> row, never an <code>AppTraces</code> row, so a rule over a log that can carry an
-          exception reads both tables.</p>
+          rows compared against the spec&#39;s <code>threshold</code>. The comment block above them records how a log query picks its table: a log call that passes an exception is
+          exported as an <code>AppExceptions</code> row, never an <code>AppTraces</code> row, so a rule over lines that may or may not carry an
+          exception reads both tables, and a rule whose line always or never carries one reads just that table.</p>
           <ul>
           <li><code>outbox-dead-letter</code> fires on <strong>any</strong> hit
           (<code>threshold: 0</code>) of an <code>AppTraces</code> or <code>AppExceptions</code> row at Error or above containing
@@ -994,8 +997,10 @@ steps:
           message that exhausted its retries means an integration event was permanently lost. The query
           excludes rows starting <code>Integration event</code>, the broker receive pipeline&#39;s
           own dead-letter line, because the broker dead-letter metric alert below owns that signal and one
-          consumer failure should raise one alert, not two. It fires only once a message has used every
-          retry, so a processor that is slow or stuck never trips it: <code>outbox-backlog-age</code> below covers that
+          consumer failure should raise one alert, not two. It does not exclude the internal-command processor&#39;s
+          own <code>dead-lettered</code> Error lines, so a dead-lettered internal command fires it too, and the runbook
+          tells the operator to keep only the rows that start with <code>Outbox message</code>. An outbox message is
+          dead-lettered only when its retries run out or its type cannot be resolved, so a processor that is slow or stuck never trips it: <code>outbox-backlog-age</code> below covers that
           case.</li>
           <li><code>sql-dependency-failures</code> fires above 10 failed SQL dependency calls. Every
           service owns exactly one database, so a burst here means a service cannot reach its own DB, which
@@ -1027,9 +1032,10 @@ steps:
           availability and SQL rules.</li>
           <li><code>outbox-broker-circuit-open</code> fires when the
           <code>broker.circuit.open.count</code> metric has a <code>Sum</code> above zero. The outbox&#39;s own broker circuit breaker
-          is built without Polly telemetry, so the resilience-circuit-open SLO rule cannot see it; any
-          opening means publishes to Service Bus are failing fast and every service&#39;s outbox is backing up
-          behind it.</li>
+          is built without Polly telemetry, so the resilience-circuit-open SLO rule cannot see it. The metric
+          counts the publishes an open breaker refused, not the openings, and each host has its own breaker, so a hit
+          means that service&#39;s publishes to Service Bus are failing fast and its outbox is backing up (the
+          comment in the template says it counts openings; <code>OutboxProcessor</code> adds one per refused row).</li>
           <li><code>live-broadcast-dropped</code> fires on any <code>AppTraces</code>
           row at Warning or above containing &quot;Live channel broadcast dropped under backpressure&quot;, the line
           Engagement&#39;s <code>LiveChannelPublishQueue</code> logs each time it drops a live broadcast (poll results,
@@ -1051,6 +1057,12 @@ steps:
           log at Information and never reach the workspace. A breach is a client probing tools it may not
           call or a tool that keeps failing; the <code>mmca.mcp.tool.calls</code> counter, tagged by tool and outcome,
           tells the two apart. The line names the tool, outcome and caller subject, never the arguments.</li>
+          <li><code>origin-refused</code> fires on <strong>any</strong> <code>AppTraces</code> row at Error or above containing &quot;and origin signing is
+          enforced&quot;, the line MMCA.Common&#39;s
+          <a href="group-14-module-system-composition.html#originsigner"><code>OriginSigner</code></a> logs each time it refuses the identity on a broker message, an
+          outbox row or an internal-command row because it is unsigned or fails verification. Either one service
+          holds a different key, or somebody who can write to the broker or to a service database is forging an
+          identity. The line carries no exception, so <code>AppTraces</code> alone is enough.</li>
           </ul>
           <p><strong>The consumer-side twin of <code>outbox-dead-letter</code> is a metric alert, not a log query</strong>
           (<code>brokerDeadLetterAlert</code>). The native transport delivers every event a host
@@ -1070,11 +1082,11 @@ steps:
           fires while anything waits in any of them and resolves once an operator has replayed or discarded
           it. The two rules split the delivery path: the outbox rule means an event never left the producer,
           this one means an event reached the consuming service and was never applied.</p>
-          <p>Every one of the ten log rules and the broker dead-letter rule has a <code>####</code> triage section in the
+          <p>Every one of the eleven log rules and the broker dead-letter rule has a <code>####</code> triage section in the
           runbook (<code>MMCA.ADC/infra/OPERATIONS.md</code>), and so do the ingestion-cap rule and the availability alert
           below and the six security rules of the next section. They
           sit under <code>####</code> headings inside &quot;Operational alert runbooks&quot; precisely so the
-          SLO parser does not read them as SLO sections, which is the ungated coverage boundary described
+          SLO parser does not read them as SLO sections, which is the coverage boundary described
           above.</p>
           <p><strong>A standalone rule watches the detector itself</strong> (SEC-ADC-47).
           <code>logIngestionCapAlert</code> is named <code>${prefix}-alert-log-ingestion-cap-reached</code>, fires at severity 2 on
@@ -1119,7 +1131,7 @@ steps:
           a backend failure, the Gateway&#39;s own readiness does not.</p>
           <p>[Rubric §29, Resilience, Reliability &amp; Business Continuity] assesses whether the system can detect
           degradation automatically and notify operators. The request, latency, dependency and circuit SLO rules,
-          the ten operational rules, the broker dead-letter alert
+          the eleven operational rules, the broker dead-letter alert
           and the sev-1 availability alert all route to the same action group as the cost budget, giving the
           on-call operator an automated signal for error rate, latency, dependency failures, permanent event
           loss, database reachability, a silently failed rollout, a SignalR hub split into per-replica
@@ -1349,7 +1361,7 @@ location: sqlLocation
 version: &#39;12.0&#39;
 minimalTlsVersion: &#39;1.2&#39;
 publicNetworkAccess: &#39;Enabled&#39;</code></pre>
-          <p><strong>The region is part of the name.</strong> <code>sqlLocation</code> defaults to the resource group&#39;s region, and
+          <p><strong>A region change means a new server name.</strong> <code>sqlLocation</code> defaults to the resource group&#39;s region, and
           <code>deploy.yml</code> passes the literal <code>SQL_LOCATION=&quot;eastus2&quot;</code>, the region the Container Apps run in. The
           <code>-sql2-</code> server replaced a <code>-sql-</code> server in westus2 on 2026-12-21: from there every SQL round trip
           crossed the country, about 67 ms, against a median of about 1 ms measured after the move. An Azure SQL
@@ -1391,7 +1403,7 @@ publicNetworkAccess: &#39;Enabled&#39;</code></pre>
           why the audit-trail policies below add a setting of their own on each database they audit.</p>
           <p>The <code>auditActionsAndGroups</code> list is the load-bearing part, and the comment
           says why: leaving it unset applies the Azure default set, which includes
-          <code>BATCH_COMPLETED_GROUP</code>, one audit row per T-SQL batch, meaning every EF query from six apps. That
+          <code>BATCH_COMPLETED_GROUP</code>, one audit row per T-SQL batch, meaning every EF query from the four services. That
           alone would dwarf the roughly 0.4 GB/day application baseline and could trip the workspace daily cap
           by itself, which would blind every log-based rule above. The explicit list is authentication plus
           privilege and schema-change groups only (<code>SUCCESSFUL_DATABASE_AUTHENTICATION_GROUP</code>,
@@ -1438,9 +1450,9 @@ publicNetworkAccess: &#39;Enabled&#39;</code></pre>
           </ul>
           <p>Object-scoped actions rather than <code>BATCH_COMPLETED_GROUP</code> is the same volume rule applied again:
           the trail is nearly append-only in normal operation (the application inserts, and deletes only in its daily retention purge; it
-          updates a row in one case only, rewriting the placeholder <code>EntityKey</code> of an entity whose key is
-          store-generated, with one batched statement per up to 256 rows), so <code>DELETE</code> fires only on tampering
-          and on the retention purge and <code>UPDATE</code> adds one small event per save that inserts such rows, still low volume that needs no change to <code>dailyQuotaGb</code>, where the batch group would record every EF query from six apps. What it buys is a tamper-evident trail: the copy the audited party can
+          updates a row in one case only, replacing the placeholder a store-generated key leaves in <code>EntityKey</code>
+          or, for an owned item, in <code>PropertyName</code>, with one statement per column and batch of up to 256 rows), so <code>DELETE</code> fires only on tampering
+          and on the retention purge and <code>UPDATE</code> adds a few small events per save that inserts such rows, still low volume that needs no change to <code>dailyQuotaGb</code>, where the batch group would record every EF query from the four services. What it buys is a tamper-evident trail: the copy the audited party can
           rewrite is no longer the only copy. <code>SqlAuditConventionTests</code>
           (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Governance/SqlAuditConventionTests.cs</code>)
           pins both actions and the three databases in the embedded <code>main.bicep</code>, so dropping an action or a database
@@ -1484,7 +1496,7 @@ resource serviceDatabases &#39;…/databases@…&#39; = [
     properties: { maxSizeBytes: 2147483648 }  // 2 GB Basic cap, must be exact; also valid on S2
   }
 ]</code></pre>
-          <p>Since the archive was dropped, these four <strong>are</strong> the entire application data estate. [Rubric §8, Data Architecture] assesses deliberate persistence strategy
+          <p>Since the archive was dropped, these four <strong>are</strong> the entire database estate. [Rubric §8, Data Architecture] assesses deliberate persistence strategy
           including transactions, isolation, migrations, and bounded ownership. The four separate databases
           implement <a href="https://ivanball.github.io/docs/adr/006-database-per-service.html" target="_blank" rel="noopener">ADR-006</a>: each
           service owns exactly its data; no cross-database foreign keys exist; each service&#39;s outbox
@@ -1578,7 +1590,7 @@ minimumTlsVersion: &#39;1.2&#39;</code></pre>
           <p><strong>There is no namespace-wide shared credential</strong> (SEC-ADC-26). The template declares <strong>four</strong>
           per-service authorization rules, one per app that talks to the bus: <code>identity-service</code>, <code>conference-service</code>,
           <code>engagement-service</code> and <code>notification-service</code>. Each service&#39;s
-          connection string is composed from its own rule&#39;s <code>listKeys()</code> result and
+          connection string is its own rule&#39;s <code>listKeys().primaryConnectionString</code> (the literal <code>unused</code> once <code>serviceBusLocalAuthOff</code> is true) and
           written into its own Key Vault secret, so a key is independently revocable
           and rotatable, a leak is attributable to one service, and re-keying a compromised container does not
           touch the other apps.</p>
@@ -1699,7 +1711,7 @@ minimumTlsVersion: &#39;1.2&#39;</code></pre>
           bounds the per-GB scan bill: a runaway or malicious upload burst stops scanning for the rest of the
           month instead of becoming an unbounded bill. Sensitive-data discovery stays off because the account holds published conference material and avatars, not
           records to classify, and it is priced separately. With the plan off, the control on this container
-          is the ADR-045 upload path: format gated by magic bytes, profile photos re-encoded, and blob names
+          is the ADR-045 upload path: format checked against the file&#39;s own bytes, and blob names
           carrying an unguessable asset id.</p>
           <p>The third container is <code>dataProtectionKeysContainer</code>, named <code>dataprotection-keys</code> and
           explicitly <code>publicAccess: &#39;None&#39;</code>. It holds the shared ASP.NET Core DataProtection key ring for the
@@ -1754,6 +1766,9 @@ minimumTlsVersion: &#39;1.2&#39;</code></pre>
           trade the 30-second cap bounds; single-use records (OAuth codes, reset tokens) bypass the L1.</li>
           <li>The Notification SignalR backplane auto-wires when the key appears, via
           <code>MMCA.Common.Infrastructure</code>&#39;s <code>AddPushNotifications</code>.</li>
+          <li><code>IDistributedLock</code> and <code>ICounterStore</code> resolve to <code>RedisDistributedLock</code> and <code>RedisCounterStore</code>
+          instead of their in-process versions, because a Redis client is registered
+          (<code>DependencyInjection.Caching.cs</code>), so a lock or a failed-sign-in count holds across replicas.</li>
           </ol>
           <p>Two more features ride the same connection behind their own switch: the Redis-backed rate-limit windows
           (<code>RateLimiting__Distributed</code>, set to <code>true</code> by the template) and Conference&#39;s output cache
@@ -1922,7 +1937,7 @@ registries: [{ server: acr.properties.loginServer, identity: identityAppMi.id }]
           MMCA.Store keeps a template switch for the key instead, <code>createDataProtectionKeyVaultKey</code>, mapped from the <code>CREATE_DATA_PROTECTION_KEY_VAULT_KEY</code>
           repository variable (<code>MMCA.Store/.github/workflows/deploy.yml</code>).</p>
           <p>The composite strings (Redis, Service Bus, the notification hub and the four SQL connection strings) are
-          assembled at deploy time from <code>listKeys()</code> results and the SQL server FQDN, and written straight into
+          built at deploy time, from <code>listKeys()</code> results or the SQL server FQDN, and written straight into
           the vault, so the app definition holds only a reference to them. With identity sign-in on, the Redis
           string carries no key.</p>
           <p>Every optional <code>@secure()</code> parameter that arrives as <code>&#39;&#39;</code> (empty) is stored as <code>&#39;unused&#39;</code> rather than an
@@ -2099,9 +2114,9 @@ registries: [{ server: acr.properties.loginServer, identity: identityAppMi.id }]
           change, across all four migrations projects.</li>
           <li><code>RateLimiting__Distributed: &#39;true&#39;</code> on the four back-end services. Once a service can run more than
           one replica, a per-replica fixed window
-          multiplies the effective budget by the replica count; this switch makes the global, per-user and
-          hub windows Redis-backed so one budget is shared, and a Redis outage fails those windows open,
-          logged per partition. The <code>auth-ip</code> policy is shared too: with
+          multiplies the effective budget by the replica count; this switch makes the global limiter&#39;s windows
+          (one per signed-in user, one per anonymous hub client address) Redis-backed so one budget is shared,
+          and a Redis outage fails those windows open, with at most one Warning a minute per process. The <code>auth-ip</code> policy is shared too: with
           <code>Distributed</code> on and a Redis client registered, every Identity replica counts one client IP
           against one allowance, and a Redis fault falls back to a per-instance count rather than failing
           open, because a login throttle that fails open is worse than a local one
@@ -2155,7 +2170,7 @@ registries: [{ server: acr.properties.loginServer, identity: identityAppMi.id }]
           from sitting for five minutes, and the idle cost is one small indexed query per minute per
           database.</li>
           <li><code>ConnectionStrings__redis</code> from Key Vault on all four services, which is the single key that turns on
-          the distributed cache, cross-replica idempotency, and the SignalR backplane.</li>
+          the distributed cache, cross-replica idempotency, distributed locks and counters, and the SignalR backplane.</li>
           <li><code>MessageBus__Provider: &#39;AzureServiceBus&#39;</code> + <code>MessageBus__ConnectionString</code> from Key Vault (blank
           when <code>useEntraServiceBus</code> is on), plus <code>MessageBus__QueueName</code> and
           <code>MessageBus__ProvisionTopology: &#39;false&#39;</code>, select MMCA.Common&#39;s native Azure Service Bus transport
@@ -2207,7 +2222,7 @@ registries: [{ server: acr.properties.loginServer, identity: identityAppMi.id }]
           profile).</p>
           <h4 id="probes-on-a-dedicated-http11-listener">Probes on a dedicated HTTP/1.1 listener</h4>
           <p>Kestrel in HTTP/2 prior-knowledge mode rejects the platform&#39;s HTTP/1.1 <code>httpGet</code> probe with
-          <code>GOAWAY HTTP_1_1_REQUIRED</code>, which would fail the liveness check and cause a restart loop. Rather than
+          a <code>400 Bad Request</code>, which would fail the liveness check and cause a restart loop. Rather than
           degrading the three h2c services to port-only <code>tcpSocket</code> probes, each service opens a
           <strong>dedicated HTTP/1.1 probe listener</strong> that is not exposed via ingress: <code>HealthProbe__Port: &#39;8081&#39;</code>
           on Identity, Conference and Engagement and <code>&#39;8082&#39;</code> on
@@ -2252,7 +2267,9 @@ registries: [{ server: acr.properties.loginServer, identity: identityAppMi.id }]
           <p>The liveness/readiness split is the load-bearing part: <code>/alive</code> checks the
           process only, so a database outage does not trigger a restart loop, while <code>/health/ready</code> fails when
           a service replica cannot reach its database, pulling it out of rotation instead of letting it serve 500s.
-          Readiness is also gated on <code>WarmupHostedService</code> completing (OIDC discovery fetched on the three services that set a JWKS authority), so ACA holds
+          Readiness is also gated on <code>WarmupHostedService</code> completing: the OIDC discovery fetch on the three services that set a JWKS authority, and a self-request
+          warm-up task on Identity, Conference and Engagement. A task that fails or times out is logged and does not
+          keep the gate closed. ACA holds
           back user traffic until the replica is warm. Gateway and UI probe their own 8080 because their Kestrel accepts HTTP/1.1 directly.</p>
           <p><strong>The Gateway&#39;s readiness probe targets <code>/alive</code>.</strong> <code>/alive</code> makes no
           downstream request, so a probe every 30 seconds never puts traffic on a back-end service. The
@@ -2390,7 +2407,7 @@ registries: [{ server: acr.properties.loginServer, identity: identityAppMi.id }]
           the post-login redirect target is provider-independent.</p>
           <p>Identity is sized at 0.25 CPU / 0.5 Gi at baseline and is the one app that goes to a full vCPU and
           2 Gi in conference mode (<code>conferenceIdentityResources</code>). JWT operations are CPU-cheap once
-          the key is loaded; password hashing is not. Every sign-in and registration is one PBKDF2-HMAC-SHA512
+          the key is loaded; password hashing is not. Every password sign-in and registration is at least one PBKDF2-HMAC-SHA512
           hash (210,000 iterations for a new one; a legacy 600,000-iteration hash still verifies and is
           rehashed), and the 2026-10-03 rehearsal, run when every hash took 600,000, pinned four replicas at a 0.5 vCPU limit at
           about five sign-ins a second.</p>
@@ -2437,10 +2454,13 @@ hasAiApiKey ? [{ name: &#39;Ai__ApiKey&#39;, secretRef: &#39;anthropic-api-key&#
           ticket-invitation lookup. And in conference mode it raises
           <code>Tickets__MaxClaimAttemptsPerClientIp</code> from 10 to 500 per window, because the venue NAT makes every
           attendee one client IP; the per-account claim budget still applies.</p>
-          <p>Conference and Engagement also carry <code>Smtp__EnableSsl: &#39;true&#39;</code> although neither has a relay
-          configured: the template keeps TLS on for every deployed host.</p>
+          <p>Conference, Engagement and Notification also carry <code>Smtp__EnableSsl: &#39;true&#39;</code> although none of them has a
+          relay configured: the template keeps TLS on for all four services, so one that starts sending mail never
+          does so in clear. None of the three holds the relay&#39;s address or its password: they send no mail, and
+          <a href="group-29-testing-infrastructure.html#mailrelaysettingstests"><code>MailRelaySettingsTests</code></a> fails the build when
+          one of them gets a relay setting or the <code>smtp-password</code> reference.</p>
           <h4 id="notification-service-specifics">Notification Service specifics</h4>
-          <p>Notification differs from the other three back-end services in four ways:</p>
+          <p>Three settings stand out on Notification:</p>
           <ol>
           <li><code>transport: &#39;http&#39;</code> instead of <code>&#39;http2&#39;</code>, SignalR WebSocket requires an HTTP/1.1 Upgrade
           handshake, plus the extra internal-only h2c port 8081 for gRPC.</li>
@@ -2449,13 +2469,10 @@ hasAiApiKey ? [{ name: &#39;Ai__ApiKey&#39;, secretRef: &#39;anthropic-api-key&#
           <li>It receives the native-push env block when <code>deployNotificationHub</code> is on. It is
           not the only one: Identity carries the same block, because account erasure deletes the erased user&#39;s
           device installations through the same hub.</li>
-          <li>It is the second app with a full SMTP block (plus the conditional
-          <code>Smtp__Password</code> <code>secretRef</code> and its vault-backed secret entry), although nothing in this host
-          sends email: every handler that uses <code>IEmailSender</code> runs in Identity.</li>
           </ol>
           <p>It runs no scheduler, so unlike the other three it gets no <code>Scheduler__PollingIntervalSeconds</code>.
           Its readiness probe is what holds back ACA ingress until the
-          <code>WarmupHostedService</code> has fetched the OIDC discovery document from Identity and the database answers.
+          <code>WarmupHostedService</code> has finished its OIDC discovery fetch from Identity (or given up on it) and the database answers.
           It is the only app that keeps a literal
           0.25 vCPU / 0.5 Gi and <code>maxReplicas: 2</code> in conference mode, for the
           reason given in the shared scale discussion above. Its Redis backplane is watched by the
@@ -2494,11 +2511,11 @@ hasAiApiKey ? [{ name: &#39;Ai__ApiKey&#39;, secretRef: &#39;anthropic-api-key&#
           partition and throttle for the whole site. Absent, each key&#39;s treatment is off and every request
           is limited as an ordinary client, which is the correct default for a public entry point.</p>
           <p>The Gateway also carries <code>OAuth__UIBaseUrl</code> under <code>hasAnyOAuth</code>. Its edge
-          limiter is the one that refuses a throttled Google or GitHub sign-in, and its redirect builder reads
+          limiter is the one that refuses a throttled external sign-in, and its redirect builder reads
           that key, so without it the refusal lands on the Gateway&#39;s own <code>/login</code> instead of the UI&#39;s
           throttled message.</p>
           <p>Conference mode adds two more limiter keys: the edge window goes from 120 to
-          3000 a minute per replica and the <code>auth-tight</code> policy (login and register) from 30 to 300, because
+          3000 a minute per replica and the <code>auth-tight</code> policy (login, register and the machine-client token endpoint) from 30 to 300, because
           the whole venue Wi-Fi reaches the gateway through one NAT address and windows sized for one person
           per IP would return 429 to the crowd. Outside conference mode both keys are absent and the
           <code>appsettings.json</code> values apply. The Gateway&#39;s minimum
@@ -2524,10 +2541,12 @@ hasAiApiKey ? [{ name: &#39;Ai__ApiKey&#39;, secretRef: &#39;anthropic-api-key&#
           <p><strong>Dual API endpoints</strong>:</p>
           <pre class="doc-pre" tabindex="0" data-lang="Bicep"><code class="language-bicep">{ name: &#39;Api__ApiEndpoint&#39;,     value: &#39;http://${gatewayApp.name}&#39; }
 { name: &#39;Api__WasmApiEndpoint&#39;, value: &#39;https://${gatewayApp.properties.configuration.ingress.fqdn}&#39; }</code></pre>
-          <p>Server-side Blazor rendering uses the internal Gateway URL (skipping public DNS, TLS termination,
-          and the Envoy round-trip). WebAssembly code running in the browser must use the external FQDN,
-          it has no access to the internal ACA DNS. The UI serves the WASM endpoint URL via a <code>/client-config</code>
-          endpoint so the WASM app can discover the gateway without the URL being baked into the WASM build.</p>
+          <p>Server-side Blazor rendering calls the Gateway by its app name, so the call stays inside the
+          Container Apps environment and skips public DNS. WebAssembly code in the browser has
+          no access to the internal ACA DNS, so its API calls go to the UI&#39;s own origin (<code>/api/**</code>), which the UI
+          host forwards to the Gateway, and the external FQDN serves full-page navigations such as an external
+          sign-in. The UI serves both addresses via a <code>/client-config</code> endpoint, so the WASM app discovers them
+          without a URL being baked into the WASM build.</p>
           <p><strong>Shared DataProtection key ring</strong>: the UI carries the same
           <code>DataProtection__BlobStorageUri</code> and <code>DataProtection__ApplicationName: &#39;MMCA.ADC&#39;</code> pair as Identity,
           pointed at the same <code>dataprotection-keys/keys.xml</code> blob. The reason is the one above with the
@@ -2594,8 +2613,8 @@ output appInsightsName    string = appInsights.name</code></pre>
     → Bicep deployment (Contributor on acc-rg)
       → writes Key Vault secrets (Key Vault Secrets Officer on adckv…)
       → the build job pushes images to ACR (AcrPush on the deploy side)
-        → Container Apps pull images via apps UAMI (AcrPull, bootstrapped out-of-band)
-          → Container Apps read secrets from Key Vault via apps UAMI
+        → Container Apps pull images via each app&#39;s identity (AcrPull, bootstrapped out-of-band)
+          → Container Apps read secrets from Key Vault via the same identity
             (Key Vault Secrets User, bootstrapped out-of-band)</code></pre>
           <p>No static Azure credential exists at any link in this chain. The GitHub secrets
           <code>AZURE_CLIENT_ID</code>, <code>AZURE_TENANT_ID</code>, <code>AZURE_SUBSCRIPTION_ID</code> are the OIDC registration
@@ -2625,7 +2644,7 @@ output appInsightsName    string = appInsights.name</code></pre>
           </tr>
           <tr>
           <td>§8 Data Architecture</td>
-          <td>Four per-service databases as the whole estate; LTR policies; the AtlDevCon archive dropped and its bacpac deleted (no rollback source left); the conference-mode S2 tier on all four databases; EF model-drift gate in deploy.yml (migrations applied by services at startup)</td>
+          <td>Four per-service databases as the whole database estate; LTR policies; the AtlDevCon archive dropped and its bacpac deleted (no rollback source left); the conference-mode S2 tier on all four databases; EF model-drift gate in deploy.yml (migrations applied by services at startup)</td>
           </tr>
           <tr>
           <td>§11 Security</td>
@@ -2633,7 +2652,7 @@ output appInsightsName    string = appInsights.name</code></pre>
           </tr>
           <tr>
           <td>§13 Observability</td>
-          <td>Workspace-based App Insights; per-service <code>OTEL_SERVICE_NAME</code>; Application Map coverage; six SLO scheduled query rules (the AI-scoring token ceiling among them, enabled by <code>hasAiApiKey</code>) + workbook in the alerts&#39; filtered forms (<a href="https://ivanball.github.io/docs/adr/062-slo-alerting-as-code.html" target="_blank" rel="noopener">ADR-062</a>); outbox dead-letter, outbox backlog-age, outbox broker-breaker, internal-command backlog-age, SQL dependency, revision-activation, SignalR backplane, live-broadcast-dropped, native-push-failed and MCP tool-refusal alerts over the same workspace, a Service Bus dead-letter metric alert, plus the three default-off security-signal alerts (failed SQL sign-ins, Key Vault secret reads, registry pushes); the 15-minute evaluation cadence and its stated detection-latency trade</td>
+          <td>Workspace-based App Insights; per-service <code>OTEL_SERVICE_NAME</code>; Application Map coverage; six SLO scheduled query rules (the AI-scoring token ceiling among them, enabled by <code>hasAiApiKey</code>) + workbook in the alerts&#39; filtered forms (<a href="https://ivanball.github.io/docs/adr/062-slo-alerting-as-code.html" target="_blank" rel="noopener">ADR-062</a>); outbox dead-letter, outbox backlog-age, outbox broker-breaker, internal-command backlog-age, SQL dependency, revision-activation, SignalR backplane, live-broadcast-dropped, native-push-failed, MCP tool-refusal and refused-origin alerts over the same workspace, a Service Bus dead-letter metric alert, always-on log-ingestion-cap, auth-failure-spike, 403-burst and key-ring-access alerts, plus the three default-off security-signal alerts (failed SQL sign-ins, Key Vault secret reads, registry pushes); the 15-minute evaluation cadence and its stated detection-latency trade</td>
           </tr>
           <tr>
           <td>§17 DevOps &amp; Deployment</td>
@@ -2667,8 +2686,8 @@ output appInsightsName    string = appInsights.name</code></pre>
           to <code>infra/DISASTER-RECOVERY.md</code> for the outcome, but the resource group is the only place that shows
           what exists.</li>
           <li>Whether <code>CONFERENCE_MODE_UNTIL</code> is set, and therefore whether production is at baseline
-          or surged, is repository state, not source: only the <code>deploy.yml</code> and <code>cost-guard.yml</code>
-          output of a given run shows it.</li>
+          or surged, is repository state, not source: only the <code>deploy.yml</code>, <code>cost-guard.yml</code>
+          and <code>conference-day-load-test.yml</code> output of a given run shows it.</li>
           <li>The <code>USE_MANAGED_IDENTITY_SQL</code>, <code>SQL_AAD_ADMIN_LOGIN</code> and <code>SQL_AAD_ADMIN_OID</code> repository variables
           are <strong>not visible in the repository</strong>, because they are GitHub repo configuration rather than
           source: the template defaults are <code>false</code> and empty. <code>infra/OPERATIONS.md</code>
@@ -2679,8 +2698,8 @@ output appInsightsName    string = appInsights.name</code></pre>
           two key-off flags on top of them). So is
           <code>AZURE_RESOURCE_GROUP</code>, whose value the workflows read from a repository variable (the runbooks name
           it <code>acc-rg</code>), and the <code>SMTP_*</code> set, which
-          decides whether the SMTP env block on Identity and Notification carries a real relay or empty
-          strings. The SQL region is no variable at all: <code>deploy.yml</code> sets <code>SQL_LOCATION</code> to the literal
+          decides whether the SMTP env block on Identity carries a real relay or empty
+          strings (the port alone falls back to <code>587</code>). The SQL region is no variable at all: <code>deploy.yml</code> sets <code>SQL_LOCATION</code> to the literal
           <code>eastus2</code>. <code>SYNTHETIC_TRAFFIC_SECRET</code> and <code>TRUSTED_CALLER_SECRET</code> are the same case for the Gateway&#39;s
           two rate-limiter keys.</li>
           <li>Whether the AI-scoring token-ceiling alert is <strong>enabled</strong> in a given environment is not

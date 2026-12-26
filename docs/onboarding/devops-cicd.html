@@ -156,7 +156,7 @@
           MMCA.Common&#39;s <code>load-tests.yml</code>, are covered in the cross-workflow summary at the end rather than given
           their own sections.) For each workflow you
           will learn the triggers, the job/step sequence by name, and, critically, <em>why</em> each gate exists and what would break without it. Rubric categories are tagged inline so you can connect each
-          pipeline decision to its architecture-quality axis. Cross-links to the primer and other tier chapters are
+          pipeline decision to its architecture-quality axis. Cross-links to the primer and the group chapters are
           included throughout.</p>
           <p>Two hardening conventions run through every workflow below and are not repeated in each section: every
           third-party action is pinned to a commit SHA with its version in a trailing comment, and a <code>${{ ... }}</code>
@@ -310,7 +310,7 @@
           <p><code>Release</code> is the configuration that is tested, packed and published. Five analyzers (Meziantou,
           SonarAnalyzer, StyleCop, Roslynator, Microsoft.VisualStudio.Threading) run in the build, plus the
           public-API analyzer on the packaged projects, and <code>TreatWarningsAsErrors</code> is globally enabled, so a single
-          analyzer finding fails it. The <code>--no-restore</code> flag re-uses the locked packages
+          analyzer warning fails it. The <code>--no-restore</code> flag re-uses the locked packages
           from Step 4.</p>
           <p>[Rubric §15, Best Practices &amp; Code Quality] (quality enforcement via analyzers at error severity) is
           realized here: the build <em>is</em> the static-analysis gate.</p>
@@ -341,10 +341,10 @@
           <code>Directory.Build.props</code> (the single source of truth), filters those advisories out of the vulnerable-package
           rows (the <code>&gt;</code>-prefixed lines), and fails only if a <em>non-suppressed</em> vulnerable row remains.</p>
           <p>Note how narrowly the extraction is scoped: it matches
-          only real <code>&lt;NuGetAuditSuppress ... Include=&quot;...&quot;</code> elements (a bare GHSA id or its
+          only the text of a <code>&lt;NuGetAuditSuppress ... Include=&quot;...&quot;</code> element (a bare GHSA id or its
           <code>https://github.com/advisories/</code> URL), not every <code>GHSA-</code> string in the file,
           so a GHSA id merely <em>mentioned in a comment</em> about a non-accepted advisory cannot silently suppress it
-          here. A looser grep would have turned prose into policy.</p>
+          here. The match is textual, so a whole element left inside a comment would still count. A looser grep would have turned prose into policy.</p>
           <p>Why this gate exists and why it blocks the merge: a vulnerable dependency that reaches the published
           packages is a supply-chain liability for every downstream consumer. Catching it before the release
           workflow runs matters because a version on nuget.org can never be withdrawn.</p>
@@ -366,8 +366,9 @@ dotnet-coverage collect -f cobertura -o <span class="hljs-string">&quot;coverage
           configuration from a JSON file takes an inotify instance for its reload watcher, and run 45092597262 lost
           eight <code>MMCA.Common.Aspire.Tests</code> to the default limit of 128.</p>
           <p><code>--minimum-expected-tests 11250</code> is the load-bearing number. It is a Microsoft Testing Platform (MTP) flag
-          that fails the run when fewer than N tests are discovered, and the floor sits about 10 percent under one
-          framework&#39;s measured suite of 12,579 (25,161 across both frameworks). A
+          that fails the run when fewer than N tests are discovered. The comment sets the floor about 10 percent under
+          one framework&#39;s suite as measured on 2026-11-22 (12,579 tests); a leg runs about 17,000, so the real slack is
+          about a third of the suite until the floor is raised. A
           floor of 1 would only catch a project that discovered nothing
           at all; a floor near the true count catches the far more common and far more dangerous failure, a
           discovery or filter regression that silently drops thousands of tests and reports green with a handful
@@ -495,8 +496,9 @@ dotnet-coverage collect -f cobertura -o <span class="hljs-string">&quot;coverage
           <p><code>E2E_HEADLESS: true</code> runs the browser without a display server (no Xvfb needed). <code>E2E_BROWSER</code> selects
           the engine; <code>MMCA.Common.Testing.E2E</code>&#39;s <code>PlaywrightFixture</code> reads this env var. The
           <code>--</code> separates the MTP options, and <code>--minimum-expected-tests 145</code> is the same class of guard as in
-          <code>build-and-test</code>: the floor sits about 5 percent under the measured per-engine total of 153, so a
-          discovery fault that runs a fraction of the gallery fails instead of passing on one test.</p>
+          <code>build-and-test</code>: the comment sets it about 5 percent under the 153 tests per engine measured on
+          2026-12-05 (an engine runs 191), so a discovery fault that runs a fraction of the gallery fails
+          instead of passing on one test.</p>
           <p>The suite self-hosts the gallery (<code>MMCA.Common.UI.Gallery</code>) in-process, then scans its pages with
           <strong>axe-core</strong> (via <code>Deque.AxeCore.Playwright</code>) at WCAG 2.1 AA conformance level. <code>AxeSweepE2ETests</code> covers
           sign-in, registration, password reset, the <code>/components</code> primitives showcase and the two-factor account
@@ -515,8 +517,9 @@ dotnet-coverage collect -f cobertura -o <span class="hljs-string">&quot;coverage
   <span class="hljs-attr">name:</span> <span class="hljs-string">ui-e2e-traces-${{</span> <span class="hljs-string">matrix.browser</span> <span class="hljs-string">}}</span>
   <span class="hljs-attr">path:</span> <span class="hljs-string">Tests/Presentation/MMCA.Common.UI.E2E.Tests/bin/Release/net11.0/playwright-traces/**</span>
   <span class="hljs-attr">if-no-files-found:</span> <span class="hljs-string">ignore</span></code></pre>
-          <p><code>GalleryAxeTestBase</code> records a Playwright trace (screenshots and DOM snapshots) for every test and writes
-          it to <code>playwright-traces/</code>; the folder is uploaded, as a per-browser GitHub artifact, only when the job
+          <p><code>GalleryAxeTestBase</code> records a Playwright trace (screenshots and DOM snapshots) for every test of the
+          classes that derive from it and writes it to <code>playwright-traces/</code> (a few classes, the keyboard-operability
+          ones among them, do not derive from it and leave no trace there); the folder is uploaded, as a per-browser GitHub artifact, only when the job
           fails. <code>if-no-files-found: ignore</code> prevents the upload step from failing if no
           trace was recorded (e.g. the failure occurred before any browser interaction). This is a
           developer-experience detail: without traces, diagnosing a flaky E2E failure in CI requires reproducing
@@ -533,8 +536,8 @@ dotnet-coverage collect -f cobertura -o <span class="hljs-string">&quot;coverage
           <p>The run itself uses <code>--filter &quot;*&quot;</code> and <code>--job Short</code>:</p>
           <pre class="doc-pre" tabindex="0" data-lang="Shell"><code class="language-bash hljs">dotnet run -c Release --project Tests/Performance/MMCA.Common.Benchmarks --no-launch-profile -- --filter <span class="hljs-string">&quot;*&quot;</span> --job Short --exporters json --buildTimeout 600</code></pre>
           <p><code>--filter &quot;*&quot;</code> selects every benchmark non-interactively, and without it BenchmarkDotNet prompts for a
-          selection and hangs in CI. <code>--job Short</code> (3 warmup + 3 iterations) produces real measurements in under a
-          minute instead of a full multi-iteration timing run. <code>--no-launch-profile</code> keeps it deterministic on
+          selection and hangs in CI. <code>--job Short</code> (3 warmup + 3 iterations) produces real measurements in a
+          few minutes, BenchmarkDotNet&#39;s own builds included, instead of a full multi-iteration timing run. <code>--no-launch-profile</code> keeps it deterministic on
           hosted runners. <code>--buildTimeout 600</code> replaces BenchmarkDotNet&#39;s 120-second default for building its
           generated project, a build the comment measured at 80 to 117 seconds before it started timing out; a
           timed-out build yields no results at all.</p>
@@ -558,10 +561,10 @@ dotnet-coverage collect -f cobertura -o <span class="hljs-string">&quot;coverage
           confusing secondary coverage failure.</p>
           <p>Two decisions are encoded in that number. Generated code is excluded because source generators (for
           example Microsoft.AspNetCore.OpenApi) emit large uncovered files that otherwise tank the figure: 45.3% raw
-          versus 61.9% hand-written, measured 2026-06-19. And the floor sits about 2 points below the 70.3% measured
-          after the July 2026 coverage program (session auth, broker bus, Grpc/OAuth/JWKS, UI services), leaving
-          just enough slack to avoid false reds while still catching a real regression. It is meant to be ratcheted
-          up as coverage grows.</p>
+          versus 61.9% hand-written, measured 2026-06-19. And the floor was set about 2 points below the 70.3% measured
+          after the July 2026 coverage program (session auth, broker bus, Grpc/OAuth/JWKS, UI services), just enough
+          slack to avoid false reds. It is meant to be ratcheted up as coverage grows. The job reports about 90%, so at
+          this value the floor catches a collapse, not a gradual slide.</p>
           <p>[Rubric §14, Testability &amp; Test Strategy] is served: the coverage floor is a mechanical regression
           backstop on top of the <code>--minimum-expected-tests</code> guard.</p>
           <h3 id="job-coverage-risk-the-crap-ratchet">Job: <code>coverage-risk</code>, the CRAP ratchet</h3>
@@ -576,8 +579,9 @@ dotnet-coverage collect -f cobertura -o <span class="hljs-string">&quot;coverage
           tiers, several of them non-required. A failed job in <code>needs</code> skips its dependents unless their <code>if</code> uses a
           status function such as <code>always()</code>, and a skipped required check posts green. Had this logic gone into the
           <code>coverage</code> job, only that job&#39;s <code>if: always()</code> would stand between one red integration tier and a silently
-          passed line floor. So <code>coverage</code> keeps <code>needs: [changes, build-and-test]</code>, and <code>coverage-risk</code> runs with <code>if: always()</code> on code changes. The consequence to know when it goes red: a red tier in its <code>needs</code> removes that tier&#39;s
-          coverage, so this required check can fail along with a tier that is not itself required. Fix or re-run the
+          passed line floor. So <code>coverage</code> keeps <code>needs: [changes, build-and-test]</code>, and <code>coverage-risk</code> runs with <code>if: always()</code> on code changes. The consequence to know when it goes red: a red tier in its <code>needs</code> still uploads its report, but that
+          report can lack coverage (or be missing when the run wrote none), so this required check can fail along with
+          a tier that is not itself required. Fix or re-run the
           tier first.</p>
           <p>[Rubric §14, Testability &amp; Test Strategy] assesses whether coverage is measured where risk actually lives. A ratchet on
           CRAP (complexity weighted by missing coverage) targets the methods most likely to hide a defect, and
@@ -593,13 +597,15 @@ dotnet-coverage collect -f cobertura -o <span class="hljs-string">&quot;coverage
           committed <code>local.props</code> that swaps the <code>MMCA.Common.*</code> <code>PackageReference</code>s for <code>ProjectReference</code>s into
           <code>../MMCA.Common/Source</code>. The sibling checkout layout is what makes that relative path resolve to the PR&#39;s
           own checkout. Its test step carries the same discovery floor idea as <code>build-and-test</code>,
-          set to 40 against a suite of about 91. Promoted to a required gate on 2026-07-16 after
+          set to 40. That is far below the suite, which runs about 500 tests (the comment&#39;s &quot;about 91&quot; is out of date), so it
+          catches an empty run, not a lost test project. Promoted to a required gate on 2026-07-16 after
           9 consecutive green runs.</p>
           <p>Two details are worth reading closely. First, the job resolves which Helpdesk ref to build: if a branch with the <strong>same name</strong> as this PR&#39;s head branch exists on
           <code>ivanball/MMCA.Helpdesk</code>, the canary builds that pair together; otherwise it builds Helpdesk <code>main</code>. That
-          convention is what makes a deliberate breaking framework change landable at all. Helpdesk&#39;s own CI builds
-          against MMCA.Common <code>main</code>, so neither repo can adapt first while the canary pins the other&#39;s <code>main</code>: a
-          mutual deadlock, resolved by letting one PR name its counterpart branch.</p>
+          convention is what makes a deliberate breaking framework change landable at all. If each repo&#39;s CI built only
+          against the other&#39;s <code>main</code>, neither could adapt first: a mutual deadlock. Helpdesk&#39;s own CI resolves its
+          MMCA.Common ref the same way (same-name branch, else <code>main</code>), so two branches with one name are tested as a
+          pair from both sides.</p>
           <p>Second, the job runs the consumer&#39;s <strong>real EF migrations against a real SQL Server</strong>. An ephemeral
           SQL Server container starts <em>before</em> the build so it warms up while the solution compiles. Its image is the job-level <code>SQLSERVER_IMAGE</code>, pinned to one cumulative update,
           <code>mcr.microsoft.com/mssql/server:2022-CU27-ubuntu-22.04</code>, rather than <code>2022-latest</code>:
@@ -644,9 +650,10 @@ dotnet-coverage collect -f cobertura -o <span class="hljs-string">&quot;coverage
           <code>&lt;system temp&gt;/mmca-pkg-consumer</code> instead of <code>RUNNER_TEMP/pkg-consumer</code>.</p>
           <p>The throwaway consumer lives in <code>RUNNER_TEMP</code>, <strong>outside the repo checkout</strong>, and that placement is the
           whole point: inside the checkout it would inherit <code>Directory.Build.props</code> and <code>Directory.Packages.props</code>
-          and stop resembling a real downstream app. It references the meta set (<code>API</code> + <code>Infrastructure</code> +
-          <code>Testing.Architecture</code>) to pull the full package graph transitively, and compiles one smoke type against
-          <code>Result</code> to prove the references actually bind rather than merely resolve.</p>
+          and stop resembling a real downstream app. It references <code>API</code>, <code>Infrastructure</code> and
+          <code>Testing.Architecture</code>, which bring in <code>Application</code>, <code>Domain</code> and <code>Shared</code> transitively, and compiles one
+          smoke type against <code>Result</code> to prove the references actually bind rather than merely resolve. The other
+          packages (UI, gRPC, Gateway, Aspire, the cloud adapters) are packed here, but nothing in this job restores them.</p>
           <p>The job&#39;s last step, <strong>Layer rules ship with the packages</strong>, proves something a
           successful consumer build cannot. <code>MMCA.Common.Shared</code> carries a <code>buildTransitive</code> targets file
           (<code>Source/Build/MMCA.Common.Shared.targets</code>) that gives any consumer project named
@@ -694,17 +701,18 @@ dotnet-coverage collect -f cobertura -o <span class="hljs-string">&quot;coverage
           that cannot fail against a fake is not a test of the thing you care about.</p>
           <p>Its heavy step is code-guarded like every other job so a docs-only PR does not pull a
           Redis image, while the job itself still runs and posts its context green, which is what keeps a required
-          check safe on a docs-only PR. The test step carries <code>--minimum-expected-tests 18</code>, and the comment says
-          why the number is exact: it is the project&#39;s test-case count per framework (the <code>HybridCacheService</code>
-          tests, cross-instance invalidation, the rate limiter, the counter store and the live-delivery backplane), so
-          a tier that silently discovers
-          fewer tests fails, and adding a test means raising the floor in the same PR. <code>dotnet-coverage</code> wraps the run
+          check safe on a docs-only PR. The test step carries <code>--minimum-expected-tests 36</code>, and the comment says
+          why the number is exact: one run covers <code>net10.0</code> and <code>net11.0</code> and the minimum counts them together, so it
+          is twice the project&#39;s 18 test cases (the <code>HybridCacheService</code>
+          tests, cross-instance invalidation, the rate limiter, the counter store and the live-delivery backplane). A
+          tier that silently discovers
+          fewer tests, or loses a whole framework, fails, and adding a test means raising the floor by two in the same PR. <code>dotnet-coverage</code> wraps the run
           and returns its exit code, so a failing test still fails the step, and the Cobertura file it writes feeds
           the <code>coverage-risk</code> job. The hand-off is the job&#39;s last step,
           <code>Upload integration coverage</code>: it runs on <code>always()</code> so a red test run still passes
           its report on, and it publishes under <code>integration-coverage-redis</code>, which matches the
           <code>integration-coverage-*</code> pattern <code>coverage-risk</code> downloads and deliberately not the
-          <code>coverage-*</code> name the required <code>coverage</code> job reads. Every other engine and emulator tier below carries the same kind of floor, exact in all of them except <code>aws-integration</code> and <code>azure-integration</code>, whose floors leave out the six shared broker conformance scenarios those projects also run.</p>
+          <code>coverage-*</code> name the required <code>coverage</code> job reads. Every other engine and emulator tier below carries the same kind of floor: the exact test-case count of its project over both frameworks. The one exception is <code>apphost-testing</code>, whose floor is 1.</p>
           <h3 id="jobs-postgresql-integration-sqlserver-integration-and-apphost-testing">Jobs: <code>postgresql-integration</code>, <code>sqlserver-integration</code> and <code>apphost-testing</code></h3>
           <p><code>postgresql-integration</code> is the Redis argument applied to the second database engine.
           The PostgreSQL provider is the one place where the SQL the framework <em>emits</em> matters, and a model
@@ -715,8 +723,8 @@ dotnet-coverage collect -f cobertura -o <span class="hljs-string">&quot;coverage
           PostgreSQL over Testcontainers, built and run by path for the same reason the Redis
           tier is: the project sits outside <code>MMCA.Common.slnx</code> so the fast unit loop never requires Docker. The same
           container also exercises the built-in PostgreSql broker transport, the framework&#39;s own Npgsql transport
-          (<code>PostgreSqlBrokerTransport</code>). Its floor is <code>--minimum-expected-tests 41</code>, the project&#39;s test-case count per
-          framework, of which 21 are the enumeration filter cases shared through <code>Tests/Shared/Persistence</code>. The rest
+          (<code>PostgreSqlBrokerTransport</code>). Its floor is <code>--minimum-expected-tests 82</code>: 41 test cases on each of the two
+          frameworks, of which 21 are the enumeration filter cases shared through <code>Tests/Shared/Persistence</code>. The rest
           cover persistence, the internal command lane, the broker transport and lease renewal. It is not a required
           check.</p>
           <p><code>sqlserver-integration</code> completes the set for the default engine. The comment names what neither a mock nor SQLite can express on SQL Server, which is <strong>session
@@ -729,8 +737,8 @@ dotnet-coverage collect -f cobertura -o <span class="hljs-string">&quot;coverage
           and slower engine start, and the image tag is the same pinned <code>2022-CU27-ubuntu-22.04</code>
           the <code>consumer-source-build</code> canary uses, which is why the canary&#39;s comment says to bump both. The heavy step is code-guarded with the job still posting green,
           the project is outside <code>MMCA.Common.slnx</code> and run by path, and the floor is
-          <code>--minimum-expected-tests 37</code>, the project&#39;s test-case count per framework: persistence, enumeration
-          filtering, owner-routed messaging over two databases, the webhook lane and the integration-test fixture base.
+          <code>--minimum-expected-tests 74</code>, 37 test cases on each of the two frameworks: persistence, enumeration
+          filtering (21 of the 37), owner-routed messaging over two databases, the webhook lane and the integration-test fixture base.
           It is <strong>not a required check</strong>: the comment records that promoting it is a branch-protection setting,
           not a workflow change.</p>
           <p><code>apphost-testing</code> is the only tier that starts a real orchestrator. It boots the sample
@@ -744,9 +752,9 @@ dotnet-coverage collect -f cobertura -o <span class="hljs-string">&quot;coverage
           image pulls and stop-start cycles are what its 40-minute budget pays for. Neither scenario needs a
           development certificate; the comment names the step a consumer stack with an <code>https</code> launch profile adds,
           <code>dotnet dev-certs https --trust</code>, since a resource probed over untrusted TLS never turns healthy. And the test step opts in through <code>MMCA_APPHOST_TESTS</code>, the
-          environment gate the fixture reads, so a developer machine and every other CI job skip the collection with
-          a named reason instead of paying for an orchestrator. <code>--minimum-expected-tests 1</code> keeps a run that
-          discovered no tests at all red, but it does not catch skips, which count toward the floor: with the opt-in set, only a missing Docker or developer certificate skips a test here.</p>
+          environment gate the fixtures read, so a run without it, on a developer machine for example, skips both
+          collections with a named reason instead of paying for an orchestrator. <code>--minimum-expected-tests 1</code> keeps a run that
+          discovered no tests at all red, but it does not catch skips, which count toward the floor: with the opt-in set, only a missing Docker skips a test here, and only the outage ones (no fixture in this project asks for the developer certificate).</p>
           <p>[Rubric §14, Testability &amp; Test Strategy] is served by these jobs the way the Redis tier serves it: each
           covers a failure class that is structurally invisible to a mock, to a model assertion, or to a build.</p>
           <h3 id="jobs-aws-integration-and-gcp-integration-the-cloud-adapters-against-emulators">Jobs: <code>aws-integration</code> and <code>gcp-integration</code>, the cloud adapters against emulators</h3>
@@ -768,9 +776,11 @@ dotnet-coverage collect -f cobertura -o <span class="hljs-string">&quot;coverage
           <p>Both follow the shape of the other engine tiers. Each has a 20-minute timeout; the GCP comment attributes its budget to the roughly 1.7 GB google-cloud-cli emulators image. The test step is code-guarded while the job still posts green, so adding either check
           to branch protection stays safe on docs-only PRs. Each project sits
           outside <code>MMCA.Common.slnx</code> because it needs Docker, and each carries a discovery floor:
-          <code>--minimum-expected-tests 18</code> for AWS (3 S3, 7 SQS, 2 Secrets Manager, 1 DataProtection, 5 SNS push) and 14 for Google Cloud (3 Cloud Storage, 3 DataProtection key ring, 8 FCM installation
-          registry). The Google Cloud floor is the exact count; the AWS project also runs the six shared broker conformance
-          scenarios (<code>AmazonSqsBrokerTransportConformanceTests</code>), which its floor does not count. Neither is a required check: the comments record that promoting them is a
+          <code>--minimum-expected-tests 48</code> for AWS and 28 for Google Cloud, each the exact count over both frameworks. Per
+          framework that is 24 for AWS (13 for the SQS/SNS transport, six of them the shared broker conformance scenarios
+          in <code>AmazonSqsBrokerTransportConformanceTests</code>, 3 S3, 2 Secrets Manager, 1 DataProtection, 5 SNS push) and 14 for
+          Google Cloud (3 Cloud Storage, 3 DataProtection key ring, 8 FCM installation registry). Neither is a required
+          check: the comments record that promoting them is a
           branch-protection setting.</p>
           <p>[Rubric §14, Testability &amp; Test Strategy] is the category: it assesses whether each layer is tested at the
           level where its failures actually show, and these jobs put a real (emulated) cloud endpoint behind the
@@ -782,7 +792,7 @@ dotnet-coverage collect -f cobertura -o <span class="hljs-string">&quot;coverage
           (<code>Tests/Shared/Messaging</code>) against a real RabbitMQ in Testcontainers: that a fanout exchange fans out,
           that a delay queue&#39;s message TTL dead-letters the copy back to the host queue (redelivery with no
           plugin), that the error queue receives dead letters, and that competing consumers on one queue each get a
-          message once. Its floor is the exact test-case count per framework, 10: the six shared
+          message once. Its floor is 20, the exact count over both frameworks, 10 on each: the six shared
           conformance scenarios, two RabbitMQ-specific tests and two consumer cache eviction cases.</p>
           <p><code>azure-integration</code> runs <code>MMCA.Common.Azure</code>&#39;s native Service Bus transport against
           the official emulator through <code>ServiceBusEmulatorFixtureBase</code> (<code>MMCA.Common.Testing.Azure</code>), the base ADC
@@ -790,7 +800,7 @@ dotnet-coverage collect -f cobertura -o <span class="hljs-string">&quot;coverage
           and dispositions the transport builds; only a real broker settles whether the management plane accepts
           the topology, whether a subscription forwards to the queue, whether a scheduled redelivery comes back
           with its count, and whether a dead-lettered message lands in the native dead-letter queue with its
-          reason. Its floor, 6, counts the tests of <code>AzureServiceBusEmulatorTransportTests</code> only, not the six shared conformance scenarios the project also runs (<code>AzureServiceBusBrokerTransportConformanceTests</code>). Its 25-minute timeout budgets for the emulator and its companion SQL Server
+          reason. Its floor is 24, the exact count over both frameworks, 12 on each: the six shared conformance scenarios (<code>AzureServiceBusBrokerTransportConformanceTests</code>) and the six tests of <code>AzureServiceBusEmulatorTransportTests</code>. Its 25-minute timeout budgets for the emulator and its companion SQL Server
           image, both pulled cold. It is not a required check.</p>
           <hr>
           <h2 id="mmcacommon-releaseyml">MMCA.Common, <code>release.yml</code></h2>
@@ -800,7 +810,7 @@ dotnet-coverage collect -f cobertura -o <span class="hljs-string">&quot;coverage
           deterministically derives the version, packs every published package, generates a CycloneDX SBOM (a hard
           gate), and pushes to <strong>both</strong> GitHub Packages and nuget.org (ADR-053). Every package. One tag. One
           version. Every time. The authoritative package list and count live in
-          <a href="https://github.com/ivanball/MMCA.Common/blob/main/FACTS.md" target="_blank" rel="noopener"><code>MMCA.Common/FACTS.md</code></a>, which CI regenerates
+          <a href="https://github.com/ivanball/MMCA.Common/blob/main/FACTS.md" target="_blank" rel="noopener"><code>MMCA.Common/FACTS.md</code></a>, which CI recomputes
           from source and gates on (see the FACTS drift step in <code>ci.yml</code> above): read the count there rather than
           from any prose.</p>
           <p>They are packed by <strong>two jobs, not one</strong>, and the split follows the solution boundary exactly. The ubuntu
@@ -814,7 +824,7 @@ dotnet-coverage collect -f cobertura -o <span class="hljs-string">&quot;coverage
           across the runner split.</p>
           <h3 id="why-lockstep-matters">Why lockstep matters</h3>
           <p>MMCA.Common&#39;s packages form a coherent framework layer. A consumer&#39;s <code>Directory.Packages.props</code>
-          references all of them at the same version number. If they could release independently, a consumer bumping
+          pins every one it uses at the same version number. If they could release independently, a consumer bumping
           only some of them would import incompatible API surfaces, for example, an <code>Application</code> handler
           interface that references a <code>Shared</code> type that was renamed in <code>Shared</code> v2 but not yet reflected in the
           old <code>Application</code> v1. Lockstep eliminates this class of dependency mismatch entirely. This policy is
@@ -860,8 +870,8 @@ dotnet-coverage collect -f cobertura -o <span class="hljs-string">&quot;coverage
   <span class="hljs-attr">contents:</span> <span class="hljs-string">read</span>
   <span class="hljs-attr">id-token:</span> <span class="hljs-string">write</span> <span class="hljs-comment"># OIDC token for nuget.org trusted publishing (ADR-053)</span>
   <span class="hljs-attr">attestations:</span> <span class="hljs-string">write</span> <span class="hljs-comment"># build provenance attestations on the packed nupkgs (ADR-038)</span></code></pre>
-          <p><code>packages: write</code> is required to push to GitHub Packages using <code>GITHUB_TOKEN</code>. <code>contents: read</code> is the
-          minimum a job token holds; the job checks nothing out. <code>attestations: write</code> lets it store the build
+          <p><code>packages: write</code> is required to push to GitHub Packages using <code>GITHUB_TOKEN</code>. <code>contents: read</code> lets the
+          token read the repository and nothing more; the job checks nothing out. <code>attestations: write</code> lets it store the build
           provenance. <code>id-token: write</code> lets the job mint an OIDC token, which is what it trades for a
           short-lived nuget.org key in step 11. No other permissions are granted, least-privilege OAuth scope for
           the token.</p>
@@ -972,7 +982,7 @@ dotnet <span class="hljs-built_in">test</span> --solution MMCA.Common.slnx -c Re
           upload (<code>if-no-files-found: error</code>). The action pins the CycloneDX tool by version and by the SHA-512 of its
           package, checks the download against that hash, and installs from the checked file alone, so a tampered
           tool never runs. Every published version must ship a verifiable SBOM.</p>
-          <p>[Rubric §30, Compliance, Privacy &amp; Data Governance] (assesses whether supply-chain and licensing
+          <p>[Rubric §32, Dependency &amp; Supply-Chain Management] (assesses whether supply-chain and licensing
           obligations are tracked) is served: the SBOM is the machine-readable artifact that fulfills the
           &quot;know your dependencies&quot; requirement for regulated or commercially-distributed software, and gating on it
           guarantees no version ships without one.</p>
@@ -985,8 +995,8 @@ dotnet <span class="hljs-built_in">test</span> --solution MMCA.Common.slnx -c Re
           workflow, it silently skips duplicates. This is important because <code>dotnet nuget push ./nupkgs/*.nupkg</code>
           expands the glob before the push, so a partial push followed by a retry would otherwise fail on the
           packages that already uploaded.</p>
-          <p>The key is <code>GITHUB_TOKEN</code>, which GitHub Actions provides automatically when <code>packages: write</code> is in the job
-          permissions; the step maps it to <code>GITHUB_PACKAGES_TOKEN</code> through <code>env:</code> rather than splicing it into the
+          <p>The key is <code>GITHUB_TOKEN</code>, which GitHub Actions provides to every job and which <code>packages: write</code> in the job
+          permissions allows to push; the step maps it to <code>GITHUB_PACKAGES_TOKEN</code> through <code>env:</code> rather than splicing it into the
           script text. No external secret is needed.</p>
           <p><strong>Steps 11 and 12, Push to nuget.org via trusted publishing</strong>:</p>
           <pre class="doc-pre" tabindex="0" data-lang="YAML"><code class="language-yaml hljs"><span class="hljs-bullet">-</span> <span class="hljs-attr">name:</span> <span class="hljs-string">NuGet</span> <span class="hljs-string">login</span> <span class="hljs-string">(OIDC</span> <span class="hljs-string">to</span> <span class="hljs-string">short-lived</span> <span class="hljs-string">key)</span>
@@ -1009,11 +1019,11 @@ dotnet <span class="hljs-built_in">test</span> --solution MMCA.Common.slnx -c Re
           token for a key that lives one hour, so there is no long-lived secret to leak or rotate. The exchange is
           governed by a policy on nuget.org pinned to this owner, this repository, and <strong>this workflow file</strong> by
           their permanent GitHub ids, which is why <code>release.yml</code> cannot be renamed without breaking publishing, and
-          why a fork cannot publish. The key is requested immediately before the push because it is single-use and
-          short-lived. The <code>if: github.repository_owner == &#39;ivanball&#39;</code> guard keeps a fork&#39;s release run from
+          why a fork cannot publish. The key is requested immediately before the push because it is
+          short-lived: the OIDC token buys one key, and that one key pushes every package of the job until it expires. The <code>if: github.repository_owner == &#39;ivanball&#39;</code> guard keeps a fork&#39;s release run from
           failing on an exchange it can never satisfy.</p>
           <p>[Rubric §11, Security] again: this is the strongest form of the &quot;no long-lived credentials in CI&quot;
-          property: no publishing secret is stored anywhere, and the key a job receives is single-use and expires
+          property: no publishing secret is stored anywhere, and the key a job receives expires
           within the hour.</p>
           <p><strong>Exact SDK on the push jobs</strong>: <code>publish</code> installs the SDK it pushes with as the exact <code>global.json</code> pin <code>11.0.101</code>,
           never a floating <code>11.0.x</code>, and <code>publish-maui</code> installs the same pin. Nothing is checked out in either
@@ -1033,19 +1043,18 @@ dotnet <span class="hljs-built_in">test</span> --solution MMCA.Common.slnx -c Re
           runners produce the same version string and lockstep survives the split.</p>
           <p>Two details are load-bearing, and the comments state them. The nuget.org trusted-publishing policy is
           keyed on the workflow <strong>file</strong>, so one policy covers both publish jobs, but each needs its own
-          <code>id-token: write</code> and its own exchange: a short-lived key is
-          single-use and cannot cross a job boundary. And the pushes run on ubuntu, where
-          bash expands the <code>*.nupkg</code> glob: the windows runner&#39;s default PowerShell would
-          pass the pattern through unexpanded, so on <code>pack-maui</code> <code>shell: bash</code> appears only on the tag and
-          ancestry steps.</p>
+          <code>id-token: write</code> and its own exchange: the short-lived key stays in the job that asked for it. And the pushes
+          run on ubuntu, because the package is specific to a target framework but the push is not, and bash expands the
+          <code>*.nupkg</code> glob there. On <code>pack-maui</code> the default shell is PowerShell, so <code>shell: bash</code> is set on the tag and
+          ancestry steps, the only two of its own scripts written for bash.</p>
           <p>The cost of the split is release surface: two runners must both succeed for a release to be whole.</p>
           <hr>
           <h2 id="mmcaadc-deployyml">MMCA.ADC, <code>deploy.yml</code></h2>
           <p><strong>File:</strong> <code>MMCA.ADC/.github/workflows/deploy.yml</code></p>
           <h3 id="what-it-is-2">What it is</h3>
           <p>The primary CI/CD pipeline for the Atlanta Developers Conference application. It runs on every push to
-          <code>main</code>, on every pull request targeting <code>main</code>, and on manual <code>workflow_dispatch</code>. On a push to <code>main</code> (or
-          dispatch) it deploys to Azure unless the change is docs-only; on a pull request it runs the validation jobs
+          <code>main</code>, on every pull request targeting <code>main</code>, and on manual <code>workflow_dispatch</code>. On a push to <code>main</code>
+          it deploys to Azure unless the change is docs-only, and a dispatch always counts as a code change; on a pull request it runs the validation jobs
           only, as a merge gate.</p>
           <p>It is <strong>sixteen jobs</strong>, and the shape of the split is the interesting fact. A <code>changes</code> classifier that everything keys off; seven pull-request-only validation jobs, <code>build-and-test</code>, <code>build-and-test-net10</code>, <code>wasm-payload-budget</code> (which publishes with analyzers
           off), <code>static-security-scan</code>, <code>integration-tests</code>, <code>coverage</code> and
@@ -1133,10 +1142,10 @@ dotnet <span class="hljs-built_in">test</span> --solution MMCA.Common.slnx -c Re
           infra-only or backend-only change cannot change what the browser renders, so it does not pay for a browser
           run. The <code>img_*</code> flags let a build leg whose image is clean skip the build and push
           and re-tag the last published image instead.</p>
-          <p>All nine outputs are fail-safe, with one deliberate exception noted below. An unknown push range (a new branch or a forced ref,
+          <p>All nine outputs are fail-safe, with one deliberate exception noted below. An unknown push range (a new branch or a manual dispatch,
           where <code>github.event.before</code> is empty or all zeros) sets <code>code</code>, <code>ui</code>, <code>scoring</code> and every image to true
           rather than
-          guessing from a single commit, and a failed <code>git diff</code> does the same. Inside the classifier loop the default arm of each <code>case</code> is also <code>true</code>, so an unrecognized path counts as code, as UI-affecting, and as
+          guessing from a single commit, and a failed <code>git diff</code> (a force push that rewrote the previous commit away, for example) does the same. Inside the classifier loop the default arm of each <code>case</code> is also <code>true</code>, so an unrecognized path counts as code, as UI-affecting, and as
           dirtying every image. Over-running CI wastes runner minutes; under-running it ships an unverified change.
           The exception is <code>scoring</code>, whose per-path default arm is empty rather than <code>true</code>:
           its only consumer is <code>ai-eval-gate</code>, which exists for the paid live judge, so a false positive there spends money
@@ -1196,7 +1205,8 @@ dotnet <span class="hljs-built_in">test</span> --solution MMCA.Common.slnx -c Re
           40-hex SHA and runs under <code>set -euo pipefail</code> with <code>curl -fsSL</code>, so an HTTP error fails the step instead of handing the test a missing file.</p>
           <p>[Rubric §14, Testability &amp; Test Strategy] (assesses whether the important behavior is pinned by automated
           tests) is served: the route and guard map a reader relies on in the navigation guide is checked against
-          the code on every PR, so the document cannot silently drift from the <code>@page</code> attributes it describes.</p>
+          the code on every code PR, so a changed route or guard cannot merge without a matching document. The check
+          reads the pinned copy, so a later edit on the Website&#39;s <code>main</code> is not seen until the pin moves.</p>
           <p><strong>Step 3, Unit and architecture tests with coverage</strong>:</p>
           <pre class="doc-pre" tabindex="0" data-lang="Shell"><code class="language-bash hljs">dotnet tool install --global dotnet-coverage --version 18.11.0
 dotnet-coverage collect -f cobertura -o coverage.unit.cobertura.xml \
@@ -1205,8 +1215,10 @@ dotnet-coverage collect -f cobertura -o coverage.unit.cobertura.xml \
           failure still gates) and uploaded as the <code>coverage-unit</code> artifact (14-day retention) for the <code>coverage</code> and
           <code>coverage-risk</code> jobs. Coverage is not checked in this step: the two floor steps below fail the build. The
           <code>--minimum-expected-tests 6800</code> floor is solution-wide (<code>dotnet test</code> aggregates it across every test app):
-          6800 is the <code>MMCA.ADC.CI.slnf</code> total of 6827 measured on one PR run, rounded down to the nearest 50 so a few
+          6800 is the <code>MMCA.ADC.CI.slnf</code> total of 6827 measured on 2026-12-05, rounded down to the nearest 50 so a few
           deleted tests do not trip it while a discovery or filter breakage that silently drops a whole project does.
+          The filter runs about 7,280 tests, so a lost project of fewer than about 480 tests would pass until
+          the floor is raised.
           The same comment records why this step is the production test gate: branch protection enforces admins and
           requires an up-to-date branch, so this run covers the exact tree that merges and no post-merge job repeats
           it. The global tools behind these gates are pinned to an exact version (<code>dotnet-coverage</code> 18.11.0,
@@ -1348,8 +1360,8 @@ dotnet-coverage collect -f cobertura -o coverage.unit.cobertura.xml \
           fails closed: a failed publish, a missing <code>_framework</code> folder or a publish with no <code>.br</code> files is an error,
           never a pass. The budget is the 5915 KB measured when it was set plus 10 percent, and the comment asks for it
           to be raised deliberately in the PR that grows the bundle, never to make an unrelated change pass.</p>
-          <p>It is a job of its own rather than a step of <code>build-and-test</code> because that job runs close to its timeout and
-          the trimmed Release publish takes several minutes. It sets <code>RunAnalyzers=false</code>, which hides nothing: the
+          <p>It is a job of its own rather than a step of <code>build-and-test</code>, so the trimmed Release publish runs beside that
+          job instead of adding to its time. It sets <code>RunAnalyzers=false</code>, which hides nothing: the
           seven projects in that closure are all in <code>MMCA.ADC.CI.slnf</code>, which <code>build-and-test</code> builds with analyzers on.
           It is a required check, and on a docs-only PR the job-level <code>if</code> skips it, which posts success.</p>
           <p>[Rubric §23, Front-End Performance &amp; Rendering] assesses whether the client stays fast to load and render. The
@@ -1434,6 +1446,7 @@ dotnet-coverage collect -f cobertura -o coverage.unit.cobertura.xml \
           <li><p><strong>Licence scan</strong> calls the shared <code>license-scan</code> composite action, pinned the same way, over
           <code>MMCA.ADC.CI.slnf</code> with ADC&#39;s own reviewed allow-list <code>.github/license-allowlist.txt</code>. Every package of the
           restored graph, direct or transitive, must carry an allowed licence read from its <code>.nuspec</code> with no network,
+          or be listed by id (<code>package:&lt;id&gt;</code>) as a reviewed exception,
           and the action fails closed on a missing list, a missing nuspec or an empty graph. It is guarded only on the
           <code>code</code> flag, so unlike the SBOM it gates a code push as well as a pull request. One implementation in Common
           (ADR-038) means the framework and its consumers fail on the same rule, each against its own list.</p>
@@ -1526,9 +1539,9 @@ dotnet-coverage collect -f cobertura -o coverage.unit.cobertura.xml \
 <span class="hljs-attr">run:</span> <span class="hljs-string">|
   dotnet-coverage collect -f cobertura -o coverage.integration.cobertura.xml \
     &quot;dotnet test --solution MMCA.ADC.Integration.slnf --no-build -c Release --minimum-expected-tests 650&quot;</span></code></pre>
-          <p>The <code>ADC_TEST_SQL_BASE</code> server string is read by each project&#39;s fixture, built on
+          <p>The <code>ADC_TEST_SQL_BASE</code> server string is read by each project&#39;s fixtures (Identity has several), built on
           <a href="group-29-testing-infrastructure.html#sqlserverintegrationtestfixturebasetentrypoint"><code>SqlServerIntegrationTestFixtureBase</code></a>:
-          the fixture creates one database with a random name, applies the module&#39;s migrations to it, and drops it at
+          each fixture creates one database with a random name, applies the module&#39;s migrations to it, and drops it at
           the end, and Respawn empties the data before each test. <code>MMCA.ADC.Integration.slnf</code> is a separate solution
           filter that includes only the four integration test projects; the restore and build steps before the run
           target the same filter, with the restore in <code>--locked-mode</code> like <code>build-and-test</code>. The run floors at 650
@@ -1609,7 +1622,7 @@ dotnet-coverage collect -f cobertura -o coverage.unit.cobertura.xml \
           <p>The same reusable-workflow shape as <code>cost-guard</code>, pointed at <code>e2e.yml</code>, except that it passes no secrets at
           all: <code>e2e.yml</code> reads only the automatic <code>GITHUB_TOKEN</code>, which a called workflow always receives. This is the
           §28 merge-gate promotion of 2026-07-02: the Playwright suite runs against the full Aspire stack
-          (SQL Server, Redis, RabbitMQ, four services, Gateway, UI) before a deploy is allowed to roll.</p>
+          (SQL Server, Redis, RabbitMQ, MailDev, four services, Gateway, UI) before a deploy is allowed to roll.</p>
           <p>Three scoping decisions carry it, and each is a cost or a correctness trade made explicit:</p>
           <ul>
           <li><strong>Chromium only.</strong> The gate runs one engine instead of three (2026-07-18), and firefox plus webkit
@@ -1684,7 +1697,7 @@ dotnet-coverage collect -f cobertura -o coverage.unit.cobertura.xml \
           is the entire point: a stale proof blocks the production deploy.</p>
           <p><code>dr-freshness</code> adds a second condition through the action&#39;s <code>failure-key-job-prefix</code> input.
           <code>dr-drill.yml</code> names its drill job <code>drill (&lt;database&gt;)</code>, and with the prefix <code>drill (</code> the action walks
-          the newest completed runs and fails when a job of that name concluded failure or timed out with no
+          the newest 25 completed runs and fails when a job of that name concluded failure or timed out with no
           success of the same job name in a newer run. A failed drill of one database therefore keeps the gate red
           until that database drills green again; a later green run of another database, from the weekly rotation
           or a default dispatch, cannot clear it.</p>
@@ -1786,7 +1799,7 @@ dotnet-coverage collect -f cobertura -o coverage.unit.cobertura.xml \
           scheduled ACR task named <code>purge-old-images</code> that runs daily at
           05:00 UTC. Basic-tier ACR has no retention-policy feature, that is
           Premium only, so image garbage collection has to be a task rather than a setting. Its encoded YAML runs <code>acr purge</code> three times. The first step deletes tags not updated for 3 days in the
-          six <code>mmca-adc-*</code> image repositories, sparing the 3 most recently updated of those per repository, which is
+          six <code>mmca-adc-*</code> image repositories, along with their untagged manifests, sparing the 3 most recently updated of those tags per repository, which is
           enough because a rollback only ever reaches the previous revision. The second deletes <code>buildcache</code> tags unused
           for 30 days; until 2026-12-02 the first step&#39;s filter matched <code>buildcache</code> too, and could purge a cache tag
           right before the next build needed it. The third, added 2026-09-02, targets the <code>buildcache</code> repository with
@@ -1941,10 +1954,12 @@ dotnet-coverage collect -f cobertura -o coverage.unit.cobertura.xml \
           declares both parameters without a default, so an unset <code>JWT_RSA_PRIVATE_KEY_PEM</code> or
           <code>JWT_RSA_PUBLIC_KEY_PEM</code> fails here rather than producing an Identity service that cannot mint a token.
           The keys are then appended unconditionally. The third is <code>GRPC_SERVICE_TOKEN_SIGNING_KEY</code>, which Engagement,
-          Identity and Notification all validate on start: without it Engagement could not call the edges that admit
-          only a user or service token.
+          Identity and Notification all validate on start: it signs the service token each of them presents on the gRPC
+          calls that carry no user token (Engagement&#39;s roster import lookup and live-channel publishes, Identity&#39;s
+          ticket-invitation call for an anonymous sign-in link request, Notification&#39;s recipient lookup).
           Catching all three here turns an opaque
-          Bicep validation error into an actionable one naming the variable or secret to set.</p>
+          Bicep validation error into an actionable one naming the variable or secret to set. <code>SQL_ADMIN_PASSWORD</code> is
+          required by the template as well, but this step passes it through without such a check.</p>
           <p><strong>Conference mode is decided by date, on every deploy.</strong> While today&#39;s UTC date is on or before the
           <code>CONFERENCE_MODE_UNTIL</code> repository variable (<code>yyyy-MM-dd</code>), the step sets the template&#39;s <code>conferenceMode</code>
           parameter, so a push inside the window keeps the surge and the first deploy after it reverts it. A malformed
@@ -2120,7 +2135,7 @@ az containerapp revision copy -g <span class="hljs-string">&quot;<span class="hl
           <p><strong>File:</strong> <code>MMCA.ADC/.github/workflows/e2e.yml</code></p>
           <h3 id="what-it-is-3">What it is</h3>
           <p>The full-stack Playwright E2E test workflow. It brings up the complete Aspire stack (SQL Server + Redis +
-          RabbitMQ + four services + Gateway + UI) inside the CI runner, then runs the Playwright suite against it
+          RabbitMQ + MailDev + four services + Gateway + UI) inside the CI runner, then runs the Playwright suite against it
           across a <code>chromium</code>/<code>firefox</code>/<code>webkit</code> matrix.</p>
           <p>[Rubric §28, Front-End Testing &amp; Quality] (assesses whether browser-level tests cover real user
           journeys in a production-like environment) is the primary category this workflow serves.</p>
@@ -2249,7 +2264,7 @@ openssl rsa -pubout -<span class="hljs-keyword">in</span> artifacts/jwt-priv.pem
           from being turned into <code>aspire run</code>, which drops <code>-c Release</code> and starts a Debug output nobody built.</p>
           <p>Two further env exports in the same step shape how the suite runs.
           <code>E2E_LIFT_REGISTRATION_THROTTLE=true</code> lifts Identity&#39;s BR-213 registration throttle, which
-          would otherwise 401 the suite&#39;s many register-from-one-IP accounts past the default of 10 per hour. The
+          would otherwise answer 429 to the suite&#39;s many register-from-one-IP accounts past the default of 10 per hour. The
           AppHost reads the same flag to raise Identity&#39;s per-IP auth limiter and the Gateway&#39;s edge rate limiter,
           because the whole suite arrives from one loopback address.
           <code>E2E_FORCE_SERVER=true</code> pins the UI to InteractiveServer for the suite while production
@@ -2330,9 +2345,9 @@ openssl rsa -pubout -<span class="hljs-keyword">in</span> artifacts/jwt-priv.pem
           <p><code>E2E_BASE_URL</code> points the Playwright tests at the live Aspire-hosted UI. <code>E2E_TIMEOUT: 45000</code> (raised from
           20000) absorbs residual first-navigation cold-start latency on a 2-core runner, and <code>E2E_AUTH_TIMEOUT: 60000</code> gives the auth round-trip its own headroom. <code>--retry-failed-tests 2 --retry-failed-tests-max-percentage 40</code> (MTP&#39;s retry extension) re-runs only the failed tests up to twice,
           but skips retry when more than 40% of tests fail (a real breakage, not a contention spike).
-          <code>--minimum-expected-tests 223</code> fails the run when fewer tests execute: the step comment records 225 as the
-          executed total on every engine in green runs, and the two of headroom are the two passkey tests
-          that skip outside chromium. The console output is teed to <code>artifacts/e2e-test-output.log</code> so the
+          <code>--minimum-expected-tests 223</code> fails the run when fewer tests are counted: the step comment records 225 as the
+          total on every engine in green runs, and the two of headroom are the two passkey tests
+          that skip outside chromium (a skipped test still counts toward the floor, so this is a spare margin). The console output is teed to <code>artifacts/e2e-test-output.log</code> so the
           report-only <strong>Report retried tests</strong> step, which runs on <code>always()</code>, can list in the
           step summary every test that failed at least one attempt: a green run that passed only on retry still
           names its flaky tests. No coverage is
@@ -2884,12 +2899,12 @@ url=<span class="hljs-string">&quot;<span class="hljs-variable">$BASE_URL_INPUT<
           writes synthetic attendees to production. <code>deploy.yml</code>&#39;s pull-request runs use a separate
           per-branch group that does cancel. All Azure access uses OIDC federated identity (no static client
           secrets), and every job that logs in declares <code>environment: production</code> because the federated
-          credential&#39;s subject is scoped to it. The <code>.slnf</code>/<code>.slnx</code> test runs pass <code>--minimum-expected-tests</code> to
+          credential&#39;s subject is scoped to it. The gating test runs, the paid live judge excepted, pass <code>--minimum-expected-tests</code> to
           prevent empty or silently-truncated test suites from passing: ADC&#39;s unit run floors at 6800
           on each of its two framework legs, its integration run at 650, its cross-service run at 11, its Service Bus
           emulator run at 3 and its Playwright run at 223, while MMCA.Common&#39;s <code>build-and-test</code> legs floor at 11250 per framework against about
-          12,579 measured, its release run at 22500 for both frameworks
-          together, and its Helpdesk canary at 40 against roughly 91, so a discovery regression that drops
+          17,000 measured, its release run at 22500 for both frameworks
+          together, and its Helpdesk canary at 40 against about 500, so a discovery regression that drops
           thousands of tests fails instead of reporting green. ADC adds coverage floors on top: 55.5% line on its
           own assemblies (service hosts and gRPC contracts excluded) and 77.5% branch on the four Application-layer assemblies in <code>build-and-test</code>,
           and 42.5% integration line coverage on Infrastructure and API in
@@ -2922,7 +2937,7 @@ url=<span class="hljs-string">&quot;<span class="hljs-variable">$BASE_URL_INPUT<
           </tr>
           <tr>
           <td>§11 Security</td>
-          <td>OIDC in <code>deploy.yml</code>/<code>load-test.yml</code>/<code>cost-guard.yml</code>, each job scoped by <code>environment: production</code> to match the federated credential subject; the GitHub token as a BuildKit secret (never a layer) in <code>build-images</code>; ephemeral RSA key in <code>e2e.yml</code>; least-privilege tokens in <code>release.yml</code>; read-only permissions plus SHA-pinned actions in <code>secret-scan.yml</code></td>
+          <td>OIDC in <code>deploy.yml</code>, <code>load-test.yml</code>, <code>cost-guard.yml</code>, <code>dr-drill.yml</code> and <code>conference-day-load-test.yml</code>, each job scoped by <code>environment: production</code> to match the federated credential subject; the GitHub token as a BuildKit secret (never a layer) in <code>build-images</code>; ephemeral RSA key in <code>e2e.yml</code>; least-privilege tokens in <code>release.yml</code>; read-only permissions plus SHA-pinned actions in <code>secret-scan.yml</code></td>
           </tr>
           <tr>
           <td>§12 Performance &amp; Scalability</td>
@@ -2951,10 +2966,6 @@ url=<span class="hljs-string">&quot;<span class="hljs-variable">$BASE_URL_INPUT<
           <tr>
           <td>§29 Resilience &amp; Business Continuity</td>
           <td><code>prod-azure</code> concurrency group; the revision-activation gate that proves the new code is actually serving, plus the two-guard rollback in <code>deploy.yml</code> (never undo a healthy activation, never copy back a deactivated revision), kept viable by the expand/contract migration guard (revision rollback does not revert schema); <code>dr-drill.yml</code> PITR restore drill (<a href="https://ivanball.github.io/docs/adr/009-resilience-and-recovery-objectives.html" target="_blank" rel="noopener">ADR-009</a> objectives) rotating across the four live databases and enforced fresh within 8 days by <code>dr-freshness</code></td>
-          </tr>
-          <tr>
-          <td>§30 Compliance &amp; Privacy</td>
-          <td>SBOM generation as a component-count-asserting gate, through one shared action, in <code>release.yml</code> (both the ubuntu and windows pack jobs) and in <code>deploy.yml</code>&#39;s <code>supply-chain</code> on the pull request</td>
           </tr>
           <tr>
           <td>§31 Cost / FinOps</td>

@@ -261,8 +261,8 @@
           <code>UI</code>, <code>API</code> and <code>Aspire</code>, with transitive project references disabled so the guard can tell a
           deliberate direct reference from an inherited one. <code>ServiceHost</code> sits above <code>API</code>, <code>Grpc</code> and
           <code>Aspire</code>; it leaves transitive references on, and its guard judges only the references it declares. <code>Gateway</code> sits outside the layer flow: it has no first-party project reference
-          at all (YARP only), and only the two guards that cover every package (cloud vendor and passkeys)
-          apply to it. The cloud adapter packages (<code>Aws</code>, <code>Azure</code>, <code>Gcp</code>) sit above <code>Infrastructure</code> and
+          at all (YARP only), and only the two guards that reach across all the layers (cloud vendor and
+          passkeys) apply to it. The cloud adapter packages (<code>Aws</code>, <code>Azure</code>, <code>Gcp</code>) sit above <code>Infrastructure</code> and
           <code>Aspire</code>. They, <code>Azure.Startup</code> and <code>Testing.Azure</code> are the only projects that may reference a cloud
           vendor SDK, apart from the two Cosmos engine exemptions named in section 1
           (<a href="https://ivanball.github.io/docs/adr/134-cloud-neutral-core-vendor-adapters.html" target="_blank" rel="noopener">ADR-134</a>). Enforced twice: the
@@ -273,7 +273,8 @@
           vendor SDKs, passkeys) and fails the build on a forbidden reference, <strong>and</strong> architecture fitness
           tests (the framework&#39;s own metadata-based rule engine) that check the layer flow again on compiled
           assemblies. <code>Grpc</code> has no layer target of its own: the fitness tests are what keep it off Domain,
-          Application and Infrastructure (<a href="https://ivanball.github.io/docs/adr/015-architecture-fitness-functions.html" target="_blank" rel="noopener">ADR-015</a>).</p>
+          Application and Infrastructure (<a href="https://ivanball.github.io/docs/adr/015-architecture-fitness-functions.html" target="_blank" rel="noopener">ADR-015</a>).
+          <code>UI.Web</code> and <code>UI.Maui</code> are the reverse case: they have the compile-time guard only.</p>
           <pre class="mermaid">flowchart TD
     APIL[&quot;API&lt;br/&gt;&lt;i&gt;controllers, middleware, filters, startup&lt;/i&gt;&quot;]
     INFL[&quot;Infrastructure&lt;br/&gt;&lt;i&gt;EF Core, caching, JWT/JWKS, outbox, message bus, SignalR&lt;/i&gt;&quot;]
@@ -324,8 +325,10 @@
           querying → events → CQRS → …), then the ASP.NET/UI/Aspire edges, then the ADC business modules, then
           the late-added Common device-capability layer, the Common AI integration, the Common cloud provider
           adapters and the test infrastructure.
-          An arrow points from a group to one that builds on it; only the dominant dependencies are drawn, and
-          a two-headed arrow marks a pair whose types use each other.</p>
+          An arrow points from a group to one that builds on it; only a selection of the dependencies is
+          drawn (most groups also use G01 directly, and the ADC application code uses G07), and some one-way
+          pairs also have uses in the other direction. A two-headed arrow marks a pair where
+          each group uses types of the other.</p>
           <pre class="mermaid">flowchart TD
     G01[&quot;G01 Result &amp;amp; Error&quot;]
     G02[&quot;G02 Domain Building Blocks&quot;]
@@ -367,15 +370,15 @@
     G01 --&gt; G06
     G02 --&gt; G04
     G01 --&gt; G05
-    G04 --&gt; G05
-    G06 --&gt; G05
-    G09 --&gt; G05
+    G04 &lt;--&gt; G05
+    G06 &lt;--&gt; G05
+    G09 &lt;--&gt; G05
     G03 --&gt; G07
     G04 &lt;--&gt; G07
     G02 --&gt; G08
     G05 --&gt; G12
     G08 --&gt; G12
-    G03 --&gt; G11
+    G03 &lt;--&gt; G11
     G07 --&gt; G11
     G07 --&gt; G10
     G14 --&gt; G10
@@ -462,7 +465,7 @@
     end
 
     subgraph EVT[&quot;Events + Outbox (G04, ADR-003/100)&quot;]
-        OUTBOX[&quot;Transactional outbox&lt;br/&gt;(on unless the transport is in-process)&quot;]
+        OUTBOX[&quot;Transactional outbox&lt;br/&gt;(by default on unless the transport is in-process)&quot;]
         BUS[&quot;IMessageBus&lt;br/&gt;(in-process / broker)&quot;]
         INBOX[&quot;Consumer inbox (ADR-021)&lt;br/&gt;(broker transports)&quot;]
     end
@@ -492,7 +495,7 @@
     class RESULT,SPEC,VALID,PERSIST,CACHE core</pre>
           <hr>
           <h2 id="5-request-lifecycle-the-cqrs-decorator-pipeline-adr-014">5. Request lifecycle, the CQRS decorator pipeline (<a href="https://ivanball.github.io/docs/adr/014-cqrs-decorator-pipeline.html" target="_blank" rel="noopener">ADR-014</a>)</h2>
-          <p>Handlers are thin (one method); every cross-cutting concern is a decorator wrapping the next. The
+          <p>Handlers are thin (one method); the concerns listed here are decorators, each wrapping the next. The
           framework wraps each registered handler itself, and the two lists in <code>AddApplicationDecorators()</code> are
           written outermost first, so they read in <strong>execution order, which is load-bearing</strong>: ViewAs →
           FeatureGate → Authorization → Logging → Caching → Validating → Timeout → Transactional → Handler for
@@ -531,7 +534,7 @@
 
     DOMAIN[&quot;Domain: aggregate factory / behavior → Result&amp;lt;T&amp;gt;&quot;]
     RESP[&quot;Result&amp;lt;T&amp;gt; → edge maps to HTTP/gRPC status (ADR-013)&quot;]
-    EXC[&quot;Exceptional path: ordered IExceptionHandler chain&lt;br/&gt;OperationCanceled, DbUpdate, Validation, Global&lt;br/&gt;→ RFC 9457 ProblemDetails (ADR-013)&quot;]
+    EXC[&quot;Exceptional path: ordered IExceptionHandler chain&lt;br/&gt;OperationCanceled, DbUpdate, Validation, Global&lt;br/&gt;(a host that calls the gRPC defaults adds one ahead of Global:&lt;br/&gt;an unreachable peer is a 503)&lt;br/&gt;→ RFC 9457 ProblemDetails (ADR-013)&quot;]
 
     HTTP --&gt; BIND --&gt; IDEMP --&gt; EDGE --&gt; VAG --&gt; FG --&gt; AZ --&gt; LOG --&gt; CA --&gt; VA --&gt; TO --&gt; TX --&gt; H --&gt; DOMAIN
     DOMAIN --&gt; RESP
@@ -576,14 +579,14 @@
     DISP[&quot;IDomainEventDispatcher: in-process handlers&lt;br/&gt;(deferred until after commit in a transaction)&quot;]
     PROC[&quot;OutboxProcessor: background, smart-wait poll,&lt;br/&gt;leased rows for replica scale-out,&lt;br/&gt;opt-in per-key ordered delivery via IHasOrderingKey,&lt;br/&gt;broker publish behind a circuit breaker (ADR-087),&lt;br/&gt;dead-letter on retry exhaustion, with list/replay&lt;br/&gt;through IOutboxAdministration&quot;]
     BUS[&quot;IMessageBus: InProcessMessageBus or BrokerMessageBus&lt;br/&gt;over a native IBrokerTransport: RabbitMQ / PostgreSQL built in,&lt;br/&gt;Azure Service Bus / Amazon SQS from the cloud adapters (ADR-066/118)&quot;]
-    CONSUMER[&quot;IntegrationEventConsumer in the consuming service&quot;]
+    CONSUMER[&quot;IntegrationEventConsumer in the consuming service&lt;br/&gt;(UpcastingIntegrationEventConsumer for a retired contract)&quot;]
     INBOX[(&quot;Inbox, on by default for a broker:&lt;br/&gt;dedup by MessageId + consumer (ADR-021)&quot;)]
     HANDLER[&quot;IIntegrationEventHandler&quot;]
 
     AGG --&gt; SAVE
     SAVE --&gt; ENTITY
     SAVE --&gt;|&quot;same commit&quot;| OBX
-    SAVE --&gt;|&quot;local domain events&quot;| DISP
+    SAVE --&gt;|&quot;local domain events&lt;br/&gt;(every event when the outbox is off)&quot;| DISP
     EBUS --&gt; OBX
     EBUS --&gt;|&quot;in-process transport&quot;| DISP
     OBX --&gt;|&quot;unprocessed rows&quot;| PROC
@@ -591,7 +594,7 @@
     PROC -.-&gt;|&quot;safety net for a failed local dispatch&quot;| DISP
     BUS --&gt;|&quot;broker&quot;| CONSUMER --&gt; INBOX --&gt; HANDLER
     BUS -.-&gt;|&quot;in-process transport&quot;| DISP
-    SCHEMA[&quot;SchemaVersion + registered upcasters,&lt;br/&gt;applied on the consuming side (ADR-010/090)&quot;] -.-&gt; CONSUMER
+    SCHEMA[&quot;SchemaVersion + registered upcasters,&lt;br/&gt;applied on the consuming side (ADR-010/090)&quot;] -.-&gt; CONSUMER &amp; DISP
 
     classDef evt fill:#e6f4ea,stroke:#34a853,color:#111
     class AGG,SAVE,EBUS,PROC,DISP,BUS,CONSUMER,HANDLER evt</pre>
@@ -605,8 +608,10 @@
           their own service host under <code>Source/Services/</code> behind the Gateway, and no single all-modules host
           exists. The Gateway&#39;s route-to-service map is YARP <code>ReverseProxy</code>
           configuration, not <code>MapForwarder</code> code (<a href="https://ivanball.github.io/docs/adr/089-gateway-topology-owned-by-configuration.html" target="_blank" rel="noopener">ADR-089</a>),
-          and the Gateway also owns a small set of cross-cutting edge behaviors, composed from the dedicated
-          <code>MMCA.Common.Gateway</code> package: <code>AddMmcaGateway</code> registers services and maps nothing, so
+          and the Gateway also owns a small set of cross-cutting edge behaviors. Correlation, the edge rate
+          limiter and the downstream health checks come from <code>MMCA.Common.Aspire</code>; cluster defaults, trace
+          headers and per-route limits come from the dedicated <code>MMCA.Common.Gateway</code> package, whose
+          <code>AddMmcaGateway</code> registers services and maps nothing, so
           <code>LoadFromConfig</code> and <code>MapReverseProxy</code> (and therefore the route table) stay with the host
           (<a href="https://ivanball.github.io/docs/adr/088-gateway-edge-responsibilities.html" target="_blank" rel="noopener">ADR-088</a>). Deploy A is
           not hypothetical: it is what MMCA.Helpdesk (its Tickets and Identity modules in one API host) runs.</p>
@@ -623,7 +628,7 @@
 
     subgraph SERVICES[&quot;Deploy B: extracted services (what ADC runs)&quot;]
         direction TB
-        GW[&quot;YARP Gateway: MMCA.Common.Gateway edge kit (ADR-088),&lt;br/&gt;route map owned by config (ADR-089)&quot;]
+        GW[&quot;YARP Gateway: edge kit from MMCA.Common.Aspire&lt;br/&gt;and MMCA.Common.Gateway (ADR-088),&lt;br/&gt;route map owned by config (ADR-089)&quot;]
         SVC1[&quot;Conference service host&quot;]
         SVC2[&quot;Engagement service host&quot;]
         SVC3[&quot;Identity service host&quot;]
@@ -671,7 +676,7 @@
     subgraph SHIMS[&quot;Engine shim base classes (one token = one engine)&quot;]
         SQL[&quot;…SQLServer&amp;lt;T,Id&amp;gt;&lt;br/&gt;(every ADC, Store and Helpdesk config)&quot;]
         PG[&quot;...PostgreSQL&amp;lt;T,Id&amp;gt;&lt;br/&gt;(first-class engine, ADR-113, no app config uses it)&quot;]
-        COS[&quot;…Cosmos&amp;lt;T,Id&amp;gt;&lt;br/&gt;(shipped + tested, no app config uses it)&quot;]
+        COS[&quot;…Cosmos&amp;lt;T,Id&amp;gt;&lt;br/&gt;(shipped, engine tested, no app config uses it)&quot;]
         LITE[&quot;…Sqlite&amp;lt;T,Id&amp;gt;&lt;br/&gt;(shipped + tested, no app config uses it)&quot;]
     end
 
@@ -725,7 +730,7 @@
         OWN[&quot;OwnerOrAdminFilter / OwnershipHelper&lt;br/&gt;row-scope a single resource (ADR-033)&quot;]
     end
 
-    RL[&quot;Global rate limiter: per user, or per client address&lt;br/&gt;for anonymous callers; health, well-known and&lt;br/&gt;gRPC paths exempt (ADR-019, taught in G12)&quot;]
+    RL[&quot;Global rate limiter: per user, or per client address&lt;br/&gt;for anonymous callers; health and well-known&lt;br/&gt;paths and gRPC endpoints exempt (ADR-019, taught in G12)&quot;]
 
     JWT --&gt; CU
     JWKS --&gt; JWT
@@ -781,15 +786,16 @@
     class SRC,RP,UC,PAGE,MAILSRC,DURABLE,PUSH,NATIVE,LIVE,EMAIL,UIBELL n</pre>
           <hr>
           <h2 id="11-ui-write-once-render-everywhere--i18n--theming">11. UI, write-once render everywhere + i18n + theming</h2>
-          <p>A page is authored <strong>once</strong> as a Razor component in a per-module UI library; both the Blazor web host
+          <p>In ADC and Store a page is authored <strong>once</strong> as a Razor component in a per-module UI library
+          (Helpdesk has a web head only and keeps its pages in it); both the Blazor web host
           (Server + WASM) and the .NET MAUI host reference the same libraries, so it renders across Web,
-          Android, iOS, macOS, Windows. <code>InteractiveAuto</code> is declared once on each web head&#39;s root router with
+          Android, iOS, macOS, Windows. The ADC and Store web heads declare <code>InteractiveAuto</code> once, on the root router, with
           prerendering left on (<a href="https://ivanball.github.io/docs/adr/056-blazor-render-mode-strategy.html" target="_blank" rel="noopener">ADR-056</a>),
-          so no page carries its own <code>@rendermode</code>. Anything a browser cannot do is a per-capability contract
-          in <code>MMCA.Common.UI</code> with MAUI-native, browser-JS and inert fallback adapters chosen at DI composition
-          time (<a href="https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html" target="_blank" rel="noopener">ADR-042</a>, taught in
+          so no page carries its own <code>@rendermode</code>; Helpdesk&#39;s web head uses <code>InteractiveServer</code> the same way. Each device capability is its own contract
+          in <code>MMCA.Common.UI</code> with a safe default implementation, most with a MAUI-native adapter and some with
+          a browser-JS one, chosen at DI composition time (<a href="https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html" target="_blank" rel="noopener">ADR-042</a>, taught in
           G26). Culture cookie + <code>IStringLocalizer</code> drive i18n (<a href="https://ivanball.github.io/docs/adr/027-multi-locale-i18n.html" target="_blank" rel="noopener">ADR-027</a>); <code>ThemeService</code>
-          drives day/dark (<a href="https://ivanball.github.io/docs/adr/028-dark-theme-mode.html" target="_blank" rel="noopener">ADR-028</a>). Each
+          drives day/dark (<a href="https://ivanball.github.io/docs/adr/028-dark-theme-mode.html" target="_blank" rel="noopener">ADR-028</a>). Each ADC and Store
           module&#39;s UI plugs into one shared shell by contributing navigation and routes through <code>IUIModule</code>
           (<a href="https://ivanball.github.io/docs/adr/067-ui-module-shell-composition.html" target="_blank" rel="noopener">ADR-067</a>). Every
           Blazor Web host built with <code>AddMmcaBlazorWebHost</code> (ADC and Store) also runs the same-origin API proxy of
@@ -801,7 +807,7 @@
     COMMONUI[&quot;MMCA.Common.UI: MudBlazor building blocks,&lt;br/&gt;DataGridListPageBase + EntityServiceBase client&lt;br/&gt;data access, common pages/services (G15, ADR-094)&quot;]
     SHELL[&quot;Shared shell + MainLayout: modules contribute&lt;br/&gt;nav + routes via IUIModule (ADR-067)&quot;]
 
-    subgraph HOSTS[&quot;Same UI libraries referenced by every host&quot;]
+    subgraph HOSTS[&quot;Same UI libraries referenced by both hosts (ADC, Store)&quot;]
         WEB[&quot;Web host: Blazor Server + WebAssembly&quot;]
         MAUI[&quot;MAUI host: BlazorWebView&quot;]
     end
@@ -814,8 +820,8 @@
         WIN[&quot;Windows&quot;]
     end
 
-    I18N[&quot;i18n: culture cookie, then the browser languages →&lt;br/&gt;IStringLocalizer + .resx; edge errors localized by Error.Code (ADR-027)&quot;]
-    THEME[&quot;ThemeService binds MudThemeProvider IsDarkMode;&lt;br/&gt;cookie, localStorage, native store on MAUI,&lt;br/&gt;PreferredTheme on the profile (ADR-028)&quot;]
+    I18N[&quot;i18n: culture cookie, then the browser languages&lt;br/&gt;(stored choice, then device language on MAUI) →&lt;br/&gt;IStringLocalizer + .resx; edge errors localized by Error.Code (ADR-027)&quot;]
+    THEME[&quot;ThemeService drives MudThemeProvider IsDarkMode;&lt;br/&gt;cookie, localStorage, native store on MAUI,&lt;br/&gt;PreferredTheme on the profile (ADR-028)&quot;]
     CSP[&quot;Security headers + pluggable CSP (ADR-023)&quot;]
     RM[&quot;Render mode: InteractiveAuto on the root router,&lt;br/&gt;prerender on (ADR-056)&quot;]
     CAP[&quot;Device capability contracts in MMCA.Common.UI:&lt;br/&gt;browser-JS, inert fallback and MAUI-native adapters&lt;br/&gt;chosen per host at DI time (ADR-042, G26)&quot;]
@@ -843,8 +849,9 @@
           <p>Conference, Engagement and Identity are vertical slices through all layers. Conference is large enough to split across
           five chapters (G17-G21); Engagement takes two (G22 the bookmark, ticket, QR badge
           check-in and points slices, <a href="https://ivanball.github.io/docs/adr/072-qr-badge-check-in-and-points.html" target="_blank" rel="noopener">ADR-072</a>; G23 the
-          conference-day live layer); Identity is one (G24); Notification has only Application,
-          API and Shared projects, a thin host over the Common notifications capability, taught in G10. Dotted
+          conference-day live layer); Identity is one (G24); Notification has no Domain,
+          Infrastructure or UI project of its own: it is a thin host over the Common notifications capability,
+          taught in G10. Dotted
           arrows are run-time calls: an integration event points at its consumer, a REST or gRPC arrow at the
           service called.</p>
           <pre class="mermaid">flowchart LR
@@ -1133,7 +1140,7 @@
         FW --&gt; ADCG --&gt; CAPG --&gt; AIG --&gt; CLDG --&gt; TESTG
     end
 
-    AXIS2[&quot;Secondary axis: dependency Level within each group&lt;br/&gt;(meet a type only after its first-party deps)&quot;]
+    AXIS2[&quot;Secondary axis: dependency Level within each group&lt;br/&gt;(lower levels first, so most first-party deps come&lt;br/&gt;before the types that use them)&quot;]
 
     LENS[&quot;Rubric §1-§34 tags woven inline + ADR-NNN cross-refs&quot;]
     DEVOPS[&quot;DevOps chapters: CI/CD · IaC · Aspire · runbooks · testing&quot;]

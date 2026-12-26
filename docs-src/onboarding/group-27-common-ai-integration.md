@@ -6,7 +6,7 @@ ordinary, governed external dependency, and the opt-in `MMCA.Common.Mcp` package
 client call a module's queries as tools. Four questions shape every type on the chat side. *What is this call allowed to do?* (a pinned
 model, a clamped output ceiling, a wall-clock budget, a policy-gated tool list, an optional input
 ceiling). *What may it say, and what may it answer?* (redactors that rewrite a request before
-anything reads it, and guardrails that can refuse the request, the response or a single streamed
+any guardrail reads it, and guardrails that can refuse the request, the response or a single streamed
 fragment). *What did it cost, how long did it take, and which prompt spent it?* (two token counters
 plus a latency histogram on one framework-wide meter, all tagged by prompt name, version and
 provider, with the same prompt identity stamped on the trace). *Which exact prompt produced this
@@ -29,7 +29,7 @@ the feature-level record
 is [ADR-138](https://ivanball.github.io/docs/adr/138-mcp-endpoint-over-module-queries.html).
 
 If you have not yet met the `extension(T)` DI convention or the fail-fast options pattern, skim
-[primer section 4](00-primer.md#c-extensiont-types--read-this-once) first: this chapter composes both
+[primer section 4](00-primer.md#c-extensiont-types-read-this-once) first: this chapter composes both
 and does not re-teach them.
 
 `[Rubric §16, AI-Native Application Architecture]` is the category this whole group exists to
@@ -96,8 +96,9 @@ decides where the secret comes from.
 (`MMCA.Common/Source/Core/MMCA.Common.AI/Providers/IAiProviderFactory.cs`) is the whole provider
 boundary: a `Name` a configuration file selects it by and a `Create(AiSettings,
 IServiceProvider)` that returns the innermost, ungoverned client. The governance pipeline never
-sees a vendor type, so swapping the provider is a package reference, a registration call and a
-configuration value with nothing else in the host changing. `Create`
+sees a vendor type, so swapping the provider is a package reference, a registration call and new
+configuration values (`Provider`, `Model`, `ApiKey`). A [PromptContract](#promptcontract) that names the old
+model has to change with them, because the bounds layer refuses a request naming any other model. `Create`
 receives settings `AiSettings` has already validated on start, so an implementation reads the
 provider, model and key as present and repeats none of the checks, and every adapter fails the same
 way, at startup, with the same message. Each adapter package ships exactly one
@@ -111,9 +112,9 @@ hand-rolls the Messages API over `HttpClient`.
 [OpenAiProviderFactory](#openaiproviderfactory)
 (`MMCA.Common/Source/Core/MMCA.Common.AI.OpenAI/OpenAiProviderFactory.cs`, name `OpenAI`) builds an `OpenAIClient` from an `ApiKeyCredential` with `NetworkTimeout` and the optional
 `Endpoint`, then binds the model through `GetChatClient(model).AsIChatClient()`, reading
-the model and key as present because the settings arrive validated; because that client
-fixes its model at construction, the per-call model pin in the bounds layer is what keeps a prompt
-contract's model meaningful on both adapters.
+the model and key as present because the settings arrive validated. On both adapters
+that model is only a default, which a request naming another model overrides, so the per-call model pin in
+the bounds layer is what keeps a prompt contract's model meaningful.
 
 Each adapter registers itself through its own `extension(IServiceCollection)` block:
 [AnthropicAiServiceCollectionExtensions](#anthropicaiservicecollectionextensions)
@@ -133,7 +134,7 @@ data annotations already report a blank name and one failure should be reported 
 ## One entry point, one pipeline, outermost first
 
 [AiServiceCollectionExtensions](#aiservicecollectionextensions)
-(`MMCA.Common/Source/Core/MMCA.Common.AI/DependencyInjection.cs`) is the only composition surface.
+(`MMCA.Common/Source/Core/MMCA.Common.AI/DependencyInjection.cs`) is the only place the chat client is composed.
 It exposes two `AddMmcaChatClient` overloads inside an `extension(IServiceCollection services)` block, the framework's standard public DI shape
 ([ADR-106](https://ivanball.github.io/docs/adr/106-extension-members-as-public-di-surface.html)): the
 configuration form registers [AiProviderValidator](#aiprovidervalidator) and then
@@ -144,8 +145,9 @@ than the general path with its innermost client supplied. On the factory form `A
 required, but it is only the metrics fallback and is matched against nothing.
 
 The registration reads top to bottom as a policy. Bind, stamp the environment and validate. Then, if the section is disabled, **return having registered no client at all**. That absence is the API: a consumer gates on `GetService<IChatClient>()` returning null
-rather than on reading a flag, so a feature whose key is missing in a
-given environment is off by construction. When enabled, the registration calls
+rather than on reading a flag. A host that derives `Ai:Enabled` from the key being present, as ADC does,
+therefore has the feature off by construction where the key is missing; an enabled section with no key
+fails startup validation instead. When enabled, the registration calls
 `RefuseAnUngovernedHost`, which makes three refusals at registration time rather than on the tenth
 user's request. With `RequireGuardrail` true (its default) and no prompt-injection defense registered
 it throws, naming `AddContentPolicyGuardrail(configuration)` as the one-line fix, stating that
@@ -190,8 +192,9 @@ for prompt injection and [PiiRedactionGuardrail](#piiredactionguardrail) for per
 The guardrail layer is conditional, like caching and logging, and how it is decided matters. The registration
 adds it only when the collection already carries an `IChatGuardrail` or an `IChatRequestRedactor`
 descriptor, and the check is a descriptor scan rather than a resolve, because building
-the layer unconditionally would change the concrete type the container hands back for every
-application that adopts neither. An app that registers none, and has deliberately set both
+the layer unconditionally would put a client with nothing to run into the pipeline of every
+application that adopts neither. The type the container hands back is
+[BoundedChatClient](#boundedchatclient) either way, because that layer is always outermost. An app that registers none, and has deliberately set both
 `RequireGuardrail` and `RequirePiiRedaction` false, therefore gets a chain without that layer.
 
 Two details in that block are worth reading closely. Caching needs *both* halves, the `EnableCache`
@@ -253,7 +256,8 @@ on the property bags Microsoft.Extensions.AI already carries, published by the s
 on the tool and `mmca.tool.confirmed` on the options, so any tool factory and any
 caller can participate without referencing this package. The distinction they encode is
 reading versus writing: a lookup can be offered on a policy decided once, while a tool that sends,
-moves money or deletes is a decision a human makes per request. The marker reader fails
+moves money or deletes is a decision a human makes per request. A tool with no marker reads as harmless, so a
+tool that writes has to be marked. Once a marker is present the reader fails
 closed too: only a definite false (a `bool`, a parseable string or a JSON `false`) reads as harmless,
 and a marker in any shape it does not recognise reads as consequential (`IsConsequential`). The confirmation reader accepts a single string, a string sequence, the `JsonElement`
 string or array that options bound from JSON carry, and a non-generic sequence such as a JSON array
@@ -268,14 +272,16 @@ exceeds it, which fails the call locally instead of paying for it remotely. The 
 comes from the public static `EstimateInputTokens`, which counts the characters of the
 options' instructions and of every content item and divides by four, rounding up.
 `CountCharacters` counts message text, reasoning text, a tool result and a tool call's
-arguments; a result or argument that is not a string is counted in its serialized JSON form, the shape
-it is sent in, written compact so indentation does not inflate it (`CountSerializedCharacters`; `CompactToolJson`), and a value that will not serialize falls back to its
-`ToString` length so the estimate never fails a call. A tool returning a large payload
+arguments (`CountSerializedCharacters`). A string result counts at its own length and a `JsonElement` result at the length of its
+raw text, indentation included. A result of any other type, and a call's whole argument set, is serialized to
+compact JSON first (`CompactToolJson`), and a value that will not serialize falls back to its
+`ToString` length instead of failing the call. A tool returning a large payload
 therefore counts against the budget like the same text typed by a user. The source is blunt that the
 number is a guardrail and not a billing figure: images, tool schemas, provider-side system additions
 and non-Latin scripts are still under-counted, and the authoritative counts are the provider's,
-recorded after the fact. The under-count direction is chosen too: it lets a call through, it
-never blocks one that would have fit. Both entry points materialize the messages once,
+recorded after the fact. The under-count direction is chosen too: it
+lets a call through rather than block one that would have fit, although the count is rounded up, so for very short
+text the estimate can exceed the real number of tokens. Both entry points materialize the messages once,
 then bound and budget-check *eagerly*, the streaming one outside the iterator, so a forbidden request is refused when it is made, not when somebody starts reading the
 stream.
 
@@ -364,10 +370,11 @@ tool result and a tool call's arguments, whether they arrive as CLR strings or a
 values (`RedactContent`), because a tool's output is exactly
 where contact details turn up. JSON is rebuilt value by value through the internal
 [JsonStringValues](#jsonstringvalues) helper (`RedactArgument`), so property names and
-numbers are copied verbatim and a ten-digit timestamp never becomes a phone placeholder. An item with
-nothing to redact passes through by reference; a rebuilt one keeps its metadata (a tool call's
-`InformationalOnly` and `Exception` and a tool result's `Exception` included) through
-[ContentMetadata](#contentmetadata) but deliberately drops `RawRepresentation`, which still holds the
+numbers are copied verbatim and a ten-digit timestamp held as a JSON number does not become a phone
+placeholder (the same ten digits in a string do). An item with
+nothing to redact passes through by reference; a rebuilt one keeps its additional properties and
+annotations through [ContentMetadata](#contentmetadata), and `RedactContent` itself carries over a tool call's
+`InformationalOnly` and `Exception` and a tool result's `Exception`, but it deliberately drops `RawRepresentation`, which still holds the
 unredacted text and which the OpenAI adapters would send verbatim. A reasoning block
 carrying `ProtectedData` is never rebuilt, because an edited signed block is rejected when the
 conversation is sent back, and images and provider-specific content pass
@@ -403,7 +410,7 @@ happens on a match is the
 (`MMCA.Common/Source/Core/MMCA.Common.AI/Guardrails/ContentPolicyInjectionMode.cs`): `Redact`, the
 default, `Block` or `Off`. The two active modes are one behavior split across
 the pipeline's fixed order: `Redact` rewrites the marker away
-before any guardrail runs, so the request inspection allows; `Block` makes the redactor a pass-through so the inspection sees what the caller actually supplied and refuses naming the marker's
+before any guardrail runs, so the request inspection allows; `Block` makes the redactor a pass-through so the inspection still finds the marker (in text any other redactor has already rewritten) and refuses naming the marker's
 label. A rewritten user or tool message is a new instance, a content item with no marker
 is the same instance it came in as, and a rebuilt text or tool-result item keeps its metadata through
 [ContentMetadata](#contentmetadata) exactly as the PII policy does, a
@@ -459,7 +466,7 @@ response, passing `response.Usage`, the model (`response.ModelId` falling back t
 options' `ModelId`), the prompt identity read back off the options and the
 provider. On the streaming path it accumulates from the update stream, recording whenever a
 `UsageContent` item appears (`RecordUsageIn`), which is how providers typically deliver usage
-on a final update. The split of responsibility with the outer layer is stated in its remarks: a bound has to be decided before the call, a cost has to be measured after it. The
+on a final update. The split of responsibility with the outer layer is stated in its doc comment: a bound has to be decided before the call, a cost has to be measured after it. The
 `provider` tag comes from the inner client itself: `ResolveProviderName` reads the
 `ChatClientMetadata.ProviderName` every Microsoft.Extensions.AI adapter publishes and falls
 back to the configured `Ai:Provider`, lower-cased, only when the client reports none, so a
@@ -492,8 +499,8 @@ replace `gen_ai.client.operation.duration`, which the Microsoft.Extensions.AI Op
 already publishes on this same meter: the standard instrument carries the GenAI semantic-convention
 dimensions, this one carries the prompt identity and the outcome, so a latency regression can be
 attributed to the prompt that caused it. The meter is created through `IMeterFactory` and
-deliberately neither retained nor disposed, since disposing a
-factory-owned meter would kill the instrument for every other holder of the name.
+deliberately neither retained nor disposed, since the factory owns its lifetime (the default
+factory's meters ignore a consumer's `Dispose`, so a call here would do nothing).
 
 [PromptTaggingChatClient](#prompttaggingchatclient)
 (`MMCA.Common/Source/Core/MMCA.Common.AI/Chat/PromptTaggingChatClient.cs`) gives traces the same
@@ -521,9 +528,10 @@ and the system prompt as instructions, `Apply` stamps `mmca.prompt.name`,
 static `ReadName` / `ReadVersion` are what
 [UsageRecordingChatClient](#usagerecordingchatclient) calls to turn a spend number into a per-prompt
 signal. Change any of the four components and the hash moves, so a golden-replay gate that recorded
-answers for the old hash demands a re-evaluation instead of silently approving a prompt nobody scored. ADC's evaluation suite does exactly that through the framework's pin
-gate, `SessionScoringPromptContractPinTests : PromptContractPinTestsBase`
-(`MMCA.ADC/Tests/Modules/Conference/MMCA.ADC.Conference.Scoring.Evaluation.Tests/PromptContractTests.cs`).
+answers for the old hash demands a re-evaluation instead of silently approving a prompt nobody scored. ADC's evaluation suite runs that gate as `GoldenReplayTests : GoldenReplayTestsBase`
+(`MMCA.ADC/Tests/Modules/Conference/MMCA.ADC.Conference.Scoring.Evaluation.Tests/GoldenReplayTests.cs`)
+beside the framework's pin gate, `SessionScoringPromptContractPinTests : PromptContractPinTestsBase`
+(`PromptContractTests.cs` in the same project).
 `[Rubric §16]` again, and this is the part of it most systems skip.
 
 ## The other direction: a model client calling the application
@@ -544,7 +552,7 @@ registered nothing else when the endpoint is off. Switched on, it runs the calle
 [CommonMcpOptions](#commonmcpoptions) callback, registers the HTTP context accessor, the
 [McpToolRateLimiter](#mcptoolratelimiter) and the [McpEnabledMarker](#mcpenabledmarker) singletons, and adds the SDK's MCP server with a stateless HTTP transport, the list and
 call filters from [McpToolGovernance](#mcptoolgovernance), the selected tool types through
-the `IEnumerable<Type>` overload named explicitly so the list is not bound as a tool target, and every selected assembly. The tool shape it expects is a static
+the `IEnumerable<Type>` overload named explicitly so the list is not bound as a tool target, and every selected assembly. The tool shape its doc comment prescribes, which the package does not enforce, is a static
 `[McpServerToolType]` class in the module's API project whose read-only methods inject the same query
 handler the HTTP endpoint injects, so the decorator pipeline (authorization, caching, validation)
 applies to a tool call exactly as to a request. `MapCommonMcp` maps the endpoint at
@@ -554,13 +562,14 @@ so the path answers 404. Present, it runs both startup inspections and maps the
 endpoint anonymous at the HTTP layer with the `mcp` rate-limit policy, because a public
 tool needs no token and a permissioned tool checks its caller itself.
 [McpEnabledMarker](#mcpenabledmarker), nested in that class, is the private, member-less
-class that lets the second call tell whether the first one registered anything.
+class that lets the second call tell whether the first one registered the MCP server.
 
 [CommonMcpOptions](#commonmcpoptions) (`CommonMcpOptions.cs`) selects what is exposed: the
 assemblies scanned for `[McpServerToolType]` classes (`ToolAssemblies`) and individual tool
 classes for a host that does not want a whole assembly scanned (`ToolTypes`).
 [McpSettings](#mcpsettings) (`McpSettings.cs`) binds from the `Mcp` section; `Enabled` is off by default, and `Tools` holds per-tool settings keyed case-insensitively by tool
-name, where a tool with no entry is enabled and limited only by the endpoint-wide policy.
+name, where a tool with no entry is enabled and has no limit of its own: only the host's request
+limits (the endpoint-wide `mcp` policy and the global limiter) bound it.
 Each entry is a [McpToolSettings](#mcptoolsettings) (`McpToolSettings.cs`): `Enabled` defaulting to
 true and an optional `PermitsPerMinute`, counted per caller (keyed as the
 endpoint-wide `mcp` policy keys it: user id, else identity name, else client IP, else one shared
@@ -616,7 +625,7 @@ asynchronous because the shared counter only decides on the asynchronous path.
 the limiter partitions on.
 `[Rubric §11, Security]` and `[Rubric §16]`.
 
-The last types answer a threat specific to this direction: text a model reads but a reviewer does
+The last types answer a threat both directions share: text a model reads but a reviewer does
 not see (R023). The rule itself is [InvisibleText](#invisibletext)
 (`MMCA.Common/Source/Build/Text/InvisibleText.cs`), an internal static class in one source file
 that `MMCA.Common.Mcp` and `MMCA.Common.AI` each compile through a linked `Compile Include`, which
@@ -627,8 +636,10 @@ hyphen, the byte order mark) or a variation selector other than a single text or
 selector directly after an emoji base (`Classify`). That last arm is the
 defense against variation-selector smuggling: a run of selectors after one visible character is how
 arbitrary bytes ride past a reader, so the rule leaves at most one selector, from a choice of two,
-after any character. .NET ships no emoji property, so the emoji-base test is a deliberate
-superset whose over-match keeps one harmless selector after a symbol with no emoji form.
+after any character. .NET ships no emoji property, so the emoji-base test is an approximation: every
+non-ASCII math or other symbol (Unicode categories Sm and So), the keycap bases and four punctuation emoji. Its over-match keeps one harmless selector
+after a symbol with no emoji form, and it misses the information sign (U+2139), which Unicode classes as a
+letter, so the selector after that one counts as invisible.
 `Find` returns each hit as an [InvisibleRune](#invisiblerune), a
 `readonly record struct` of UTF-16 index, rune and [InvisibleKind](#invisiblekind) (`None`, `TagCharacter`, `FormatCharacter`, `VariationSelector`), and `Strip` returns the same
 instance when there is nothing to remove. [McpHiddenText](#mcphiddentext) (`McpHiddenText.cs`) is
@@ -734,7 +745,7 @@ Then read the Level 1 types ([IChatGuardrail](#ichatguardrail), [IChatToolPolicy
 [PromptTaggingChatClient](#prompttaggingchatclient), [IResponseScorer](#iresponsescorer), the replay
 and pin test bases, [InvisibleRune](#invisiblerune), [McpSettings](#mcpsettings) and
 [McpToolAudit](#mcptoolaudit)), then the Level 2 clients, validator, provider factories,
-[InvisibleText](#invisibletext) and the scored-corpus base. Token estimation has no contract of its
+[InvisibleText](#invisibletext), the scored-corpus base and [TextScorer](#textscorer). Token estimation has no contract of its
 own: it is the public static `EstimateInputTokens` on [BoundedChatClient](#boundedchatclient). Level 3
 holds the adapter registrations, the two content policies with
 [ContentPolicySettings](#contentpolicysettings), [ResponseScorers](#responsescorers),
@@ -904,13 +915,14 @@ Level 10.
   anything else is replaced by options with `AbsoluteExpirationRelativeToNow = timeToLive`, because the
   response cache writes with no expiry, which on Redis means an entry that lives until the server
   evicts it.
-- **Why it's built this way**: the framework's other Redis writers qualify their keys with the application
-  namespace inside the framework, but the AI package references no MMCA project
+- **Why it's built this way**: the framework's own cache, lock and rate-limit keys default to the same
+  application namespace (`ApplicationNamespace.Resolve`, which an explicit `Cache:KeyPrefix` overrides),
+  but the AI package references no MMCA project
   ([`ADR-120`](https://ivanball.github.io/docs/adr/120-governed-chat-client-boundary.html)), so it reads
-  the same configuration key itself rather than calling that code.
+  the same configuration key itself rather than calling that code, and does not read `Cache:KeyPrefix`.
   The prefix lives in this wrapper and not in `RedisCacheOptions.InstanceName` because that option prefixes
   every `IDistributedCache` key of the host, including cross-service keys one service writes for another,
-  which would then stop resolving.
+  which would then stop resolving wherever the two services' prefixes differ.
 - **Where it's used**: only by
   [`AiServiceCollectionExtensions.AddMmcaChatClient`](#aiservicecollectionextensions), which wraps the
   registered `IDistributedCache` in it and hands the result to Microsoft.Extensions.AI's
@@ -1112,8 +1124,8 @@ Level 10.
   first non-null `modelId` seen across updates, records any `UsageContent` each update carries through the
   private `RecordUsageIn`, yields the update, and in a `finally`
   records the duration under whichever outcome the loop settled
-  on, stopping the clock only once the stream itself ends, which is the number a caller of a streaming API
-  actually feels. The outcome starts as `CanceledOutcome` and flips to
+  on, stopping the clock only once the stream ends or its consumer stops reading, which is the number a
+  caller of a streaming API actually feels. The outcome starts as `CanceledOutcome` and flips to
   `SuccessOutcome` only when `MoveNextAsync` returns false, so a
   consumer that stops enumerating early (a guardrail blocking an update, a caller breaking out of its
   loop) reaches the `finally` with neither `catch` having run and is recorded as canceled, not as a
@@ -1185,7 +1197,8 @@ Level 10.
   (images, provider-specific items) as zero; `CountSerializedCharacters` and `CountSerializedObject` measure a tool value as the provider receives it (a string as is, a
   `JsonElement` as its raw JSON, anything else serialized with `CompactToolJson`, the
   Microsoft.Extensions.AI tool options minus indentation), falling back to
-  `ToString()` length when a value does not serialize so the estimate never fails a call. `Bound` clones
+  `ToString()` length when a value does not serialize, so an ordinary value never fails the call (an undefined
+  `JsonElement` still throws). `Bound` clones
   the incoming `ChatOptions`, clamps `MaxOutputTokens` to the smaller of the request's own value and
   `_settings.MaxOutputTokens`, and when `AllowTools` is false nulls out `Tools`/`ToolMode` entirely: a
   model that cannot be handed a tool cannot be talked into using one. When `AllowTools` is true it instead
@@ -1260,10 +1273,11 @@ Level 10.
   With a window of `0` an inspected update is yielded at once.
   Otherwise updates queue with their text appended to a held `StringBuilder`, and the oldest is released only once the text after it still fills
   the window, so no later match of at most `window` characters can reach back into it; when the provider finishes, the remaining held updates are released
-  in order. A guardrail that reported a window inspects the update
+  in order. Once text is held, a guardrail that reported a window inspects the update
   rebuilt by the private `WithTail`: the last N held characters as a
   leading `TextContent`, then the update's own contents, with role, ids, timestamps, finish reason, model
-  id and additional properties copied across; a guardrail reporting `0` gets the original update. The
+  id and additional properties copied across; a guardrail reporting `0`, or any guardrail while nothing is
+  held, gets the original update. The
   client still does NOT inspect an assembled whole answer, because accumulating one before releasing any
   of it defeats the reason a caller chose streaming; the window bounds how much is held, and a rule
   needing more stays the implementation's own choice. The private `Materialize` avoids
@@ -1300,7 +1314,8 @@ Level 10.
   `Microsoft.Extensions.AI.ChatClientBuilder` (`AddChatClient`, `.Use`, `.UseOpenTelemetry`,
   `.UseLogging`), `Microsoft.Extensions.AI.DistributedCachingChatClient`,
   `Microsoft.Extensions.Caching.Distributed.IDistributedCache`,
-  `Microsoft.Extensions.Options.IOptions<AiSettings>` (read for `CacheTtl` when the cache layer is built),
+  `Microsoft.Extensions.Options.IOptions<AiSettings>` (read when the layers are built: the bounds, the
+  fallback `Provider` name, `CacheTtl` and the provider factory's settings),
   `Microsoft.Extensions.Hosting.IHostEnvironment`.
 - **Concept introduced, cross-referenced to the primer's [`extension(T)` note](00-primer.md#c-extensiont-types--read-this-once).**
   `[Rubric §2, Design Patterns]` (assesses whether a composition pipeline is idiomatic): the method
@@ -1370,8 +1385,9 @@ Level 10.
   bypassed, since `AiProviderValidator` has already refused an unmatched name at startup. The private
   `IsDevelopmentHost` fails CLOSED: an environment it cannot
   positively identify as `Development` (by scanning already-registered `IHostEnvironment` instances)
-  reads as not-Development, so prompt and completion text never reach telemetry by accident, mirroring
-  the same gate on `Persistence:EnableSensitiveDataLogging` elsewhere in the framework.
+  reads as not-Development, so prompt and completion text never reach telemetry by accident. It follows the
+  rule `SensitiveDataLoggingGate` applies to `Persistence:EnableSensitiveDataLogging`, where an absent
+  environment also counts as not Development.
 - **Why it's built this way**: an early return for `!Enabled` means a host that ships the `Ai` section
   disabled gets only the bound and validated settings (plus, on the configuration overload, the provider
   validator) and no client, meter or pipeline. Reading settings once via
@@ -1402,9 +1418,8 @@ Level 10.
 - **Concept introduced, factory-owned meter lifetime.** `[Rubric §13, Observability & Operability]`
   (assesses whether a dependency's cost/usage is measurable in production): the constructor takes
   `IMeterFactory` and creates its `Meter` through it, but deliberately does NOT retain or dispose that
-  meter itself; the factory owns the meter's lifetime, and disposing a
-  factory-owned meter from a consumer would silently kill the instrument for every other holder of the
-  same name, so this type is not `IDisposable` (the `CA2000` suppression on the constructor records the
+  meter itself; the factory owns the meter's lifetime (with the default
+  factory a consumer's `Dispose` call does nothing), so this type is not `IDisposable` (the `CA2000` suppression on the constructor records the
   reason). It is the only meter in the framework built through `IMeterFactory`; the others are static
   `Meter` fields.
 - **Walkthrough**: `MeterName = "MMCA.Common.AI"` is shared with the
@@ -1425,9 +1440,9 @@ Level 10.
   series. Both methods share their tagging through the private `AttributionTags`
   (`model`, `prompt_name` and `prompt_version` fall back to `"unknown"` when null, `provider`
   when null or blank), so a dashboard can join the cost series and the latency series on
-  the same tags. `provider` is a plain `string?` here, not the `AiProvider` enum: the caller (the
-  resolved chat client's `ChatClientMetadata`) may name a provider the framework does not enumerate, so
-  the meter records whatever string it is given rather than forcing it through a closed set.
+  the same tags. `provider` is a plain `string?`: the name comes from the resolved chat client's
+  `ChatClientMetadata`, else from `Ai:Provider`, and may be a provider the framework ships no adapter for,
+  so the meter records whatever string it is given rather than forcing it through a closed set.
 - **Why it's built this way**: recording input and output as two separate counters, tagged by model and
   prompt identity, lets a spend dashboard break down cost by exactly the dimensions a prompt-versioning
   workflow cares about; the duration histogram carries the same dimensions plus outcome so the same join
@@ -1459,8 +1474,8 @@ Level 10.
   `ChatOptions` without a wrapper type. `[Rubric §11, Security]`: the confirmation is scoped to ONE
   request by design (the remark on `ConfirmedToolsPropertyKey`), because a confirmation that outlived the
   request it was given for would be a standing grant, exactly what a confirmation step exists to avoid.
-  The consequential marker, by contrast, fails closed: it is the whole write-safety gate, so only a
-  definite false reads as harmless.
+  The consequential marker, by contrast, fails closed: it is the whole write-safety gate, so a marker
+  that is present reads as harmless only when it is a definite false.
 - **Walkthrough**: `ConsequentialPropertyKey = "mmca.tool.consequential"`
   marks an `AITool` as doing something that cannot be undone by not reading the answer.
   `ConfirmedToolsPropertyKey = "mmca.tool.confirmed"` holds the confirmed
@@ -1686,8 +1701,8 @@ Level 10.
 - **Walkthrough**: one method, `Authorize(AITool tool, ChatOptions options)`, returning `ToolAuthorization.Allowed` to offer the tool, otherwise it is
   stripped from the request. Every registered policy must allow a tool, so a new policy can only remove
   tools. With no policy registered, every tool is stripped.
-- **Where it's used**: every registered `IChatToolPolicy` is consulted by
-  [`BoundedChatClient`](#boundedchatclient) (a consequential tool, per
+- **Where it's used**: [`BoundedChatClient`](#boundedchatclient) asks the registered policies in order for
+  each tool and stops at the first one that refuses it (a consequential tool, per
   [`ChatToolPolicy.IsConsequential`](#chattoolpolicy), additionally needs the request's confirmed-tools
   stamp). The framework ships no implementation: a host registers its own before `AddMmcaChatClient`,
   which throws at registration when `Ai:AllowTools` is true and none is registered. No ADC, Store or
@@ -1709,7 +1724,7 @@ Level 10.
   is, a `JsonElement` result by its string values only, and a result of any other type passes
   through unmatched. Every request marker, configured ones included, is matched on the text with its invisible
   characters removed, and the built-ins accept any run of whitespace between words, so neither a doubled space nor a zero-width character
-  hides a marker. The marker interface is what makes registering it satisfy
+  hides a built-in marker. The marker interface is what makes registering it satisfy
   `AiSettings.RequireGuardrail`.
 - **Depends on**: [`ContentPolicySettings`](#contentpolicysettings) (bound options),
   [`ContentPolicyInjectionMode`](#contentpolicyinjectionmode), [`IChatGuardrail`](#ichatguardrail)/
@@ -1743,7 +1758,7 @@ Level 10.
   `Redact` rewrites only when `InjectionMode` is `Redact`: Block
   mode must inspect what the caller supplied, so rewriting there would hide the marker from the check
   that is supposed to refuse it; Off mode does neither. Messages other than user and tool messages
-  pass through as the same instance, and a rewritten user or tool message is a NEW instance, so a
+  pass through as the same instance, and every user or tool message comes back as a NEW instance, marker or not, so a
   caller holding its own conversation history still holds exactly what it built.
   `InspectRequestAsync` allows in every mode except `Block`, because in `Redact` mode
   the redactor has already run and there is nothing left to refuse; in `Block` mode `FindFirstMarker` takes each untrusted message's matchable text from
@@ -1769,9 +1784,9 @@ Level 10.
   its `AdditionalProperties` and `Annotations` through the shared
   [`ContentMetadata.WithMetadataOf`](#contentmetadata), and a
   rebuilt tool result goes through `RebuildResult`, which
-  keeps the `CallId`, the `Exception` and the same metadata, the same helper
-  [`PiiRedactionGuardrail`](#piiredactionguardrail) uses; the rebuilt message keeps
-  `AuthorName`, `MessageId`, `CreatedAt` and `AdditionalProperties`. `RedactText` works on the visible form of the text, because the markers are only findable there, and replaces each
+  keeps the `CallId`, the `Exception` and the same metadata through that same helper, which
+  [`PiiRedactionGuardrail`](#piiredactionguardrail) also uses; the rebuilt message keeps
+  `AuthorName`, `MessageId`, `CreatedAt` and `AdditionalProperties`. `RedactText` works on the visible form of the text, because a marker split by an invisible character is only findable there, and replaces each
   marker with a `MatchEvaluator` that returns the placeholder, not the replacement-string overload:
   the placeholder is literal text, and as a replacement pattern `$&` or `$0` would put the matched
   marker straight back. When nothing matched it returns the ORIGINAL string, invisible characters
@@ -1841,7 +1856,7 @@ Level 10.
   held back whatever the value.
   `Validate` runs `ValidatePatterns` over both lists, which calls
   `DescribeFailure` per pattern: an empty-or-whitespace pattern
-  is rejected outright (it would match everything, "never what a policy meant"), otherwise the pattern
+  is rejected outright (an empty pattern matches everything, "which is never what a policy meant"), otherwise the pattern
   is compiled with `ContentPolicyGuardrail.ConfiguredPatternOptions`/`MatchTimeout` and any
   `ArgumentException` message is surfaced against `SectionName:memberName[index]`.
 - **Why it's built this way**: see
@@ -1867,8 +1882,9 @@ Level 10.
   [`JsonStringValues`](#jsonstringvalues), `System.Text.RegularExpressions`, `System.Text.Json`.
 - **Concept introduced, configuration-free, unconditional redaction.** Contrasts with
   [`ContentPolicyGuardrail`](#contentpolicyguardrail): `PiiRedactionGuardrail` has no configurable
-  options and applies to every outgoing message unconditionally. Two things stay as they are on purpose:
-  `ChatOptions.Instructions`, which is the application's own text, and people's names.
+  options and applies to every outgoing message unconditionally. These stay as they are on purpose:
+  `ChatOptions.Instructions`, which is the application's own text, people's names, and a signed reasoning
+  block (see the walkthrough).
 - **Walkthrough**: `EmailPattern`/`PhonePattern` are
   `[GeneratedRegex]` source-generated matchers with a 1-second timeout (email: a standard
   local-part@domain shape; phone: an optional leading country code plus a 10-digit US-shaped number,
@@ -2001,8 +2017,8 @@ Level 10.
 ### ReplayChatClient
 > MMCA.Common.AI.Testing · `MMCA.Common.AI.Testing` · `MMCA.Common/Source/Hosting/MMCA.Common.AI.Testing/ReplayChatClient.cs` · Level 0 · class
 
-- **What it is**: an `IChatClient` test double that answers every call with one or more recorded
-  `ChatResponse`s, in order.
+- **What it is**: an `IChatClient` test double that holds one or more recorded `ChatResponse`s and
+  answers each call with the next one, in order.
 - **Depends on**: `Microsoft.Extensions.AI.IChatClient` (implements it), `ChatResponse`.
 - **Concept introduced, deterministic replay over a live model call.** `[Rubric §14, Testability]`
   (assesses whether behavior that depends on an external, non-deterministic dependency can be exercised
@@ -2050,7 +2066,8 @@ Level 10.
 
 - **What it is**: the abstract xUnit base that drives a golden-replay corpus: for every
   [`GoldenReplayCase`](#goldenreplaycase) it reads the recorded response, wraps it in a
-  [`ReplayChatClient`](#replaychatclient), and hands both to the derived class's assertion; a second
+  [`ReplayChatClient`](#replaychatclient), and hands the case and that client to the derived class's
+  assertion; a second
   gate fails every case recorded against a different [`PromptContract`](#promptcontract) than the one
   the code under test ships.
 - **Depends on**: [`GoldenReplayCase`](#goldenreplaycase), [`PromptContract`](#promptcontract),
@@ -2076,7 +2093,8 @@ Level 10.
   the response path under `AppContext.BaseDirectory`, reads it via `RecordedResponses.Read`, builds a
   `ReplayChatClient`, and calls `AssertCaseAsync`; every exception is caught
   (`CA1031`/`S2221` are suppressed there, with a comment that a failing case must
-  be reported, not end the run) and turned into one line naming the case's id and description.
+  be reported, not end the run) and turned into one failure entry: the case's id, its description and the
+  exception message.
 - **Why it's built this way**: see
   [`ADR-120`](https://ivanball.github.io/docs/adr/120-governed-chat-client-boundary.html) and
   [`ADR-111`](https://ivanball.github.io/docs/adr/111-ai-session-scoring-governance.html) for the
@@ -2235,8 +2253,8 @@ Level 10.
     and fails with `length N`. Name `length(min..max)`, built with the invariant culture.
   - `JsonShape(requiredProperties)`: checks top-level properties only. It throws on a null or empty map and delegates to `ScoreJsonShape`. That strips one
     surrounding Markdown code fence via `StripCodeFence` (only when the trimmed text starts and ends
-    with three backticks and is at least 6 characters; the whole first line is dropped, so the language
-    tag goes with it), parses with `JsonDocument.Parse`, and fails with
+    with three backticks, is at least 6 characters and has a line break; the whole first line is dropped,
+    so the language tag goes with it), parses with `JsonDocument.Parse`, and fails with
     `not JSON: <message>` on a `JsonException`, or with `root is <Kind>, not Object` when
     the root is not an object. Every
     required property is checked by `PropertyProblem`, which reports
@@ -2263,7 +2281,7 @@ Level 10.
 - **Walkthrough**: two get-only, collection-initialized lists. `ToolAssemblies`
   names assemblies whose tool classes are all scanned; `ToolTypes` names
   individual tool classes for a host that does not want a whole assembly scanned.
-- **Why it's built this way**: get-only lists mean a host can only add to them, never replace them, and
+- **Why it's built this way**: get-only lists mean a host changes their contents but never replaces them, and
   `AddCommonMcpServer` builds the instance only after `Mcp:Enabled` reads true, so a disabled
   endpoint never runs the callback. Recorded in
   [ADR-138](https://ivanball.github.io/docs/adr/138-mcp-endpoint-over-module-queries.html).
@@ -2416,16 +2434,16 @@ Level 10.
 - **What it is**: the configuration for the MCP endpoint, bound from the `Mcp` section; the endpoint is
   off unless `Enabled` is `true`.
 - **Depends on**: [`McpToolSettings`](#mcptoolsettings) (the per-tool entries).
-- **Concept**: an off-by-default feature switch with fail-fast validation. `[Rubric §13, Observability &
-  Operability]` (assesses whether operators can change behavior safely through configuration): an
+- **Concept**: an off-by-default feature switch with fail-fast validation. `[Rubric §17, DevOps &
+  Deployment]` (assesses whether operators can change behavior safely through configuration): an
   operator turns on the endpoint, disables a single tool or caps it per minute through configuration.
-  `Enabled` is read once, at registration, so changing it needs a restart; the per-tool entries are read
+  `Enabled` is read only at startup, so changing it needs a restart; the per-tool entries are read
   live. A bad limit fails startup rather than the first call (fail-fast contract,
   [ADR-070](https://ivanball.github.io/docs/adr/070-fail-fast-configuration-contract.html)).
 - **Walkthrough**: `SectionName = "Mcp"`; `Enabled` has no
   initializer, so it defaults to `false`; `Tools` is a get-only dictionary keyed
   by the `[McpServerTool]` name with `StringComparer.OrdinalIgnoreCase`. A tool with no entry is enabled
-  and bounded only by the endpoint-wide `mcp` rate-limit policy. The doc
+  and has no limit of its own: the endpoint-wide `mcp` rate-limit policy and the global limiter still apply. The doc
   comment carries a sample section.
 - **Why it's built this way**: with `Enabled` false, `AddCommonMcpServer` registers only these options
   and no MCP service, and `MapCommonMcp` maps no route, so `/mcp` answers 404:
@@ -2502,9 +2520,10 @@ Level 10.
 - **Why it's built this way**: the previous rune is the one before this one in the original text,
   kept or not, so a presentation selector after another selector or a zero-width character is not
   treated as following an emoji. .NET ships no emoji property, so
-  `IsEmojiBase` is a deliberate superset (every non-ASCII `OtherSymbol` or `MathSymbol`, the keycap bases
+  `IsEmojiBase` is a deliberately broad approximation (every non-ASCII `OtherSymbol` or `MathSymbol`, the keycap bases
   `#`, `*`, `0-9`, and four punctuation emoji): over-matching keeps one harmless selector, while
-  under-matching would only cost an emoji its colour form. One source file
+  under-matching only costs an emoji its colour form (the information sign, U+2139, is a letter in Unicode
+  and is missed). One source file
   is compiled as an internal type into both packages that guard model-facing text through a
   `Compile Include ... Link` (`MMCA.Common/Source/Presentation/MMCA.Common.Mcp/MMCA.Common.Mcp.csproj`, `MMCA.Common/Source/Core/MMCA.Common.AI/MMCA.Common.AI.csproj`), which keeps the AI package free of
   any MMCA reference ([ADR-120](https://ivanball.github.io/docs/adr/120-governed-chat-client-boundary.html)) while
@@ -2531,8 +2550,9 @@ Level 10.
   `System.Globalization.CultureInfo` (external).
 - **Concept**: the hidden-text defence introduced on [`InvisibleText`](#invisibletext), applied to MCP.
   `[Rubric §11, Security]` (assesses whether untrusted input is neutralized at a defined boundary): the
-  same check runs at two boundaries, every tool, parameter and server description at startup and
-  third-party text in a tool result at call time. The character rule is the
+  same character rule runs at two boundaries, through `Find` over every tool, parameter and server
+  description at startup and through `Strip` over third-party text in a tool result at call time.
+  Only `Find` also looks for HTML comments. The character rule is the
   one `ContentPolicyGuardrail` applies, from one linked source compiled into both packages.
 - **Walkthrough**: `Find` returns empty for null or empty input, turns each `InvisibleText.Find` hit into a finding through `Describe`, then scans ordinally for every `"<!--"` and adds `HTML comment at {index}`. `Strip` forwards to `InvisibleText.Strip`.
   `Describe` maps the [`InvisibleKind`](#invisiblekind) to a label, throwing
@@ -2557,7 +2577,7 @@ Level 10.
 - **Depends on**: [`McpHiddenText`](#mcphiddentext) (the detector); the MCP SDK's `McpServerOptions`
   and `System.Text.Json.JsonElement` (external).
 - **Concept**: the startup half of the hidden-text defence introduced on
-  [`McpHiddenText`](#mcphiddentext). `[Rubric §16, AI-Native Application Architecture]`: a poisoned
+  [`InvisibleText`](#invisibletext). `[Rubric §16, AI-Native Application Architecture]`: a poisoned
   description fails startup instead of reaching a client.
 - **Walkthrough**: `FindHiddenText` forwards to
   `McpHiddenText.Find`. `ThrowIfHiddenText` collects findings from the
@@ -2731,8 +2751,8 @@ Level 10.
   provider selection. `Name` is the case-insensitive string a config file's
   `Ai:Provider` selects it by; `Create` builds the ungoverned
   `IChatClient` for already-validated [`AiSettings`](#aisettings).
-- **Depends on**: [`AiSettings`](#aisettings) (the bound `Ai` section it receives), `Microsoft.Extensions.AI.IChatClient`
-  and `IServiceProvider` (both external), both parameters of `Create`.
+- **Depends on**: [`AiSettings`](#aisettings) (the bound `Ai` section) and `IServiceProvider` (external),
+  the two parameters of `Create`, and `Microsoft.Extensions.AI.IChatClient` (external), its return type.
 - **Concept introduced, the provider-factory boundary.** `[Rubric §1, SOLID]` (assesses dependency
   inversion and substitutability): `AddMmcaChatClient` and [`AiProviderValidator`](#aiprovidervalidator) depend only on this
   interface, never on a concrete vendor SDK type, so a new provider (a third LLM vendor) is one new
@@ -2778,17 +2798,17 @@ Level 10.
   `OpenAIClientOptions`, `System.ClientModel.ApiKeyCredential`, and `Microsoft.Extensions.AI`'s
   `AsIChatClient`.
 - **Concept**: same factory-boundary role as [`AnthropicAiProviderFactory`](#anthropicaiproviderfactory) (see [`IAiProviderFactory`](#iaiproviderfactory) for the
-  shared rationale). Differs in one behavior worth flagging on its own: the OpenAI client binds its
-  model at construction time, not per call.
+  shared rationale). The OpenAI client is built for one model, `GetChatClient(model)`, but that model
+  is only its default: a request whose `ChatOptions.ModelId` names another model goes to that model.
 - **Walkthrough**: `Name` returns the `const string ProviderName = "OpenAI"`.
   `Create` null-checks `settings` and
   performs no further checks of its own: `Model` and `ApiKey` are read as present, with the null-forgiving operator at the use site, because
   [`IAiProviderFactory`](#iaiproviderfactory).`Create` receives settings that `AiSettings.Validate` already
   accepted. It builds `OpenAIClientOptions` with `NetworkTimeout` from `Timeout`, applies `Endpoint` when set, and
   returns `new OpenAIClient(new ApiKeyCredential(settings.ApiKey!), options).GetChatClient(settings.Model!).AsIChatClient()`.
-- **Why it's built this way**: because the SDK binds the model at construction, the pinned model is the
-  only one every request can go to; [`BoundedChatClient`](#boundedchatclient) refuses a request naming any other model, which keeps a [`PromptContract`](#promptcontract)'s model assertion meaningful here the
-  same way it is on adapters (Anthropic's) that honor a per-request override. A missing model or key
+- **Why it's built this way**: this adapter does not pin the model itself, because a per-request
+  `ChatOptions.ModelId` overrides the one given at construction. [`BoundedChatClient`](#boundedchatclient) pins it: it names the configured model on every request and refuses a request naming any other, which gives a [`PromptContract`](#promptcontract)'s model assertion the
+  same meaning on every provider. A missing model or key
   is refused once, at startup, by the shared settings validation rather than by this adapter, so the
   OpenAI and Anthropic adapters fail identically with the same message. Recorded in [ADR-120](https://ivanball.github.io/docs/adr/120-governed-chat-client-boundary.html).
 - **Where it's used**: registered by [`OpenAiServiceCollectionExtensions`](#openaiservicecollectionextensions).`AddOpenAiProvider()`; exercised by
@@ -2804,8 +2824,8 @@ Level 10.
   (the options type it validates), `Microsoft.Extensions.Options.IValidateOptions<TOptions>` and
   `ValidateOptionsResult` (external).
 - **Concept introduced, options validation as a startup gate.** `[Rubric §11, Security]` and
-  `[Rubric §13, Observability & Operability]` (assesses whether misconfiguration fails fast, loudly, and
-  early rather than at request time): a blank or misspelled provider name is caught once here, during
+  `[Rubric §17, DevOps & Deployment]` (assesses whether misconfiguration fails fast, loudly, and
+  early rather than at request time): a misspelled or unregistered provider name is caught here, during
   host startup, instead of surfacing as a confusing runtime failure inside the first request that needs
   the chat client.
 - **Walkthrough**: the constructor captures the injected factories into a fixed array

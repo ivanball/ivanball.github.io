@@ -3,8 +3,8 @@
 EF Core gives you `.Include()` for eager loading, and for a single SQL Server database that is the
 right tool. But this codebase is a **database-per-service** modular monolith
 ([ADR-006](https://ivanball.github.io/docs/adr/006-database-per-service.html)): two related entities
-can live in **different physical data sources**, different SQL databases, or a Cosmos container that
-has no JOINs at all, and across that boundary EF's `Include` cannot produce a JOIN. The relationship
+can live in **different physical data sources**, different SQL databases, or a Cosmos container, where
+no query JOINs one document to another, and across that boundary EF's `Include` cannot produce a JOIN. The relationship
 is real in the domain model, but the physical storage cannot satisfy it in one query. This chapter is
 the framework's answer to that gap: a small, self-contained subsystem that decides *which*
 navigations EF can load and *which* must be hand-loaded, then batch-loads the latter without leaking
@@ -71,11 +71,14 @@ if there are `SupportedIncludes`, each becomes an EF `Include` call through the 
 importantly, that `Include` routes through the one split-query heuristic, `ApplyIncludes`, which switches
 the query to `AsSplitQuery` if an include is a child *collection*
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Repositories/SpecificationEvaluator.cs`).
-That split-query switch is not cosmetic: paginating a single-query collection-`Include` makes EF apply
-`Skip`/`Take` to the JOIN-expanded row set, which truncates child rows, and the comment above the
-include loop records exactly that.
-After includes, specification criteria and dynamic filters are applied *before* materialization so
-the database does the filtering. **Path 2 (manual navigation loading):** the moment
+That split-query switch is not cosmetic: under EF's default single-query JOIN, two sibling collections
+multiply each other's rows (a cartesian explosion), and a split query reads each collection in its own
+statement instead. The comment above the include loop gives another reason, that `Skip`/`Take` over a
+single-query collection include truncates child rows; EF Core does not behave that way, because it pages
+the parents in a subquery before it joins the children.
+After includes, the parameters' `Criteria` and the dynamic filters are applied *before* materialization so
+the database does the filtering; a request's specification is already part of the base query the service
+passes in, through the repository's `QueryFor`. **Path 2 (manual navigation loading):** the moment
 `UnsupportedIncludes.Count != 0` the pipeline cannot rely on a JOIN, so
 `ExecuteWithManualNavigationAsync` sorts server-side (with a key tie-break for paginated reads),
 applies paging or, for an unpaginated read, caps the result set at the `MaxUnboundedResultLimit`
@@ -83,7 +86,8 @@ ceiling of 1000 rows (defined as `KeysetPageRequest.MaxPageSize` in
 `MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/KeysetPagination.cs`), materializes
 that bounded page, and *then*, when the page is not empty, invokes a **navigation-populator delegate**
 on it to fill in the cross-source relationships. The manual-load cost is
-paid on one page of parents, not the whole table, and never as an N+1.
+paid on one page of parents, not the whole table, and a populator built on `NavigationLoader` pays it in
+one query per navigation, not as an N+1.
 
 That delegate is the extension point to the second half of the chapter. Its signature,
 `Func<IReadOnlyCollection<TEntity>, NavigationMetadata, bool, bool, CancellationToken, Task>`,
@@ -116,8 +120,9 @@ hosted service
 classifies every mapped entity's `[Navigation]` properties through the same `NavigationMetadataProvider`
 and throws from `StartAsync` when an unsupported navigation is left on a populator that does not
 handle it. A cross-source navigation with no loader
-therefore fails the host at start instead of reading back empty. The one case the check cannot see is a
-hand-written populator that does not implement the coverage contract: it is trusted to load everything.
+therefore fails the host at start instead of reading back empty. The check reads only properties that carry
+`[Navigation]`, and it cannot see inside a hand-written populator that does not implement the coverage
+contract: that one is trusted to load everything.
 
 The actual batch loading is done by [`NavigationLoader`](#navigationloader)
 (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Navigation/NavigationLoader.cs`), a static helper
@@ -128,8 +133,9 @@ parent's FK, e.g. `Order` to `OrderLines`). The reference loader reads
 the parent's key through a `Func<TEntity, object?>`, so a nullable
 value-type key and a nullable `string` key are both written `p => p.CategoryId`, and a non-null key of
 the wrong type throws. Both follow the same shape: collect the distinct
-keys across *all* parents, short-circuit
-when there are none by assigning every parent `null` or an empty list respectively,
+keys across *all* parents, short-circuit without a query
+when there are none (the reference loader assigns every parent `null`; the children loader has no keys
+only when it has no parents),
 then hand the keys to one shared private `LoadBoundedAsync`. That method **builds a
 `keys.Contains(child.Key)` predicate as an expression tree at runtime** so it translates to one
 `WHERE ... IN (...)` statement and runs it once through an
@@ -209,10 +215,11 @@ split plus its injected `INavigationPopulator<TEntity>` (as the method-group del
 the pipeline JOINs the supported navigations and, if any are
 unsupported, materializes the page and calls the populator; a
 `DeclarativeNavigationPopulator` built from descriptors iterates them and calls
-`NavigationLoader` once per cross-source navigation. One list read skips this path: when a DTO projector
+`NavigationLoader` once per cross-source navigation. Not every list read takes this path. When a DTO projector
 is registered, no include is unsupported, and the specification does not ask for tracking, the service
 calls `ExecuteProjectedAsync` instead, which applies no includes because the projection picks the columns
-and joins itself. The same metadata also gates the service's keyed
+and joins itself. The cursor and change-feed reads (`GetPageByCursorAsync` and `GetChangesSinceAsync`) go
+straight to the repository, so they build no navigation metadata and call no populator. The same metadata also gates the service's keyed
 by-id fast path: requested includes alone do not disqualify a keyed read, but a single unsupported
 include does, because only the pipeline's populator can batch-load across physical sources.
 In the current ADC tree no module registers a populator of its own:
@@ -221,9 +228,12 @@ the Conference query services still take an `INavigationPopulator<TEntity>`, for
 `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/SessionEntityQueryService.cs`,
 and each resolves to the open-generic `NullNavigationPopulator` default, because no ADC source file
 references `DeclarativeNavigationPopulator` or a navigation descriptor. The declarative path is
-exercised in Common's own tests, where a `DeclarativeNavigationPopulator<PopulatorOrder>` is
-constructed directly to cover a cross-source navigation
-(`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Navigation/NavigationPopulatorStartupValidatorTests.cs`).
+exercised in Common's own tests:
+`MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Services/Navigation/DeclarativeNavigationPopulatorTests.cs`
+covers which descriptors a call runs, using mocked descriptors, and
+`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Navigation/NavigationPopulatorStartupValidatorTests.cs`
+registers a `DeclarativeNavigationPopulator<PopulatorOrder>` to check that it covers only the navigations its
+descriptors name.
 
 Two architectural threads are worth holding onto as you read the per-type sections. First, this
 subsystem is *why* the database-per-service split is feasible without rewriting query code
@@ -233,8 +243,9 @@ model's [`CrossDataSourceDegradeConvention`](group-07-persistence-ef-core.md#cro
 drops the relationship and ignores the CLR navigation members, routing runtime navigation "through the
 existing `INavigationPopulator` batch-loading machinery instead", and the metadata provider reports that
 navigation as unsupported. What the module must add is one populator registration with a descriptor for
-the navigation; the host refuses to start until it does. The application code that issued the
-query never changes, and when every entity resolves to the same physical source the convention is a
+the navigation; the host refuses to start until it does. A read through the query service that
+only asks for includes does not change; a filter, a sort or a specification that reaches through the
+navigation does, because EF cannot translate a member its model ignores. When every entity resolves to the same physical source the convention is a
 structural no-op. Second, the design is a clean
 illustration of keeping policy out of the domain: the *what* (a `[Navigation]` marker) lives in
 Domain, the *whether* (supported versus unsupported) is computed in Application from a capability
@@ -433,7 +444,9 @@ unsupported include, so in such a host it is never called.
   [ADR-002](https://ivanball.github.io/docs/adr/002-navigation-populators.html).** `[Rubric §2,
   Design Patterns]` (a Strategy resolved per entity type from DI) and `[Rubric §7, Microservices
   Readiness]` (when a module is extracted and the related entity lives in another service's database,
-  this is how the navigation still gets filled, with no cross-database FK). The `in TEntity`
+  this is how the navigation still gets filled, with no cross-database FK; the framework's own descriptors
+  read through a repository, so they need the related entity mapped in this host, and a target it does not
+  map needs a hand-written populator). The `in TEntity`
   **contravariance** annotation means a populator written against a base entity type is assignable to the
   interface closed over a derived one. That is a compile-time property only: the container matches the
   exact closed type, so a populator registered for a base type does not serve a derived entity.
@@ -577,8 +590,9 @@ unsupported include, so in such a host it is never called.
     `INavigationPopulatorCoverage` answer, declaring that this populator loads no navigation at all.
   - `sealed`, because there is nothing meaningful to extend.
 - **Why it's built this way**: returning the already-completed `Task.CompletedTask` singleton (rather
-  than `async` with no awaits) allocates nothing per call, so the no-op path costs essentially
-  nothing on a hot query route (`[Rubric §12, Performance & Scalability]`). Answering `false` from
+  than `async` with no awaits) allocates nothing per call (`[Rubric §12, Performance & Scalability]`). The pipeline
+  calls a populator only when a requested include is unsupported, so on an ordinary query route this one
+  is never called at all. Answering `false` from
   `Handles` turns a silent gap into a startup failure: a cross-data-source navigation left on this
   default is reported by the host-start check instead of being returned empty.
 - **Where it's used**: registered once as the **open-generic** default by `AddApplication()`,
@@ -682,7 +696,8 @@ unsupported include, so in such a host it is never called.
     `TChildIdentifierType : notnull`, so `string` keys work as well as value types.
   - **`LoadChildrenPropertyAsync`** handles the one-to-many direction (children hold the
     FK back to the parent). Same null guards, then the distinct parent primary keys
-    with no null filtering, an empty-list early return when there are none, one `LoadBoundedAsync`, grouping into lists and an
+    with no null filtering, an early return without a query when there are none (which means there are no
+    parents), one `LoadBoundedAsync`, grouping into lists and an
     assignment of each parent's list, or an empty one. The constraint is
     `TParentIdentifierType : notnull`.
   - **`LoadBoundedAsync`**, private and shared by both: builds the `Contains` call over the
@@ -808,7 +823,9 @@ unsupported include, so in such a host it is never called.
   `[Rubric §15, Best Practices & Code Quality]` (adding a cross-source navigation means adding one
   object literal to a collection expression, not writing a class). The same list answers two
   questions: what to load at request time (`PopulateAsync`) and what is covered at host start
-  (`Handles`), so the two cannot drift apart. The class remarks state that contract.
+  (`Handles`), so a navigation is declared once for both. `Handles` is the stricter of the two: it also
+  requires the descriptor's `RequiresChildren` to fit the navigation's kind, which `PopulateAsync` does not
+  compare. The class remarks state that contract.
 - **Walkthrough**
   - Primary constructor: `IUnitOfWork unitOfWork`,
     `IReadOnlyList<INavigationDescriptor<TEntity>> descriptors` and
