@@ -2,6 +2,8 @@
 
 > **Canonical, version-controlled scorecard for this repo**: the single source of truth for MMCA.Common's architecture scores. Scored against the rubric at [`ArchitectureEvaluationCriteria.md`](ArchitectureEvaluationCriteria.md) (rubric version 2, [ADR-110](../adr/110-rubric-v2-category-realignment.md)); framework-wide facts (version, packages, ADR range, fitness counts) live in [`FACTS.md`](https://github.com/ivanball/MMCA.Common/blob/main/FACTS.md); the ranked open work lives in the [remediation backlog](common-RemediationBacklog.md). The cross-repo Common-vs-ADC-vs-Store narrative lives once in the workspace-internal `Docs/Architecture/CrossRepoComparison.md` (not published).
 
+> **Self-assessed.** The owner scores this with AI agents that read the code; no outside party has reviewed it. See [who scores this](README.md#who-scores-this).
+
 _Evidence as of 2026-12-18 at v1.346.0, git HEAD `78c11b9d` (clean tree). Rubric version 2._
 
 ## At a glance

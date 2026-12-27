@@ -2,6 +2,8 @@
 
 > **Canonical, version-controlled scorecard for this repo**: the single source of truth for MMCA.ADC's architecture scores, scored against the rubric at [`ArchitectureEvaluationCriteria.md`](ArchitectureEvaluationCriteria.md); framework-wide facts in [`../MMCA.Common/FACTS.md`](https://github.com/ivanball/MMCA.Common/blob/main/FACTS.md). Remediation lives in [`RemediationBacklog.md`](../governance/adc-RemediationBacklog.md), the single remediation and tech-debt ledger (it carries the tactical `TD-NN` items); the cross-repo comparison lives in the workspace-internal `Docs/Architecture/CrossRepoComparison.md` (not published).
 
+> **Self-assessed.** The owner scores this with AI agents that read the code; no outside party has reviewed it. See [who scores this](README.md#who-scores-this).
+
 _Evidence as of 2026-12-18 at MMCA.Common.* v1.346.0, git HEAD `b47fd7e5d` (clean tree). Rubric version 2._
 
 ## At a glance

@@ -108,5 +108,5 @@ MMCA ships as 30 NuGet packages under the MMCA.Common prefix, released together 
 ## Optional
 
 - [Onboarding guide](https://ivanball.github.io/docs/onboarding/index.html): every type in the codebase, by capability
-- [Architecture scorecards](https://ivanball.github.io/docs/governance/index.html): the 34-category rubric and each repo's scores
+- [Architecture scorecards](https://ivanball.github.io/docs/governance/index.html): the 34-category rubric and each repo's self-assessed scores
 - [Reference library](https://ivanball.github.io/docs/index.html): everything above, browsable

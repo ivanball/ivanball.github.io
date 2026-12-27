@@ -6,21 +6,21 @@
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0e151f" media="(prefers-color-scheme: dark)">
   <title>MMCA: open-source .NET modular monolith framework · Ivan Ball-llovera</title>
-  <meta name="description" content="MMCA is an open-source platform for .NET 10 and .NET 11: a 30-package framework (DDD, Clean Architecture, CQRS) plus reference apps that extract a modular monolith into microservices, proven in production on Azure.">
+  <meta name="description" content="MMCA is an open-source platform for .NET 10 and .NET 11: a 30-package framework (DDD, Clean Architecture, CQRS) plus reference apps that extract a modular monolith into microservices, running in production on Azure.">
   <link rel="canonical" href="https://ivanball.github.io/platform.html">
   <link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
   <link rel="alternate" type="application/rss+xml" title="Ivan Ball-llovera: deep dives on enterprise .NET" href="https://ivanball.github.io/feed.xml">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Ivan Ball-llovera">
   <meta property="og:title" content="MMCA: open-source .NET modular monolith framework · Ivan Ball-llovera">
-  <meta property="og:description" content="An open-source framework for .NET 10 and .NET 11 (30 packages) plus reference apps that take a modular monolith to microservices, proven in production on Azure.">
+  <meta property="og:description" content="An open-source framework for .NET 10 and .NET 11 (30 packages) plus reference apps that take a modular monolith to microservices, running in production on Azure.">
   <meta property="og:url" content="https://ivanball.github.io/platform.html">
   <meta property="og:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <meta property="og:image:alt" content="Ivan Ball-llovera, Principal Software Architect">
   <meta property="og:locale" content="en_US">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="MMCA: open-source .NET modular monolith framework · Ivan Ball-llovera">
-  <meta name="twitter:description" content="An open-source framework for .NET 10 and .NET 11 (30 packages) plus reference apps that take a modular monolith to microservices, proven in production on Azure.">
+  <meta name="twitter:description" content="An open-source framework for .NET 10 and .NET 11 (30 packages) plus reference apps that take a modular monolith to microservices, running in production on Azure.">
   <meta name="twitter:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <!-- BEGIN head-assets -->
   <script>(function(){try{var t=localStorage.getItem('mmca-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);if(localStorage.getItem('mmca-rail')==='hidden')document.documentElement.setAttribute('data-rail','hidden');if(localStorage.getItem('mmca-cites')==='shown')document.documentElement.setAttribute('data-cites','shown');}catch(e){}})();</script>
@@ -429,7 +429,7 @@
         <div class="section-head">
           <p class="eyebrow">Graded honestly</p>
           <h2>A two-axis architecture scorecard</h2>
-          <p>The framework and both production apps are scored against a 34-category rubric on two axes, Maturity (how complete the decision is) and Implementation (how well it is realized in code), with evidence and recorded gaps rather than a single vanity number.</p>
+          <p>The framework and both production apps are scored against a 34-category rubric on two axes, Maturity (how complete the decision is) and Implementation (how well it is realized in code), with evidence and recorded gaps rather than a single vanity number. <strong>The scores are self-assessed</strong>, by the owner with AI agents that read the code: <a href="docs/governance/index.html#who-scores-this">who scores this</a>.</p>
         </div>
         <!-- Scores are GENERATED from docs-src/governance/*-ArchitectureScorecard.md, the same files
              published under /docs/governance/, so a re-score cannot leave this page stale. -->
@@ -563,7 +563,7 @@
           </div>
           <div class="card">
             <h3>What does it run on?</h3>
-            <p class="mb-0">.NET 10 and .NET 11, with SQL Server, PostgreSQL, Cosmos DB or SQLite. Adapter packages cover Azure, AWS and Google Cloud; the production apps run on Azure, so that is the path proven under live traffic.</p>
+            <p class="mb-0">.NET 10 and .NET 11, with SQL Server, PostgreSQL, Cosmos DB or SQLite. Adapter packages cover Azure, AWS and Google Cloud; the production apps run on Azure, so that is the path that carries live traffic.</p>
           </div>
           <div class="card">
             <h3>How do I try it?</h3>
@@ -598,7 +598,7 @@
           </div>
           <div class="card">
             <h3>Read the code</h3>
-            <p>The framework and the reference app are public. The two production applications that track it are the source of the case-study material in the docs.</p>
+            <p>The framework, the reference app and <a href="https://github.com/ivanball/mmca-extraction-sample" target="_blank" rel="noopener">a sample that moves a module into its own service</a> are public. The two production applications that track it are the source of the case-study material in the docs.</p>
             <div class="card-foot"><a href="https://github.com/ivanball/MMCA.Common" target="_blank" rel="noopener">MMCA.Common on GitHub ↗</a></div>
           </div>
         </div>

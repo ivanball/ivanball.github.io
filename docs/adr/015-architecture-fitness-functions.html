@@ -1346,6 +1346,20 @@
           </ol>
           <p>A consumer that writes its own handlers over scoped entities adopts the second base, and one with module
           projects adopts the third. MMCA.Common covers both with self-tests only.</p>
+          <h2 id="revision-2026-12-26-switching-the-layer-guard-off-is-reviewed-too">Revision (2026-12-26): switching the layer guard off is reviewed too</h2>
+          <p>The consumer layer guard (<code>MMCA0001</code>, <code>MMCA0002</code>) could be switched off by a line in a project file and
+          nothing else had to change. For most violations the runtime rules still caught the result. One case passed
+          everything: a Domain project that references Entity Framework Core and does not use it yet, because its
+          compiled assembly names no such reference. A setting in <code>Directory.Build.props</code> also switched the guard off
+          for the whole repository.</p>
+          <p><code>CrossModuleReferenceTestsBase</code> has a second fact, <code>LayerEnforcementOptOuts_ShouldMatch_TheAllowlist</code>
+          (rule <code>ArchitectureRules.LayerEnforcementOptOutsMatchAllowlist</code>). Every project that sets
+          <code>MmcaLayerEnforcement</code> to anything but <code>true</code> must be listed with a reason in <code>AllowedLayerEnforcementOptOuts</code>,
+          which is empty by default. An unlisted opt-out, an entry without a reason and an entry that is no longer needed
+          fail; so does any opt-out in a shared <code>.props</code> or <code>.targets</code> file. The fact sits on an existing base so that
+          every app with that base gets it on upgrade. It cannot see a value passed on the command line or set as an
+          environment variable. The two error texts name the fix and the list, not the switch. This ships in the first
+          release after v1.358.0.</p>
           <h2 id="related">Related</h2>
           <p>ADR-009 (resilience gate), ADR-010 (event-version gate), <a href="118-message-transport-library-policy.html">ADR-118</a> (the MassTransit ban gate), ADR-016 (the
           lockstep release cadence the public API baseline is pinned to), ADR-006/007/008 (the transport and
@@ -1394,6 +1408,7 @@
             <li><a href="#revision-2026-12-08-the-required-gate-count-one-moved-anchor">Revision (2026-12-08): the required-gate count, one moved anchor</a></li>
             <li><a href="#revision-2026-12-18-four-rule-library-additions-thirteen-required-gates-re-counted-baselines">Revision (2026-12-18): four rule-library additions, thirteen required gates, re-counted baselines</a></li>
             <li><a href="#revision-2026-12-24-registered-scope-providers-two-opt-in-bases">Revision (2026-12-24): registered scope providers, two opt-in bases</a></li>
+            <li><a href="#revision-2026-12-26-switching-the-layer-guard-off-is-reviewed-too">Revision (2026-12-26): switching the layer guard off is reviewed too</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

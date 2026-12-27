@@ -213,6 +213,8 @@ grades itself against, and why enforced beats convention-only.
 *MMCA.Common is Apache-2.0 licensed and open source. Star the repo, read the three ADRs behind this boundary, or
 install it and try the split for yourself.*
 - ⭐ Repo: `https://github.com/ivanball/MMCA.Common`
+- 🔀 See a module leave a monolith, step by step: `https://github.com/ivanball/mmca-extraction-sample`
+- 📄 The same steps as a guide: [Build by hand](../guides/common-BUILD-BY-HAND.md), Phase 8
 - 📄 ADR-006 (database per service), ADR-007 (gRPC extraction), ADR-008 (service-extraction topology):
   in `Website/docs-src/adr/` in the docs site.
 - `dotnet add package MMCA.Common.API`

@@ -970,6 +970,9 @@
           <p><code>GracefulShutdownTestsBase</code> also fails when a hosted service ignores the stop signal (Common v1.357.0). The
           host logs that case and returns from <code>IHost.StopAsync</code> normally, so the lifetime events alone did not show
           it. A consumer&#39;s failing service has to pass its stopping token on.</p>
+          <p>From the first release after v1.358.0, an opt-out from the consumer layer guard also needs an entry with its
+          reason in <code>AllowedLayerEnforcementOptOuts</code>, and one in a shared file is refused: see
+          <a href="015-architecture-fitness-functions.html">ADR-015</a>, Revision (2026-12-26).</p>
           <h2 id="related">Related</h2>
           <p>ADR-015 (the structural / registration fitness layer this complements; its stated non-goal, &quot;not
           runtime behavior&quot;, is exactly this ADR&#39;s scope, and the two tiers ship as two separate packages),

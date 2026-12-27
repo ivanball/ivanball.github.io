@@ -1145,6 +1145,22 @@ that was not in force, and a rule could miss code without saying so. Paths are r
 A consumer that writes its own handlers over scoped entities adopts the second base, and one with module
 projects adopts the third. MMCA.Common covers both with self-tests only.
 
+## Revision (2026-12-26): switching the layer guard off is reviewed too
+The consumer layer guard (`MMCA0001`, `MMCA0002`) could be switched off by a line in a project file and
+nothing else had to change. For most violations the runtime rules still caught the result. One case passed
+everything: a Domain project that references Entity Framework Core and does not use it yet, because its
+compiled assembly names no such reference. A setting in `Directory.Build.props` also switched the guard off
+for the whole repository.
+
+`CrossModuleReferenceTestsBase` has a second fact, `LayerEnforcementOptOuts_ShouldMatch_TheAllowlist`
+(rule `ArchitectureRules.LayerEnforcementOptOutsMatchAllowlist`). Every project that sets
+`MmcaLayerEnforcement` to anything but `true` must be listed with a reason in `AllowedLayerEnforcementOptOuts`,
+which is empty by default. An unlisted opt-out, an entry without a reason and an entry that is no longer needed
+fail; so does any opt-out in a shared `.props` or `.targets` file. The fact sits on an existing base so that
+every app with that base gets it on upgrade. It cannot see a value passed on the command line or set as an
+environment variable. The two error texts name the fix and the list, not the switch. This ships in the first
+release after v1.358.0.
+
 ## Related
 ADR-009 (resilience gate), ADR-010 (event-version gate), [ADR-118](118-message-transport-library-policy.md) (the MassTransit ban gate), ADR-016 (the
 lockstep release cadence the public API baseline is pinned to), ADR-006/007/008 (the transport and

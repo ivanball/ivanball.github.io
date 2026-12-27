@@ -153,7 +153,8 @@
           <p>Everything here traces to real, working code. Wherever a step says &quot;pattern source&quot;, that points at
           <a href="https://github.com/ivanball/MMCA.Helpdesk" target="_blank" rel="noopener">MMCA.Helpdesk</a>, the runnable reference app whose <code>Tickets</code>
           module has the shape of the <code>Orders</code> module below (it is also the template content, staged at
-          pack time), or at the two production apps, MMCA.ADC and MMCA.Store.</p>
+          pack time). The two production apps, MMCA.ADC and MMCA.Store, are private, so nothing here sends you to
+          their code.</p>
           <blockquote>
           <p><strong>Helpdesk carries more than this guide builds.</strong> It also has sign-in (an <code>Identity</code> module),
           multi-tenancy, an audit trail, outbound webhooks, live messages, a message broker, and an integration
@@ -417,7 +418,7 @@
           <a href="common-TEMPLATES.html">templates guide</a>.</p>
           </blockquote>
           <p>Each business module is a set of layered projects under <code>Source/Modules/&lt;Module&gt;/</code>. Pattern source:
-          <code>MMCA.Helpdesk/Source/Modules/Tickets/</code> (or the richer <code>MMCA.ADC/Source/Modules/Conference/</code>). For
+          <code>MMCA.Helpdesk/Source/Modules/Tickets/</code>. For
           <strong>Orders</strong>:</p>
           <div class="table-wrap"><table>
           <thead>
@@ -474,8 +475,7 @@
           its namespaces renamed: local accounts, with the API host as its own token issuer
           (<code>AddCommonAuthentication</code> in place of the bare scheme of Phase 5). Then flip the controller to <code>[Authorize]</code>.
           Set <code>Authentication:JwtBearer:Authority</code> and <code>Jwt:Audience</code> only when another host issues the tokens,
-          which is the Phase 8 case. MMCA.Store&#39;s and MMCA.ADC&#39;s Identity modules are the fuller examples (ADC
-          adds OAuth social login).</p>
+          which is the Phase 8 case.</p>
           <hr>
           <h2 id="phase-3-the-vertical-slice-end-to-end-the-heart-of-it">Phase 3: The vertical slice end-to-end (the heart of it)</h2>
           <blockquote>
@@ -1514,21 +1514,30 @@ builder.AddDotnetProject(<span class="hljs-string">&quot;ui&quot;</span>, <span 
           block in <code>Directory.Build.props</code>), but the extraction itself is a decision, not a rename.</p>
           </blockquote>
           <p>This phase is the documented next step beyond the reference app (which is build- and test-verified as
-          the monolith through Phase 6). MMCA.Store and MMCA.ADC run in production in the shape described here.
-          Now make the &quot;extract later, without a rewrite&quot; promise concrete. We pull <strong>Orders</strong> out of the monolith
+          the monolith through Phase 6). MMCA.Store and MMCA.ADC run in production in the shape described here.</p>
+          <blockquote>
+          <p><strong>See it done.</strong> <a href="https://github.com/ivanball/mmca-extraction-sample" target="_blank" rel="noopener">mmca-extraction-sample</a> follows this phase on a
+          generated app, one commit and one tag per step, with a script that fails if any file of the Orders module
+          changed. &quot;Pattern source&quot; below points into that repository.</p>
+          </blockquote>
+          <p>Now make the &quot;extract later, without a rewrite&quot; promise concrete. We pull <strong>Orders</strong> out of the monolith
           into its own service
           behind a gateway. The Orders Domain, Application, Shared, Infrastructure, and API code is
           <strong>unchanged</strong>: only host wiring and transport are added. This works because the application talks to
           abstractions (<code>IUnitOfWork</code>, <code>IMessageBus</code>, gRPC service interfaces) and the framework keeps transport
           at the edges. See <a href="../adr/008-service-extraction-topology.html">ADR-008</a>. This is also where you add the
-          <strong>Identity</strong> module, since an extracted service needs a real JWKS issuer to validate tokens against.</p>
+          <strong>Identity</strong> module, since an extracted service needs a real JWKS issuer to validate tokens against.
+          The background is in two articles: <a href="../../articles/modular-monolith-to-microservices.html">the idea</a> and
+          <a href="../../articles/extract-module-to-grpc-service.html">the extraction itself</a>.</p>
+          <p>The steps depend on each other. The hosts of 8a cannot validate a token before the gateway of 8c exists, and events
+          do not cross between processes before 8d. Add the new hosts beside the monolith first, and switch over in 8d.</p>
           <h3 id="8a-a-service-host-per-module">8a. A service host per module</h3>
           <p>Create <code>Source/Services/Contoso.Support.Orders.Service</code> (and one for Identity). Each boots exactly one
           module (<code>Modules:Orders:Enabled=true</code>). <code>MMCA.Common.ServiceHost</code> packages the monolith host&#39;s DI sequence
           as one call and adds what a service needs: <strong>Http2-only Kestrel</strong> on cleartext (h2c) for gRPC, a separate
           HTTP/1.1 health-probe endpoint when its port is configured, <code>AddGrpcServiceDefaults()</code>, Serilog, the Redis
           cache, and JWKS-validated auth. See <a href="../adr/012-grpc-host-transport.html">ADR-012</a> (Profile A). Pattern source:
-          <code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/</code> (<code>Program.cs</code>, the project file, and
+          <code>Source/Services/Contoso.Support.Orders.Service/</code> (<code>Program.cs</code>, the project file, and
           <code>appsettings.json</code>).</p>
           <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-keyword">var</span> builder = WebApplication.CreateBuilder(<span class="hljs-keyword">args</span>);
 builder.Services.AddOpenApi(); <span class="hljs-comment">// the host&#x27;s own call: startup fails without it</span>
@@ -1546,7 +1555,8 @@ builder.Services.AddOpenApi(); <span class="hljs-comment">// the host&#x27;s own
     ConfigurePipeline = (pipeline, moduleHost) =&gt; pipeline
         .Register(s =&gt; s.AddBrokerMessaging(
             builder.Configuration,
-            x =&gt; x.RegisterIntegrationEventConsumer&lt;SomeEvent&gt;()))
+            <span class="hljs-comment">// one line for every event a handler in THIS host listens to, its own events included</span>
+            x =&gt; x.RegisterIntegrationEventConsumer&lt;OrderOpenedIntegrationEvent&gt;()))
         .Register(moduleHost.RegisterModules),
 });
 
@@ -1554,16 +1564,20 @@ builder.Services.AddOpenApi(); <span class="hljs-comment">// the host&#x27;s own
 <span class="hljs-keyword">await</span> app.UseMmcaServiceHostAsync(host); <span class="hljs-comment">// database init, middleware pipeline, health endpoints</span>
 <span class="hljs-keyword">await</span> app.RunAsync();</code></pre>
           <p>The Identity host sets <code>Authentication = ServiceHostAuthentication.TokenIssuer</code> and carries the RSA
-          signing keys. Every service sets the same <code>Application:Namespace</code> in its <code>appsettings.json</code>: it prefixes
+          signing keys: <code>Jwt:SigningAlgorithm</code> is <code>RS256</code>, <code>Jwks:Enabled</code> is <code>true</code>, and <code>Jwt:RsaPrivateKeyPem</code>,
+          <code>Jwt:RsaPublicKeyPem</code> and <code>Jwks:RsaPublicKeyPem</code> hold a key pair of at least 3072 bits from a secret store. Every service sets the same <code>Application:Namespace</code> in its <code>appsettings.json</code>: it prefixes
           the broker topics, and a host with a broker configured refuses to start without it. Every service also
           sets the same <code>Jwt:Audience</code>; the authority comes from the AppHost (8d). Pin
-          <code>MMCA.Common.ServiceHost</code>, <code>MMCA.Common.Gateway</code> (8c), and the third-party packages of Store&#39;s service
-          project in <code>Directory.Packages.props</code>.</p>
+          <code>MMCA.Common.ServiceHost</code> and <code>MMCA.Common.Gateway</code> (8c) in <code>Directory.Packages.props</code>.</p>
+          <p><strong>A host with one database calls it <code>Default</code>.</strong> The framework takes the only <code>DataSources</code> entry as the default
+          source, so a setting that names a source (<code>RefreshSessions:DataSourceName</code>) says <code>Default</code> there. The framework
+          also keeps its scheduled jobs table in the default source, so a module that shared a database before needs one
+          more migration when it gets its own. In the sample that is <code>AddScheduledJobs</code> for Identity and Billing. It
+          belongs to the migrations project of the module, not to the module.</p>
           <h3 id="8b-a-contracts-project-for-synchronous-calls">8b. A <code>.Contracts</code> project for synchronous calls</h3>
           <p>If Orders needs a synchronous answer from Identity (for example, the requester&#39;s display name),
           define it in <code>Source/Services/Contoso.Support.Identity.Contracts</code> as a <code>.proto</code> under <code>Protos/</code>. Add the
-          convention that compiles it into server + client stubs to <code>Directory.Build.props</code> (Store and ADC carry the
-          same block):</p>
+          convention that compiles it into server + client stubs to <code>Directory.Build.props</code>:</p>
           <pre class="doc-pre" tabindex="0" data-lang="XML"><code class="language-xml hljs"><span class="hljs-tag">&lt;<span class="hljs-name">ItemGroup</span> <span class="hljs-attr">Condition</span>=<span class="hljs-string">&quot;$(MSBuildProjectName.EndsWith(&#x27;.Contracts&#x27;))&quot;</span>&gt;</span>
   <span class="hljs-tag">&lt;<span class="hljs-name">PackageReference</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;Grpc.Tools&quot;</span> <span class="hljs-attr">PrivateAssets</span>=<span class="hljs-string">&quot;all&quot;</span> /&gt;</span>
   <span class="hljs-tag">&lt;<span class="hljs-name">PackageReference</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;Google.Protobuf&quot;</span> /&gt;</span>
@@ -1613,7 +1627,14 @@ app.MapReverseProxy();
 <span class="hljs-keyword">await</span> app.RunAsync();</code></pre>
           <p><code>MMCA.Common.Aspire</code> ships the edge pieces that comment names (<code>AddCommonGatewayCors</code>,
           <code>AddGatewayRateLimiting</code>, <code>AddGatewayDownstreamHealthChecks</code>, and their <code>Use...</code> calls);
-          <code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/Program.cs</code> shows them in order.</p>
+          <code>Source/Hosts/Contoso.Support.Gateway/Program.cs</code> shows them in order.</p>
+          <p><strong>Every endpoint needs a route.</strong> That includes the ones a module brings along (<code>/Admin/AuditHistory</code>,
+          <code>/Admin/WebhookSubscriptions</code>) and those of the modules that stay in the old host. A path without a route answers 404.</p>
+          <p><strong>With tenants, decide who may name one.</strong> The gateway removes the <code>X-Tenant-Id</code> header from every request, so
+          signing in, which happens before there is a token, is answered 400. Keep the header only for a caller that proves it
+          is your UI host. The sample does it in <code>TrustedTenantHeaderMiddleware</code>, with
+          <code>MmcaGateway:ForwardTenantHeader</code> on. Never turn that setting on without such a check: any client could then
+          choose its tenant.</p>
           <p>Which clusters speak HTTP/2 is expressed as the cluster&#39;s own request profile: the pair
           <code>Version: &quot;2.0&quot;</code> + <code>VersionPolicy: &quot;RequestVersionExact&quot;</code> is h2c prior knowledge, which is what the
           Http2-only cleartext services (gRPC, JWKS) require. A cluster that must stay on HTTP/1.1 (a SignalR
@@ -1651,7 +1672,10 @@ orders.WithJwksDiscovery(identity, gateway); <span class="hljs-comment">// two-a
 identity.WithIssuer(gateway); <span class="hljs-comment">// the issuer written into the tokens is the gateway&#x27;s address</span></code></pre>
           <p>The AppHost also needs the <code>Aspire.Hosting.Redis</code> package. <code>WithMmcaServiceInfrastructure</code> packages the
           database, cache, mail server, broker, and probe calls into one, and <code>AddSelectedBroker</code> picks RabbitMQ or
-          the Azure Service Bus emulator from an environment variable; Store&#39;s AppHost uses both.</p>
+          the Azure Service Bus emulator from an environment variable.</p>
+          <p><strong>The old host changes too.</strong> It keeps the modules that did not move, and it is a service now: it validates
+          tokens through the gateway instead of issuing them, registers the events it consumes, and has its own database.
+          The UI host gets one address, the gateway&#39;s. Architecture tests that name the old host move to the new ones.</p>
           <blockquote>
           <p>Use the <strong>two-argument</strong> <code>WithJwksDiscovery(identity, gateway)</code> form. The single-argument form points
           the backchannel directly at the Http2-only Identity HTTPS endpoint and fails the local ALPN
@@ -1699,8 +1723,8 @@ identity.WithIssuer(gateway); <span class="hljs-comment">// the issuer written i
           <li><strong>The ADRs</strong> (<a href="../adr/index.html">index</a>): the <em>why</em> behind every pattern you just used.</li>
           <li><strong><a href="https://github.com/ivanball/MMCA.Common/blob/main/AGENTS.md" target="_blank" rel="noopener"><code>MMCA.Common/AGENTS.md</code></a></strong>: the framework&#39;s layer rules, DI sequence, and extension points in depth.</li>
           <li><strong>The <a href="../onboarding/index.html">onboarding guide</a></strong>: a type-by-type tour of the framework internals.</li>
-          <li><strong>MMCA.ADC and MMCA.Store</strong>: two complete, production apps to copy patterns from. ADC is the richer
-          template (four modules, OAuth social login, SignalR notifications); Store is the simpler one.</li>
+          <li><strong>MMCA.ADC and MMCA.Store</strong>: the two production apps built on the framework. Their code is private; what
+          they do is described in <a href="../../articles/two-real-apps-case-study.html">the case study</a>.</li>
           </ul>
           
         <div class="doc-foot btn-row">

@@ -1321,7 +1321,7 @@ ${aside}
       `A teaching guide for an engineer new to the codebase: a primer, a mechanically extracted type inventory, ${onbFiles.filter((f) => /^group-\d/.test(f)).length} group chapters walking every first-party type, five DevOps chapters, concept maps, and a coverage audit.`,
       "Open the guide →"],
     ["governance/index.html", `${govFiles.length} artifacts`, "Architecture Governance",
-      "The 34-category evaluation rubric, plus an evidence-based scorecard and remediation backlog for each repo (framework, e-commerce, conference). Every score cites the code that earns it.",
+      "The 34-category evaluation rubric, plus an evidence-based, self-assessed scorecard and a remediation backlog for each repo (framework, e-commerce, conference). Every score cites the code that earns it.",
       "Read the scorecards →"],
     ["guides/index.html", `${guideFiles.length} guides`, "Guides &amp; Specifications",
       "The narrative layer: the getting-started guide for adopting the framework, business specifications and workflow analyses for both applications, and per-concern notes on accessibility, resilience, responsiveness, versioning, and cost.",
@@ -1922,7 +1922,7 @@ ${articleLines.join("\n")}
 
 ${[
     line("Onboarding guide", `${SITE}/docs/onboarding/index.html`, "every type in the codebase, by capability"),
-    line("Architecture scorecards", `${SITE}/docs/governance/index.html`, "the 34-category rubric and each repo's scores"),
+    line("Architecture scorecards", `${SITE}/docs/governance/index.html`, "the 34-category rubric and each repo's self-assessed scores"),
     line("Reference library", `${SITE}/docs/index.html`, "everything above, browsable"),
   ].join("\n")}
 `);

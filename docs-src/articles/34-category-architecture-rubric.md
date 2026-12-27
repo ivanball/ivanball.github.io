@@ -20,8 +20,8 @@ impressions, and impressions do not survive a code review six months later, let 
 
 I wanted something better for my own framework, so I wrote a rubric: 34 categories, each scored on two
 axes, each requiring evidence. Then I scored MMCA.Common against it in public and committed the
-scorecard to the repo. The framework stands at a maturity index of 97.3% and an implementation index of
-85.2%. This article is about the rubric itself, because the scoring instrument is more reusable than the
+scorecard to the repo. By my own, self-assessed scoring the framework stands at a maturity index of 97.3% and
+an implementation index of 85.2%; no outside party has reviewed it. This article is about the rubric itself, because the scoring instrument is more reusable than the
 score.
 
 ## Why "good architecture" needs a rubric
@@ -101,7 +101,7 @@ are.
 
 ## The worked example: MMCA.Common, scored on both axes
 
-When I ran MMCA.Common through the rubric (the canonical, version-controlled scorecard lives in
+When I ran MMCA.Common through the rubric (a self-assessment; the canonical, version-controlled scorecard lives in
 `Website/docs-src/governance/common-ArchitectureScorecard.md`), it landed at a **maturity index of 97.3% and
 an implementation index of 85.2%** across **all 34 categories**. No category sits at N/A: multi-locale
 i18n ships under ADR-027, which supersedes the single-locale ADR-011, and Internationalization scores

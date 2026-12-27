@@ -92,8 +92,9 @@
         <a href="../../docs/governance/index.html">Architecture Governance</a>
         <span aria-hidden="true">/</span>
         <span class="current">Overview</span>
+        <button class="rail-toggle" type="button" data-rail-toggle aria-expanded="true" aria-controls="doc-rail">On this page</button>
       </nav>
-      <div class="doc-layout">
+      <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
         <summary>Rubric, scorecards &amp; backlogs</summary>
@@ -117,7 +118,7 @@
           <p>The governance artifacts behind the MMCA platform: the shared 34-category evaluation rubric, and each repo&#39;s evidence-based scorecard plus its remediation backlog. Every score cites real code (path and line), and every backlog item traces to a rubric category.</p>
           <h2 id="the-rubric">The rubric</h2>
           <ul>
-          <li><a href="ArchitectureEvaluationCriteria.html">Architecture Evaluation Criteria</a>: the 34-category rubric (Maturity 0-4 and Implementation 0-10 per category) that all three application repos are scored against.</li>
+          <li><a href="ArchitectureEvaluationCriteria.html">Architecture Evaluation Criteria</a>: the 34-category rubric (Maturity 0-4 and Implementation 0-10 per category) that the framework and the two production apps are scored against.</li>
           <li>Rubric version 2 (2026-09-04) replaced §10 and §16 in place (Messaging &amp; Integration Architecture; AI-Native Application Architecture) and added criteria across eleven categories, keeping 34 categories and stable numbering: <a href="../adr/110-rubric-v2-category-realignment.html">ADR-110</a>.</li>
           </ul>
           <h2 id="scorecards-and-backlogs">Scorecards and backlogs</h2>
@@ -145,6 +146,14 @@
           <td><a href="adc-RemediationBacklog.html">Backlog</a></td>
           </tr>
           </tbody></table></div>
+          <h2 id="who-scores-this">Who scores this</h2>
+          <p><strong>The scores are self-assessed.</strong> The owner of the framework scores them, with AI agents that read the code. No outside party has reviewed them.</p>
+          <ul>
+          <li><strong>How a score is set:</strong> each category is scored from the current code, configuration and CI. A second agent pass challenges a score that changed or was flagged; an unchanged score gets one pass.</li>
+          <li><strong>What it rests on:</strong> the files each scorecard cites, the backlog of known gaps, and the rubric above.</li>
+          <li><strong>What you can check yourself:</strong> the citations for <a href="https://github.com/ivanball/MMCA.Common" target="_blank" rel="noopener">MMCA.Common</a>, which is public. MMCA.ADC and MMCA.Store are private, so their citations cannot be checked from outside.</li>
+          <li><strong>How to object:</strong> <a href="https://github.com/ivanball/MMCA.Common/issues" target="_blank" rel="noopener">open an issue in MMCA.Common</a> with the category and the evidence that points the other way.</li>
+          </ul>
           <h2 id="how-these-are-maintained">How these are maintained</h2>
           <p>Scores are re-verified from source on a cadence: each category is scored by reading the current code, config, and CI (never rolled forward), and any change lands with the evidence that justifies it. The backlogs record what was found, what shipped, and what was consciously accepted as-is. Framework-wide numbers (package count, ADR range, fitness-function totals) are owned by <a href="https://github.com/ivanball/MMCA.Common/blob/main/FACTS.md" target="_blank" rel="noopener">FACTS.md</a> in the MMCA.Common repo.</p>
           <p>Related reading: the <a href="../adr/index.html">Architecture Decision Records</a> document the decisions these scorecards measure.</p>
@@ -154,7 +163,17 @@
           <a class="btn btn--ghost" href="https://github.com/ivanball/ivanball.github.io/blob/main/docs-src/governance/README.md" target="_blank" rel="noopener">View source on GitHub ↗</a>
         </div>
         </article>
-
+        <aside class="doc-aside" id="doc-rail">
+          <nav class="doc-toc" aria-label="On this page">
+            <p class="doc-toc-title">On this page</p>
+            <ul>
+            <li><a href="#the-rubric">The rubric</a></li>
+            <li><a href="#scorecards-and-backlogs">Scorecards and backlogs</a></li>
+            <li><a href="#who-scores-this">Who scores this</a></li>
+            <li><a href="#how-these-are-maintained">How these are maintained</a></li>
+            </ul>
+          </nav>
+        </aside>
       </div>
     </div>
   </main>

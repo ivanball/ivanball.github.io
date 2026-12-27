@@ -485,6 +485,8 @@ calls plus the RTO/RPO targets and the drilled restore behind them.
 *MMCA.Common is Apache-2.0 licensed and open source. Star the repo, read ADRs 007, 008, 012, 088, and 089
 behind this walkthrough, or `dotnet add package MMCA.Common.Grpc` and try it.*
 - ⭐ Repo: https://github.com/ivanball/MMCA.Common
+- 🔀 See a module leave a monolith, step by step: https://github.com/ivanball/mmca-extraction-sample
+- 📄 The same steps as a guide: [Build by hand](../guides/common-BUILD-BY-HAND.md), Phase 8
 - 📚 Full series index: https://ivanball.github.io/writing.html
 - 📄 ADR-007 (gRPC extraction), ADR-008 (service-extraction topology), ADR-012 (gRPC-host transport),
   ADR-088 (gateway edge responsibilities), ADR-089 (gateway topology owned by configuration) in

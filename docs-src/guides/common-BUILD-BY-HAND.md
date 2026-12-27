@@ -29,7 +29,8 @@ the two read together. Substitute your own throughout.
 Everything here traces to real, working code. Wherever a step says "pattern source", that points at
 [MMCA.Helpdesk](https://github.com/ivanball/MMCA.Helpdesk), the runnable reference app whose `Tickets`
 module has the shape of the `Orders` module below (it is also the template content, staged at
-pack time), or at the two production apps, MMCA.ADC and MMCA.Store.
+pack time). The two production apps, MMCA.ADC and MMCA.Store, are private, so nothing here sends you to
+their code.
 
 > **Helpdesk carries more than this guide builds.** It also has sign-in (an `Identity` module),
 > multi-tenancy, an audit trail, outbound webhooks, live messages, a message broker, and an integration
@@ -330,7 +331,7 @@ Packages serves no NuGet vulnerability data, so an unrestricted audit reports NU
 > [templates guide](common-TEMPLATES.md).
 
 Each business module is a set of layered projects under `Source/Modules/<Module>/`. Pattern source:
-`MMCA.Helpdesk/Source/Modules/Tickets/` (or the richer `MMCA.ADC/Source/Modules/Conference/`). For
+`MMCA.Helpdesk/Source/Modules/Tickets/`. For
 **Orders**:
 
 | Project | References | Holds |
@@ -367,8 +368,7 @@ Identity module when you want people to sign in or are about to extract a servic
 its namespaces renamed: local accounts, with the API host as its own token issuer
 (`AddCommonAuthentication` in place of the bare scheme of Phase 5). Then flip the controller to `[Authorize]`.
 Set `Authentication:JwtBearer:Authority` and `Jwt:Audience` only when another host issues the tokens,
-which is the Phase 8 case. MMCA.Store's and MMCA.ADC's Identity modules are the fuller examples (ADC
-adds OAuth social login).
+which is the Phase 8 case.
 
 ---
 
@@ -1546,6 +1546,11 @@ MMCA.Common in Debug before your app after editing framework source.
 
 This phase is the documented next step beyond the reference app (which is build- and test-verified as
 the monolith through Phase 6). MMCA.Store and MMCA.ADC run in production in the shape described here.
+
+> **See it done.** [mmca-extraction-sample](https://github.com/ivanball/mmca-extraction-sample) follows this phase on a
+> generated app, one commit and one tag per step, with a script that fails if any file of the Orders module
+> changed. "Pattern source" below points into that repository.
+
 Now make the "extract later, without a rewrite" promise concrete. We pull **Orders** out of the monolith
 into its own service
 behind a gateway. The Orders Domain, Application, Shared, Infrastructure, and API code is
@@ -1553,6 +1558,11 @@ behind a gateway. The Orders Domain, Application, Shared, Infrastructure, and AP
 abstractions (`IUnitOfWork`, `IMessageBus`, gRPC service interfaces) and the framework keeps transport
 at the edges. See [ADR-008](../adr/008-service-extraction-topology.md). This is also where you add the
 **Identity** module, since an extracted service needs a real JWKS issuer to validate tokens against.
+The background is in two articles: [the idea](../articles/modular-monolith-to-microservices.md) and
+[the extraction itself](../articles/extract-module-to-grpc-service.md).
+
+The steps depend on each other. The hosts of 8a cannot validate a token before the gateway of 8c exists, and events
+do not cross between processes before 8d. Add the new hosts beside the monolith first, and switch over in 8d.
 
 ### 8a. A service host per module
 
@@ -1561,7 +1571,7 @@ module (`Modules:Orders:Enabled=true`). `MMCA.Common.ServiceHost` packages the m
 as one call and adds what a service needs: **Http2-only Kestrel** on cleartext (h2c) for gRPC, a separate
 HTTP/1.1 health-probe endpoint when its port is configured, `AddGrpcServiceDefaults()`, Serilog, the Redis
 cache, and JWKS-validated auth. See [ADR-012](../adr/012-grpc-host-transport.md) (Profile A). Pattern source:
-`MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/` (`Program.cs`, the project file, and
+`Source/Services/Contoso.Support.Orders.Service/` (`Program.cs`, the project file, and
 `appsettings.json`).
 
 ```csharp
@@ -1581,7 +1591,8 @@ var host = builder.AddMmcaServiceHost(new()
     ConfigurePipeline = (pipeline, moduleHost) => pipeline
         .Register(s => s.AddBrokerMessaging(
             builder.Configuration,
-            x => x.RegisterIntegrationEventConsumer<SomeEvent>()))
+            // one line for every event a handler in THIS host listens to, its own events included
+            x => x.RegisterIntegrationEventConsumer<OrderOpenedIntegrationEvent>()))
         .Register(moduleHost.RegisterModules),
 });
 
@@ -1591,18 +1602,23 @@ await app.RunAsync();
 ```
 
 The Identity host sets `Authentication = ServiceHostAuthentication.TokenIssuer` and carries the RSA
-signing keys. Every service sets the same `Application:Namespace` in its `appsettings.json`: it prefixes
+signing keys: `Jwt:SigningAlgorithm` is `RS256`, `Jwks:Enabled` is `true`, and `Jwt:RsaPrivateKeyPem`,
+`Jwt:RsaPublicKeyPem` and `Jwks:RsaPublicKeyPem` hold a key pair of at least 3072 bits from a secret store. Every service sets the same `Application:Namespace` in its `appsettings.json`: it prefixes
 the broker topics, and a host with a broker configured refuses to start without it. Every service also
 sets the same `Jwt:Audience`; the authority comes from the AppHost (8d). Pin
-`MMCA.Common.ServiceHost`, `MMCA.Common.Gateway` (8c), and the third-party packages of Store's service
-project in `Directory.Packages.props`.
+`MMCA.Common.ServiceHost` and `MMCA.Common.Gateway` (8c) in `Directory.Packages.props`.
+
+**A host with one database calls it `Default`.** The framework takes the only `DataSources` entry as the default
+source, so a setting that names a source (`RefreshSessions:DataSourceName`) says `Default` there. The framework
+also keeps its scheduled jobs table in the default source, so a module that shared a database before needs one
+more migration when it gets its own. In the sample that is `AddScheduledJobs` for Identity and Billing. It
+belongs to the migrations project of the module, not to the module.
 
 ### 8b. A `.Contracts` project for synchronous calls
 
 If Orders needs a synchronous answer from Identity (for example, the requester's display name),
 define it in `Source/Services/Contoso.Support.Identity.Contracts` as a `.proto` under `Protos/`. Add the
-convention that compiles it into server + client stubs to `Directory.Build.props` (Store and ADC carry the
-same block):
+convention that compiles it into server + client stubs to `Directory.Build.props`:
 
 ```xml
 <ItemGroup Condition="$(MSBuildProjectName.EndsWith('.Contracts'))">
@@ -1666,7 +1682,16 @@ await app.RunAsync();
 
 `MMCA.Common.Aspire` ships the edge pieces that comment names (`AddCommonGatewayCors`,
 `AddGatewayRateLimiting`, `AddGatewayDownstreamHealthChecks`, and their `Use...` calls);
-`MMCA.Store/Source/Hosts/MMCA.Store.Gateway/Program.cs` shows them in order.
+`Source/Hosts/Contoso.Support.Gateway/Program.cs` shows them in order.
+
+**Every endpoint needs a route.** That includes the ones a module brings along (`/Admin/AuditHistory`,
+`/Admin/WebhookSubscriptions`) and those of the modules that stay in the old host. A path without a route answers 404.
+
+**With tenants, decide who may name one.** The gateway removes the `X-Tenant-Id` header from every request, so
+signing in, which happens before there is a token, is answered 400. Keep the header only for a caller that proves it
+is your UI host. The sample does it in `TrustedTenantHeaderMiddleware`, with
+`MmcaGateway:ForwardTenantHeader` on. Never turn that setting on without such a check: any client could then
+choose its tenant.
 
 Which clusters speak HTTP/2 is expressed as the cluster's own request profile: the pair
 `Version: "2.0"` + `VersionPolicy: "RequestVersionExact"` is h2c prior knowledge, which is what the
@@ -1711,7 +1736,11 @@ identity.WithIssuer(gateway); // the issuer written into the tokens is the gatew
 
 The AppHost also needs the `Aspire.Hosting.Redis` package. `WithMmcaServiceInfrastructure` packages the
 database, cache, mail server, broker, and probe calls into one, and `AddSelectedBroker` picks RabbitMQ or
-the Azure Service Bus emulator from an environment variable; Store's AppHost uses both.
+the Azure Service Bus emulator from an environment variable.
+
+**The old host changes too.** It keeps the modules that did not move, and it is a service now: it validates
+tokens through the gateway instead of issuing them, registers the events it consumes, and has its own database.
+The UI host gets one address, the gateway's. Architecture tests that name the old host move to the new ones.
 
 > Use the **two-argument** `WithJwksDiscovery(identity, gateway)` form. The single-argument form points
 > the backchannel directly at the Http2-only Identity HTTPS endpoint and fails the local ALPN
@@ -1762,5 +1791,5 @@ plus eventual consistency through the outbox, never cross-database foreign keys.
 - **The ADRs** ([index](../adr/README.md)): the *why* behind every pattern you just used.
 - **[`MMCA.Common/AGENTS.md`](https://github.com/ivanball/MMCA.Common/blob/main/AGENTS.md)**: the framework's layer rules, DI sequence, and extension points in depth.
 - **The [onboarding guide](../onboarding/00-index.md)**: a type-by-type tour of the framework internals.
-- **MMCA.ADC and MMCA.Store**: two complete, production apps to copy patterns from. ADC is the richer
-  template (four modules, OAuth social login, SignalR notifications); Store is the simpler one.
+- **MMCA.ADC and MMCA.Store**: the two production apps built on the framework. Their code is private; what
+  they do is described in [the case study](../articles/two-real-apps-case-study.md).

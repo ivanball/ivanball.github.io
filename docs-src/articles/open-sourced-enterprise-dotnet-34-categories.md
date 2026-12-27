@@ -150,7 +150,7 @@ Here is the part that usually gets left out of "look at my framework" posts.
 
 I graded MMCA.Common against a 34-category architecture rubric (backend, front-end, and
 operational/governance categories), scoring each category on two axes: **Maturity** (how well-governed
-the process is) and **Implementation** (how much substance is actually executed). It sits at a
+the process is) and **Implementation** (how much substance is actually executed). By this self-assessment it sits at a
 **maturity index of 97.3% and an implementation index of 85.2%** across all 34 categories
 (internationalization ships in the framework as en-US plus Spanish under ADR-027, which supersedes the
 single-locale ADR-011, so it scores on both axes like every other category; nothing is excluded as

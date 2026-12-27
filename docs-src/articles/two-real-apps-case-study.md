@@ -206,7 +206,7 @@ which only a deployed app can supply.
 That is not a weakness to hide; it is the reason the two apps exist. The framework supplies the base
 classes, the enforced layering, and the extraction points. The apps supply the proof that those things
 hold up against two different real domains and two different production deployments. The
-framework's two-axis evaluation scores it at roughly 97% maturity and 85% implementation (97.3% and 85.2%
+framework's self-assessed two-axis evaluation scores it at roughly 97% maturity and 85% implementation (97.3% and 85.2%
 exactly), with implementation
 the weaker axis precisely because some of the most important "does this actually model a domain well"
 evidence lives downstream, in the consumers, where it should.
