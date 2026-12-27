@@ -738,6 +738,10 @@ subclass, in MMCA.Common), one incomplete Trade-offs list and the shape of three
 host logs that case and returns from `IHost.StopAsync` normally, so the lifetime events alone did not show
 it. A consumer's failing service has to pass its stopping token on.
 
+From the first release after v1.358.0, an opt-out from the consumer layer guard also needs an entry with its
+reason in `AllowedLayerEnforcementOptOuts`, and one in a shared file is refused: see
+[ADR-015](015-architecture-fitness-functions.md), Revision (2026-12-26).
+
 ## Related
 ADR-015 (the structural / registration fitness layer this complements; its stated non-goal, "not
 runtime behavior", is exactly this ADR's scope, and the two tiers ship as two separate packages),
