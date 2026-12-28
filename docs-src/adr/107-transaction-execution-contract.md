@@ -44,6 +44,7 @@ Revised 2026-12-24 (MMCA.Common v1.354.0): a context that holds an inbox row is 
 Revision (2026-12-24): commit order.
 Revised 2026-12-26 (MMCA.Common v1.358.0): transactions start asynchronously, and a start that fails no longer leaves
 the scope marked as transactional; see Decision item 1.
+Revised 2026-12-28 (MMCA.Common v1.359.0): `IConflictRetry` refuses to start inside an open unit; see Related.
 
 ## Context
 Explicit transactional writes in this workspace funnel through one method, with the two framework exceptions
@@ -530,4 +531,6 @@ dispatch that does not),
 [ADR-017](017-request-idempotency.md) (the `[Idempotent]` filter, which caches only a 2xx and so does NOT make a
 resend after an ambiguous commit safe),
 [ADR-009](009-resilience-and-recovery-objectives.md) (the resilience posture the retrying execution strategy and its
-five-retry budget sit inside).
+five-retry budget sit inside),
+[ADR-152](152-running-work-again-after-a-lost-save.md) (running work again after a save conflict, a different retry: it
+opens a new scope, so it refuses to start inside a unit of this record and holds the unit inside its attempt instead).

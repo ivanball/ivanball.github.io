@@ -1161,6 +1161,12 @@
           <td><code>User.Reactivate()</code> (raises <code>UserReactivated</code>); <code>[NonIdempotent]</code>; 409 when the account is not locked</td>
           </tr>
           <tr>
+          <td>Remove a lost second factor</td>
+          <td><code>POST /admin/users/{userId}/two-factor/remove</code></td>
+          <td><code>users:manage</code></td>
+          <td>Removes the account&#39;s second factor after the caller writes down how the person was identified (10 to 500 characters), records it on the audit trail, ends every session and emails the person (<code>TwoFactorRemovalService.cs</code> over the framework&#39;s <code>TwoFactorRemovalServiceBase&lt;User&gt;</code>); <code>[NonIdempotent]</code>; 409 when the account has no second factor</td>
+          </tr>
+          <tr>
           <td>Change role</td>
           <td><code>PUT /admin/users/{userId}/roles</code></td>
           <td><code>users:manage</code></td>
@@ -1694,7 +1700,7 @@ Catalog: OrderFulfilledHandler
     -&gt; repository.TouchConcurrencyToken(cart)   (a line write still bumps the cart rowversion)
     -&gt; SaveChangesAsync()
     -&gt; lost a race (the (cart, variant) unique index, or a concurrent checkout moved the
-       rowversion) -&gt; re-run the upsert ONCE in a fresh scope</code></pre>
+       rowversion) -&gt; run the upsert again in a fresh scope, up to three attempts in all</code></pre>
           <p><strong>Decision Points:</strong></p>
           <ul>
           <li>Product variant doesn&#39;t exist -&gt; Validation error <code>ShoppingCart.InvalidProductVariant</code></li>
@@ -1702,9 +1708,9 @@ Catalog: OrderFulfilledHandler
           <li>The line would pass 10 units, counting what the cart already holds -&gt; Validation error
           <code>ShoppingCartItem.Quantity.TooMany</code> (<code>AddItemCommandValidator.cs</code>, <code>CustomerOrderLimitsSettings.cs</code>)</li>
           <li>Cart checked out -&gt; auto-reactivated (all old items cleared)</li>
-          <li>A concurrent add of the same variant, or a checkout that committed in between -&gt; one retry
-          against a fresh read: the twin line&#39;s quantity grows, or the checked-out cart is reactivated; a
-          second failure surfaces as the shared 409</li>
+          <li>A concurrent add of the same variant, or a checkout that committed in between -&gt; the add runs
+          again on a fresh read: the twin line&#39;s quantity grows, or the checked-out cart is reactivated; losing
+          all three attempts surfaces as the shared 409</li>
           </ul>
           <h4 id="change-item-quantity">Change Item Quantity</h4>
           <p><strong>Entry Point:</strong> <code>PUT /shoppingcarts/{id}/shoppingcartitems/{variantId}/quantity</code></p>

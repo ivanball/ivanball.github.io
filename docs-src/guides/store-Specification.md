@@ -377,7 +377,8 @@ Carries no personal data (three identifiers and a date), so it is deliberately n
 4. If the cart was previously checked out, reactivate it (clears all old items, sets status back to Active)
 5. If the same product variant already exists in the cart, increase its quantity
 6. Otherwise, add a new cart item
-7. Persist changes; a save lost to a concurrent change of the same cart is retried once
+7. Persist changes; a save lost to a concurrent change of the same cart is run again, up to three
+   attempts in all
 
 **Business Rules Applied:**
 - Cart must be in Active status to accept items (or will be reactivated)
@@ -904,6 +905,7 @@ or repairs the link between an account and a customer profile.
 | `POST /Admin/Users/{userId}/lock` | `users:manage` | `User.Deactivate()` (raises `UserDeactivated`), then revoke every live refresh session and mark the account so access tokens already issued are refused (`UserAdministrationService.cs`, `UserAdministrationServiceBase.cs`). If the mark cannot be written the answer is `UserAdministration.LockMarkerNotWritten` |
 | `POST /Admin/Users/{userId}/unlock` | `users:manage` | `User.Reactivate()` (raises `UserReactivated`) |
 | `PUT /Admin/Users/{userId}/roles` | `users:manage` | Exactly one role (`User.Role.ExactlyOne` otherwise); `User.ChangeRole()` raises `UserRoleChanged`. The live sessions stay, and the next token refresh carries the new role. Assigning the role the account already holds is a no-op success (`UserAdministrationServiceBase.cs`) |
+| `POST /Admin/Users/{userId}/two-factor/remove` | `users:manage` | For a person who lost the phone and the recovery codes: removes the account's second factor after the caller writes down how the person was identified (10 to 500 characters), records it on the audit trail, ends every session and emails the person (`TwoFactorRemovalService.cs` over the framework's `TwoFactorRemovalServiceBase<User>`) |
 | `GET /Admin/Roles`, `GET /Admin/Roles/catalog`, `GET /Admin/Roles/{role}` | `roles:manage` | The roles with their compiled and stored grants, and the catalog of every permission an endpoint checks |
 | `PUT /Admin/Roles/{role}/permissions` | `roles:manage` | Replaces the role's STORED grants only. A grant the caller does not hold is refused (`UserAdministration.PrivilegeCeiling`), and so is a permission the catalog does not list (`PermissionGrant.UnknownPermission`) |
 | `PUT /Users/{userId}/customer-link` | `identity:users:manage` | Manual counterpart to the registration link: both records must carry the same address, neither may be linked already, and both must still exist |

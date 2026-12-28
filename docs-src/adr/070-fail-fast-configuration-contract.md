@@ -291,7 +291,7 @@ value through `IOptions<T>` of the concrete settings class** (one section, `McpS
   four sections registered beside it bind exactly the same way, each with its reason in a comment beside the
   binding: `LegalSettings` (an absent section leaves every legal link empty), `RegistrationSettings` (an
   absent section keeps every register-page block), `SignInSettings` (an absent section offers no new sign-in
-  action), and `NotificationBellOptions` (an absent section leaves the compiled-in defaults).
+  action and keeps the link to the password reset), and `NotificationBellOptions` (an absent section leaves the compiled-in defaults).
   `LegalAcceptanceOptions` binds the same way inside the opt-in `AddLegalAcceptance`
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs`), because its one setting
   has no invalid value (any version string turns the feature on, null or whitespace turns it off); the reason

@@ -27,9 +27,9 @@ Working file for `/update-medium` (underscore-prefixed, so the site build skips 
 - .NET 10 and .NET 11 from one source tree (libraries multi-target `net10.0;net11.0`, `MMCA.Common/build/Frameworks.props:23`, ADR-141; ADC runs net11.0, Store and Helpdesk net10.0), Apache-2.0, repo `https://github.com/ivanball/MMCA.Common`
   (confirmed via git remote).
 - Framework version **v1.354.0**, tracked in lockstep by every consumer (per `MMCA.Common/FACTS.md:14`).
-- 30 NuGet packages released in lockstep (`FACTS.md:20`); **151 ADRs (001-151)** (per `Website/docs-src/adr/README.md:6`).
-- `MMCA.Common.Testing.Architecture` defines 226 test methods across 90 base classes;
-  Common's own build runs 1140, plus a compile-time MSBuild layer guard (per `FACTS.md:98,101`).
+- 30 NuGet packages released in lockstep (`FACTS.md:20`); **152 ADRs (001-152)** (per `Website/docs-src/adr/README.md:6`).
+- `MMCA.Common.Testing.Architecture` defines 231 test methods across 92 base classes;
+  Common's own build runs 1187, plus a compile-time MSBuild layer guard (per `FACTS.md:98,101`).
 - Two-axis architecture index (current per-repo scorecards): Common **Maturity 97.3% (319/328),
   Implementation 85.2% (699/820)** across all 34 categories (none N/A now: §27 i18n is scored after
   ADR-027 superseded the single-locale ADR-011); ADC **Maturity 97.8% (317/324), Implementation 84.7% (686/810)**; Store **Maturity 97.5% (308/316), Implementation 82.7% (653/790)** (all three scorecards stamped 2026-12-18 at v1.346.0).

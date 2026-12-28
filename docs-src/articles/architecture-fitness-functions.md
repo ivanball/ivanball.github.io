@@ -129,7 +129,7 @@ The rule *bodies* do not live in the test project. They live once, in a shipped 
 package defines:
 
 - `ArchitectureRules`, the reusable rule library that expresses the actual assertions.
-- A set of 90 abstract `*TestsBase` classes holding 226 test methods (for example
+- A set of 92 abstract `*TestsBase` classes holding 231 test methods (for example
   `LayerDependencyTestsBase`, `DomainPurityTestsBase`, `MicroserviceExtractionTestsBase`,
   `PiiConventionTestsBase`, `FolderWidthTestsBase`, `DataResidencyTestsBase`,
   `RawSqlConventionTestsBase`, `ClockReadTestsBase`).

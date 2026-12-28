@@ -1082,10 +1082,10 @@ points at the app's own paged users endpoint; a roster rendered without it throw
 becomes a `contains` filter on the Email column.
 [`IUserAdminUIService<TUserDto>`](#iuseradminuiservicetuserdto)
 (`MMCA.Common.UI/Services/Administration/IUserAdminUIService.cs`) is the reading half for a single
-account over `Admin/Users`: the account, its live sessions and its sign-in history. The three account actions always go through
+account over `Admin/Users`: the account, its live sessions and its sign-in history. The account actions always go through
 [`IUserAdminActionsUIService`](#iuseradminactionsuiservice)
 (`MMCA.Common.UI/Services/Administration/IUserAdminActionsUIService.cs`), the non-generic half so a
-component that only acts on an account never names the DTO, and they are hidden on the signed-in
+component that only acts on an account never names the DTO, and the roster hides them on the signed-in
 operator's own row: an operator who locked or demoted themselves would lose the very capability needed
 to undo it, and the API refuses the same actions on the caller's own account with 403
 `UserAdministration.Self`. `SetRoleAsync`
@@ -1802,15 +1802,16 @@ lives.
 
 > MMCA.Common.UI · `MMCA.Common.UI.Common.Settings` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/Settings/SignInSettings.cs` · Level 0 · class (sealed)
 
-- **What it is**: the three settings that decide which optional actions the shared sign-in pages offer: an "Email me a sign-in link" button, a "Sign in with a passkey" button with passkey autofill, and the local page a redeemed sign-in link lands on.
+- **What it is**: the four settings that decide which optional actions the shared sign-in pages offer: the way to password recovery, an "Email me a sign-in link" button, a "Sign in with a passkey" button with passkey autofill, and the local page a redeemed sign-in link lands on.
 - **Depends on**: nothing first-party. The `Microsoft.Extensions.Options` binder at registration time.
-- **Concept introduced**: none new. It follows the bound-options shape [`LayoutSettings`](#layoutsettings) introduces (`SectionName = "SignIn"`) and the "default to the existing behavior" switch of [`RegistrationSettings`](#registrationsettings): both offers default to `false`, so a host that configures nothing offers neither. `[Rubric §26, Front-End Security]` (assesses whether the front end treats configured or caller-supplied navigation targets as untrusted) applies to the landing path: an absolute or off-site value is ignored in favour of the default.
+- **Concept introduced**: none new. It follows the bound-options shape [`LayoutSettings`](#layoutsettings) introduces (`SectionName = "SignIn"`) and the "default to the existing behavior" switch of [`RegistrationSettings`](#registrationsettings): the sign-in link and the passkey button default to `false`, so a host that configures nothing offers neither, and `OfferPasswordReset` defaults to `true`, so such a host keeps its recovery link. `[Rubric §26, Front-End Security]` (assesses whether the front end treats configured or caller-supplied navigation targets as untrusted) applies to the landing path: an absolute or off-site value is ignored in favour of the default.
 - **Walkthrough**:
+  - `OfferPasswordReset`, default `true`. It shows the "Forgot your password?" link of the sign-in page and the "Reset password" button of its existing-account notice. An app whose API has no password-recovery endpoints turns it off; it hides the ways to `/forgot-password`, not the page itself. The Helpdesk UI host sets it to `false`.
   - `OfferSignInLink`, default `false`. The doc comment ties it to the server's `Authentication:SignInLinks:Enabled`: turned on alone, the button sends requests the API ignores. `Pages/Auth/Login.razor` shows the button only when it is on and the page is not waiting on a second factor.
   - `OfferPasskeys`, default `false`, paired with the server's `Passkeys:Enabled` (ADR-139) and shown only where the head can run WebAuthn (`IPasskeyCapability.IsAvailable`), so a MAUI head never shows it. `OffersPasskeys()` in `Pages/Auth/Login.razor.cs` reads it, and the button is hidden while a second factor is pending too.
   - `SignInLinkLandingPath`, default `"/"`. `Pages/Auth/SignInLinks/SignInLink.razor.cs` passes it through `ReturnUrlProtector.Sanitize(..., "/")` before the full-page navigation, which is what enforces the "local path only" rule.
   - Unlike [`LayoutSettings`](#layoutsettings), the properties are `get; set;` rather than `init`.
-- **Why it's built this way**: both offers need a server-side feature enabled as well, and the sign-in page is framework-owned, so a host-level switch with an off default is the only way an app can adopt them without forking the page ([ADR-116](https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html)). The remarks record the WebAssembly half: `client-config` forwards the server head's `SignIn` section, so an option turned on in server configuration reaches the client with no second copy.
+- **Why it's built this way**: every offer needs a server-side feature as well, and the sign-in page is framework-owned, so a host-level switch is the only way an app can choose them without forking the page ([ADR-116](https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html)). The remarks record the WebAssembly half: `client-config` forwards the server head's `SignIn` section, so an option turned on in server configuration reaches the client with no second copy.
 - **Where it's used**: bound in `AddUIShared` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs`), forwarded by `MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/ClientConfig/ClientConfigUiSections.cs`, injected by `Pages/Auth/Login.razor` and `Pages/Auth/SignInLinks/SignInLink.razor.cs`, and read by ADC's profile page (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.UI/Pages/Users/Profile/Profile.razor.cs`). Configured in `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/appsettings.json` and `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/appsettings.json`. Covered by `LoginSignInLinkTests`, `LoginPasskeyTests` and `LoginSecondFactorTests` in `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests`, and by the shipped `SignInLinkPageTestsBase` (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.UI/Pages/SignInLinkPageTestsBase.cs`).
 - **Caveats / not-in-source**: nothing in this class checks that the matching server switch is on; for the sign-in link, a mismatch shows up only as a button whose requests the API ignores.
 
@@ -2647,7 +2648,7 @@ lives.
 
 - **What it is**: the read-only audit view for ADR-137 view-as support access: a filtered list, paged on the server, of the view-as grants on record (who viewed whom, why, when, and the grant's status).
 - **Depends on**: [`IViewAsGrantsUIService`](#iviewasgrantsuiservice) (`Grants`), [`ViewerTimeZone`](#viewertimezone) (`ViewerTime`), `IStringLocalizer<SupportAccessLogResources>` (`L`, see [`SupportAccessLogResources`](#supportaccesslogresources)), the shared contracts [`ViewAsGrantListRequest`](group-08-auth.md#viewasgrantlistrequest), [`ViewAsGrantSummaryResponse`](group-08-auth.md#viewasgrantsummaryresponse) and [`ViewAsGrantStatus`](group-08-auth.md#viewasgrantstatus), and [`Result`](group-01-result-error-handling.md#result). Externals: Blazor's `ComponentBase`, MudBlazor's `Color`.
-- **Concept introduced, date filters on the viewer's clock.** `[Rubric §27, Internationalization]` assesses locale and time-zone correctness. The From and To pickers mean local days, so `StartOfViewerDayUtc(date, addDays)` converts a local midnight to UTC through `ViewerTime.Zone.GetUtcOffset`. To is sent as the start of the NEXT local day (`addDays: 1`), an exclusive bound that is not always 24 hours later across a daylight-saving change. Until the browser reports its zone, `ViewerTimeZone.Zone` is UTC; `OnAfterRenderAsync` awaits `EnsureResolvedAsync` on the first render and re-renders once the browser has been asked, which is also when the started and ended cells first show a time (`ViewerTime.Format` returns an empty string before that).
+- **Concept introduced, date filters on the viewer's clock.** `[Rubric §27, Internationalization]` assesses locale and time-zone correctness. The From and To pickers mean local days, so `StartOfViewerDayUtc(date, addDays)` converts the start of a local day to UTC through `WallClock.StartOfDay` with `ViewerTime.Zone`, which also answers for a day whose midnight does not exist. To is sent as the start of the NEXT local day (`addDays: 1`), an exclusive bound that is not always 24 hours later across a daylight-saving change. Until the browser reports its zone, `ViewerTimeZone.Zone` is UTC; `OnAfterRenderAsync` awaits `EnsureResolvedAsync` on the first render and re-renders once the browser has been asked, which is also when the started and ended cells first show a time (`ViewerTime.Format` returns an empty string before that).
 - **Concept reinforced**: the app-localizer-first fallback, here as `T(resourceName)` with no format arguments. `[Rubric §27, Internationalization]`.
 - **Walkthrough**:
   - **State**: `_cts`, `_grants`, `_applied` (the filter set the current page was loaded with), `_currentPage`/`_totalPages`, `_disposed`, the unapplied filter inputs `_staffFilter`/`_viewedFilter`/`_fromFilter`/`_toFilter`/`_statusFilter`, and `_loadResult`.
@@ -2852,7 +2853,7 @@ lives.
   - `StartOver()`: leaves the step and clears the code, the password, the error message and the resend prompt, so another account can sign in.
   - `ApplyHandedOverEmail()`: prefills the address another auth page handed over through [`AuthEmailPrefill`](#authemailprefill)`.Read`, which uses history state and never the URL, and raises the existing-account notice when registration refused the address as already registered. Called on initialization.
   - `OffersPasskeys()`: true only when `SignInSettings.OfferPasskeys` is on, the head's `IPasskeyCapability` reports `IsAvailable`, and an `IPasskeyUIService` is registered; both are resolved optionally, so a host or component test that lacks either shows no button ([ADR-139](https://ivanball.github.io/docs/adr/139-passkeys-webauthn-opt-in-sign-in.html)). `OnPasskeySignedInAsync` leaves through the same `PostSignInNavigator` call as a password sign-in.
-  - `OpenPasswordReset()`: opens `/forgot-password` with the typed address handed over; the existing-account notice offers it as a button.
+  - `OpenPasswordReset()`: opens `/forgot-password` with the typed address handed over; the existing-account notice offers it as a button while `SignInSettings.OfferPasswordReset` is on.
   - `SendSignInLinkAsync()` ([ADR-116](https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html)): asks for an emailed sign-in link. An empty address shows `Auth.Login.EmailMeLink.EnterEmail`; `ISignInLinkUIService` is resolved at the click, so a host or component test that never offers the button need not register it, and an absent one shows `Auth.Login.GenericError`. On success it records the address for the sent notice; the endpoint answers 202 for every well-formed address, so the notice says only "if an account exists". A failure shows the localized message or `Auth.Login.GenericError`, and a cancellation while disposed is swallowed.
   - `SignInWithOidcAsync(provider)`: starts a configured OIDC provider through the system-browser broker when `ExternalAuthBroker.IsAvailable`, otherwise through the web redirect. The markup renders one button per configured provider.
   - `SignInWithOrganizationAsync()`: the email-first organization step, offered when any configured OIDC provider declares email domains. An empty address shows `Auth.Login.SignInWithOrganization.EnterEmail`. Otherwise it resolves `IOidcDiscoveryUIService` at the click, asks which provider claims the address's domain, shows `Auth.Login.SignInWithOrganization.NotFound` when none does, and otherwise starts that provider. An `HttpRequestException` becomes the generic error.
@@ -3032,7 +3033,7 @@ lives.
 
 > MMCA.Common.UI · `MMCA.Common.UI.Pages.Common` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/CancellablePageBase.cs` · Level 0 · class (abstract)
 
-- **What it is**: the smallest page base in the framework: a `ComponentBase` that owns one page-scoped `CancellationTokenSource`, exposes its token as `PageToken`, and carries the dispose pattern around it (`class CancellablePageBase : ComponentBase, IDisposable`). The class summary names its two derivations, [`DetailPageBase`](#detailpagebase) and [`CreatePageBase`](#createpagebase), so the detail and create bases share one cancellation contract instead of repeating the source and its dispose method ([ADR-146](https://ivanball.github.io/docs/adr/146-ui-page-bases-and-list-shell.html)).
+- **What it is**: the smallest page base in the framework: a `ComponentBase` that owns one page-scoped `CancellationTokenSource`, exposes its token as `PageToken`, and carries the dispose pattern around it (`class CancellablePageBase : ComponentBase, IDisposable`). The class summary names the two page bases that derive from it, [`DetailPageBase`](#detailpagebase) and [`CreatePageBase`](#createpagebase), so the detail and create bases share one cancellation contract instead of repeating the source and its dispose method ([ADR-146](https://ivanball.github.io/docs/adr/146-ui-page-bases-and-list-shell.html)).
 - **Depends on**: `Microsoft.AspNetCore.Components.ComponentBase` and `IDisposable`, plus [`ComponentLifetimeExtensions`](#componentlifetimeextensions) for `LifetimeToken()`. Nothing else.
 - **Concept introduced, one cancellation contract for the detail and create bases.** `[Rubric §18, UI Architecture & Component Design]` assesses whether a cross-cutting component concern lives once; `[Rubric §15, Best Practices & Code Quality]` assesses the disposable pattern. Under `InteractiveAuto` a page can be torn down while a call it started is still in flight, by a navigation or by the render-mode transition from Server to WebAssembly ([ADR-056](https://ivanball.github.io/docs/adr/056-blazor-render-mode-strategy.html)). Handing `PageToken` to every awaited call ties that work to the page's lifetime, so it cancels instead of completing into a component that is gone.
 - **Walkthrough**:
@@ -3042,7 +3043,7 @@ lives.
   - **`Dispose()`**: the public entry point, delegating to `Dispose(true)` and calling `GC.SuppressFinalize(this)`.
   - **`Dispose(bool)`**: `protected virtual`, returning at once when `_disposed` is set; when `disposing` it cancels and then disposes `_cts`, and marks the page disposed. The class remarks give the override rule: release your own resources, then call the base, which cancels and disposes the source exactly once.
 - **Why it's built this way**: the source, the token property and the dispose pair exist once for the create and detail bases, so a fix to the cancellation contract (such as the late-read guarantee of `LifetimeToken()`) lands in both at once, and a consumer's page can pass the token on but never touches the source itself.
-- **Where it's used**: derived by [`DetailPageBase`](#detailpagebase) (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/DetailPageBase.cs`) and [`CreatePageBase`](#createpagebase) (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/CreatePageBase.cs`), and exercised by `CreatePageBaseTests.cs` and `Details/DetailPageBaseTests.cs` under `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Pages/Common/`.
+- **Where it's used**: derived by [`DetailPageBase`](#detailpagebase) (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/DetailPageBase.cs`) and [`CreatePageBase`](#createpagebase) (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/CreatePageBase.cs`); derived directly by ADC pages and components that fit neither base, through `@inherits` in their markup (for example `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.UI/Pages/Users/Profile/Profile.razor`); and exercised by `CreatePageBaseTests.cs` and `Details/DetailPageBaseTests.cs` under `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Pages/Common/`.
 - **Caveats / not-in-source**: [`DataGridListPageBase<TDto>`](#datagridlistpagebasetdto) does not derive from it; the list base owns its own source and swaps it on every load (`ResetCancellationTokenAsync` in `MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/DataGridListPageBase.Fetch.cs`).
 
 ### CreateSubmitOptions
@@ -4193,8 +4194,9 @@ lives.
 
 > MMCA.Common.UI · `MMCA.Common.UI.Services.Administration` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Administration/IUserAdminActionsUIService.cs` · Level 3 · interface
 
-- **What it is**: the account-mutation contract for user admin: lock, unlock, and two shapes of
-  role-replacement, a full-set `SetRolesAsync` and a single-role convenience `SetRoleAsync`.
+- **What it is**: the account-mutation contract for user admin: lock, unlock, two shapes of
+  role-replacement (a full-set `SetRolesAsync` and a single-role convenience `SetRoleAsync`), and
+  `RemoveTwoFactorAsync` for a lost second factor.
 - **Depends on**: first-party: [SetUserRolesRequest](group-08-auth.md#setuserrolesrequest) (implied wire
   shape behind `SetRolesAsync`), [Result](group-01-result-error-handling.md#result); `UserIdentifierType` (the module's identifier
   alias) names every account parameter. Extended by
@@ -4211,7 +4213,9 @@ lives.
   sessions; `UnlockAsync(userId, ...)` only lets it sign in again. `SetRolesAsync(userId, roles, ...)` replaces the complete
   role set an account holds. `SetRoleAsync(userId, role, ...)` is documented as sending a
   one-element set to the same replacement endpoint, the shape both shipped consumers
-  need because each holds exactly one role per account.
+  need because each holds exactly one role per account. `RemoveTwoFactorAsync(userId, identityCheck, ...)`
+  removes the account's second factor and signs it out everywhere, and answers with a
+  `TwoFactorRemovalResponse` saying whether the person was told by email.
 - **Why it's built this way**: separated from the read/page surface in
   [IUserAdminUIService<TUserDto>](#iuseradminuiservicetuserdto) so the mutating actions have one
   narrow, generic-free contract a page or a test can depend on without also depending on the DTO type
@@ -4219,7 +4223,8 @@ lives.
 - **Where it's used**: extended by [IUserAdminUIService<TUserDto>](#iuseradminuiservicetuserdto);
   implemented by [UserAdminService<TUserDto>](#useradminservicetuserdto); injected
   directly into `UserAdminList.razor.cs`, which calls `LockAsync`, `UnlockAsync` and `SetRoleAsync` for
-  the grid's row actions. `AddUserAdministrationUI<TUserDto>` forwards this contract to the registered
+  the grid's row actions, and into `RemoveTwoFactorButton.razor.cs`, which calls `RemoveTwoFactorAsync` and
+  which Store's `UserDetail` page places. `AddUserAdministrationUI<TUserDto>` forwards this contract to the registered
   `IUserAdminUIService<TUserDto>`, so both resolve to one instance per scope
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs`). Mocked in
   `UserAdminListTests.cs` (Common) and in the ADC and Store `UserListTests.cs`.
@@ -4273,7 +4278,7 @@ lives.
   [UserAdminDTO](group-24-identity-module.md#useradmindto), Store's `UserDTO`), so the interface
   is generic rather than fixed to one DTO, and only the single-account read needs the parameter (the
   sessions and sign-ins reads return fixed framework responses): the write half in
-  [IUserAdminActionsUIService](#iuseradminactionsuiservice) takes only an id (plus role names for the two role members) and never returns a DTO, so
+  [IUserAdminActionsUIService](#iuseradminactionsuiservice) takes only an id (plus role names for the two role members and the identity check for the second-factor removal) and never returns the account DTO, so
   it carries no type parameter of its own. `[Rubric §1, SOLID Principles]` reads the split as interface
   segregation again: a caller that only needs to lock or re-role an account depends on the narrower,
   non-generic interface.
@@ -4443,7 +4448,7 @@ lives.
 
 - **What it is**: the HTTP implementation of
   [IUserAdminUIService<TUserDto>](#iuseradminuiservicetuserdto), generic over the consumer's user DTO,
-  covering single read, live-sessions read, sign-in history read, lock/unlock, and role replacement
+  covering single read, live-sessions read, sign-in history read, lock/unlock, role replacement and second-factor removal
   against the `Admin/Users` endpoint family. The paged roster read is not here: the roster goes through
   the generic entity service.
 - **Depends on**: [AuthenticatedServiceBase](#authenticatedservicebase) (base class),
@@ -4458,7 +4463,7 @@ lives.
   `System.Globalization.CultureInfo.InvariantCulture` formats every interpolated URL.
 - **Concept, the same read/write composition as its sibling [RoleAdminService](#roleadminservice).**
   Every call builds a relative URL under `Admin/Users`, then runs an executor-outside, retry-middle,
-  reader-innermost lambda; lock and unlock leave the retry layer out (below). The methods return the executor's task directly instead of
+  reader-innermost lambda; lock, unlock and second-factor removal leave the retry layer out (below). The methods return the executor's task directly instead of
   awaiting it, so only the inner lambda is `async`.
 - **Walkthrough**: `Endpoint` is the private constant `"Admin/Users"`. `GetAsync(userId, ...)` is a GET
   at `{Endpoint}/{userId}`. `GetSessionsAsync(userId, ...)` GETs `{Endpoint}/{userId}/sessions` through the same retry and reads an
@@ -4475,10 +4480,12 @@ lives.
   comment states the reasoning directly, the endpoint is declared non-idempotent, so a
   retried POST is a second request rather than a replayed response, even though both lock and unlock are
   idempotent in the domain, because the client should not make that call on the endpoint's behalf.
+  `RemoveTwoFactorAsync(userId, identityCheck, ...)` POSTs a `RemoveTwoFactorRequest` to
+  `{Endpoint}/{userId}/two-factor/remove`, without a retry for the same reason.
 - **Why it's built this way**: matches the executor-outside/retry-middle/reader-innermost composition
   of its sibling administration services, generic over `TUserDto` so ADC and Store each supply their
   own account DTO without a second copy of the HTTP plumbing. The deliberate absence of
-  retry on the two POST actions is a documented choice, the same one
+  retry on the POST actions is a documented choice, the same one
   [MachineClientAdminService](#machineclientadminservice) makes for its POSTs.
 - **Where it's used**: registered against [IUserAdminUIService<TUserDto>](#iuseradminuiservicetuserdto)
   by [DependencyInjection](#dependencyinjection)
@@ -11218,7 +11225,7 @@ lives.
   [ClientConfigOAuthSection](#clientconfigoauthsection) (`Build` and `SectionName`), and,
   only in a host running the same-origin API proxy, [SameOriginApiProxyMarker](#sameoriginapiproxymarker)
   (probed from request services) and [SameOriginApiProxySettings](#sameoriginapiproxysettings)
-  (read for `PathPrefix`); externals `Microsoft.AspNetCore.Routing` (`IEndpointRouteBuilder`,
+  (read for `ForwardApiRequests` and `PathPrefix`); externals `Microsoft.AspNetCore.Routing` (`IEndpointRouteBuilder`,
   `RouteHandlerBuilder`), `Microsoft.AspNetCore.Http` (`HttpContext`), `IConfiguration`,
   `System.Text.Json` (`JsonNamingPolicy.CamelCase`), and the ASP.NET Core minimal-API `Results` type.
 - **Concept introduced, fail-closed instead of falling back.** `[Rubric §13, Observability &
@@ -11252,8 +11259,8 @@ lives.
   survive hydration too; a host must not add its own `OAuth` extra, which would replace this section
   and drop the OIDC providers (remarks).
 - **Concept introduced, an additive key for the same-origin proxy.** A host that runs the same-origin
-  API proxy ([ADR-131](https://ivanball.github.io/docs/adr/131-same-origin-api-proxy.html)) gets one
-  extra member in the `Api` section, `sameOriginApiEndpoint`, the proxy's origin-relative base (for
+  API proxy ([ADR-131](https://ivanball.github.io/docs/adr/131-same-origin-api-proxy.html)) and forwards
+  requests through it (`ForwardApiRequests`, on by default) gets one extra member in the `Api` section, `sameOriginApiEndpoint`, the proxy's origin-relative base (for
   example `/api/`) that the WASM bootstrap resolves against the page's own origin, while `apiEndpoint`
   stays the gateway for full-page navigations (doc). The proxy's presence is detected
   from DI (the marker service), not from configuration, so a host without the proxy serves
@@ -11286,8 +11293,8 @@ lives.
     `new { Enabled = UIModuleConfiguration.IsModuleEnabled(configuration, module.Key) }`; a head with no
     `Modules` section serves an empty object.
   - The private `BuildApiSection(HttpContext, string)` returns `new { ApiEndpoint }` when
-    `GetService<SameOriginApiProxyMarker>()` is null; otherwise it reads
-    `IOptions<SameOriginApiProxySettings>.Value.PathPrefix` and returns
+    `GetService<SameOriginApiProxyMarker>()` is null or the proxy's `ForwardApiRequests` is off; otherwise it
+    reads `PathPrefix` from `IOptions<SameOriginApiProxySettings>` and returns
     `new { ApiEndpoint, SameOriginApiEndpoint = prefix + "/" }`.
 - **Why it's built this way**: putting the base-address selection, the reserved-name policy and the
   camelCase conversion all in one mapped endpoint means every host that calls
@@ -11560,6 +11567,7 @@ lives.
 - **Walkthrough**:
   - `DefaultTokenIssuingPaths` = `auth/login`, `auth/register`, `auth/oauth/exchange`, `auth/sign-in-link/redeem`, `auth/passkeys/signin`: the endpoints whose successful response carries a token pair; sign-in links and passkey sign-in are included because script may not seed the cookies.
   - `PathPrefix` = `/api`: a request to `{PathPrefix}/orders/5` is forwarded to `{gateway}/orders/5`.
+  - `ForwardApiRequests` = `true`: with `false`, every request under `PathPrefix` answers 404 and nothing reaches the gateway, while the Blazor Server circuit goes on calling it server-to-server and keeps its two session handoff endpoints. Leave it on for a host with a WebAssembly client or a page that calls the prefix from the browser, as the view-as button and banner do.
   - `GatewayAddress`: null by default; `AddCommonSameOriginApiProxy` fills it from `Api:ApiEndpoint` when unset (`SameOriginApiProxyServiceExtensions.cs`), so an Aspire discovery name such as `https+http://gateway` resolves as it does for the host's API clients.
   - `AdditionalTokenIssuingPaths`: empty; a host adds paths such as `auth/2fa/verify`.
   - `MaxRequestBodySizeByPath`: an empty, case-insensitive `IDictionary<string, long>` of per-endpoint request body caps in bytes that replace the server default (Kestrel's 30,000,000 bytes). Each key is a gateway-relative path shaped like `RefreshPath` (for example `uploads/file`); it covers that path and everything below it on a whole-segment boundary (`uploads/file` covers `uploads/file/5`, not `uploads/files`), the longest matching key wins, and every other path keeps the server default. Without an entry, an upload whose declared length is over the default is refused 413 by this host before any of its body reaches the gateway. A key containing `/` cannot be set from an environment variable, so use a JSON file or another provider that accepts arbitrary keys. Enforced by [`SameOriginApiProxyEndpoint`](#sameoriginapiproxyendpoint) and checked by [`SameOriginApiProxySettingsValidator`](#sameoriginapiproxysettingsvalidator).
@@ -11569,7 +11577,7 @@ lives.
   - `ViewAsEndPath` = `auth/view-as/end` (ADR-137): forwarded with the view-as overlay's bearer, then the overlay cookie is deleted whatever upstream answered. A POST to any path whose last segment is `view-as` is a view-as grant whose token goes into the overlay cookie and never reaches script.
   - `SessionCookieSameSite` = `SameSiteMode.Strict`; `Lax` is the only other accepted value.
 - **Why it's built this way**: recorded in [ADR-131](https://ivanball.github.io/docs/adr/131-same-origin-api-proxy.html): a WebAssembly client calling the gateway cross-origin cannot carry the HttpOnly session cookie, so tokens end up script-readable; a same-origin proxy on the UI host lets the cookie authenticate data calls instead.
-- **Where it's used**: MMCA.ADC and MMCA.Store both set `SessionCookieSameSite` to `Lax` in their UI host `appsettings.json`, and MMCA.ADC raises the body cap for `SessionAssets/file`. The Helpdesk UI host also registers the proxy, with every default, to get the session handoffs; its `ApiPrefixRefusal` reads `PathPrefix` and answers 404 to everything under it, so nothing is forwarded. In the framework: [`SameOriginApiProxyServiceExtensions`](#sameoriginapiproxyserviceextensions) (binding, and copying `SessionCookieSameSite` onto [`SessionCookieSettings`](group-08-auth.md#sessioncookiesettings)), [`SameOriginApiProxySettingsValidator`](#sameoriginapiproxysettingsvalidator), [`SameOriginApiProxyEndpoint`](#sameoriginapiproxyendpoint), [`SameOriginApiProxyEndpointExtensions`](#sameoriginapiproxyendpointextensions), [`ClientConfigEndpointExtensions`](#clientconfigendpointextensions) (publishes the prefix to the WebAssembly client) and [`UiRateLimitingExtensions`](#uiratelimitingextensions) (reads `PathPrefix`, so the UI limiter and the proxy agree on the path).
+- **Where it's used**: MMCA.ADC and MMCA.Store both set `SessionCookieSameSite` to `Lax` in their UI host `appsettings.json`, and MMCA.ADC raises the body cap for `SessionAssets/file`. The Helpdesk UI host also registers the proxy, to get the session handoffs, and sets `ForwardApiRequests` to `false`, so everything under `PathPrefix` answers 404 and nothing is forwarded. In the framework: [`SameOriginApiProxyServiceExtensions`](#sameoriginapiproxyserviceextensions) (binding, and copying `SessionCookieSameSite` onto [`SessionCookieSettings`](group-08-auth.md#sessioncookiesettings)), [`SameOriginApiProxySettingsValidator`](#sameoriginapiproxysettingsvalidator), [`SameOriginApiProxyEndpoint`](#sameoriginapiproxyendpoint), [`SameOriginApiProxyEndpointExtensions`](#sameoriginapiproxyendpointextensions), [`ClientConfigEndpointExtensions`](#clientconfigendpointextensions) (publishes the prefix to the WebAssembly client) and [`UiRateLimitingExtensions`](#uiratelimitingextensions) (reads `PathPrefix`, so the UI limiter and the proxy agree on the path).
 
 ### SameOriginProxyInvoker
 > MMCA.Common.UI.Web · `MMCA.Common.UI.Web.SameOriginProxy` · `MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SameOriginProxyInvoker.cs` · Level 0 · class
@@ -11729,7 +11737,7 @@ lives.
 - **Walkthrough**:
   - Throws `InvalidOperationException` if the marker is absent.
   - `VerifyCircuitRegistrations` resolves `ITokenRefresher` and `ISessionCookieSync` in a scope; a resolved type other than the handoff implementation throws, telling the host to call `AddCommonSameOriginApiProxy` after every such registration. A missing dependency such as `IJSRuntime` (no interactive Server circuit) skips the check.
-  - Maps the proxy route to `proxy.InvokeAsync` as `ExcludeFromDescription`, `AllowAnonymous`, `DisableAntiforgery`, then `SessionHandoffEndpoints.Map`.
+  - Maps the proxy route to `proxy.InvokeAsync`, or to a handler that answers 404 when `ForwardApiRequests` is off, as `ExcludeFromDescription`, `AllowAnonymous`, `DisableAntiforgery`, then `SessionHandoffEndpoints.Map`.
 - **Why it's built this way**: the framework's browser implementations do not serve a Server circuit here. A later [`SameOriginProxyTokenRefresher`](#sameoriginproxytokenrefresher) would hydrate the circuit from `/auth/session/token`, which answers an unsigned, claims-only copy that every API rejects, and a later [`JsFetchSessionCookieSync`](#jsfetchsessioncookiesync) sends nothing, so a sign-in on the circuit would write no session cookies. The exception message and the source comment name the other risk: a host's own refresher that hands the real token to script. The doc comment asks hosts to map it after `UseAuthorization`.
 - **Where it's used**: [`BlazorWebHostExtensions`](#blazorwebhostextensions)`.UseMmcaBlazorWebPipeline` calls it for the MMCA.ADC and MMCA.Store web hosts; MMCA.Helpdesk's UI host calls it from `MapSignIn` in its `SignInHosting.cs`.
 
@@ -12877,7 +12885,7 @@ lives.
   - `AcceptAsync` requires a version, the agreement checkbox, and `!_busy`. On success it hides the dialog. If the server refuses with [LegalAcceptanceErrorCodes](group-08-auth.md#legalacceptanceerrorcodes)`.VersionNotCurrent`, the version moved while the dialog was open, so it clears the cached key and re-evaluates, showing the version that is current now instead of retrying a stale one. Any other failure sets the error text: a validation refusal uses the server-phrased message, everything else (transport fault, timeout, server error) uses the gate's own localized `Legal.Gate.AcceptFailed`. Cancellation is swallowed and `_busy` is cleared in `finally`.
   - `SignOutAsync` sets `_busy`, clears the error text and awaits `SignOutNavigator.SignOutAsync("/login")`: one sign-out and one forced navigation to the login page. The comment records why: the gate sits over whatever page the user is on, and a plain logout followed by a navigation on a protected page was raced by `RedirectToLogin`'s own navigation; the navigator makes `RedirectToLogin` stand down while its sign-out is in flight. A sign-out that throws is caught and logged here, because the gate sits in the layout, outside the page's error boundary: the dialog shows `Legal.Gate.SignOutFailed` and clears `_busy`, so the user can try again.
   - `OnAuthenticationStateChanged` discards into `ReevaluateAsync`, which awaits the new state, marshals `EvaluateAsync` through `InvokeAsync`, and catches `ObjectDisposedException`, `InvalidOperationException`, and finally a bare `Exception` that is logged; the last tier exists because the event handler discards the task, so nothing else would observe a fault.
-  - `Dispose(bool)` unsubscribes only if subscribed, cancels `_disposalCts` once, and disposes it; the token source is passed to both service calls, so teardown mid-request ends through the cancellation path.
+  - `Dispose(bool)` unsubscribes only if subscribed, cancels `_disposalCts` once, and disposes it; its `LifetimeToken()` is passed to both service calls, so teardown mid-request ends through the cancellation path.
 - **Why it's built this way**: consent is owed, so the gate must survive everything that normally closes a dialog (navigation, Escape, backdrop) and must not nag when nothing changed (token refresh) or when it cannot know (failed read). Keying the cache on identity and re-reading on a version-conflict code keeps it correct across account switches and mid-dialog version bumps. Routing the sign-out exit through one navigator guarantees the user lands on `/login` rather than on whatever redirect the page underneath would issue. [ADR-116](https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html) records versioned terms acceptance as one of the opt-in identity completions.
 - **Where it's used**: contributed as a layout component by ADC's [IdentityUIModule](group-24-identity-module.md#identityuimodule) (`LayoutComponentTypes = [typeof(TermsAcceptanceGate)]`, `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.UI/IdentityUIModule.cs`), which both the web and the MAUI heads load; Store does not render it. The client it calls, [ILegalAcceptanceUIService](#ilegalacceptanceuiservice), and [SignOutNavigator](#signoutnavigator) are registered for every host that calls `AddUIShared` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.AccountClients.cs`). Pinned by `TermsAcceptanceGateTests` (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Components/Legal/TermsAcceptanceGateTests.cs`).
 

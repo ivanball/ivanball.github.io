@@ -992,7 +992,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           test doubles, an error-summary helper and a markup snapshot helper (this section; see the bUnit
           worked example in section 6).</li>
           <li><code>MMCA.Common.Testing.Architecture</code> (134 types), the shared architecture fitness-function rule library (on its own metadata-based engine)
-          plus 90 abstract test bases (covered in section 4, where each repo&#39;s <code>*.Architecture.Tests</code> consumes it).</li>
+          plus 92 abstract test bases (covered in section 4, where each repo&#39;s <code>*.Architecture.Tests</code> consumes it).</li>
           <li><code>MMCA.Common.Testing.Aspire</code> (16 types), the AppHost boot fixture, its readiness budget, the
           Docker/certificate/environment preconditions, the wiring probes and the dependency-outage test base
           (this section).</li>
@@ -1614,7 +1614,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           into an xUnit assertion failure whose message includes the reason string and the offending type
           names, so a developer adding a forbidden reference sees exactly which type broke the rule and why.</p>
           <p><strong>The rule bodies live once, in a shipped package.</strong> <code>MMCA.Common.Testing.Architecture</code> holds the
-          reusable rule library, <strong>70 <code>ArchitectureRules.*</code> partial-class files</strong> filed by area under
+          reusable rule library, <strong>71 <code>ArchitectureRules.*</code> partial-class files</strong> filed by area under
           <code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/</code>:</p>
           <div class="table-wrap"><table>
           <thead>
@@ -1645,7 +1645,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           </tr>
           <tr>
           <td><code>Layering/</code></td>
-          <td><code>Ai</code>, <code>CloudVendors</code>, <code>Cycles</code>, <code>Layers</code>, <code>MapCompleteness</code>, <code>ModuleReferences</code>, <code>Modules</code>, <code>Purity</code>, <code>SharedEnums</code>, <code>Transport</code></td>
+          <td><code>Ai</code>, <code>CloudVendors</code>, <code>Cycles</code>, <code>LayerEnforcement</code>, <code>Layers</code>, <code>MapCompleteness</code>, <code>ModuleReferences</code>, <code>Modules</code>, <code>Purity</code>, <code>SharedEnums</code>, <code>Transport</code></td>
           </tr>
           <tr>
           <td><code>Messaging/</code></td>
@@ -1661,9 +1661,9 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           </tr>
           </tbody></table></div>
           <p>The package adds a <code>CallGraphIndex</code> for the rules that must follow a call chain rather than a type reference, and
-          <strong>90 abstract <code>*TestsBase</code> classes</strong> in <code>Bases/</code>, most of them parameterized by an <code>IArchitectureMap</code>. It
-          declares <strong>226 test methods across those 90 bases</strong>, and MMCA.Common&#39;s own build executes
-          <strong>1,146</strong> architecture tests: the methods of the bases its arch-tests subclass, plus its Common-only direct tests
+          <strong>92 abstract <code>*TestsBase</code> classes</strong> in <code>Bases/</code>, most of them parameterized by an <code>IArchitectureMap</code>. It
+          declares <strong>231 test methods across those 92 bases</strong>, and MMCA.Common&#39;s own build executes
+          <strong>1,187</strong> architecture tests: the methods of the bases its arch-tests subclass, plus its Common-only direct tests
           (<code>MMCA.Common/FACTS.md</code>, which is generated from source and CI-gated, so it is the number to
           quote rather than a hand count).</p>
           <p>Each repo&#39;s <code>*.Architecture.Tests</code> project consumes the package and supplies its own map:

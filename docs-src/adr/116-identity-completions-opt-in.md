@@ -46,6 +46,8 @@ user-administration service instead of the controller, and the `mfa` claim reach
 `AccessTokenContext`; see Revision (2026-12-24).
 Revised 2026-12-24 (MMCA.Common v1.354.0): the challenge also covers an outside sign-in, which asks for the code
 instead of refusing the account; see Revision (2026-12-24): outside sign-ins.
+Revised 2026-12-28 (MMCA.Common v1.359.0): item 15 records that staff can remove the second factor of a person who
+lost it, through a service the app registers.
 Layers stored permission grants over
 [ADR-020](020-permission-based-authorization.md)'s compiled registry and extends the shared sign-in
 workflow of [ADR-050](050-jwt-refresh-token-rotation.md) with optional collaborators.
@@ -431,6 +433,26 @@ the two-factor page, adopted by one consumer so far, routes only behind its own 
     carries the address in navigation history state, never the URL, and the sign-in page passes it on
     to Forgot password the same way (`.../Pages/Auth/Login.razor.cs`). The 409 already says the
     account exists, so the hand-off reveals nothing new.
+
+15. **Staff can remove a second factor, when the app registers the service.** A person who has lost the phone and the
+    recovery codes cannot turn the factor off alone. `UsersAdminControllerBase<TUserDto>` serves
+    `POST {userId}/two-factor/remove` (`RemoveTwoFactorAsync`,
+    `MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/UsersAdminControllerBase.cs`), gated on
+    `users:manage` like the lock, and answers 404 until the app registers an `ITwoFactorRemovalService`. The base is
+    `TwoFactorRemovalServiceBase<TUser>`
+    (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/TwoFactorRemovalServiceBase.cs`).
+    - **The caller says how they made sure who is asking**, in a note of 10 to 500 characters. It goes into the audit
+      trail with the acting user ([ADR-075](075-audit-trail.md)). A host that keeps no trail removes nothing.
+    - **The rules of the lock apply:** not one's own account, and no account that can do more than the caller
+      (`UserAdministrationRules`). An account with no enrolled factor answers 409.
+    - **Record, removal and sign-out are one transaction.** The email that tells the person goes out afterwards. When it
+      does not, the answer says so (`TwoFactorRemovalResponse.PersonNotified`) and nothing is undone.
+    - **The screen is one button**, `RemoveTwoFactorButton`
+      (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Auth/RemoveTwoFactorButton.razor`).
+    - **What stays:** an access token already issued works until it expires, and the note is kept as long as the audit
+      trail (`AuditTrail:RetentionDays`, 90 days by default) and no longer.
+
+    MMCA.Store registers it; in MMCA.ADC the endpoint answers 404.
 
 ## Rationale
 Six shapes were considered for these four capabilities, and each rejection is what produced the

@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 151 ADRs</summary>
+        <summary>All 152 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -252,6 +252,7 @@
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
         <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
         <li><a href="151-holding-background-work-back-after-a-restore.html">151 · Holding Background Work Back After a Restore</a></li>
+        <li><a href="152-running-work-again-after-a-lost-save.html">152 · Running Work Again After a Lost Save</a></li>
           </ol>
         </nav>
       </details>
@@ -287,7 +288,9 @@
           Revised 2026-12-23 (MMCA.Common v1.352.0): the retention job also deletes view-as grants past their own
           retention; see Revision (2026-12-23).
           Revised 2026-12-25 (MMCA.Common v1.356.0): the items of an owned collection are recorded under their owner, and
-          redaction covers a marked property of any visibility; see Revision (2026-12-25).</p>
+          redaction covers a marked property of any visibility; see Revision (2026-12-25).
+          Revised 2026-12-28 (MMCA.Common v1.359.0): the explicit writer can record an event with a note and says whether it was
+          written; see Revision (2026-12-28).</p>
           <h2 id="context">Context</h2>
           <p>The framework already answers &quot;who touched this row last&quot;. Every <code>AuditableBaseEntity</code> carries
           <code>CreatedOn/By</code> and <code>LastModifiedOn/By</code>, stamped by <code>AuditSaveChangesInterceptor</code> on the way into
@@ -346,7 +349,8 @@
           registered by <code>AddInfrastructure</code> and inert until the trail is enabled and mapped, <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs</code>) writes explicit
           app-defined event rows shaped like a summary row, whose <code>Operation</code> is any name of up to 16 characters
           (<code>.../AuditTrail/AuditTrailWriter.cs</code>; documented on the entity at
-          <code>.../AuditTrail/AuditTrailEntry.cs</code>).</p>
+          <code>.../AuditTrail/AuditTrailEntry.cs</code>). An event recorded with a note (<code>RecordWithNoteAsync</code>) also has the note&#39;s name in
+          <code>PropertyName</code> and the note in <code>NewValue</code>.</p>
           <h3 id="capture-is-a-change-tracker-diff-committed-in-the-callers-transaction">Capture is a change-tracker diff committed in the caller&#39;s transaction</h3>
           <p><code>SavingChangesAsync</code> walks <code>ChangeTracker.Entries()</code> and keeps the entities carrying the marker
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailSaveChangesInterceptor.cs</code>). For a <code>Modified</code> entity it compares <code>OriginalValue</code> against <code>CurrentValue</code> for each
@@ -947,6 +951,16 @@
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/AuditHistoryControllerBase.cs</code>), so a
           blank route segment reaches the action and gets the 400 <code>AuditHistory.KeyRequired</code> the Decision names.</li>
           </ol>
+          <h2 id="revision-2026-12-28">Revision (2026-12-28)</h2>
+          <p>MMCA.Common v1.359.0. The table, the capture and the reader are unchanged, and there is no migration.</p>
+          <ol>
+          <li><strong>An event can carry a note.</strong> <code>IAuditTrailWriter.RecordWithNoteAsync</code> writes the note&#39;s name (up to 128 characters)
+          to <code>PropertyName</code> and the note to <code>NewValue</code>. It answers <code>false</code> when the trail is off, so an action that must leave
+          a record can refuse to run. The removal of a second factor by staff is the first caller
+          (<a href="116-identity-completions-opt-in.html">ADR-116</a>, item 15).</li>
+          <li><strong>A note is a person&#39;s own words and nothing redacts it.</strong> <code>[Pii]</code> redaction works on marked properties. The
+          note goes with the row when the retention purge deletes it.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="003-outbox-dual-dispatch.html">ADR-003</a> (the same-transaction write this copies wholesale, including the
           retry-discard and the <code>Add</code>-only mutation rule),
@@ -996,6 +1010,7 @@
             <li><a href="#revision-2026-12-20-the-trail-is-read-and-written-where-the-entity-lives-and-retention-can-be-switched-off">Revision (2026-12-20): the trail is read and written where the entity lives, and retention can be switched off</a></li>
             <li><a href="#revision-2026-12-23">Revision (2026-12-23)</a></li>
             <li><a href="#revision-2026-12-25">Revision (2026-12-25)</a></li>
+            <li><a href="#revision-2026-12-28">Revision (2026-12-28)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

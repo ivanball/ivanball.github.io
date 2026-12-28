@@ -453,7 +453,7 @@ apps consume as NuGet references rather than writing their own harness (`MMCA.Co
   test doubles, an error-summary helper and a markup snapshot helper (this section; see the bUnit
   worked example in section 6).
 - `MMCA.Common.Testing.Architecture` (134 types), the shared architecture fitness-function rule library (on its own metadata-based engine)
-  plus 90 abstract test bases (covered in section 4, where each repo's `*.Architecture.Tests` consumes it).
+  plus 92 abstract test bases (covered in section 4, where each repo's `*.Architecture.Tests` consumes it).
 - `MMCA.Common.Testing.Aspire` (16 types), the AppHost boot fixture, its readiness budget, the
   Docker/certificate/environment preconditions, the wiring probes and the dependency-outage test base
   (this section).
@@ -1017,7 +1017,7 @@ into an xUnit assertion failure whose message includes the reason string and the
 names, so a developer adding a forbidden reference sees exactly which type broke the rule and why.
 
 **The rule bodies live once, in a shipped package.** `MMCA.Common.Testing.Architecture` holds the
-reusable rule library, **70 `ArchitectureRules.*` partial-class files** filed by area under
+reusable rule library, **71 `ArchitectureRules.*` partial-class files** filed by area under
 `MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/`:
 
 | Area | Rule files |
@@ -1027,15 +1027,15 @@ reusable rule library, **70 `ArchitectureRules.*` partial-class files** filed by
 | `Cqrs/` | `CacheInvalidation`, `CancellationTokens`, `CommandValidators`, `CqrsContracts`, `DomainEventHandlerSaves`, `HandlerResults`, `Handlers`, `Idempotency`, `ProcessTimeouts`, `QueryHandlerRepositories`, `RequestAuthorization`, `Slices` |
 | `Domain/` | `CascadeSoftDelete`, `ClockReads`, `DeleteBehavior`, `DomainThrows`, `Entities`, `Immutability`, `QueryFilters`, `SoftDelete`, `Specifications`, `StronglyTypedIds`, `Tenancy` |
 | `Governance/` | `Anonymization`, `AuditedSecrets`, `Cryptography`, `FeatureFlags`, `FolderWidth`, `Governance`, `Naming`, `PiiInventory`, `PiiMarking`, `SourceFileLength`, `Substitutability`, `TestGaps`, `WebAssetsRestore` |
-| `Layering/` | `Ai`, `CloudVendors`, `Cycles`, `Layers`, `MapCompleteness`, `ModuleReferences`, `Modules`, `Purity`, `SharedEnums`, `Transport` |
+| `Layering/` | `Ai`, `CloudVendors`, `Cycles`, `LayerEnforcement`, `Layers`, `MapCompleteness`, `ModuleReferences`, `Modules`, `Purity`, `SharedEnums`, `Transport` |
 | `Messaging/` | `OwnerRoutedMessaging` |
 | `Observability/` | `LogLevels`, `LogTemplates` |
 | `Ui/` | `AddedCultures`, `InlineStyles`, `LifetimeTokens`, `Localization`, `LocalizedText`, `Markup`, `PageHeadings` |
 
 The package adds a `CallGraphIndex` for the rules that must follow a call chain rather than a type reference, and
-**90 abstract `*TestsBase` classes** in `Bases/`, most of them parameterized by an `IArchitectureMap`. It
-declares **226 test methods across those 90 bases**, and MMCA.Common's own build executes
-**1,146** architecture tests: the methods of the bases its arch-tests subclass, plus its Common-only direct tests
+**92 abstract `*TestsBase` classes** in `Bases/`, most of them parameterized by an `IArchitectureMap`. It
+declares **231 test methods across those 92 bases**, and MMCA.Common's own build executes
+**1,187** architecture tests: the methods of the bases its arch-tests subclass, plus its Common-only direct tests
 (`MMCA.Common/FACTS.md`, which is generated from source and CI-gated, so it is the number to
 quote rather than a hand count).
 

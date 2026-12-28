@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 151 ADRs</summary>
+        <summary>All 152 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -252,6 +252,7 @@
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
         <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
         <li><a href="151-holding-background-work-back-after-a-restore.html">151 · Holding Background Work Back After a Restore</a></li>
+        <li><a href="152-running-work-again-after-a-lost-save.html">152 · Running Work Again After a Lost Save</a></li>
           </ol>
         </nav>
       </details>
@@ -288,7 +289,9 @@
           count refreshed, MMCA.Common&#39;s raised bUnit wait timeout recorded, the direct <code>bunit</code> reference scoped
           to the component-test projects, and anchors refreshed. See Revision (2026-12-18) at the end.
           Revised 2026-12-24 (MMCA.Common v1.353.0): the ADC Identity and MMCA.Common subclasses are recorded
-          with what they register now, and the <code>AngleSharp</code> hold is 1.11.3; see Revision (2026-12-24).</p>
+          with what they register now, and the <code>AngleSharp</code> hold is 1.11.3; see Revision (2026-12-24).
+          Revised 2026-12-28 (MMCA.Common v1.359.0): the detail-page suite waits for the late answer it used to look for once;
+          see Revision (2026-12-28).</p>
           <h2 id="context">Context</h2>
           <p>Three test tiers in this workspace are decided in writing and one is not. ADR-015 gates <strong>structure</strong>
           with NetArchTest. ADR-058 ships the <strong>runtime conformance</strong> suites as abstract bases in
@@ -773,6 +776,12 @@
           sign-in page now leaves through that navigator (<code>BunitTestBase.cs</code>).</li>
           <li><code>AngleSharp</code> is held at 1.11.3 (<code>MMCA.Common/Directory.Packages.props</code>); <code>bunit</code> stays at 2.15.2.</li>
           </ol>
+          <h2 id="revision-2026-12-28">Revision (2026-12-28)</h2>
+          <p>MMCA.Common v1.359.0. <code>DetailPageLoadStateTestsBase</code> releases the answer of a record the page has already left and then
+          watches the page for at least 200 milliseconds and 12 looks (<code>WatchForAsync</code>,
+          <code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.UI/Pages/DetailPageLoadStateTestsBase.cs</code>). A single look came too early,
+          so a page that did show the late answer could pass. Nothing changes for a subclass, but a page that starts to fail has
+          the fault.</p>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -801,6 +810,7 @@
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#revision-2026-12-24">Revision (2026-12-24)</a></li>
+            <li><a href="#revision-2026-12-28">Revision (2026-12-28)</a></li>
             </ul>
           </nav>
         </aside>

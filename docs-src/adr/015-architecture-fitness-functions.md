@@ -81,7 +81,9 @@ log-template names), and the shipped public API baselines are re-counted at v1.3
 (2026-12-18) at the end. Revised 2026-12-24 (MMCA.Common v1.353.0): a declared scope provider must also be
 registered, and two opt-in bases cover hand-written loads of scoped entities and a complete architecture map;
 see Revision (2026-12-24). The Rationale and Related name the MassTransit ban of ADR-118 instead of the
-retired v8 pin.
+retired v8 pin. Revised 2026-12-26 (MMCA.Common v1.359.0): a project that switches the layer guard off must be listed
+with a reason; see Revision (2026-12-26). Revised 2026-12-28 (MMCA.Common v1.359.0): two bases compare host settings
+with each other and with the migrations; see Revision (2026-12-28).
 
 ## Context
 The codebase rests on invariants that are easy to state and easy to erode by accident: clean-
@@ -1158,8 +1160,19 @@ for the whole repository.
 which is empty by default. An unlisted opt-out, an entry without a reason and an entry that is no longer needed
 fail; so does any opt-out in a shared `.props` or `.targets` file. The fact sits on an existing base so that
 every app with that base gets it on upgrade. It cannot see a value passed on the command line or set as an
-environment variable. The two error texts name the fix and the list, not the switch. This ships in the first
-release after v1.358.0.
+environment variable. The two error texts name the fix and the list, not the switch. Released in
+MMCA.Common v1.359.0.
+
+## Revision (2026-12-28)
+MMCA.Common v1.359.0 adds two opt-in bases for settings that have to agree and that nothing compared until a host was
+running (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/HostSettings/`).
+
+1. **`DesignTimeFactoryHostSettingsTestsBase`** loads the design-time factory of each migrations project and checks that
+   it maps the framework tables its host uses, for the host's base settings and for those of every environment. It
+   compares the audit trail and the scheduler unless `Flags` says otherwise. The test project needs a
+   reference to each migrations project with `ReferenceOutputAssembly="false"`, so that what it reads is never stale. The
+   assemblies it loads count as measured code, so a repository with a coverage floor leaves them out of the figure.
+2. **`BrowserHostTenantSettingsTestsBase`** compares the website's `BrowserHostTenants:Hosts` with the tenants of the API.
 
 ## Related
 ADR-009 (resilience gate), ADR-010 (event-version gate), [ADR-118](118-message-transport-library-policy.md) (the MassTransit ban gate), ADR-016 (the

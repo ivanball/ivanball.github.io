@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 151 ADRs</summary>
+        <summary>All 152 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -252,6 +252,7 @@
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
         <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
         <li><a href="151-holding-background-work-back-after-a-restore.html">151 · Holding Background Work Back After a Restore</a></li>
+        <li><a href="152-running-work-again-after-a-lost-save.html">152 · Running Work Again After a Lost Save</a></li>
           </ol>
         </nav>
       </details>
@@ -273,7 +274,8 @@
           Revised 2026-11-23: anchors refreshed against current source; no decision changed.
           Revised 2026-12-06: the update-request convention rule is recorded as scanning module Shared, Application and API assemblies (with fixture facts in MMCA.Common proving it bites), the global handler&#39;s Warning/Error log split is recorded, and stale anchors were refreshed.
           Revised 2026-12-08: anchors refreshed after <code>ApplicationDbContext</code> was split into partial files (<code>ConfigureConcurrencyTokens</code> now lives in <code>ApplicationDbContext.QueryFilters.cs</code>); no decision changed.
-          Revised 2026-12-18: anchors refreshed after the MMCA.Common v1.342.0 and v1.343.0 releases; no decision changed.</p>
+          Revised 2026-12-18: anchors refreshed after the MMCA.Common v1.342.0 and v1.343.0 releases; no decision changed.
+          Revised 2026-12-28 (MMCA.Common v1.359.0): work that does not depend on what a person saw can run again by itself after a conflict, which is <a href="152-running-work-again-after-a-lost-save.html">ADR-152</a>; no decision here changed.</p>
           <h2 id="context">Context</h2>
           <p>Every mutable aggregate in the framework is edited through a load-modify-save handler: the update use
           case fetches the tracked entity, applies the request, and calls <code>SaveChangesAsync</code>. With one shared
@@ -724,7 +726,9 @@
           emits the <code>ETag</code>, and whose <code>fields=</code> shaping the emitter has to see through),
           <a href="099-generic-write-side-entity-commands.html">ADR-099</a> (the generic PUT that carries
           <code>[SupportsIfMatch]</code> and hands the decoded token to <code>UpdateEntityCommand</code>),
-          <a href="013-result-pattern.html">ADR-013</a> (the ProblemDetails edge the 428, the 400 and the 412 all speak).</p>
+          <a href="013-result-pattern.html">ADR-013</a> (the ProblemDetails edge the 428, the 400 and the 412 all speak),
+          <a href="152-running-work-again-after-a-lost-save.html">ADR-152</a> (running work again after a conflict, which is never right for a
+          write that carries an <code>If-Match</code> token).</p>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>

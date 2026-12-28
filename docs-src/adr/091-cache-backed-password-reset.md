@@ -23,6 +23,8 @@ Revised 2026-12-08: anchors refreshed (`EmailIdentity.KeySegment` and MMCA.ADC's
 Revised 2026-12-18: a successful reset clears the per-account and unknown-network lockouts but not a
 lockout on a known client network, MMCA.Store's Android app declares the reset link (not yet
 verified, as far as its repo shows), and anchors are refreshed.
+Revised 2026-12-28 (MMCA.Common v1.359.0): an app without password reset can take the links to it off the sign-in page;
+see Decision item 6.
 
 ## Context
 Both consumer apps shipped authenticated password *change* (`PUT /Auth/password`) and nothing for a
@@ -147,7 +149,10 @@ address, and so does a 500 when the SMTP hop is down.
    the row completes without an email (`ForgotPasswordHandlerBase.cs`) rather than
    dead-lettering; it is dead-lettered only when the attempt cap does not exceed the address's
    remaining allowance.
-6. **Consumers opt in with thin wiring.** Each app adds a `ForgotPasswordCommand` /
+6. **Consumers opt in with thin wiring.** An app that does not opt in sets `SignIn:OfferPasswordReset` to `false`
+   (default `true`; `MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/Settings/SignInSettings.cs`), which takes
+   "Forgot your password?" and the reset button of the existing-account notice off the sign-in page. The
+   `/forgot-password` page stays routable. MMCA.Helpdesk's website does so. Each app that opts in adds a `ForgotPasswordCommand` /
    `ResetPasswordCommand` record, a handler that is a constructor call on the base, and a sealed
    `PasswordResetController` supplying the two command factories. The forgot command is also an
    `IInternalCommand` carrying an `[InternalCommandName]` (MMCA.ADC

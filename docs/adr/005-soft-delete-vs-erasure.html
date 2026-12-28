@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 151 ADRs</summary>
+        <summary>All 152 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -252,6 +252,7 @@
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
         <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
         <li><a href="151-holding-background-work-back-after-a-restore.html">151 · Holding Background Work Back After a Restore</a></li>
+        <li><a href="152-running-work-again-after-a-lost-save.html">152 · Running Work Again After a Lost Save</a></li>
           </ol>
         </nav>
       </details>
@@ -275,7 +276,8 @@
           Revised 2026-11-24: the hard-delete rule reads IL through the testing package&#39;s own metadata reader instead of Mono.Cecil (MMCA.Common 1.318.0, <a href="015-architecture-fitness-functions.html">ADR-015</a> Amendment (2026-11-24)); the Decision&#39;s wording is corrected in place.
           Revised 2026-12-06: ADC&#39;s badge-scan check-in now calls <code>ErasedUserGuard</code> too (fifteen per-account calls plus one batch read, the ticket reassign and badge regeneration included), the hard-delete base allows a seventh framework eraser (the inbox revoke) and also bans a parameterless <code>IgnoreQueryFilters()</code> outside a repo allowlist, the outbox cleanup runs three sweeps on separate windows, and the <code>[Pii]</code> guard gains a name-based marking fact that ADC and Store adopt.
           Revised 2026-12-20 (MMCA.Common 1.348.0): a removed aggregate root can be restored through an opt-in generic handler and a fail-closed controller base, and the audit-trail purge can be switched off with <code>AuditTrail:RetentionDays</code> <code>0</code>, which a host must weigh against erasure; see the Revision of that date at the end.
-          Amended 2026-12-07 (MMCA.Common 1.339.0): <code>[Pii]</code> is a data classification (<code>PiiAttribute</code> derives from <code>DataClassificationAttribute</code>, so <code>MMCA.Common.Domain</code> takes <code>Microsoft.Extensions.Compliance.Abstractions</code>), and <code>AddServiceDefaults()</code> turns on log redaction that erases a marked member logged through a source-generated logger; ad-hoc logging, destructuring and interpolated messages stay uncovered. Decision 4&#39;s diagnostics sentence is corrected in place. See Amendment (2026-12-07, MMCA.Common 1.339.0) at the end.</p>
+          Amended 2026-12-07 (MMCA.Common 1.339.0): <code>[Pii]</code> is a data classification (<code>PiiAttribute</code> derives from <code>DataClassificationAttribute</code>, so <code>MMCA.Common.Domain</code> takes <code>Microsoft.Extensions.Compliance.Abstractions</code>), and <code>AddServiceDefaults()</code> turns on log redaction that erases a marked member logged through a source-generated logger; ad-hoc logging, destructuring and interpolated messages stay uncovered. Decision 4&#39;s diagnostics sentence is corrected in place. See Amendment (2026-12-07, MMCA.Common 1.339.0) at the end.
+          Amended 2026-12-28 (MMCA.Common v1.359.0): values a database quotes in its error messages are withheld from every log line; see Amendment (2026-12-28, MMCA.Common v1.359.0) at the end.</p>
           <h2 id="context">Context</h2>
           <p>The framework&#39;s default deletion model is <strong>soft-delete</strong>: <code>AuditableBaseEntity.Delete()</code> sets <code>IsDeleted = true</code> and EF Core global query filters exclude the row from normal queries. The row (including any personal data it holds) stays in the database indefinitely, which is exactly what audit, referential integrity, and &quot;undelete&quot; (BR-135) require.</p>
           <p>This conflicts with data-subject <strong>erasure</strong> rights (GDPR Art. 17 right-to-be-forgotten, CCPA deletion): when a person requests deletion, their personal data must actually be removed or anonymized, not merely hidden. Soft-delete alone is therefore non-compliant for personal data, and a consumer app&#39;s published privacy policy (e.g. a &quot;we delete your data within 30 days&quot; promise) cannot be honored by soft-delete.</p>
@@ -753,6 +755,30 @@
           removed-rows specification; <code>MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/Controllers/Restore/RemovedEntityControllerBaseTests.cs</code>
           pins the 403 with no handler call, the opt-in and the provider case. Not proven by a test: the
           removed-rows read through a real database provider.</p>
+          <h2 id="amendment-2026-12-28-mmcacommon-v13590-values-a-database-quotes-stay-out-of-the-logs">Amendment (2026-12-28, MMCA.Common v1.359.0): values a database quotes stay out of the logs</h2>
+          <p><strong>Decision.</strong> A database error can carry the personal data it refuses. SQL Server answers a refused duplicate with the
+          value itself (&quot;The duplicate key value is ...&quot;), and whoever logs the exception writes it down, where no <code>[Pii]</code> marker
+          is read and no erasure reaches. Every log line of a host therefore passes a filter that puts <code>(withheld)</code> in the place
+          of such a value. <code>AddInfrastructure</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs</code>) and <code>AddServiceDefaults()</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Logging/LogRedactionExtensions.cs</code>) both put it in place, so a host that
+          calls either one has it. It has no setting.</p>
+          <p><strong>What is recognized</strong> (<code>MMCA.Common/Source/Build/Logging/DatabaseValueText.cs</code>): on SQL Server a refused duplicate, a
+          value that is too long and a failed conversion, by error number in any server language; on PostgreSQL the same cases and
+          a row that fails a constraint, by their English text. SQLite names no values. The index, the table, the exception types
+          and the stack traces stay, so the line still says what went wrong and a log search names the index and not the value.</p>
+          <p><strong>Limits.</strong></p>
+          <ul>
+          <li>A line whose exception quotes a value is changed at every level. A line that quotes one in its own text, with no such
+          exception, is changed from Warning upwards.</li>
+          <li>A host that replaces the whole <code>ILoggerFactory</code> afterwards, as Serilog&#39;s <code>UseSerilog</code> does, is not covered. The
+          framework&#39;s <code>AddCommonSerilog</code> is.</li>
+          <li>Only the text of a database error is covered. A value the application&#39;s own code writes into a message stays, as the
+          Amendment of 2026-12-07 says.</li>
+          </ul>
+          <p><strong>Evidence.</strong> <code>MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Logging/DatabaseValueTextTests.cs</code>,
+          <code>ValueWithholdingLoggingTests.cs</code> and <code>ValueWithholdingRegistrationTests.cs</code> in the same folder, and
+          <code>MMCA.Common/Tests/Hosting/MMCA.Common.Aspire.Tests/Logging/ValueWithholdingServiceDefaultsTests.cs</code>.</p>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -779,6 +805,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#amendment-2026-12-07-mmcacommon-13390-pii-is-a-data-classification-and-logs-redact-it">Amendment (2026-12-07, MMCA.Common 1.339.0): [Pii] is a data classification, and logs redact it</a></li>
             <li><a href="#revision-2026-12-20-restoring-a-removed-root-is-an-opt-in-generic-use-case-and-trail-retention-can-be-switched-off">Revision (2026-12-20): restoring a removed root is an opt-in generic use case, and trail retention can be switched off</a></li>
+            <li><a href="#amendment-2026-12-28-mmcacommon-v13590-values-a-database-quotes-stay-out-of-the-logs">Amendment (2026-12-28, MMCA.Common v1.359.0): values a database quotes stay out of the logs</a></li>
             </ul>
           </nav>
         </aside>
