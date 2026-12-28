@@ -1241,7 +1241,7 @@ mechanical steps, and MMCA.Helpdesk is the worked example for each:
 
 1. **Externalize page strings to co-located `.resx` pairs.** Inject
    `IStringLocalizer<YourPage> L` and render `@L["Key"]`; put `YourPage.resx` + `YourPage.es.resx`
-   next to the page (see `MMCA.Helpdesk.UI.Web/Components/Pages/Tickets.resx` and its `es` sibling).
+   next to the page (see `MMCA.Helpdesk.UI.Web/Components/Pages/TicketPages/Tickets.resx` and its `es` sibling).
    Snackbar/confirmation text uses whole-sentence keys (`Snackbar.Created` = "Order created
    successfully."); never compose sentences from fragments, which is why the framework offers no
    helper that stitches an entity name onto an action word: Spanish gender agreement breaks the

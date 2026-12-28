@@ -283,7 +283,7 @@
           every later row by one, so &quot;load more&quot; over offsets can show a row twice or skip one. A seek reads
           &quot;what comes after this row&quot;, which an insert elsewhere does not move. The reference adopter&#39;s ticket
           list states this as its reason for paging by cursor
-          (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Components/Pages/Tickets.razor</code>).</li>
+          (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Components/Pages/TicketPages/Tickets.razor</code>).</li>
           </ul>
           <p>A keyset read already existed below the controller. <a href="055-repository-and-specification-contract.html">ADR-055</a>
           records <code>IEntityQuerier.GetPageByCursorAsync</code> with <code>KeysetPageRequest</code>, <code>KeysetCollectionResult&lt;T&gt;</code>
@@ -432,10 +432,10 @@
           (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.API/Controllers/TicketsController.cs</code>).
           <code>HelpdeskApiClient.GetTicketPageAsync</code> requests <code>Tickets/cursor?sortColumn=id&amp;sortDirection=desc</code>
           with the page size and, after the first page, the previous <code>NextCursor</code>
-          (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Services/HelpdeskApiClient.cs</code>). It sorts
+          (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Services/HelpdeskApiClient.Tickets.cs</code>). It sorts
           by <code>id</code> descending because ids are database-generated, so a higher id is a later ticket, and <code>id</code> is a
           column the ticket&#39;s response contract declares, which the endpoint requires of a sort column
-          (<code>HelpdeskApiClient.cs</code>). The page loads 20 tickets at a time, appends each later page, and
+          (<code>HelpdeskApiClient.Tickets.cs</code>). The page loads 20 tickets at a time, appends each later page, and
           shows &quot;Load more&quot; only while the server returns a next cursor (<code>Tickets.razor</code>).</li>
           <li><strong>Nothing changes for a controller that does not opt in</strong>: no route, no API document change, no new
           authorization row. ADC and Store opt in nowhere today, so their committed documents are unchanged.</li>
@@ -485,7 +485,7 @@
           <code>MMCA.Common/CHANGELOG.md</code> still describes the default body, which was accurate for that release. The
           v1.330.0 removed-surface note there names <code>IEntityQueryService.CursorPagingNotSupportedErrorCode</code>, and the
           abstract-members Breaking note names <code>IEntityQueryService.GetPageByCursorAsync</code>. The Helpdesk ticket list
-          (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Components/Pages/Tickets.razor</code>) pages by cursor with
+          (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Components/Pages/TicketPages/Tickets.razor</code>) pages by cursor with
           <code>PageSize = 20</code>, and its &quot;Load more&quot; block is guarded by <code>_nextCursor is not null</code>.</li>
           </ol>
           <h2 id="revision-2026-12-24">Revision (2026-12-24)</h2>

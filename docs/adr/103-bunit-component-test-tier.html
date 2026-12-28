@@ -436,7 +436,7 @@
           JSInterop call open does not lose it to the bound on a loaded machine
           (<code>MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/BunitTestBase.cs</code>). ADC Engagement and
           MMCA.Helpdesk have no subclass: their test classes derive from <code>BunitComponentTestBase</code> directly
-          (<code>MMCA.ADC/Tests/Modules/Engagement/MMCA.ADC.Engagement.UI.Tests/Pages/SessionLive/SessionLiveQuestionPanelTests.cs</code>, <code>MMCA.Helpdesk/Tests/Hosts/UI/MMCA.Helpdesk.UI.Web.Tests/Pages/TicketsPageTests.cs</code>).</li>
+          (<code>MMCA.ADC/Tests/Modules/Engagement/MMCA.ADC.Engagement.UI.Tests/Pages/SessionLive/SessionLiveQuestionPanelTests.cs</code>, <code>MMCA.Helpdesk/Tests/Hosts/UI/MMCA.Helpdesk.UI.Web.Tests/Pages/TicketPages/TicketsPageTests.cs</code>).</li>
           </ul>
           <p>Every consumer project sits in a gating CI set, so the tier runs on every pull request rather than
           on a schedule: ADC&#39;s and Store&#39;s six UI test projects and two architecture projects through their CI
@@ -680,7 +680,7 @@
           <ol>
           <li>MMCA.Helpdesk has a UI test project. <code>MMCA.Helpdesk.UI.Web.Tests</code> references <code>bunit</code> and the
           package (<code>MMCA.Helpdesk/Tests/Hosts/UI/MMCA.Helpdesk.UI.Web.Tests/MMCA.Helpdesk.UI.Web.Tests.csproj</code>),
-          derives the shipped base directly (<code>.../Pages/TicketsPageTests.cs</code>), and runs in the required
+          derives the shipped base directly (<code>.../Pages/TicketPages/TicketsPageTests.cs</code>), and runs in the required
           build-and-test job through the full solution (<code>MMCA.Helpdesk/MMCA.Helpdesk.slnx</code>, <code>MMCA.Helpdesk/.github/workflows/ci.yml</code>). The Context, the adoption paragraph and the version
           boundary rationale now say four repos, not three, and the per-repo pin trade-off (which already
           said four files have to agree) no longer says that no Helpdesk project references <code>bunit</code> or the

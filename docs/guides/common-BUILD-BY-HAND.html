@@ -1215,7 +1215,7 @@ app.UseCommonMiddlewarePipeline();
           <ol>
           <li><strong>Externalize page strings to co-located <code>.resx</code> pairs.</strong> Inject
           <code>IStringLocalizer&lt;YourPage&gt; L</code> and render <code>@L[&quot;Key&quot;]</code>; put <code>YourPage.resx</code> + <code>YourPage.es.resx</code>
-          next to the page (see <code>MMCA.Helpdesk.UI.Web/Components/Pages/Tickets.resx</code> and its <code>es</code> sibling).
+          next to the page (see <code>MMCA.Helpdesk.UI.Web/Components/Pages/TicketPages/Tickets.resx</code> and its <code>es</code> sibling).
           Snackbar/confirmation text uses whole-sentence keys (<code>Snackbar.Created</code> = &quot;Order created
           successfully.&quot;); never compose sentences from fragments, which is why the framework offers no
           helper that stitches an entity name onto an action word: Spanish gender agreement breaks the
