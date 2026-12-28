@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 151 ADRs</summary>
+        <summary>All 152 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -252,6 +252,7 @@
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
         <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
         <li><a href="151-holding-background-work-back-after-a-restore.html">151 · Holding Background Work Back After a Restore</a></li>
+        <li><a href="152-running-work-again-after-a-lost-save.html">152 · Running Work Again After a Lost Save</a></li>
           </ol>
         </nav>
       </details>
@@ -295,7 +296,9 @@
           endpoints&#39; cross-site 403 bypasses status-code pages (v1.339.0). Revised 2026-12-18: the circuit&#39;s token
           handoff forces a real refresh when an API refused its token and answers 503 rather than 401 when the identity
           endpoint cannot decide (v1.343.0), the composed pipeline runs response compression ahead of the proxy outside
-          Development (v1.346.0).</p>
+          Development (v1.346.0). Revised 2026-12-28 (MMCA.Common v1.359.0): a host can keep the forwarding off with
+          <code>SameOriginApiProxy:ForwardApiRequests</code>, and <code>MapProviderNotice</code> and <code>MapSignInCallback</code> pass single addresses on to
+          the API; see Revision (2026-12-28).</p>
           <h2 id="context">Context</h2>
           <p>A Blazor WebAssembly client calls the API through the gateway, which is a different origin from the
           UI host, so the HttpOnly session cookies the UI host writes (ADR-022) never travel with those calls.
@@ -335,8 +338,19 @@
           opt-in is per host only for a host that wires these primitives itself: the composed Blazor Web host
           helper <code>AddMmcaBlazorWebHost</code> registers the proxy unconditionally
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs</code>)
-          and <code>UseMmcaBlazorWebPipeline</code> maps it unconditionally, with no option to turn it off, so
-          every host built on the composed helper runs the proxy (MMCA.ADC, <code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs</code>, and MMCA.Store, <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs</code>).</li>
+          and <code>UseMmcaBlazorWebPipeline</code> maps it unconditionally, so
+          every host built on the composed helper has the proxy, and <code>ForwardApiRequests</code> decides whether it forwards (MMCA.ADC, <code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs</code>, and MMCA.Store, <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs</code>).</li>
+          <li><strong>Forwarding can be off.</strong> <code>ForwardApiRequests</code> is <code>true</code> unless a host says otherwise. With <code>false</code>, for a site that
+          renders everything on the server, every request under the prefix is answered 404 before any gate or session step, with
+          the host&#39;s status-code pages off, and nothing of it reaches the gateway. The circuit goes on calling the gateway
+          server-to-server and keeps its two handoff endpoints. A host with a WebAssembly client, or a page that calls the
+          prefix from the browser (the view-as button and banner do), leaves it on.</li>
+          <li><strong>Single addresses can pass.</strong> <code>MapProviderNotice</code> and <code>MapSignInCallback</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/ApiPassThrough/ApiPassThroughEndpointExtensions.cs</code>) hand one
+          address of the website on to one address of the API, whether or not forwarding is on, for callers the gates below
+          would refuse: a payment or email provider, and a browser coming back from an outside sign-in. Both need the
+          registration call, take literal paths only, are anonymous and give up on an API that is silent for 20 seconds
+          (<code>ApiPassThroughEndpoint.cs</code>; no setting changes it). See Revision (2026-12-28) for what each lets through.</li>
           <li><strong>Settings.</strong> <code>SameOriginApiProxySettings</code>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SameOriginApiProxySettings.cs</code>, section <code>SameOriginApiProxy</code>): <code>PathPrefix</code> <code>/api</code>, <code>GatewayAddress</code> defaulting to
           <code>Api:ApiEndpoint</code> so an Aspire discovery name resolves as it does for the host&#39;s other clients
@@ -466,7 +480,7 @@
           <code>session_refresh_unavailable</code> with the upstream <code>Retry-After</code>, or 5 seconds when there is none, and
           the circuit does not read it as a sign-out (<code>HandoffSessionServices.cs</code>).</li>
           <li><strong>The WebAssembly client switches by configuration.</strong> <code>/client-config</code> adds
-          <code>SameOriginApiEndpoint</code> only on an opted-in host
+          <code>SameOriginApiEndpoint</code> only on an opted-in host that forwards
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/ClientConfig/ClientConfigEndpointExtensions.cs</code>),
           the bootstrap resolves it against the app base address
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/Settings/MmcaClientConfigBootstrap.cs</code>),
@@ -860,6 +874,28 @@
           <code>Content-Encoding</code> unchanged; a new Trade-offs bullet records both.</li>
           <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
+          <h2 id="revision-2026-12-28">Revision (2026-12-28)</h2>
+          <p>MMCA.Common v1.359.0. The gates, their order, the refresh outcomes and the cookies are unchanged, and so is a host that
+          sets nothing. A website that calls its API only from the server had to close the prefix itself, and then had no
+          way to let a provider&#39;s notice through.</p>
+          <ol>
+          <li><strong><code>ForwardApiRequests</code></strong> is a new setting of <code>SameOriginApiProxySettings</code>, default <code>true</code>. With <code>false</code> the prefix is
+          mapped to a 404 (<code>SameOriginApiProxyEndpointExtensions.cs</code>), and <code>/client-config</code> names no same-origin address
+          (<code>ClientConfigEndpointExtensions.cs</code>). MMCA.Helpdesk&#39;s website sets it
+          (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/appsettings.json</code>).</li>
+          <li><strong><code>MapProviderNotice(path, apiPath, forwardedHeaders, maxRequestBodySize)</code></strong> is for the signed notice of a provider.
+          It takes a POST and nothing else, sends the body byte for byte, and passes only the content type, the length and the
+          headers it is told to, never a cookie. The default size limit is 256 KB (<code>DefaultMaxNoticeSize</code>). An API that
+          cannot be reached is a 502 and a silent one a 504, so the provider sends again; the website itself never sends
+          twice. The API must verify the signature and expect repeats.</li>
+          <li><strong><code>MapSignInCallback(path, apiPath)</code></strong> is for the return of an outside sign-in. It takes a GET and nothing else, with
+          the query string and the cookies except the website&#39;s own session, and hands back the API&#39;s redirect and cookies. The
+          API must trust the forwarded host and scheme. The request that starts the sign-in needs a mapping of its own.</li>
+          <li>Both carry the trusted-caller secret of the UI host when one is configured, and both stay under its rate limiter.</li>
+          </ol>
+          <p>The gate classes are <code>ProviderNoticeTests</code>, <code>SignInCallbackTests</code>, <code>PassThroughMappingTests</code> and
+          <code>PassThroughTrustedCallerTests</code>
+          (<code>MMCA.Common/Tests/Presentation/MMCA.Common.UI.Web.Tests/ApiPassThrough/</code>).</p>
           <h2 id="related">Related</h2>
           <p><a href="022-browser-session-cookie-auth.html">ADR-022</a> (the HttpOnly session cookie the proxy reads),
           <a href="051-client-auth-token-lifecycle.html">ADR-051</a> (client token lifecycle across render modes),
@@ -898,6 +934,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2026-12-28">Revision (2026-12-28)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

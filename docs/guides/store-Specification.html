@@ -782,7 +782,8 @@
           <li>If the cart was previously checked out, reactivate it (clears all old items, sets status back to Active)</li>
           <li>If the same product variant already exists in the cart, increase its quantity</li>
           <li>Otherwise, add a new cart item</li>
-          <li>Persist changes; a save lost to a concurrent change of the same cart is retried once</li>
+          <li>Persist changes; a save lost to a concurrent change of the same cart is run again, up to three
+          attempts in all</li>
           </ol>
           <p><strong>Business Rules Applied:</strong></p>
           <ul>
@@ -1364,6 +1365,11 @@
           <td><code>PUT /Admin/Users/{userId}/roles</code></td>
           <td><code>users:manage</code></td>
           <td>Exactly one role (<code>User.Role.ExactlyOne</code> otherwise); <code>User.ChangeRole()</code> raises <code>UserRoleChanged</code>. The live sessions stay, and the next token refresh carries the new role. Assigning the role the account already holds is a no-op success (<code>UserAdministrationServiceBase.cs</code>)</td>
+          </tr>
+          <tr>
+          <td><code>POST /Admin/Users/{userId}/two-factor/remove</code></td>
+          <td><code>users:manage</code></td>
+          <td>For a person who lost the phone and the recovery codes: removes the account&#39;s second factor after the caller writes down how the person was identified (10 to 500 characters), records it on the audit trail, ends every session and emails the person (<code>TwoFactorRemovalService.cs</code> over the framework&#39;s <code>TwoFactorRemovalServiceBase&lt;User&gt;</code>)</td>
           </tr>
           <tr>
           <td><code>GET /Admin/Roles</code>, <code>GET /Admin/Roles/catalog</code>, <code>GET /Admin/Roles/{role}</code></td>

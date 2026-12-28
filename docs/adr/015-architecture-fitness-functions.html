@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 151 ADRs</summary>
+        <summary>All 152 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -252,6 +252,7 @@
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
         <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
         <li><a href="151-holding-background-work-back-after-a-restore.html">151 · Holding Background Work Back After a Restore</a></li>
+        <li><a href="152-running-work-again-after-a-lost-save.html">152 · Running Work Again After a Lost Save</a></li>
           </ol>
         </nav>
       </details>
@@ -340,7 +341,9 @@
           (2026-12-18) at the end. Revised 2026-12-24 (MMCA.Common v1.353.0): a declared scope provider must also be
           registered, and two opt-in bases cover hand-written loads of scoped entities and a complete architecture map;
           see Revision (2026-12-24). The Rationale and Related name the MassTransit ban of ADR-118 instead of the
-          retired v8 pin.</p>
+          retired v8 pin. Revised 2026-12-26 (MMCA.Common v1.359.0): a project that switches the layer guard off must be listed
+          with a reason; see Revision (2026-12-26). Revised 2026-12-28 (MMCA.Common v1.359.0): two bases compare host settings
+          with each other and with the migrations; see Revision (2026-12-28).</p>
           <h2 id="context">Context</h2>
           <p>The codebase rests on invariants that are easy to state and easy to erode by accident: clean-
           architecture layer flow (Domain depends on nothing above it), module isolation (no module reaches into
@@ -1358,8 +1361,19 @@
           which is empty by default. An unlisted opt-out, an entry without a reason and an entry that is no longer needed
           fail; so does any opt-out in a shared <code>.props</code> or <code>.targets</code> file. The fact sits on an existing base so that
           every app with that base gets it on upgrade. It cannot see a value passed on the command line or set as an
-          environment variable. The two error texts name the fix and the list, not the switch. This ships in the first
-          release after v1.358.0.</p>
+          environment variable. The two error texts name the fix and the list, not the switch. Released in
+          MMCA.Common v1.359.0.</p>
+          <h2 id="revision-2026-12-28">Revision (2026-12-28)</h2>
+          <p>MMCA.Common v1.359.0 adds two opt-in bases for settings that have to agree and that nothing compared until a host was
+          running (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/HostSettings/</code>).</p>
+          <ol>
+          <li><strong><code>DesignTimeFactoryHostSettingsTestsBase</code></strong> loads the design-time factory of each migrations project and checks that
+          it maps the framework tables its host uses, for the host&#39;s base settings and for those of every environment. It
+          compares the audit trail and the scheduler unless <code>Flags</code> says otherwise. The test project needs a
+          reference to each migrations project with <code>ReferenceOutputAssembly=&quot;false&quot;</code>, so that what it reads is never stale. The
+          assemblies it loads count as measured code, so a repository with a coverage floor leaves them out of the figure.</li>
+          <li><strong><code>BrowserHostTenantSettingsTestsBase</code></strong> compares the website&#39;s <code>BrowserHostTenants:Hosts</code> with the tenants of the API.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p>ADR-009 (resilience gate), ADR-010 (event-version gate), <a href="118-message-transport-library-policy.html">ADR-118</a> (the MassTransit ban gate), ADR-016 (the
           lockstep release cadence the public API baseline is pinned to), ADR-006/007/008 (the transport and
@@ -1409,6 +1423,7 @@
             <li><a href="#revision-2026-12-18-four-rule-library-additions-thirteen-required-gates-re-counted-baselines">Revision (2026-12-18): four rule-library additions, thirteen required gates, re-counted baselines</a></li>
             <li><a href="#revision-2026-12-24-registered-scope-providers-two-opt-in-bases">Revision (2026-12-24): registered scope providers, two opt-in bases</a></li>
             <li><a href="#revision-2026-12-26-switching-the-layer-guard-off-is-reviewed-too">Revision (2026-12-26): switching the layer guard off is reviewed too</a></li>
+            <li><a href="#revision-2026-12-28">Revision (2026-12-28)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

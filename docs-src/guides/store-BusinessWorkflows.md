@@ -383,6 +383,7 @@ settings, so `IsEmailConfirmed` is recorded and does not gate sign-in. A deploym
 | List a user's sign-ins | `GET /admin/users/{userId}/sign-ins` | `users:manage` | Latest sign-ins, ended ones included, at most 50 |
 | Lock user | `POST /admin/users/{userId}/lock` | `users:manage` | `User.Deactivate()` (raises `UserDeactivated`) and revokes every live refresh session; `[NonIdempotent]` so a replay re-evaluates state; locking a locked account succeeds and repeats the revocation |
 | Unlock user | `POST /admin/users/{userId}/unlock` | `users:manage` | `User.Reactivate()` (raises `UserReactivated`); `[NonIdempotent]`; 409 when the account is not locked |
+| Remove a lost second factor | `POST /admin/users/{userId}/two-factor/remove` | `users:manage` | Removes the account's second factor after the caller writes down how the person was identified (10 to 500 characters), records it on the audit trail, ends every session and emails the person (`TwoFactorRemovalService.cs` over the framework's `TwoFactorRemovalServiceBase<User>`); `[NonIdempotent]`; 409 when the account has no second factor |
 | Change role | `PUT /admin/users/{userId}/roles` | `users:manage` | Exactly one role (400 `User.Role.ExactlyOne` otherwise); `User.ChangeRole()` raises `UserRoleChanged`; live sessions stay, and the next token refresh carries the new role; assigning the role the account already holds is a no-op success |
 | List roles | `GET /admin/roles` | `roles:manage` | Compiled plus stored grants per role |
 | Permission catalog | `GET /admin/roles/catalog` | `roles:manage` | Every role, and every permission the compiled grants of the three modules give to a role: the closed list a stored grant may name |
@@ -828,7 +829,7 @@ ShoppingCartsController.CreateShoppingCartItemAsync()
     -> repository.TouchConcurrencyToken(cart)   (a line write still bumps the cart rowversion)
     -> SaveChangesAsync()
     -> lost a race (the (cart, variant) unique index, or a concurrent checkout moved the
-       rowversion) -> re-run the upsert ONCE in a fresh scope
+       rowversion) -> run the upsert again in a fresh scope, up to three attempts in all
 ```
 
 **Decision Points:**
@@ -838,9 +839,9 @@ ShoppingCartsController.CreateShoppingCartItemAsync()
 - The line would pass 10 units, counting what the cart already holds -> Validation error
   `ShoppingCartItem.Quantity.TooMany` (`AddItemCommandValidator.cs`, `CustomerOrderLimitsSettings.cs`)
 - Cart checked out -> auto-reactivated (all old items cleared)
-- A concurrent add of the same variant, or a checkout that committed in between -> one retry
-  against a fresh read: the twin line's quantity grows, or the checked-out cart is reactivated; a
-  second failure surfaces as the shared 409
+- A concurrent add of the same variant, or a checkout that committed in between -> the add runs
+  again on a fresh read: the twin line's quantity grows, or the checked-out cart is reactivated; losing
+  all three attempts surfaces as the shared 409
 
 #### Change Item Quantity
 

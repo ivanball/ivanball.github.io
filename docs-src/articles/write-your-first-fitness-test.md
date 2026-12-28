@@ -77,8 +77,8 @@ alongside it (which an MMCA consumer already has).
 
 The key design idea: the rule *bodies* ship in the package once. You do not copy them. You supply a tiny
 map of your assemblies and subclass the bases, and you inherit roughly the same suite that runs across
-MMCA.Common, MMCA.Store, MMCA.ADC and MMCA.Helpdesk (227 test methods across 90 abstract `*TestsBase`
-classes; the framework's own build executes 1,151 of them).
+MMCA.Common, MMCA.Store, MMCA.ADC and MMCA.Helpdesk (231 test methods across 92 abstract `*TestsBase`
+classes; the framework's own build executes 1,187 of them).
 
 > **If you scaffolded with `dotnet new mmca-app`, steps 1 through 4 are already done.** The generated
 > solution ships the architecture-test project, the `IArchitectureMap`, and the reference app's set of
@@ -98,7 +98,7 @@ dotnet add package MMCA.Common.Testing.Architecture
 
 The package brings its own rule engine (`ArchitectureTypes`, which reads your compiled assemblies
 through `System.Reflection.Metadata` and needs no third-party package), the `ArchitectureRules` rule
-library, the diagnostic helpers, and the 90 abstract `*TestsBase` classes. You will not write rule
+library, the diagnostic helpers, and the 92 abstract `*TestsBase` classes. You will not write rule
 logic; you will point the rules at your assemblies and subclass the bases.
 
 ## Step 2: implement `IArchitectureMap`, one anchor type per layer
@@ -219,7 +219,8 @@ before `ResolveProjectReferences` in every project whose name ends in `.Shared`,
 `.Application`, `.Infrastructure`, `.API` or `.UI`, and it is on by default. Name your layer projects
 `{App}.{Module}.{Layer}` so the guard can judge them (a project ending in none of those six suffixes is
 skipped), and opt a single project out with `<MmcaLayerEnforcement>false</MmcaLayerEnforcement>` in its
-csproj, next to a comment saying why.
+csproj. If you run the shared `CrossModuleReferenceTestsBase` suite, list that project with the reason in its
+`AllowedLayerEnforcementOptOuts`, or the suite fails.
 
 If you are not on MMCA packages, copy the pattern. MMCA.Common guards its own projects with an MSBuild
 targets file imported for every one of its own source projects (the condition scopes it to projects

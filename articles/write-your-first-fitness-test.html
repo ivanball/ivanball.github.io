@@ -227,8 +227,8 @@
           </ul>
           <p>The key design idea: the rule <em>bodies</em> ship in the package once. You do not copy them. You supply a tiny
           map of your assemblies and subclass the bases, and you inherit roughly the same suite that runs across
-          MMCA.Common, MMCA.Store, MMCA.ADC and MMCA.Helpdesk (227 test methods across 90 abstract <code>*TestsBase</code>
-          classes; the framework&#39;s own build executes 1,151 of them).</p>
+          MMCA.Common, MMCA.Store, MMCA.ADC and MMCA.Helpdesk (231 test methods across 92 abstract <code>*TestsBase</code>
+          classes; the framework&#39;s own build executes 1,187 of them).</p>
           <blockquote>
           <p><strong>If you scaffolded with <code>dotnet new mmca-app</code>, steps 1 through 4 are already done.</strong> The generated
           solution ships the architecture-test project, the <code>IArchitectureMap</code>, and the reference app&#39;s set of
@@ -243,7 +243,7 @@
           <pre class="doc-pre" tabindex="0" data-lang="PowerShell"><code class="language-powershell hljs">dotnet add package MMCA.Common.Testing.Architecture</code></pre>
           <p>The package brings its own rule engine (<code>ArchitectureTypes</code>, which reads your compiled assemblies
           through <code>System.Reflection.Metadata</code> and needs no third-party package), the <code>ArchitectureRules</code> rule
-          library, the diagnostic helpers, and the 90 abstract <code>*TestsBase</code> classes. You will not write rule
+          library, the diagnostic helpers, and the 92 abstract <code>*TestsBase</code> classes. You will not write rule
           logic; you will point the rules at your assemblies and subclass the bases.</p>
           <h2 id="step-2-implement-iarchitecturemap-one-anchor-type-per-layer">Step 2: implement <code>IArchitectureMap</code>, one anchor type per layer</h2>
           <p>This is the only real work, and it is small. <code>IArchitectureMap</code> is the single extension point every rule is
@@ -342,7 +342,8 @@ dotnet test <span class="hljs-literal">--project</span> Tests/Architecture/MyApp
           <code>.Application</code>, <code>.Infrastructure</code>, <code>.API</code> or <code>.UI</code>, and it is on by default. Name your layer projects
           <code>{App}.{Module}.{Layer}</code> so the guard can judge them (a project ending in none of those six suffixes is
           skipped), and opt a single project out with <code>&lt;MmcaLayerEnforcement&gt;false&lt;/MmcaLayerEnforcement&gt;</code> in its
-          csproj, next to a comment saying why.</p>
+          csproj. If you run the shared <code>CrossModuleReferenceTestsBase</code> suite, list that project with the reason in its
+          <code>AllowedLayerEnforcementOptOuts</code>, or the suite fails.</p>
           <p>If you are not on MMCA packages, copy the pattern. MMCA.Common guards its own projects with an MSBuild
           targets file imported for every one of its own source projects (the condition scopes it to projects
           under <code>Source</code> whose name starts with <code>MMCA.Common</code>; use your own prefix). The shape:</p>

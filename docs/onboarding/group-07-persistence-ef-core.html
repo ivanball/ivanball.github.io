@@ -1915,8 +1915,9 @@
           <a href="group-23-engagement-live-layer.html#castvotehandler"><code>CastVoteHandler</code></a>,
           <a href="group-23-engagement-live-layer.html#toggleupvotehandler"><code>ToggleUpvoteHandler</code></a> and
           <a href="group-22-engagement-module.html#setleaderboardparticipationhandler"><code>SetLeaderboardParticipationHandler</code></a> use it
-          for concurrent writes to one row. In MMCA.Store, handlers such as <code>AddItemHandler</code> and
-          <code>CreateCheckoutSessionHandler</code> take it too. The Conference module registers no detector of its own:
+          for concurrent writes to one row. In MMCA.Store, handlers such as <code>CreateCheckoutSessionHandler</code> take it
+          too. <code>IConflictRetry</code> asks it as well, on behalf of every handler that lets the framework run a lost save
+          again (<a href="https://ivanball.github.io/docs/adr/152-running-work-again-after-a-lost-save.html" target="_blank" rel="noopener">ADR-152</a>). The Conference module registers no detector of its own:
           <code>MMCA.ADC.Conference.Infrastructure</code>&#39;s <code>DependencyInjection</code> registers
           neither detector and relies on Common&#39;s <code>AddInfrastructure</code>
           (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Infrastructure/DependencyInjection.cs</code>).</li>
@@ -2109,9 +2110,9 @@
           <a href="group-23-engagement-live-layer.html#castvotehandler"><code>CastVoteHandler</code></a> and
           <a href="group-23-engagement-live-layer.html#toggleupvotehandler"><code>ToggleUpvoteHandler</code></a>.
           <a href="group-18-conference-application.html#createsessionhandler"><code>CreateSessionHandler</code></a> and
-          <a href="group-18-conference-application.html#createquestionhandler"><code>CreateQuestionHandler</code></a> instead hand it to
-          <a href="group-18-conference-application.html#manualidallocator"><code>ManualIdAllocator</code></a><code>.RetryOnCollisionAsync</code> as the
-          collision test of a bounded manual-id retry. <a href="#unitofwork"><code>UnitOfWork</code></a> also implements the interface, by
+          <a href="group-18-conference-application.html#createquestionhandler"><code>CreateQuestionHandler</code></a> do not inject it: they run
+          their create through <code>IConflictRetry</code> with <code>RetryUniqueViolations = true</code>, and the framework&#39;s retry asks the
+          detector for them. <a href="#unitofwork"><code>UnitOfWork</code></a> also implements the interface, by
           forwarding to the registered detector, so code that holds only the unit of work can ask it with a type test:
           <a href="group-05-cqrs-pipeline.html#addchildentityhandlerbasetcommand-tparent-tidentifiertype-tchild-tchilddto"><code>AddChildEntityHandlerBase</code></a>,
           <a href="#dbseeder"><code>DbSeeder</code></a> and ADC&#39;s <a href="group-22-engagement-module.html#checkinprocessor"><code>CheckInProcessor</code></a> do.
@@ -3348,16 +3349,16 @@
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/EFPermissionGrantStore.cs</code>),
           and its tests pass this class in directly
           (<code>MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Auth/EFPermissionGrantStoreTests.cs</code>).
-          The consumers are the handlers whose uniqueness pre-check can lose a race:
-          <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/Create/CreateSessionHandler.cs</code>,
-          <code>.../Questions/UseCases/Create/CreateQuestionHandler.cs</code>,
+          <code>ConflictRetry</code> takes it for the callers that set <code>RetryUniqueViolations</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Concurrency/ConflictRetry.cs</code>), among them ADC&#39;s three
+          manual-id creates and Store&#39;s <code>AddItemHandler</code>. The handlers that take it themselves are those whose
+          uniqueness pre-check can lose a race and that answer the loss in their own way:
           <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/UserSessionBookmarks/UseCases/Create/CreateBookmarkHandler.cs</code>,
           <code>.../CheckIns/UseCases/GetOrCreateMyBadge/GetOrCreateMyBadgeHandler.cs</code>,
           <code>.../LivePolls/UseCases/CastVote/CastVoteHandler.cs</code>,
           <code>.../SessionQuestions/UseCases/ToggleUpvote/ToggleUpvoteHandler.cs</code>,
           <code>.../Points/Services/PointsAwarder.cs</code> and
-          <code>.../Points/UseCases/SetLeaderboardParticipation/SetLeaderboardParticipationHandler.cs</code> in ADC, and
-          <code>AddItemHandler</code> in Store. ADC&#39;s
+          <code>.../Points/UseCases/SetLeaderboardParticipation/SetLeaderboardParticipationHandler.cs</code> in ADC. ADC&#39;s
           <a href="group-22-engagement-module.html#checkinprocessor"><code>CheckInProcessor</code></a> reaches it through the unit of work.
           Behavior is pinned by
           <code>MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/SqlServerUniqueConstraintViolationDetectorTests.cs</code>,
@@ -4422,12 +4423,16 @@
           read of someone&#39;s data) would never appear in a history built from saves alone. The interface
           comment states the boundary (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/IAuditTrailWriter.cs</code>):
           this records the same identifying columns only (entity type, key, operation, who and when) and no
-          property name and no before or after value, so it can never become a copy of the data it describes.</li>
-          <li><strong>Walkthrough</strong>: one constant, one snapshotted field, one method.<ul>
+          property name and no before or after value, so it can never become a copy of the data it describes.
+          The one addition is <code>RecordWithNoteAsync</code>, which keeps a named note beside an action whose reason matters.</li>
+          <li><strong>Walkthrough</strong>: two constants, one snapshotted field, and two public methods over one private <code>WriteAsync</code>.<ul>
           <li><code>MaxOperationLength = 16</code>, the width
           <a href="#audittrailmodelcontributor"><code>AuditTrailModelContributor</code></a> maps <code>Operation</code> to. <code>_settings</code> is snapshotted from
           <code>options.Value</code>.</li>
-          <li><strong><code>RecordAsync(entityType, entityKey, operation, actorId, ct)</code></strong>.
+          <li><strong><code>RecordWithNoteAsync</code></strong> rejects a blank note or note name and a name longer than
+          <code>MaxNoteNameLength</code> (128), then stores the name as <code>PropertyName</code> and the note as <code>NewValue</code>. It
+          returns <code>true</code> once the row is saved and <code>false</code> when the trail records nothing.</li>
+          <li><strong><code>RecordAsync(entityType, entityKey, operation, actorId, ct)</code></strong> writes the same row without a note.
           Argument guards first: a blank entity type or operation and a null key throw. An
           operation longer than 16 characters throws <code>ArgumentOutOfRangeException</code> rather than being
           truncated, because a name too long for the column is a programming error.</li>
@@ -4439,7 +4444,7 @@
           when no candidate database maps the trail table (Cosmos, or no model contributor), the same
           model check the interceptor and the reader make.</li>
           <li><strong>The row</strong>: shaped like the interceptor&#39;s summary rows (no
-          <code>PropertyName</code>, no values) and stamped the same way: <code>EntityType</code> and <code>EntityKey</code> truncated through
+          <code>PropertyName</code> and no values, unless a note was given) and stamped the same way: <code>EntityType</code> and <code>EntityKey</code> truncated through
           <a href="#columnwidth"><code>ColumnWidth.Truncate</code></a> to the interceptor&#39;s widths, <code>ChangedOn</code> from
           <code>TimeProvider</code>, <code>CorrelationId</code> from the ambient <code>Activity.Current</code> trace id, and <code>TenantId</code> from
           <code>context.CurrentTenantId</code>.</li>
@@ -4456,7 +4461,8 @@
           <li><strong>Where it&#39;s used</strong>: registered by <code>AddInfrastructure</code>, not <code>AddAuditTrail</code>, as
           <code>TryAddScoped&lt;IAuditTrailWriter, AuditTrailWriter&gt;</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs</code>, whose comment
-          gives the always-registered reason). Its one caller in source is
+          gives the always-registered reason). It has two callers in source. <code>TwoFactorRemovalServiceBase&lt;TUser&gt;</code>
+          records a <code>TwoFactorRemoved</code> row with the identity check as its note. The other is
           <a href="group-14-module-system-composition.html#exportuserdatahandlerbasetuser-tquery"><code>ExportUserDataHandlerBase&lt;TUser, TQuery&gt;</code></a>,
           which records an <code>Exported</code> row (<code>ExportedAuditOperation</code>, <code>MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ExportUserData/ExportUserDataHandlerBase.cs</code>)
           against the exported account before the package is handed back: a failure to write the record fails

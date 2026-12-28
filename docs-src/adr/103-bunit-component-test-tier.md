@@ -30,6 +30,8 @@ count refreshed, MMCA.Common's raised bUnit wait timeout recorded, the direct `b
 to the component-test projects, and anchors refreshed. See Revision (2026-12-18) at the end.
 Revised 2026-12-24 (MMCA.Common v1.353.0): the ADC Identity and MMCA.Common subclasses are recorded
 with what they register now, and the `AngleSharp` hold is 1.11.3; see Revision (2026-12-24).
+Revised 2026-12-28 (MMCA.Common v1.359.0): the detail-page suite waits for the late answer it used to look for once;
+see Revision (2026-12-28).
 
 ## Context
 Three test tiers in this workspace are decided in writing and one is not. ADR-015 gates **structure**
@@ -512,3 +514,10 @@ The decision and the shared base are unchanged. Two subclasses and one pin moved
 2. MMCA.Common's subclass also registers a preference reader and `PostSignInNavigator`, because every
    sign-in page now leaves through that navigator (`BunitTestBase.cs`).
 3. `AngleSharp` is held at 1.11.3 (`MMCA.Common/Directory.Packages.props`); `bunit` stays at 2.15.2.
+
+## Revision (2026-12-28)
+MMCA.Common v1.359.0. `DetailPageLoadStateTestsBase` releases the answer of a record the page has already left and then
+watches the page for at least 200 milliseconds and 12 looks (`WatchForAsync`,
+`MMCA.Common/Source/Hosting/MMCA.Common.Testing.UI/Pages/DetailPageLoadStateTestsBase.cs`). A single look came too early,
+so a page that did show the late answer could pass. Nothing changes for a subclass, but a page that starts to fail has
+the fault.

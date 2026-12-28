@@ -17,6 +17,7 @@ Revised 2026-11-24: the hard-delete rule reads IL through the testing package's 
 Revised 2026-12-06: ADC's badge-scan check-in now calls `ErasedUserGuard` too (fifteen per-account calls plus one batch read, the ticket reassign and badge regeneration included), the hard-delete base allows a seventh framework eraser (the inbox revoke) and also bans a parameterless `IgnoreQueryFilters()` outside a repo allowlist, the outbox cleanup runs three sweeps on separate windows, and the `[Pii]` guard gains a name-based marking fact that ADC and Store adopt.
 Revised 2026-12-20 (MMCA.Common 1.348.0): a removed aggregate root can be restored through an opt-in generic handler and a fail-closed controller base, and the audit-trail purge can be switched off with `AuditTrail:RetentionDays` `0`, which a host must weigh against erasure; see the Revision of that date at the end.
 Amended 2026-12-07 (MMCA.Common 1.339.0): `[Pii]` is a data classification (`PiiAttribute` derives from `DataClassificationAttribute`, so `MMCA.Common.Domain` takes `Microsoft.Extensions.Compliance.Abstractions`), and `AddServiceDefaults()` turns on log redaction that erases a marked member logged through a source-generated logger; ad-hoc logging, destructuring and interpolated messages stay uncovered. Decision 4's diagnostics sentence is corrected in place. See Amendment (2026-12-07, MMCA.Common 1.339.0) at the end.
+Amended 2026-12-28 (MMCA.Common v1.359.0): values a database quotes in its error messages are withheld from every log line; see Amendment (2026-12-28, MMCA.Common v1.359.0) at the end.
 ## Context
 The framework's default deletion model is **soft-delete**: `AuditableBaseEntity.Delete()` sets `IsDeleted = true` and EF Core global query filters exclude the row from normal queries. The row (including any personal data it holds) stays in the database indefinitely, which is exactly what audit, referential integrity, and "undelete" (BR-135) require.
 
@@ -504,3 +505,29 @@ single tracked load, the lifted filter, the scope, the refusals that save nothin
 removed-rows specification; `MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/Controllers/Restore/RemovedEntityControllerBaseTests.cs`
 pins the 403 with no handler call, the opt-in and the provider case. Not proven by a test: the
 removed-rows read through a real database provider.
+
+## Amendment (2026-12-28, MMCA.Common v1.359.0): values a database quotes stay out of the logs
+**Decision.** A database error can carry the personal data it refuses. SQL Server answers a refused duplicate with the
+value itself ("The duplicate key value is ..."), and whoever logs the exception writes it down, where no `[Pii]` marker
+is read and no erasure reaches. Every log line of a host therefore passes a filter that puts `(withheld)` in the place
+of such a value. `AddInfrastructure`
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs`) and `AddServiceDefaults()`
+(`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Logging/LogRedactionExtensions.cs`) both put it in place, so a host that
+calls either one has it. It has no setting.
+
+**What is recognized** (`MMCA.Common/Source/Build/Logging/DatabaseValueText.cs`): on SQL Server a refused duplicate, a
+value that is too long and a failed conversion, by error number in any server language; on PostgreSQL the same cases and
+a row that fails a constraint, by their English text. SQLite names no values. The index, the table, the exception types
+and the stack traces stay, so the line still says what went wrong and a log search names the index and not the value.
+
+**Limits.**
+- A line whose exception quotes a value is changed at every level. A line that quotes one in its own text, with no such
+  exception, is changed from Warning upwards.
+- A host that replaces the whole `ILoggerFactory` afterwards, as Serilog's `UseSerilog` does, is not covered. The
+  framework's `AddCommonSerilog` is.
+- Only the text of a database error is covered. A value the application's own code writes into a message stays, as the
+  Amendment of 2026-12-07 says.
+
+**Evidence.** `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Logging/DatabaseValueTextTests.cs`,
+`ValueWithholdingLoggingTests.cs` and `ValueWithholdingRegistrationTests.cs` in the same folder, and
+`MMCA.Common/Tests/Hosting/MMCA.Common.Aspire.Tests/Logging/ValueWithholdingServiceDefaultsTests.cs`.

@@ -1000,9 +1000,9 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   Design]` (assesses decomposition: one focused component owns one piece of optional behavior instead
   of the host page carrying it).
 - **Walkthrough**
-  - `LifetimeToken` is `_cts.LifetimeToken()`: reading `Token` off a disposed source
-    throws `ObjectDisposedException`, and because `Dispose` cancels before it disposes, a read or toggle that
-    resumes after the reader navigated away gets a cancelled token and ends through its
+  - `PageToken` comes from [`CancellablePageBase`](group-15-common-ui-framework.md#cancellablepagebase), the
+    base named by `@inherits` in the markup. It is cancelled when the component is disposed and never throws
+    when read afterwards, so a read or toggle that resumes after the reader navigated away ends through its
     `OperationCanceledException` catch. The bookmark read and the toggle write pass it.
   - `OnParametersSetAsync` (a non-async override that returns `Task.CompletedTask` on a skip and otherwise `LoadBookmarkStateAsync()`'s task) skips the read during SSR prerender for the reason every other
     interactive page states: under InteractiveAuto the interactive instance re-runs this method, so
@@ -1027,8 +1027,7 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
     `Snackbar.ScheduleQueuedOffline` info toast instead of the added or removed success toast ([ADR-144](https://ivanball.github.io/docs/adr/144-offline-writes-and-delta-reads.html)). The body
     catches `OperationCanceledException` as expected component disposal or an InteractiveAuto transition and clears the re-entry guard in the `finally`. `[Rubric §29,
     Resilience & Business Continuity]`.
-  - Disposal is the standard cancel-on-disposal pattern over the component's own
-    `CancellationTokenSource`.
+  - Disposal is inherited: the base cancels and disposes the token source.
 - **Why it's built this way**: a bookmark toggle is genuinely optional (it needs the Engagement module's
   service, which is absent when that module is disabled), so the toggle is a component with its own
   lifecycle and the page keeps only the read-only view.
@@ -1042,39 +1041,37 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 
 ### SessionAssetsDownloadList
 
-> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.SessionAssets` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/SessionAssets/SessionAssetsDownloadList.razor.cs` · Level 6 · class (Blazor code-behind, `IDisposable`)
+> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.SessionAssets` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/SessionAssets/SessionAssetsDownloadList.razor.cs` · Level 6 · class (Blazor code-behind)
 
 - **What it is**: the read-only, attendee-facing list of a session's slides, links and files. It loads
   once per session, has no add, rename or delete affordance, and renders nothing at all (not even its
   heading) when the list is empty.
 - **Depends on**: [`ISessionAssetUIService`](#isessionassetuiservice), `SessionIdentifierType` (the `SessionId`
-  parameter), [`SessionAssetDisplay`](#sessionassetdisplay)`.FormatSize`, the `LifetimeToken`
-  extension on the `CancellationTokenSource`, and the framework's `ExternalLink` component
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Capabilities/ExternalLink.razor`). Externals: Blazor
-  `[Inject]`/`[Parameter]`, `System.Threading.CancellationTokenSource`.
+  parameter), [`SessionAssetDisplay`](#sessionassetdisplay)`.FormatSize`,
+  [`CancellablePageBase`](group-15-common-ui-framework.md#cancellablepagebase) (base, through `@inherits`), and
+  the framework's `ExternalLink` component
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Capabilities/ExternalLink.razor`). Externals:
+  Blazor `[Inject]`/`[Parameter]`.
 - **Concept introduced, none new.** This component is the minimal half of the pattern
   [`SessionAssetsPanel`](#sessionassetspanel) teaches in full: load-once-per-session, swallow
-  `OperationCanceledException` during disposal, dispose the `_cts` exactly once. Reading the two side by
-  side is the point: this one keeps only the load and render path and drops every mutation.
-  `[Rubric §19, State Management]` assesses whether fetched state is invalidated deliberately:
-  `OnParametersSetAsync` returns immediately when `_loadedSessionId == SessionId`, the same reload guard the mutable panel uses, so re-rendering the same session never refetches.
+  `OperationCanceledException` during disposal, take the token from the base. Reading the two side by side is
+  the point: this one keeps only the load and render path and drops every mutation. `[Rubric §19, State
+  Management]` assesses whether fetched state is invalidated deliberately: `OnParametersSetAsync` returns
+  immediately when `_loadedSessionId == SessionId`, the same reload guard the mutable panel uses, so
+  re-rendering the same session never refetches.
 - **Walkthrough**
   - `OnParametersSetAsync` sets `_loadedSessionId`, then awaits
-    `SessionAssetService.GetBySessionAsync(SessionId, cancellationToken: LifetimeToken)`, where
-    `LifetimeToken` is `_cts.LifetimeToken()`: reading `Token` off a disposed
-    source throws `ObjectDisposedException`, and because `Dispose` cancels before it disposes, a load that
-    resumes after the user navigated away gets an already-cancelled token and stops through its
-    `OperationCanceledException` catch instead. It leaves
-    `bypassCache` at its `false` default so the attendee read is served from the shared output cache
+    `SessionAssetService.GetBySessionAsync(SessionId, cancellationToken: PageToken)`, where `PageToken` is
+    the base's token: cancelled on disposal and safe to read afterwards, so a load that resumes after the user
+    navigated away stops through its `OperationCanceledException` catch. It leaves `bypassCache` at its `false`
+    default so the attendee read is served from the shared output cache
     (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/SessionAssets/ISessionAssetUIService.cs`),
-    and unwraps the
-    [`Result`](group-01-result-error-handling.md#result) with `TryGetValue`, falling back to an empty
-    list on failure rather than surfacing an error state.
+    and unwraps the [`Result`](group-01-result-error-handling.md#result) with `TryGetValue`, falling back to an
+    empty list on failure rather than surfacing an error state.
   - `DescribeSize(long sizeBytes)` forwards to
     [`SessionAssetDisplay.FormatSize`](#sessionassetdisplay) and resolves the returned unit key through
     the component's own localizer (`L[unitKey, amount].Value`).
-  - The `_disposed`-guarded `Dispose(bool)` / `Dispose` pair cancels and disposes `_cts`
-    exactly once, the same shape as on [`SessionAssetsPanel`](#sessionassetspanel).
+  - Disposal is inherited from the base, as on [`SessionAssetsPanel`](#sessionassetspanel).
   - `_headingId` is generated per instance, as on [`SessionAssetsPanel`](#sessionassetspanel), so the
     section's `aria-labelledby` always points at its own heading.
   - Each material is an `ExternalLink`, because the target is speaker-supplied. It opens in a new tab with
@@ -1093,7 +1090,7 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 
 ### SessionAssetsPanel
 
-> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.SessionAssets` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/SessionAssets/SessionAssetsPanel.razor.cs` · Level 6 · class (Blazor code-behind, `IDisposable`)
+> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.SessionAssets` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/SessionAssets/SessionAssetsPanel.razor.cs` · Level 6 · class (Blazor code-behind)
 
 - **What it is**: the organizer- and speaker-facing manager for a session's materials: add a link, upload
   a file, rename or delete an asset, with one per-session cap on the two adds and one failure-to-message
@@ -1105,11 +1102,12 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   parameter), [`SessionAssetComposer`](#sessionassetcomposer), [`SessionAssetDisplay`](#sessionassetdisplay)
   for `MaxFileMegabytes` and `FormatSize`, [`SessionAssetLimits`](group-17-conference-domain.md#sessionassetlimits)`.MaxAssetsPerSession` (10) and
   `MaxFileBytes` (50 MB), [`SessionAssetLinkRequest`](#sessionassetlinkrequest) and
-  [`SessionAssetUpdateRequest`](#sessionassetupdaterequest), the
-  `LifetimeToken` extension on `_cts`, [`Result`](group-01-result-error-handling.md#result), the
-  `DeleteConfirmation` component from `MMCA.Common.UI.Components.Forms`, and the `ExternalLink` component from
-  `MMCA.Common.UI.Components.Capabilities`, which renders each material's address. Externals: Blazor (`[Inject]`,
-  `[Parameter]`, `IBrowserFile`) and MudBlazor (`Severity`).
+  [`SessionAssetUpdateRequest`](#sessionassetupdaterequest),
+  [`CancellablePageBase`](group-15-common-ui-framework.md#cancellablepagebase) (base, through `@inherits`),
+  [`Result`](group-01-result-error-handling.md#result), the `DeleteConfirmation` component from
+  `MMCA.Common.UI.Components.Forms`, and the `ExternalLink` component from
+  `MMCA.Common.UI.Components.Capabilities`, which renders each material's address. Externals: Blazor
+  (`[Inject]`, `[Parameter]`, `IBrowserFile`) and MudBlazor (`Severity`).
 - **Concept introduced, one mutation gateway for every write.** Add-link, upload-file, rename and delete
   are four different service calls, but they all route through `MutateAsync` (plus the
   `Task<Result<T>>`-adapting overload): set busy, run the operation, then either report the failure
@@ -1135,11 +1133,11 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 - **Walkthrough**
   - `IsAtCap` is true once the list holds `MaxAssetsPerSession` assets; the markup passes it into the
     composer as `Disabled` alongside the busy flag.
-  - `LifetimeToken` is `_cts.LifetimeToken()`: reading `Token` off a disposed
-    source throws `ObjectDisposedException`, and because `Dispose` cancels before it disposes, a load or
-    handler that resumes after the user navigated away gets a cancelled token and stops through its
-    `OperationCanceledException` path. Every service call below (load, add link, upload, rename, delete)
-    passes it instead of `_cts.Token`.
+  - `PageToken` comes from [`CancellablePageBase`](group-15-common-ui-framework.md#cancellablepagebase), the
+    base named by `@inherits` in the markup. It is cancelled when the panel is disposed and never throws when
+    read afterwards, so a load or handler that resumes after the user navigated away stops through its
+    `OperationCanceledException` path. Every service call below (load, add link, upload, rename, delete) passes
+    it.
   - `OnParametersSetAsync` / `LoadAsync` (`OnParametersSetAsync` is a non-async override that returns `Task.CompletedTask` when the session id is unchanged and otherwise hands back `LoadAsync()`'s task) mirror
     [`SessionAssetsDownloadList`](#sessionassetsdownloadlist)'s reload guard, but differ in two main ways. The
     fetch passes `bypassCache: true`, which makes the UI service add a unique query parameter, a
@@ -1169,7 +1167,7 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   - `DeleteAsync` confirms through the `DeleteConfirmation` component its markup renders (captured as `_deleteConfirm`) rather than
     a native browser `confirm()` (in-code comment: unstyled, untranslated and unreachable from the MAUI
     head), then deletes through `MutateAsync`.
-  - The `_disposed`-guarded dispose pair cancels and disposes `_cts` exactly once.
+  - Disposal is inherited: the base cancels and disposes the token source exactly once.
 - **Why it's built this way**: four writes with the same busy/report/reload shape and a shared failure
   vocabulary are cheaper to keep correct as one gateway method than as four hand-written try/catch blocks,
   and centralizing `FailureResourceKeys` is what lets a new server error code be wired to a message in one
@@ -1376,7 +1374,7 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 - **Depends on**: [ISessionSelectionUIService](#isessionselectionuiservice) (loads the board and starts scoring), [IEventLookupService](#ieventlookupservice) (the event picker source), [IToastService](group-15-common-ui-framework.md#itoastservice), and the BCL `TimeProvider` (the clock behind the default-event pick), all injected as properties; [SessionSelectionDashboardDTO](group-17-conference-domain.md#sessionselectiondashboarddto), [EventInfo](#eventinfo), [CurrentEventSelector](group-17-conference-domain.md#currenteventselector), [ConferenceRoutePaths](#conferenceroutepaths), [ToastSeverity](group-15-common-ui-framework.md#toastseverity), the framework's [LatestLoadGuard](group-15-common-ui-framework.md#latestloadguard), and the co-located [SessionSelectionFilters](#sessionselectionfilters), [ScoringRuns](#scoringruns), [ScoringRun](#scoringrun), [ScorePollTracker](#scorepolltracker), [ScorePollSession](#scorepollsession), and [ScorePollHost](#scorepollhost). It composes [SessionSelectionSpeakerOverlap](#sessionselectionspeakeroverlap) and [SessionSelectionAiScores](#sessionselectionaiscores) in its markup, and the page is routed and permission-gated in the `.razor` half (`@page "/sessions/selection-dashboard"` with `[HasPagePermission(ConferencePermissions.SessionSelectionManage)]`, the attribute from [HasPagePermissionAttribute](group-15-common-ui-framework.md#haspagepermissionattribute) and the `"conference:session-selection:manage"` constant from [ConferencePermissions](group-17-conference-domain.md#conferencepermissions), `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Authorization/ConferencePermissions.cs`). A failed load renders the Common `DetailLoadStateContent` in its [DetailLoadState](group-15-common-ui-framework.md#detailloadstate)`.Failed` state with `OnRetry="RetryLoadAsync"`.
 - **Concept introduced: the smart (container) component that owns state and lifecycle, and the load guard that decides whose answer counts.** This is the counterpart to the two presentational sections above. `[Rubric §19, State Management]` is fully exercised: the component holds the loaded DTO, the selected event id, the filter object, the `_aiScoreLookup`, the scoring runs and the followed run's score count, the loading and error state, and an `_eventsLoaded` flag that decides what Retry re-runs, and passes what the children need down as parameters. The concept worth learning here is `_load`, a [LatestLoadGuard](group-15-common-ui-framework.md#latestloadguard): any `await` in a Blazor page is a window in which the user can change the selection, so every asynchronous result must prove it is still wanted before it writes anything. Each load gets a cancellation token and a generation number, and starting a load cancels the one before. The *generation* and not the event id is what counts: switching away from an event and back must still discard the first response even though both carry the same id. A second idea sits beside it: a *load* belongs to the screen, while a scoring *run* belongs to its event, so [ScoringRuns](#scoringruns) outlives any one board. `[Rubric §18, UI Architecture]` is served by splitting a large page into a container, two presentational children, an extracted filter object, an extracted run record, and an extracted polling session. `[Rubric §14, Testability]` shows in `internal TimeSpan PollInterval` (eight seconds by default), documented as internal so bUnit tests can shrink the cadence and exercise the loop quickly. `[Rubric §27, i18n]` applies throughout: the page's own labels and messages resolve through the injected `IStringLocalizer<SessionSelectionDashboard>` against the co-located `SessionSelectionDashboard.resx` and its `.es.resx` translation (ADR-027). `[Rubric §11, Security]` applies with the usual caveat that the page-permission attribute is a UX gate; the API controller behind the service requires the same permission independently.
 - **Walkthrough**
-  - **Tokens and disposal.** The component implements `IDisposable` and owns two cancellation sources. Loads use the token that `_load.Begin()` hands out, so a newer load cancels an older one. The scoring start and the polling session use `LifetimeToken`, which returns `_cts.LifetimeToken()` and never reads `.Token` directly: reading `Token` from a disposed source throws `ObjectDisposedException`, whereas `Dispose` cancels before it disposes, so work resuming after navigation gets a cancelled token and exits through its `OperationCanceledException` path. The Common architecture rule `ComponentsReadTheirTokenThroughLifetimeToken` enforces the habit (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Ui/ArchitectureRules.LifetimeTokens.cs`). `Dispose` disposes the guard and cancels and disposes the source exactly once through the `_disposed` flag.
+  - **Tokens and disposal.** The component works with two tokens. Loads use the token that `_load.Begin()` hands out, so a newer load cancels an older one. The scoring start and the polling session use `PageToken` from [`CancellablePageBase`](group-15-common-ui-framework.md#cancellablepagebase), which is cancelled on disposal and never throws when read afterwards, so work resuming after navigation exits through its `OperationCanceledException` path. The `Dispose(bool)` override disposes the guard and then calls the base, which cancels and disposes the source exactly once.
   - **`OnInitializedAsync`** is a non-`async` method returning a `Task`: it builds the three breadcrumbs and returns `LoadEventsAsync()`.
   - **`BeginLoad`** is the one way to start a load. It calls `_load.Begin()`, stores the new generation in `_loadGeneration`, and returns the token and the generation.
   - **`LoadEventsAsync`** turns the spinner on, clears any prior error and loads the events. A superseded answer is dropped, and a failed lookup sets the `Error.LoadEventsFailed` message and returns. On success it records `_eventsLoaded = true` and defaults the picker through [CurrentEventSelector](group-17-conference-domain.md#currenteventselector)`.SelectCurrentOrNext` (live now, else next upcoming, else most recently ended), passing "now" from the injected `TimeProvider`; then it loads the board when an event was found. `OperationCanceledException` is swallowed as disposal. Its `finally` clears `IsLoading` only when no newer load has begun, because the dashboard load that follows clears its own.
@@ -1385,7 +1383,7 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   - **`LoadDashboardAsync`** is the guard pattern in full. It begins a load, keeps the requested id, turns the spinner on and fetches with the load's token. It returns early if superseded, because a superseded *failure* must not paint an error over a board that loaded fine. On success it stores the board, calls `_filters.Reset()` and `_filters.ComputeOptions(...)`, rebuilds the score lookup, and, when [ScoringRuns](#scoringruns) holds a queued run of this event, follows it. On failure it clears the board and sets `Error.LoadDashboardFailed`. Even the `finally` is guarded, so a stale response cannot switch off the spinner a newer load just turned on.
   - **`LocalityTierLabel`** renders a tier in the locality table: tier names are data shown as stored, except the handler's `"Unknown"` sentinel, which gets the localized `Chip.Unknown` label the speaker table uses. **`RebuildAiScoreLookup`** projects the score rows into a `SessionId` to `OverallScore` dictionary for the speaker section.
   - **`ScoreSessionsAsync`** does nothing while the page loads, without a board, or when `_runs.TryBegin` refuses because a run of the event is going. Otherwise it awaits `StartRunAsync(run)` and shows the answer only if the page is alive and the run's own event is on screen. The picker stays enabled while the start request is in flight, so the answer is judged against the run, never against whatever is selected when it arrives.
-  - **`StartRunAsync`** calls the service with `LifetimeToken` and marks the run accepted only for a success with `SessionsScored == -1`. However else the request ends, an exception included, its `finally` ends the run and the event is free again.
+  - **`StartRunAsync`** calls the service with `PageToken` and marks the run accepted only for a success with `SessionsScored == -1`. However else the request ends, an exception included, its `finally` ends the run and the event is free again.
   - **`ShowStartAnswerAsync`** has three branches. A failure toasts an error; the comment there lists the causes: a 404 (unknown event, or scoring switched off), another non-2xx answer, or a transport fault, and never a refused duplicate, because the endpoint only queues the pass. An accepted run toasts "started" and is followed at once, unless the board is still loading, in which case the end of that load follows it. Any other success toasts the scored and failed counts and reloads the board.
   - **`FollowRun`** counts what the run has already written (`ScorePollTracker.CountScoredSince` against the run's baseline). At zero it clears the scores the run will replace from view, with a `with` expression and a rebuilt lookup, so the table and the speaker chips empty together. Then it re-renders and launches the fire-and-forget `PollForScoresAsync(run, _loadGeneration)`. A failed start never reaches this method, so it leaves the board exactly as it was.
   - **`PollForScoresAsync`** builds a [ScorePollSession](#scorepollsession) with the service, the localizer and a [ScorePollHost](#scorepollhost) wired to `_load.IsCurrent(generation)`, `PollInterval`, `ApplyFreshDashboard`, `InvokeAsync(StateHasChanged)` and `FinishScoring`, and awaits it. Its `finally` ends the run whatever path left the loop, so the Score button always comes back, except when the session was superseded: then the run is still going and stays recorded, and the load that brings its event back starts the next session.
@@ -4130,12 +4128,10 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
     `CategoryChanged` only when `TryAdopt` succeeds; the comment states that a failed
     reload is not a failed write.
   - `EnsureCurrentCategoryAsync`: the stale-repair step described above.
-  - Disposal: the panel owns its own `CancellationTokenSource` and implements the
-    standard `Dispose(bool)` pattern, because it is a component rather than a page and so has no
-    `PageToken` from [`CancellablePageBase`](group-15-common-ui-framework.md#cancellablepagebase). Every service call
-    (add, update, delete, and the category reload) takes the `LifetimeToken` property (`_cts.LifetimeToken()`)
-    instead of `_cts.Token`, so a call resuming after disposal sees a cancelled token rather than an
-    `ObjectDisposedException`.
+  - Disposal: the panel inherits [`CancellablePageBase`](group-15-common-ui-framework.md#cancellablepagebase),
+    which serves a component as well as a page, so its token lives and ends with the panel and not with the
+    hosting page. Every service call (add, update, delete, and the category reload) takes `PageToken`, so a call
+    resuming after disposal sees a cancelled token rather than an `ObjectDisposedException`.
 - **Why it's built this way**: the item CRUD is the bulk of what a category console does. Keeping it in a
   presentational panel that reloads the aggregate itself leaves the page with one aggregate, one editor,
   and one callback.
@@ -4307,8 +4303,8 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 - **Depends on**: `IConfiguration` for the URL,
   [`IClipboardService`](group-26-device-capability-layer.md#iclipboardservice) for the copy,
   [`IToastService`](group-15-common-ui-framework.md#itoastservice) and
-  [`ToastSeverity`](group-15-common-ui-framework.md#toastseverity) for the outcome. Externals:
-  Blazor (`ComponentBase`, `[Inject]`, `OnInitialized`), `IDisposable`, MudBlazor cards and buttons, and the
+  [`ToastSeverity`](group-15-common-ui-framework.md#toastseverity) for the outcome, and the base [`CancellablePageBase`](group-15-common-ui-framework.md#cancellablepagebase). Externals:
+  Blazor (`[Inject]`, `OnInitialized`), MudBlazor cards and buttons, and the
   `IStringLocalizer<PublicAiAssistant>` the template injects as `L`.
 - **Concept introduced, a discovery page driven by configuration.** The page owns no data; it explains how
   to point an external AI assistant at an endpoint whose address differs per environment.
@@ -4323,12 +4319,10 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
      markup renders each through `L`.
      `[Rubric §27, Internationalization]`: every heading, step, tool description and toast reads through
      `L`.
-  3. **The copy is cancelled when the page goes away.** A private `CancellationTokenSource` is
-     read through `LifetimeToken` (`_cts.LifetimeToken()`), whose comment records
-     why: reading `Token` off a disposed source throws, and `Dispose(bool)` cancels before
-     it disposes. `CopyUrlAsync` passes that token to `SetTextAsync`, shows
-     `Snackbar.Copied` as a success or `Snackbar.CopyFailed` as a warning from the returned flag, and ignores `OperationCanceledException`. The page derives from
-     `ComponentBase` directly, so it carries this pattern itself rather than inheriting it.
+  3. **The copy is cancelled when the page goes away.** `CopyUrlAsync` passes `PageToken`, which the base
+     cancels on disposal, to `SetTextAsync`, shows `Snackbar.Copied` as a success or `Snackbar.CopyFailed` as a
+     warning from the returned flag, and ignores `OperationCanceledException`. The pattern is inherited from
+     [`CancellablePageBase`](group-15-common-ui-framework.md#cancellablepagebase), not carried by the page.
      `[Rubric §23, Front-End Performance & Rendering]`.
   `[Rubric §11, Security]`: the route carries `@attribute [AllowAnonymous]`, and the type is named in the anonymous allowlist checked by
   `MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Api/AnonymousEndpointTests.cs`, so making
@@ -5040,11 +5034,10 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 - **Caveats / not-in-source**: the next id is computed as max-plus-one from a read of the reserved range
   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Common/ManualIdAllocator.cs`),
   so two organizer creates racing each other can compute the same id. The handler absorbs that: an
-  organizer create runs through `ManualIdAllocator.RetryOnCollisionAsync`
+  organizer create runs through the framework's `IConflictRetry`
   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/UseCases/AddRoom/AddRoomHandler.cs`),
-  which re-runs the whole attempt in a fresh DI scope on a duplicate-key violation of the room id, up to
-  `MaxAttempts = 3` attempts in all; a room-name uniqueness violation is deliberately
-  not treated as a collision.
+  which re-runs the whole attempt in a fresh DI scope on a unique violation or a moved row version, up to 3
+  attempts in all. A room name taken meanwhile is answered by the aggregate on the rerun, as a duplicate name.
 
 ### RoomEditModel
 
@@ -5844,14 +5837,13 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   inside the reserved manual range (`SessionInvariants.ManualIdRangeStart` to `ManualIdRangeEnd`) through
   `ManualIdAllocator.NextAsync` and fails with `Session.ManualIdRangeExhausted` past its end
   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/Create/CreateSessionHandler.cs`),
-  retrying on a unique-constraint collision through
-  [`ManualIdAllocator`](group-18-conference-application.md#manualidallocator)`.RetryOnCollisionAsync`, up
-  to `ManualIdAllocator.MaxAttempts` (3) attempts in all
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Common/ManualIdAllocator.cs`). The page reads
-  `created.Id` back off the response before navigating.
-  `[Rubric §8, Data Architecture]`: identifier assignment is an explicit, documented policy per aggregate
-  rather than an implicit database default or a client guess, which is what lets Sessionize-imported and
-  organizer-created sessions share one key space without colliding.
+  retrying on a unique-constraint collision through the framework's `IConflictRetry`, up to
+  `ConflictRetryOptions.DefaultMaxAttempts` (3) attempts in all
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Resilience/ConflictRetryOptions.cs`). The page
+  reads `created.Id` back off the response before navigating. `[Rubric §8, Data Architecture]`: identifier
+  assignment is an explicit, documented policy per aggregate rather than an implicit database default or a
+  client guess, which is what lets Sessionize-imported and organizer-created sessions share one key space
+  without colliding.
 - **Walkthrough**
   - `ToNew(EventIdentifierType eventId)`: `Id = default`, `Title` from the base's
     `SessionTitle`, `Description`, the owning `EventId` from the parameter,
@@ -6732,19 +6724,19 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 > MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.Speakers` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Speakers/SpeakerCategoryItemsPanel.razor.cs` · Level 7 · class (Blazor code-behind)
 
 - **What it is**: the "Additional Info" panel of the organizer speaker detail page. It renders a speaker's category items grouped by category as removable chips, and offers the not-yet-assigned items in an add picker.
-- **Depends on**: [`ISpeakerCategoryItemUIService`](#ispeakercategoryitemuiservice), [`IToastService`](group-15-common-ui-framework.md#itoastservice), [`SpeakerDTO`](group-17-conference-domain.md#speakerdto) and [`SpeakerCategoryItemDTO`](group-17-conference-domain.md#speakercategoryitemdto), [`CategoryItemInfo`](#categoryiteminfo), the `LifetimeToken()` extension from [`ComponentLifetimeExtensions`](group-15-common-ui-framework.md#componentlifetimeextensions), the `IStringLocalizer<SpeakerDetail>` from the template (the panel reads its wording from the page's resources, not from a pair of its own), and the `CategoryItemIdentifierType`, `ConferenceCategoryIdentifierType` and `SpeakerCategoryItemIdentifierType` aliases.
+- **Depends on**: [`ISpeakerCategoryItemUIService`](#ispeakercategoryitemuiservice), [`IToastService`](group-15-common-ui-framework.md#itoastservice), [`SpeakerDTO`](group-17-conference-domain.md#speakerdto) and [`SpeakerCategoryItemDTO`](group-17-conference-domain.md#speakercategoryitemdto), [`CategoryItemInfo`](#categoryiteminfo), the base [`CancellablePageBase`](group-15-common-ui-framework.md#cancellablepagebase), the `IStringLocalizer<SpeakerDetail>` from the template (the panel reads its wording from the page's resources, not from a pair of its own), and the `CategoryItemIdentifierType`, `ConferenceCategoryIdentifierType` and `SpeakerCategoryItemIdentifierType` aliases.
 - **Concept introduced, the container/presentational split with a partial ownership boundary.** The panel is presentational about **data** and self-sufficient about **actions**, and the class doc names the division exactly.
   - The page owns and reloads the speaker, and owns the category-item lookup; both arrive as `[Parameter]`s, and the panel never fetches them. There is no separate category-title lookup: each [`CategoryItemInfo`](#categoryiteminfo) already carries its `CategoryTitle` (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Categories/ICategoryItemLookupService.cs`), so one dictionary names both the chip and its group.
   - The panel calls the child-entity service itself and then raises the `Changed` callback, whose handler is the page's `LoadAsync`, inherited from its base (`SpeakerDetail.razor`). So the mutation is local, but the refresh is the page's, and the page stays the single source of truth for what is on screen. `[Rubric §18, UI Architecture & Component Design]` (assesses decomposition and where responsibility sits) and `[Rubric §19, State Management & Data Flow]`.
-  - It owns its own `CancellationTokenSource` and its own `IDisposable` implementation, because it makes its own calls. A child component that awaits must cancel on its own disposal; inheriting the parent's token would tie its lifetime to the wrong component. Both service calls read the token through a private `LifetimeToken` property rather than `_cts.Token`: the source is cancelled and then disposed, and reading `Token` off a disposed source throws, whereas the `LifetimeToken()` extension (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/ComponentLifetimeExtensions.cs`) hands back an already-cancelled token, so a late handler stops through its `OperationCanceledException` path.
+  - It inherits [`CancellablePageBase`](group-15-common-ui-framework.md#cancellablepagebase) and so has a token of its own, because it makes its own calls. A child component that awaits must cancel on its own disposal; taking the page's token would tie its lifetime to the wrong component. Both service calls take `PageToken`, which hands back an already-cancelled token once the panel is disposed, so a late handler stops through its `OperationCanceledException` path.
   The lookup is passed as an `IReadOnlyDictionary` rather than a list, so both label helpers are O(1), and neither renders blank: the item name falls back to the raw item id when the lookup is missing or lacks the item, and the group title falls back to the category id when the resolved title is empty, which is the same never-render-blank rule the other detail pages follow. `[Rubric §24, Forms, Validation & UX Safety]`.
 - **Walkthrough**
   - `GetCategoryTitle`: takes the whole group, reads the `CategoryTitle` of the group's first item from the item lookup (every item in a group shares its category), and falls back to `group.Key` in invariant culture when that title is empty. It indexes `CategoryItems!` directly rather than through `TryGetValue`, which is safe because it only ever receives groups built by `GetCategoryItemsGroupedByCategory`, whose items are all known to the lookup.
   - `GetCategoryItemName`: a `TryGetValue` lookup with an invariant-culture item-id fallback.
   - `GetCategoryItemsGroupedByCategory`: returns empty until the lookup arrives, then filters the speaker's items to those the lookup knows and groups them by their category id, which is what produces the per-category chip rows.
   - `GetAvailableCategoryItems`: builds a `HashSet` of the already-assigned item ids and offers the complement, so the picker cannot propose a duplicate.
-  - `AddCategoryItemAsync`: no-ops without a selection, calls `AddAsync(Speaker.Id, id, LifetimeToken)`, reports failure through a localized error toast and returns, otherwise clears the selection, toasts success, and awaits `Changed`.
-  - `RemoveCategoryItemAsync`: the same shape over `DeleteAsync` with the same `LifetimeToken`, bound to the labelled `MudIconButton` declared inside each chip. The markup declares that button itself rather than using the chip's built-in close affordance, because the built-in one renders an icon-only button with no accessible name; the explicit button carries an `aria-label` naming the item it removes. The chips sit in a plain container, not a `MudChipSet`, so they are not selection toggles.
+  - `AddCategoryItemAsync`: no-ops without a selection, calls `AddAsync(Speaker.Id, id, PageToken)`, reports failure through a localized error toast and returns, otherwise clears the selection, toasts success, and awaits `Changed`.
+  - `RemoveCategoryItemAsync`: the same shape over `DeleteAsync` with the same `PageToken`, bound to the labelled `MudIconButton` declared inside each chip. The markup declares that button itself rather than using the chip's built-in close affordance, because the built-in one renders an icon-only button with no accessible name; the explicit button carries an `aria-label` naming the item it removes. The chips sit in a plain container, not a `MudChipSet`, so they are not selection toggles.
   - Both handlers swallow `OperationCanceledException` as expected disposal.
 - **Why it's built this way**: the panel is a separate component so the picker selection and the two chip actions stay out of the detail page. The add and remove calls live inside the panel and the reload stays with the parent (class doc), so the child never holds a second copy of the speaker.
 - **Where it's used**: rendered once by [`SpeakerDetail`](#speakerdetail) (`SpeakerDetail.razor`), fed `Speaker` and `_lookups?.CategoryItems`, with `Changed` bound straight to `LoadAsync`. It is not routable and carries no `@page` directive. `SpeakerCategoryItemsPanelTests` covers it.
@@ -6783,13 +6775,13 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 > MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.Speakers` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Speakers/SpeakerDashboard.razor.cs` · Level 9 · class (Blazor code-behind)
 
 - **What it is**: the signed-in speaker's own console. It shows their profile with an inline editor, the sessions they present at the current or next event, the bookmark count per session, their per-session feedback on demand, and a materials panel for each session (class doc and markup).
-- **Depends on**: [`ISpeakerUIService`](#ispeakeruiservice), [`ISpeakerDashboardUIService`](#ispeakerdashboarduiservice), [`IEventLookupService`](#ieventlookupservice), `AuthenticationStateProvider`, [`IToastService`](group-15-common-ui-framework.md#itoastservice), `TimeProvider`, [`LatestLoadGuard`](group-15-common-ui-framework.md#latestloadguard), [`DetailLoadState`](group-15-common-ui-framework.md#detailloadstate), [`SpeakerProfileEditModel`](#speakerprofileeditmodel), [`ModelValidation`](group-15-common-ui-framework.md#modelvalidation) and [`DataAnnotationsModelValidator`](group-15-common-ui-framework.md#dataannotationsmodelvalidator), [`ErrorMessages`](group-15-common-ui-framework.md#errormessages), [`CommittedWriteReload`](group-15-common-ui-framework.md#committedwritereload), [`SpeakerDTO`](group-17-conference-domain.md#speakerdto), [`SessionDTO`](group-17-conference-domain.md#sessiondto), [`SessionFeedbackDTO`](group-17-conference-domain.md#sessionfeedbackdto), [`CurrentEventSelector`](group-17-conference-domain.md#currenteventselector) with [`EventInfo`](#eventinfo), the `LifetimeToken()` extension from [`ComponentLifetimeExtensions`](group-15-common-ui-framework.md#componentlifetimeextensions), the framework's `DetailLoadStateContent` component in the markup (`SpeakerDashboard.razor`), the [`SessionAssetsPanel`](#sessionassetspanel) the markup mounts under each session with `CanManage="true"`, and the `IStringLocalizer<SpeakerDashboard>` from the template.
+- **Depends on**: [`ISpeakerUIService`](#ispeakeruiservice), [`ISpeakerDashboardUIService`](#ispeakerdashboarduiservice), [`IEventLookupService`](#ieventlookupservice), `AuthenticationStateProvider`, [`IToastService`](group-15-common-ui-framework.md#itoastservice), `TimeProvider`, [`LatestLoadGuard`](group-15-common-ui-framework.md#latestloadguard), [`DetailLoadState`](group-15-common-ui-framework.md#detailloadstate), [`SpeakerProfileEditModel`](#speakerprofileeditmodel), [`ModelValidation`](group-15-common-ui-framework.md#modelvalidation) and [`DataAnnotationsModelValidator`](group-15-common-ui-framework.md#dataannotationsmodelvalidator), [`ErrorMessages`](group-15-common-ui-framework.md#errormessages), [`CommittedWriteReload`](group-15-common-ui-framework.md#committedwritereload), [`SpeakerDTO`](group-17-conference-domain.md#speakerdto), [`SessionDTO`](group-17-conference-domain.md#sessiondto), [`SessionFeedbackDTO`](group-17-conference-domain.md#sessionfeedbackdto), [`CurrentEventSelector`](group-17-conference-domain.md#currenteventselector) with [`EventInfo`](#eventinfo), the base [`CancellablePageBase`](group-15-common-ui-framework.md#cancellablepagebase), the framework's `DetailLoadStateContent` component in the markup (`SpeakerDashboard.razor`), the [`SessionAssetsPanel`](#sessionassetspanel) the markup mounts under each session with `CanManage="true"`, and the `IStringLocalizer<SpeakerDashboard>` from the template.
 - **Concept introduced, the claim-scoped self-service page.** Five mechanisms distinguish this from the organizer pages in this unit.
   1. **Identity comes from the token, not the route.** There is no `[Parameter]` id: the speaker is read from the `speaker_id` claim through the shared [`ClaimNames`](group-24-identity-module.md#claimnames)`.SpeakerId` constant (defined at `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Shared/Authorization/ClaimNames.cs`), and a missing or unparseable claim sets `_hasSpeakerId = false` with the load state `Loaded`, which renders one informational alert. The claim only decides what this page asks for; the server applies its own rules. The feedback read needs the Organizer role or the matching `speaker_id` claim, the profile update needs the speakers-manage permission or that claim, and the bookmark counts are an anonymous read that counts only publicly visible sessions assigned to the speaker (a privileged reader also gets the hidden ones). `[Rubric §11, Security]` (assesses that a self-service view derives its subject from the authenticated principal) and `[Rubric §26, Front-End Security]`.
   2. **Skip the loads on the prerender pass.** `OnInitializedAsync` returns `RendererInfo.IsInteractive ? LoadAsync() : Task.CompletedTask`, with the comment recording what that saves: without the gate the profile, the sessions and the bookmark counts would load twice per visit, once for SSR prerender and once for the interactive instance. The prerender pass shows the loading skeleton instead. `[Rubric §23, Front-End Performance & Rendering]` and [ADR-056](https://ivanball.github.io/docs/adr/056-blazor-render-mode-strategy.html).
   3. **One batched count call.** `GetSessionBookmarkCountsAsync(_speakerId, sessionIds, token)` returns every count from one grouped query; the comment names the cost it avoids: one cross-service hop per count, HTTP to Conference to gRPC to Engagement. The result is best effort: a failure is ignored with no snackbar so the dashboard still renders, and the counts are applied only when the call succeeded and its load is still current. `[Rubric §12, Performance & Scalability]` and `[Rubric §29, Resilience & Business Continuity]`.
   4. **Its own load guard and load state, because it has no route id.** The page is not a [`DetailPageBase`](group-15-common-ui-framework.md#detailpagebase), so it carries a private `LatestLoadGuard _load`, which the comment says supersedes a load still in flight when Retry starts another, and a `DetailLoadState _loadState` that keeps a missing profile and a profile that could not be fetched as separate body states. `LoadAsync` is both the initial load and the Retry action (doc): it begins the guard, resets the state to `Loading`, and returns without touching page state if a newer load has started by the time the authentication state (read once per load: the comment on the `BL0013` suppression records that signing out or switching account navigates away, so the instance never outlives the identity it read) or the profile arrives. A failed profile fetch records `NotFound` or `Failed` and raises no toast; the markup renders `DetailLoadStateContent` for any state but `Loaded`, with Retry wired to `LoadAsync`. The sessions are a secondary load, `LoadSessionsAsync`: the profile is already on screen, so a failed session read keeps its `Snackbar.LoadFailed` toast, and each of its awaits re-checks the generation. `[Rubric §19, State Management & Data Flow]`.
-  5. **Handlers read a safe lifetime token.** The page's `_cts` is cancelled and then disposed, and reading `Token` off a disposed source throws `ObjectDisposedException`. A private `LifetimeToken` property forwards to the `LifetimeToken()` extension (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/ComponentLifetimeExtensions.cs`), which returns an already-cancelled token once the source is cancelled, disposed or null, so a call that resumes after the user navigated away stops through its `OperationCanceledException` path instead of throwing. The user-driven calls pass it: the edit-time re-read, the update, the post-save reload and feedback. The load path passes the guard's token instead, and `Dispose` disposes the guard as well.
+  5. **Handlers read a safe lifetime token.** They take `PageToken` from [`CancellablePageBase`](group-15-common-ui-framework.md#cancellablepagebase), which returns an already-cancelled token once the page is disposed, so a call that resumes after the user navigated away stops through its `OperationCanceledException` path instead of throwing. The user-driven calls pass it: the edit-time re-read, the update, the post-save reload and feedback. The load path passes the guard's token instead, and the `Dispose(bool)` override disposes the guard before it calls the base.
   A smaller mechanism is the **unsaved-changes signal**. A private `IsDirty` property forwards to `HasUnsavedProfileEdits()`, which is true only while the editor is open and [`SpeakerProfileEditModel`](#speakerprofileeditmodel)`.DiffersFrom(Speaker)` reports a changed field; that method compares ordinally and treats null and empty as equal, so clearing a never-set field is not an edit. The check lives in a method because a property reading `_isEditingProfile` directly trips IDE0032 (comment). Closing the editor, by save or cancel, clears the flag. `[Rubric §24, Forms, Validation & UX Safety]`.
   The profile editor **validates on the client before it posts**. The six fields live on a readonly [`SpeakerProfileEditModel`](#speakerprofileeditmodel), which carries the organizer form's caps and absolute-URL rule. `OnInitializedAsync` wraps it once in a single `Func<object, string, IEnumerable<string>>` delegate through `ModelValidation.For(_profile, new DataAnnotationsModelValidator(L))`, whose localizer resolves the model's resource-key messages (ADR-027); every field in the markup passes that delegate as its MudBlazor `Validation`. `SaveProfileAsync` returns early when there is no profile or no form, awaits `_form.ValidateAsync()`, and on an invalid form shows `Toast.Warning(ErrorMessages.ValidationError)` and posts nothing, so a malformed URL is named on its field instead of coming back as an API refusal. `[Rubric §24, Forms, Validation & UX Safety]`.
   The profile editor also follows the **committed-save rule** [`SpeakerDetail`](#speakerdetail) gets from its base. After the update succeeds, `SaveProfileAsync` re-reads the profile and hands the result to [`CommittedWriteReload`](group-15-common-ui-framework.md#committedwritereload)'s `TryAdopt`: a successful reload is adopted and shows `Snackbar.ProfileUpdated`, a failed one marks the page stale and shows `Snackbar.SavedRefreshFailed`, and the editor closes either way. The next `StartEditingProfileAsync` then opens on a fresh read through `EnsureCurrentAsync` when the page is stale, so its fields and the row version the save posts come from what the server holds. `[Rubric §29, Resilience & Business Continuity]`.
@@ -7572,10 +7564,10 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
     the page passes it straight to the event lookup and feedback calls with no
     string parse step and no separate parsed-id field. The alias names the primitive in one place
     (ADR-048, revisited in ADR-085), but the `{EventId:int}` route constraint repeats it by hand.
-  - Every awaited service call takes `LifetimeToken` instead of reading `_cts.Token` directly: reading
-    `Token` off a disposed source throws `ObjectDisposedException`, and `Dispose` cancels before it
-    disposes, so a load or handler resuming after the user navigated away gets a
-    cancelled token and stops through its `OperationCanceledException` path.
+  - Every awaited service call takes `PageToken` from
+    [`CancellablePageBase`](group-15-common-ui-framework.md#cancellablepagebase), the page's base: it is
+    cancelled on disposal and never throws when read afterwards, so a load or handler resuming after the user
+    navigated away gets a cancelled token and stops through its `OperationCanceledException` path.
   - The synchronous `OnInitialized` only builds breadcrumbs, which do not depend on the
     route id. `OnParametersSetAsync` records the id in `_loadedEventId` and
     returns `LoadAsync()`.
@@ -7617,7 +7609,7 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   which also verifies that each id is fetched exactly once.
 - **Caveats / not-in-source**: the delete affordance renders only in the non-rating branch, so a rating answer has no moderation button
   on this page. A changed id starts a new load without cancelling one still in flight: both run on the
-  same `LifetimeToken` and write the same fields, and nothing in the class orders them.
+  same `PageToken` and write the same fields, and nothing in the class orders them.
 
 ### OrganizerSessionFeedback
 
@@ -7637,7 +7629,7 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   [`ConferenceRoutePaths`](#conferenceroutepaths).
 - **Concept introduced**: none new. The page-level error state with its not-found-versus-failed Retry
   split (`_loadNotFound`), the
-  rating-versus-text rendering split, the `LifetimeToken` guard, the load keyed on the route
+  rating-versus-text rendering split, the `PageToken` on every call, the load keyed on the route
   id, and the confirm-then-remove-locally delete rule are the ones taught in
   [`OrganizerEventFeedback`](#organizereventfeedback).
 - **Walkthrough** (only the differences from its twin):
@@ -7680,15 +7672,15 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 > MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.Public.Sponsors` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Public/Sponsors/PublicSponsorList.razor.cs` · Level 9 · class (Blazor code-behind)
 
 - **What it is**: the public sponsor and exhibitor page. It groups the current (or next) event's sponsors by tier, orders them within each tier, and renders them as logo cards. Read-only and anonymous, BR-242 (class doc).
-- **Depends on**: [`ISponsorUIService`](#isponsoruiservice) and [`IEventLookupService`](#ieventlookupservice), [`SponsorDTO`](group-17-conference-domain.md#sponsordto) and [`SponsorTier`](group-17-conference-domain.md#sponsortier), [`EventInfo`](#eventinfo) (through the lookup), [`CurrentEventSelector`](group-17-conference-domain.md#currenteventselector), and the injected `TimeProvider` that supplies "now" to the selector; MudBlazor and the page's `IStringLocalizer`. Like [`PublicActivityList`](#publicactivitylist) it derives from `ComponentBase` directly.
+- **Depends on**: [`ISponsorUIService`](#isponsoruiservice) and [`IEventLookupService`](#ieventlookupservice), [`SponsorDTO`](group-17-conference-domain.md#sponsordto) and [`SponsorTier`](group-17-conference-domain.md#sponsortier), [`EventInfo`](#eventinfo) (through the lookup), [`CurrentEventSelector`](group-17-conference-domain.md#currenteventselector), and the injected `TimeProvider` that supplies "now" to the selector; MudBlazor and the page's `IStringLocalizer`. Like [`PublicActivityList`](#publicactivitylist) it derives from [`CancellablePageBase`](group-15-common-ui-framework.md#cancellablepagebase).
 - **Concept introduced, the deterministic grouped read and the graceful empty state.** Like [`PublicActivityList`](#publicactivitylist), this page is not a data grid: the roster is small and needs a fixed visual hierarchy, so the page fetches one bounded page and shapes it in memory.
   - **Bounded read**: `MaxSponsors = 200` with the reasoning stated on the constant, a conference sells dozens, not thousands. `[Rubric §12, Performance & Scalability]`.
   - **Deterministic order**: sponsors are grouped by tier, tiers ordered ascending because that is package order (Platinum first), and each group ordered by `Sort` then `Name`, so the strip does not depend on insertion order.
   - **Empty state with no dead link**: when the event has no sponsors the page falls back to the sponsorship-packet call to action, and when the event publishes no packet URL that call to action is hidden entirely rather than offering a dead link. `[Rubric §24, Forms, Validation & UX Safety]` and `[Rubric §25, Navigation & Information Architecture]`: a missing value removes an affordance instead of producing a broken one.
   - **The event lookup fails closed; the sponsor fetch fails soft.** A failed event lookup sets `_loadFailed` and returns before any fetch is issued, and the markup hands that flag to `ListNoRecordsContent` with `OnRetry="LoadAsync"`, so the reader gets an error with a retry. The doc on `LoadAsync` states the reason: falling through to a fetch with no event filter would show every edition's sponsors; a *successful* lookup that genuinely finds no current or next event still keeps the unscoped fetch, matching [`PublicSpeakerList`](#publicspeakerlist). A failed sponsor fetch stays non-fatal and leaves the page on its empty state, with the call to action when a packet URL exists. Only `OperationCanceledException` is caught as expected teardown or an InteractiveAuto transition, and the `finally` always clears `_isLoading`. `[Rubric §29, Resilience & Business Continuity]` and `[Rubric §11, Security]` (an audience-scoped read never silently widens).
   - **Only a published event can be featured.** The selector is fed `events.Values.Where(e => e.IsPublished)`: the event lookup is unscoped for staff callers, so it can hold a draft that is live today, and the comment (OBS-7) records why. The server scopes non-privileged callers; this filter closes the same gap for staff.
-  - **Disposal-safe token.** Every call passes `LifetimeToken` rather than `_cts.Token`, because reading `Token` off a disposed source throws `ObjectDisposedException`; `Dispose` cancels first, so a late-resuming load gets a cancelled token and stops through the `OperationCanceledException` path.
-- **Walkthrough**: `OnInitializedAsync` delegates to `LoadAsync`, which is also the retry target. It resets `_isLoading` and `_loadFailed`, loads the event lookup and stops on the error state when it fails, resolves the current or next event among published events with [`CurrentEventSelector`](group-17-conference-domain.md#currenteventselector) passing the three accessors (start date, end date, time zone) explicitly and `TimeProvider.GetUtcNow().UtcDateTime` as the clock, remembers its name and sponsorship packet URL, builds an `EventId equals` filter when an event resolved, fetches one page sorted by `Sort` ascending, and materializes `_tiers` as an ordered list of tier-to-sponsors pairs. `HasSocialLinks` (SP-01) is a static guard that is true when a sponsor has a LinkedIn URL or a Twitter handle, and together with the website URL it decides whether the card's link row renders at all. `TierLabel` localizes each tier name through the page's `IStringLocalizer` with a `Tier.{tier}` key, so the tier enum never reaches the screen untranslated (`[Rubric §27, Internationalization]`). Disposal is the standard cancel-on-disposal pattern over the `CancellationTokenSource`.
+  - **Disposal-safe token.** Every call passes `PageToken` from the base, which is cancelled on disposal and never throws when read afterwards, so a late-resuming load gets a cancelled token and stops through the `OperationCanceledException` path.
+- **Walkthrough**: `OnInitializedAsync` delegates to `LoadAsync`, which is also the retry target. It resets `_isLoading` and `_loadFailed`, loads the event lookup and stops on the error state when it fails, resolves the current or next event among published events with [`CurrentEventSelector`](group-17-conference-domain.md#currenteventselector) passing the three accessors (start date, end date, time zone) explicitly and `TimeProvider.GetUtcNow().UtcDateTime` as the clock, remembers its name and sponsorship packet URL, builds an `EventId equals` filter when an event resolved, fetches one page sorted by `Sort` ascending, and materializes `_tiers` as an ordered list of tier-to-sponsors pairs. `HasSocialLinks` (SP-01) is a static guard that is true when a sponsor has a LinkedIn URL or a Twitter handle, and together with the website URL it decides whether the card's link row renders at all. `TierLabel` localizes each tier name through the page's `IStringLocalizer` with a `Tier.{tier}` key, so the tier enum never reaches the screen untranslated (`[Rubric §27, Internationalization]`). Disposal is inherited from the base.
 - **Why it's built this way**: the sponsor page is a marketing surface with a fixed hierarchy, so it wants deterministic grouping rather than sortable columns, and it must look intentional on an event that has not sold a sponsorship yet.
 - **Where it's used**: the `/conference/sponsors` route (matching `ConferenceRoutePaths.PublicSponsors`), reached from the module's navigation item ([`ConferenceUIModule`](#conferenceuimodule)) and the "see all" link on [`ADCHome`](#adchome). The roster it renders is authored by the organizer through the sponsor admin pages in this module.
 - **Caveats / not-in-source**: the page relies on the server scoping non-privileged callers to published events (class doc); that scoping is enforced in the Conference API, not here. For staff callers the page adds its own published-only filter.
@@ -7697,19 +7689,19 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 > MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.Public.Activities` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Public/Activities/PublicActivityList.razor.cs` · Level 9 · class (Blazor code-behind)
 
 - **What it is**: the public social and networking programme. It lists the current (or next) event's activities (pre-conference party, coffee connect, after-party, closing ceremony) ordered by start time then display order, read-only and anonymous, BR-265 (class doc).
-- **Depends on**: [`IActivityUIService`](#iactivityuiservice) and [`IEventLookupService`](#ieventlookupservice), [`ActivityDTO`](group-17-conference-domain.md#activitydto), [`EventInfo`](#eventinfo) (through the lookup), [`CurrentEventSelector`](group-17-conference-domain.md#currenteventselector), [`IMapNavigationService`](group-26-device-capability-layer.md#imapnavigationservice), [`IToastService`](group-15-common-ui-framework.md#itoastservice), and the injected `TimeProvider` that supplies "now" to the selector. It derives from `ComponentBase` directly, not from the list-page base.
+- **Depends on**: [`IActivityUIService`](#iactivityuiservice) and [`IEventLookupService`](#ieventlookupservice), [`ActivityDTO`](group-17-conference-domain.md#activitydto), [`EventInfo`](#eventinfo) (through the lookup), [`CurrentEventSelector`](group-17-conference-domain.md#currenteventselector), [`IMapNavigationService`](group-26-device-capability-layer.md#imapnavigationservice), [`IToastService`](group-15-common-ui-framework.md#itoastservice), and the injected `TimeProvider` that supplies "now" to the selector. It derives from [`CancellablePageBase`](group-15-common-ui-framework.md#cancellablepagebase), not from the list-page base.
 - **Concept introduced, the bounded, deterministically ordered, single-shot read.** This page is not a data grid, and reading it next to [`PublicEventList`](#publiceventlist) is the clearest way to see when the base class is the wrong tool. An activity programme is a handful of items with a fixed narrative order (chronological), so there is nothing to page, sort or search.
   - **Bounded read**: `MaxActivities = 200` with the reasoning written on the constant, a conference schedules a handful, not thousands. `[Rubric §12, Performance & Scalability]` (assesses that unbounded reads are avoided by design, not by luck).
   - **Deterministic order**: the server is asked for `StartTime` ascending, and the result is re-ordered in memory by `StartTime`, then `SortOrder`, then `Name`. The comment explains the layering: start time is the programme order, sort order breaks ties between activities that start together, and name is the final tiebreak so the list is deterministic rather than dependent on insertion order.
   - **The event lookup fails closed; the activity fetch fails soft.** A failed event lookup sets `_loadFailed` and returns before any fetch is issued, and the markup hands that flag to `ListNoRecordsContent` with `OnRetry="LoadAsync"`, so the reader gets an error with a retry. The doc on `LoadAsync` states the reason: falling through to a fetch with no event filter would list every edition's activities; a *successful* lookup that genuinely finds no current or next event still keeps the unscoped fetch, matching [`PublicSpeakerList`](#publicspeakerlist). The activity page itself stays non-critical: a failed fetch leaves the page on its empty state. Only `OperationCanceledException` is caught as expected teardown or an InteractiveAuto transition, and the `finally` always clears `_isLoading`. `[Rubric §29, Resilience & Business Continuity]` and `[Rubric §11, Security]` (an audience-scoped read never silently widens).
   - **Only a published event can be featured.** The selector is fed `events.Values.Where(e => e.IsPublished)`: the event lookup is unscoped for staff callers, so it can hold a draft that is live today, and the comment (OBS-7) records why the page filters it out. The server already scopes non-privileged callers; this closes the same gap for staff.
-  - **Disposal-safe token.** Every call passes `LifetimeToken` instead of reading `_cts.Token` directly, because reading `Token` off a disposed source throws `ObjectDisposedException`; `Dispose` cancels before it disposes, so a load or handler that resumes after the user navigated away gets a cancelled token and exits through the `OperationCanceledException` path.
+  - **Disposal-safe token.** Every call passes `PageToken` from the base, which is cancelled on disposal and never throws when read afterwards, so a load or handler that resumes after the user navigated away gets a cancelled token and exits through the `OperationCanceledException` path.
   - **Culture-aware time rendering**: `FormatTimeRange` formats start and end with `CultureInfo.CurrentCulture` and composes them through a localized `Text.TimeRange` resource, so both the times and the separator follow the viewer's culture. `[Rubric §27, Internationalization]` (assesses that formatting and phrasing are both localized, not just the strings).
   The class doc also draws the domain line that shapes the whole page: activities are not sessions. They carry no room and no speakers, and an activity with its own venue offers the same directions affordance the public event page uses for the conference venue.
 - **Walkthrough**
   - `OnInitializedAsync` delegates to `LoadAsync`, which is also the retry target: reset `_isLoading` and `_loadFailed`, load the event lookup and stop on the error state when it fails, resolve the current or next event, among published events only, through [`CurrentEventSelector`](group-17-conference-domain.md#currenteventselector)`.SelectCurrentOrNext` with the three accessors (start date, end date, time zone) passed explicitly because the lookup returns [`EventInfo`](#eventinfo) rather than [`EventDTO`](group-17-conference-domain.md#eventdto), and with `TimeProvider.GetUtcNow().UtcDateTime` as the clock, remember its name, build an `EventId equals` filter when one resolved, fetch one bounded page, and materialize the ordered list.
   - `OpenDirectionsAsync`: does nothing for an activity with no venue address, otherwise launches the platform maps app on native heads or a maps site in a browser, labelling the pin with the venue name and falling back to the activity name when the venue is unnamed; a false return raises one warning toast.
-  - Disposal is the standard cancel-on-disposal pattern over the `CancellationTokenSource`.
+  - Disposal is inherited: the base cancels and disposes the token source.
 - **Why it's built this way**: a fixed-order programme wants a readable timeline, not sortable columns, and the read is small enough that one bounded call beats the machinery of server paging.
 - **Where it's used**: the `/conference/activities` route (the same string as `ConferenceRoutePaths.PublicActivities`), reached from the module's navigation item ([`ConferenceUIModule`](#conferenceuimodule)) and from [`PublicEventDetail`](#publiceventdetail)'s `ViewActivities` action.
 - **Caveats / not-in-source**: the page relies on the server scoping non-privileged callers to published events (class doc); that scoping is enforced in the Conference API, not here. For staff callers the page adds its own published-only filter.

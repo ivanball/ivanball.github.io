@@ -16,6 +16,7 @@ Revised 2026-12-05: MMCA.Helpdesk's UI host gains a booted-host test project tha
 Revised 2026-12-06: graceful shutdown now also covers both consumer UI web hosts through an overridable default factory, the decorator base gains a `UsesQueryCaching` switch that Helpdesk and a second MMCA.Common subclass set, ADC and Store add the composed-pipeline fact and three hosts add a 409 problem-details test, Helpdesk subclasses the tenancy fitness base, `ServiceHostTestFactory` exposes the OpenAPI document, and the lockstep pin is 1.338.0; see the Revision (2026-12-06) below.
 Revised 2026-12-08: MMCA.ADC, MMCA.Store and MMCA.Helpdesk all pin `MMCA.Common.Shared` 1.341.0; see the Revision (2026-12-08) below.
 Revised 2026-12-18: MMCA.ADC, MMCA.Store and MMCA.Helpdesk all pin `MMCA.Common.Shared` 1.346.0, the graceful-shutdown inventory names the MMCA.Common UI gallery host as a fifth subclass, and the Trade-offs bullet on coarse assertions names the removed path, operation and response status code the baseline diff also reports; see the Revision (2026-12-18) below.
+Revised 2026-12-28 (MMCA.Common v1.359.0): the SQL Server fixture points the databases of the tenants at its own; see the Revision (2026-12-28) below.
 
 ## Context
 ADR-015 turned the architecture invariants into build-gating tests, and drew its own boundary
@@ -381,7 +382,7 @@ at `ResolveProjectReferences`, before compilation, on the developer's machine.
 The rule set is the reference-level mirror of `ArchitectureRules.Purity`, `.Transport` and `.Modules`
 and deliberately never exceeds it. The reference inventory of MMCA.ADC, MMCA.Store and MMCA.Helpdesk
 was checked against it before it shipped, and all three pass. A project opts out with
-`<MmcaLayerEnforcement>false</MmcaLayerEnforcement>` beside a comment saying why; the opt-out is per
+`<MmcaLayerEnforcement>false</MmcaLayerEnforcement>` and an entry with the reason in `AllowedLayerEnforcementOptOuts` (ADR-015); the opt-out is per
 project on purpose, so a whole repository cannot switch the rule off silently. The `package-consumption`
 job in `MMCA.Common/.github/workflows/ci.yml` builds one valid probe and two violating probes against
 the packed feed and asserts both error codes fire, so a file silently missing from the package cannot
@@ -738,9 +739,16 @@ subclass, in MMCA.Common), one incomplete Trade-offs list and the shape of three
 host logs that case and returns from `IHost.StopAsync` normally, so the lifetime events alone did not show
 it. A consumer's failing service has to pass its stopping token on.
 
-From the first release after v1.358.0, an opt-out from the consumer layer guard also needs an entry with its
+From MMCA.Common v1.359.0, an opt-out from the consumer layer guard also needs an entry with its
 reason in `AllowedLayerEnforcementOptOuts`, and one in a shared file is refused: see
 [ADR-015](015-architecture-fitness-functions.md), Revision (2026-12-26).
+
+## Revision (2026-12-28)
+`SqlServerIntegrationTestFixtureBase` now also covers a tenant with a SQL Server database of its own
+([ADR-073](073-multi-tenancy-model.md)). It points each such setting at the throwaway database of the same source
+(`SqlServerIntegrationTestFixtureBase.Databases.cs`, `PushTenantDataSourceOverrides`), so a test run never opens the
+database the settings name. All tenants then share one set of tables, and only the tenant filter separates their rows,
+which is what a tenancy test has to prove. A value set in `ConfigureTestEnvironment` wins.
 
 ## Related
 ADR-015 (the structural / registration fitness layer this complements; its stated non-goal, "not

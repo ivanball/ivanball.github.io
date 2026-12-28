@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 151 ADRs</summary>
+        <summary>All 152 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -252,6 +252,7 @@
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
         <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
         <li><a href="151-holding-background-work-back-after-a-restore.html">151 · Holding Background Work Back After a Restore</a></li>
+        <li><a href="152-running-work-again-after-a-lost-save.html">152 · Running Work Again After a Lost Save</a></li>
           </ol>
         </nav>
       </details>
@@ -334,6 +335,7 @@
           <p>Revised 2026-12-03 (MMCA.Common v1.331.0): <code>AddAzureMonitorExporter()</code> hands <code>Telemetry:TracesSampleRatio</code> to the Azure Monitor distro, whose own sampler otherwise replaces the host&#39;s, and the framework trace sources are one exported list, <code>Extensions.FrameworkActivitySourceNames</code>, held equal to the sources Common creates by a fitness test. The Decision&#39;s sampling and exporter bullets are corrected in place and a trace-sources bullet is added. See Revision (2026-12-03) at the end.</p>
           <p>Revised 2026-12-06: the CQRS <code>outcome</code> tag gains a fourth value, <code>cancelled</code>, the <code>MMCA.Common.Cqrs</code> and <code>MMCA.Common.Outbox</code> meters&#39; further instruments are recorded, the framework meters are one exported list (<code>FrameworkMeterNames</code>) pinned by a fitness test so a drift in an <code>MMCA.Common.*</code> meter name fails a test rather than silently stopping export, <code>AddAzureMonitorExporter()</code> makes one <code>UseAzureMonitor()</code> call and switches off the distro&#39;s trace-based log sampler, the always-on SignalR access-token redaction processor is recorded, the outbox has a third <code>OutboxPoll</code> span and its <code>OutboxProcess</code> parent carries the stored trace flags and is marked remote, the runtime knob subscribes the <code>System.Runtime</code> meter, and the live-section anchors are refreshed. See Revision (2026-12-06) at the end.
           Amended 2026-12-07 (MMCA.Common 1.339.0): <code>AddServiceDefaults()</code> also turns on log redaction with an erasing fallback, so a <code>[Pii]</code> member logged through a source-generated logger reaches every provider erased (source-generated logging only). The decision and its limits are recorded where the <code>[Pii]</code> marker is owned, in <a href="005-soft-delete-vs-erasure.html">ADR-005</a> Amendment (2026-12-07, MMCA.Common 1.339.0).
+          Amended 2026-12-28 (MMCA.Common v1.359.0): a log line keeps no value a database quoted in its error, so a log search or an alert on a refused duplicate has to name the index; recorded in <a href="005-soft-delete-vs-erasure.html">ADR-005</a> Amendment (2026-12-28, MMCA.Common v1.359.0).
           Revised 2026-12-08: the Google Cloud exporter&#39;s token service bounds the host start&#39;s wait for its first token at 10 seconds before the fetch carries on in the background, and the live-section anchors are refreshed after <code>OutboxProcessor</code> and <code>AuthenticationServiceBase</code> were split into partial files and <code>Extensions.cs</code> and <code>MMCA.ADC/infra/main.bicep</code> moved. See Revision (2026-12-08) at the end.
           Revised 2026-12-18: the meter chain carries fourteen subscriptions (thirteen <code>MMCA.Common.*</code> plus <code>Polly</code>) now that <code>MMCA.Common.Mcp</code> and <code>MMCA.Common.OriginSigning</code> are subscribed, <code>MMCA.Common.Auth</code> carries four counters, <code>DbUpdateExceptionHandler</code> logs an expected conflict at Warning, <code>AddCommonSerilog</code> removes the default console provider, Store has a sign-in-counter alert behind a switch, and the live-section anchors are refreshed. See Revision (2026-12-18) at the end.
           Revised 2026-12-24 (MMCA.Common v1.353.0): a generic read that no handler runs is named and timed too, in the SQL comment, in <code>cqrs.query.duration</code> and in the profiler, and the CQRS bullet of the Decision is corrected in place; see Revision (2026-12-24).</p>

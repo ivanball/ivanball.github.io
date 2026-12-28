@@ -29,6 +29,8 @@ Revised 2026-12-23 (MMCA.Common v1.352.0): the retention job also deletes view-a
 retention; see Revision (2026-12-23).
 Revised 2026-12-25 (MMCA.Common v1.356.0): the items of an owned collection are recorded under their owner, and
 redaction covers a marked property of any visibility; see Revision (2026-12-25).
+Revised 2026-12-28 (MMCA.Common v1.359.0): the explicit writer can record an event with a note and says whether it was
+written; see Revision (2026-12-28).
 
 ## Context
 The framework already answers "who touched this row last". Every `AuditableBaseEntity` carries
@@ -93,7 +95,8 @@ interceptor writes the three change operations; `AuditTrailWriter` (`IAuditTrail
 registered by `AddInfrastructure` and inert until the trail is enabled and mapped, `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs`) writes explicit
 app-defined event rows shaped like a summary row, whose `Operation` is any name of up to 16 characters
 (`.../AuditTrail/AuditTrailWriter.cs`; documented on the entity at
-`.../AuditTrail/AuditTrailEntry.cs`).
+`.../AuditTrail/AuditTrailEntry.cs`). An event recorded with a note (`RecordWithNoteAsync`) also has the note's name in
+`PropertyName` and the note in `NewValue`.
 
 ### Capture is a change-tracker diff committed in the caller's transaction
 `SavingChangesAsync` walks `ChangeTracker.Entries()` and keeps the entities carrying the marker
@@ -699,6 +702,16 @@ capture rules are wider, and one refusal of the endpoint now matches this record
    `AuditHistoryControllerBase.GetHistoryAsync` is `string?`
    (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/AuditHistoryControllerBase.cs`), so a
    blank route segment reaches the action and gets the 400 `AuditHistory.KeyRequired` the Decision names.
+
+## Revision (2026-12-28)
+MMCA.Common v1.359.0. The table, the capture and the reader are unchanged, and there is no migration.
+
+1. **An event can carry a note.** `IAuditTrailWriter.RecordWithNoteAsync` writes the note's name (up to 128 characters)
+   to `PropertyName` and the note to `NewValue`. It answers `false` when the trail is off, so an action that must leave
+   a record can refuse to run. The removal of a second factor by staff is the first caller
+   ([ADR-116](116-identity-completions-opt-in.md), item 15).
+2. **A note is a person's own words and nothing redacts it.** `[Pii]` redaction works on marked properties. The
+   note goes with the row when the retention purge deletes it.
 
 ## Related
 [ADR-003](003-outbox-dual-dispatch.md) (the same-transaction write this copies wholesale, including the

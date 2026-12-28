@@ -1773,8 +1773,9 @@ survives a module being pulled out into its own service.
   [`CastVoteHandler`](group-23-engagement-live-layer.md#castvotehandler),
   [`ToggleUpvoteHandler`](group-23-engagement-live-layer.md#toggleupvotehandler) and
   [`SetLeaderboardParticipationHandler`](group-22-engagement-module.md#setleaderboardparticipationhandler) use it
-  for concurrent writes to one row. In MMCA.Store, handlers such as `AddItemHandler` and
-  `CreateCheckoutSessionHandler` take it too. The Conference module registers no detector of its own:
+  for concurrent writes to one row. In MMCA.Store, handlers such as `CreateCheckoutSessionHandler` take it
+  too. `IConflictRetry` asks it as well, on behalf of every handler that lets the framework run a lost save
+  again ([ADR-152](https://ivanball.github.io/docs/adr/152-running-work-again-after-a-lost-save.html)). The Conference module registers no detector of its own:
   `MMCA.ADC.Conference.Infrastructure`'s `DependencyInjection` registers
   neither detector and relies on Common's `AddInfrastructure`
   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Infrastructure/DependencyInjection.cs`).
@@ -1955,9 +1956,9 @@ survives a module being pulled out into its own service.
   [`CastVoteHandler`](group-23-engagement-live-layer.md#castvotehandler) and
   [`ToggleUpvoteHandler`](group-23-engagement-live-layer.md#toggleupvotehandler).
   [`CreateSessionHandler`](group-18-conference-application.md#createsessionhandler) and
-  [`CreateQuestionHandler`](group-18-conference-application.md#createquestionhandler) instead hand it to
-  [`ManualIdAllocator`](group-18-conference-application.md#manualidallocator)`.RetryOnCollisionAsync` as the
-  collision test of a bounded manual-id retry. [`UnitOfWork`](#unitofwork) also implements the interface, by
+  [`CreateQuestionHandler`](group-18-conference-application.md#createquestionhandler) do not inject it: they run
+  their create through `IConflictRetry` with `RetryUniqueViolations = true`, and the framework's retry asks the
+  detector for them. [`UnitOfWork`](#unitofwork) also implements the interface, by
   forwarding to the registered detector, so code that holds only the unit of work can ask it with a type test:
   [`AddChildEntityHandlerBase`](group-05-cqrs-pipeline.md#addchildentityhandlerbasetcommand-tparent-tidentifiertype-tchild-tchilddto),
   [`DbSeeder`](#dbseeder) and ADC's [`CheckInProcessor`](group-22-engagement-module.md#checkinprocessor) do.
@@ -3097,16 +3098,16 @@ survives a module being pulled out into its own service.
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/EFPermissionGrantStore.cs`),
   and its tests pass this class in directly
   (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Auth/EFPermissionGrantStoreTests.cs`).
-  The consumers are the handlers whose uniqueness pre-check can lose a race:
-  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/Create/CreateSessionHandler.cs`,
-  `.../Questions/UseCases/Create/CreateQuestionHandler.cs`,
+  `ConflictRetry` takes it for the callers that set `RetryUniqueViolations`
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Concurrency/ConflictRetry.cs`), among them ADC's three
+  manual-id creates and Store's `AddItemHandler`. The handlers that take it themselves are those whose
+  uniqueness pre-check can lose a race and that answer the loss in their own way:
   `MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/UserSessionBookmarks/UseCases/Create/CreateBookmarkHandler.cs`,
   `.../CheckIns/UseCases/GetOrCreateMyBadge/GetOrCreateMyBadgeHandler.cs`,
   `.../LivePolls/UseCases/CastVote/CastVoteHandler.cs`,
   `.../SessionQuestions/UseCases/ToggleUpvote/ToggleUpvoteHandler.cs`,
   `.../Points/Services/PointsAwarder.cs` and
-  `.../Points/UseCases/SetLeaderboardParticipation/SetLeaderboardParticipationHandler.cs` in ADC, and
-  `AddItemHandler` in Store. ADC's
+  `.../Points/UseCases/SetLeaderboardParticipation/SetLeaderboardParticipationHandler.cs` in ADC. ADC's
   [`CheckInProcessor`](group-22-engagement-module.md#checkinprocessor) reaches it through the unit of work.
   Behavior is pinned by
   `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/SqlServerUniqueConstraintViolationDetectorTests.cs`,
@@ -4129,11 +4130,15 @@ survives a module being pulled out into its own service.
   comment states the boundary (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/IAuditTrailWriter.cs`):
   this records the same identifying columns only (entity type, key, operation, who and when) and no
   property name and no before or after value, so it can never become a copy of the data it describes.
-- **Walkthrough**: one constant, one snapshotted field, one method.
+  The one addition is `RecordWithNoteAsync`, which keeps a named note beside an action whose reason matters.
+- **Walkthrough**: two constants, one snapshotted field, and two public methods over one private `WriteAsync`.
   - `MaxOperationLength = 16`, the width
     [`AuditTrailModelContributor`](#audittrailmodelcontributor) maps `Operation` to. `_settings` is snapshotted from
     `options.Value`.
-  - **`RecordAsync(entityType, entityKey, operation, actorId, ct)`**.
+  - **`RecordWithNoteAsync`** rejects a blank note or note name and a name longer than
+    `MaxNoteNameLength` (128), then stores the name as `PropertyName` and the note as `NewValue`. It
+    returns `true` once the row is saved and `false` when the trail records nothing.
+  - **`RecordAsync(entityType, entityKey, operation, actorId, ct)`** writes the same row without a note.
     Argument guards first: a blank entity type or operation and a null key throw. An
     operation longer than 16 characters throws `ArgumentOutOfRangeException` rather than being
     truncated, because a name too long for the column is a programming error.
@@ -4145,7 +4150,7 @@ survives a module being pulled out into its own service.
     when no candidate database maps the trail table (Cosmos, or no model contributor), the same
     model check the interceptor and the reader make.
   - **The row**: shaped like the interceptor's summary rows (no
-    `PropertyName`, no values) and stamped the same way: `EntityType` and `EntityKey` truncated through
+    `PropertyName` and no values, unless a note was given) and stamped the same way: `EntityType` and `EntityKey` truncated through
     [`ColumnWidth.Truncate`](#columnwidth) to the interceptor's widths, `ChangedOn` from
     `TimeProvider`, `CorrelationId` from the ambient `Activity.Current` trace id, and `TenantId` from
     `context.CurrentTenantId`.
@@ -4160,7 +4165,8 @@ survives a module being pulled out into its own service.
 - **Where it's used**: registered by `AddInfrastructure`, not `AddAuditTrail`, as
   `TryAddScoped<IAuditTrailWriter, AuditTrailWriter>`
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs`, whose comment
-  gives the always-registered reason). Its one caller in source is
+  gives the always-registered reason). It has two callers in source. `TwoFactorRemovalServiceBase<TUser>`
+  records a `TwoFactorRemoved` row with the identity check as its note. The other is
   [`ExportUserDataHandlerBase<TUser, TQuery>`](group-14-module-system-composition.md#exportuserdatahandlerbasetuser-tquery),
   which records an `Exported` row (`ExportedAuditOperation`, `MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ExportUserData/ExportUserDataHandlerBase.cs`)
   against the exported account before the package is handed back: a failure to write the record fails

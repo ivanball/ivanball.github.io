@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 151 ADRs</summary>
+        <summary>All 152 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -252,6 +252,7 @@
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
         <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
         <li><a href="151-holding-background-work-back-after-a-restore.html">151 · Holding Background Work Back After a Restore</a></li>
+        <li><a href="152-running-work-again-after-a-lost-save.html">152 · Running Work Again After a Lost Save</a></li>
           </ol>
         </nav>
       </details>
@@ -305,6 +306,8 @@
           <code>AccessTokenContext</code>; see Revision (2026-12-24).
           Revised 2026-12-24 (MMCA.Common v1.354.0): the challenge also covers an outside sign-in, which asks for the code
           instead of refusing the account; see Revision (2026-12-24): outside sign-ins.
+          Revised 2026-12-28 (MMCA.Common v1.359.0): item 15 records that staff can remove the second factor of a person who
+          lost it, through a service the app registers.
           Layers stored permission grants over
           <a href="020-permission-based-authorization.html">ADR-020</a>&#39;s compiled registry and extends the shared sign-in
           workflow of <a href="050-jwt-refresh-token-rotation.html">ADR-050</a> with optional collaborators.</p>
@@ -681,6 +684,27 @@
           carries the address in navigation history state, never the URL, and the sign-in page passes it on
           to Forgot password the same way (<code>.../Pages/Auth/Login.razor.cs</code>). The 409 already says the
           account exists, so the hand-off reveals nothing new.</p>
+          </li>
+          <li><p><strong>Staff can remove a second factor, when the app registers the service.</strong> A person who has lost the phone and the
+          recovery codes cannot turn the factor off alone. <code>UsersAdminControllerBase&lt;TUserDto&gt;</code> serves
+          <code>POST {userId}/two-factor/remove</code> (<code>RemoveTwoFactorAsync</code>,
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/UsersAdminControllerBase.cs</code>), gated on
+          <code>users:manage</code> like the lock, and answers 404 until the app registers an <code>ITwoFactorRemovalService</code>. The base is
+          <code>TwoFactorRemovalServiceBase&lt;TUser&gt;</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/TwoFactorRemovalServiceBase.cs</code>).</p>
+          <ul>
+          <li><strong>The caller says how they made sure who is asking</strong>, in a note of 10 to 500 characters. It goes into the audit
+          trail with the acting user (<a href="075-audit-trail.html">ADR-075</a>). A host that keeps no trail removes nothing.</li>
+          <li><strong>The rules of the lock apply:</strong> not one&#39;s own account, and no account that can do more than the caller
+          (<code>UserAdministrationRules</code>). An account with no enrolled factor answers 409.</li>
+          <li><strong>Record, removal and sign-out are one transaction.</strong> The email that tells the person goes out afterwards. When it
+          does not, the answer says so (<code>TwoFactorRemovalResponse.PersonNotified</code>) and nothing is undone.</li>
+          <li><strong>The screen is one button</strong>, <code>RemoveTwoFactorButton</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Auth/RemoveTwoFactorButton.razor</code>).</li>
+          <li><strong>What stays:</strong> an access token already issued works until it expires, and the note is kept as long as the audit
+          trail (<code>AuditTrail:RetentionDays</code>, 90 days by default) and no longer.</li>
+          </ul>
+          <p>MMCA.Store registers it; in MMCA.ADC the endpoint answers 404.</p>
           </li>
           </ol>
           <h2 id="rationale">Rationale</h2>

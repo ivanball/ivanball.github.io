@@ -3,7 +3,7 @@
 > Series: MMCA.Common · Article #1 (cornerstone) · Pillar P1/P4 · Rubric: all
 > Status: grounded in `MMCA.Common/README.md`, `MMCA.Common/AGENTS.md`, `MMCA.Common/FACTS.md`,
 > `MMCA.Common/build/Frameworks.props`, `Website/docs-src/governance/common-ArchitectureScorecard.md`,
-> `Website/docs-src/onboarding/00-index.md`. No em dashes. Current facts (30 packages, 151 ADRs, two-axis index
+> `Website/docs-src/onboarding/00-index.md`. No em dashes. Current facts (30 packages, 152 ADRs, two-axis index
 > M 97.3% / I 85.2%).
 
 **Subtitle:** A .NET 10 and .NET 11 framework for DDD, Clean Architecture, and CQRS, built as a modular monolith
@@ -114,7 +114,7 @@ The inward-pointing dependency rule (Domain must never reference EF Core or ASP.
 
 Those fitness functions do not live as copy-pasted test code in each repo. They live once, in a
 shipped package, `MMCA.Common.Testing.Architecture`, which exposes a reusable rule library and abstract
-test bases (**227 test methods across 90 base classes**). MMCA.Common's own build executes 1,151 fitness
+test bases (**231 test methods across 92 base classes**). MMCA.Common's own build executes 1,187 fitness
 tests built on them. MMCA.ADC and MMCA.Store subclass the same bases and supply their own architecture
 map, and so does MMCA.Helpdesk, the reference app the templates are staged from, so the rules are
 literally identical in every codebase that runs them.

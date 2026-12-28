@@ -15,6 +15,7 @@ Revised 2026-11-23: anchors refreshed against current source; no decision change
 Revised 2026-12-06: the update-request convention rule is recorded as scanning module Shared, Application and API assemblies (with fixture facts in MMCA.Common proving it bites), the global handler's Warning/Error log split is recorded, and stale anchors were refreshed.
 Revised 2026-12-08: anchors refreshed after `ApplicationDbContext` was split into partial files (`ConfigureConcurrencyTokens` now lives in `ApplicationDbContext.QueryFilters.cs`); no decision changed.
 Revised 2026-12-18: anchors refreshed after the MMCA.Common v1.342.0 and v1.343.0 releases; no decision changed.
+Revised 2026-12-28 (MMCA.Common v1.359.0): work that does not depend on what a person saw can run again by itself after a conflict, which is [ADR-152](152-running-work-again-after-a-lost-save.md); no decision here changed.
 ## Context
 Every mutable aggregate in the framework is edited through a load-modify-save handler: the update use
 case fetches the tracked entity, applies the request, and calls `SaveChangesAsync`. With one shared
@@ -455,4 +456,6 @@ enforcement this reuses), ADR-005 (soft-delete and audit fields live on the same
 emits the `ETag`, and whose `fields=` shaping the emitter has to see through),
 [ADR-099](099-generic-write-side-entity-commands.md) (the generic PUT that carries
 `[SupportsIfMatch]` and hands the decoded token to `UpdateEntityCommand`),
-[ADR-013](013-result-pattern.md) (the ProblemDetails edge the 428, the 400 and the 412 all speak).
+[ADR-013](013-result-pattern.md) (the ProblemDetails edge the 428, the 400 and the 412 all speak),
+[ADR-152](152-running-work-again-after-a-lost-save.md) (running work again after a conflict, which is never right for a
+write that carries an `If-Match` token).

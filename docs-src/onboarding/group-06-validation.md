@@ -1009,7 +1009,7 @@ validator nor one reached through the `CommandRequestValidator` bridge.
     `"AbsoluteUrlRules"`.
   - The invariant itself
     (`MMCA.Common/Source/Core/MMCA.Common.Domain/Invariants/CommonInvariants.cs`) passes when
-    the string is null or empty, otherwise defers to the private `IsAbsoluteHttpUrl`,
+    the string is null, empty or blank, otherwise defers to the private `IsAbsoluteHttpUrl`,
     which requires `Uri.TryCreate(url, UriKind.Absolute, out var uri)`
     to succeed **and** `uri.Scheme` to equal `Uri.UriSchemeHttp` or `Uri.UriSchemeHttps` under
     `StringComparison.Ordinal`. That is an allow-list, not a deny-list: `mailto:`, `ftp:`, `file:`, and

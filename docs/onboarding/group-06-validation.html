@@ -1222,7 +1222,7 @@
           <code>&quot;AbsoluteUrlRules&quot;</code>.</li>
           <li>The invariant itself
           (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Invariants/CommonInvariants.cs</code>) passes when
-          the string is null or empty, otherwise defers to the private <code>IsAbsoluteHttpUrl</code>,
+          the string is null, empty or blank, otherwise defers to the private <code>IsAbsoluteHttpUrl</code>,
           which requires <code>Uri.TryCreate(url, UriKind.Absolute, out var uri)</code>
           to succeed <strong>and</strong> <code>uri.Scheme</code> to equal <code>Uri.UriSchemeHttp</code> or <code>Uri.UriSchemeHttps</code> under
           <code>StringComparison.Ordinal</code>. That is an allow-list, not a deny-list: <code>mailto:</code>, <code>ftp:</code>, <code>file:</code>, and

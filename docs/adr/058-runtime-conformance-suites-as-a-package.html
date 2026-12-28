@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 151 ADRs</summary>
+        <summary>All 152 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -252,6 +252,7 @@
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
         <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
         <li><a href="151-holding-background-work-back-after-a-restore.html">151 · Holding Background Work Back After a Restore</a></li>
+        <li><a href="152-running-work-again-after-a-lost-save.html">152 · Running Work Again After a Lost Save</a></li>
           </ol>
         </nav>
       </details>
@@ -274,7 +275,8 @@
           Revised 2026-12-05: MMCA.Helpdesk&#39;s UI host gains a booted-host test project that subclasses <code>SecurityHeadersTestsBase</code> and <code>UiHostHardeningTestsBase&lt;Program, BoundedCircuitHandler&gt;</code>, and the three consumer-host bases it does not adopt are recorded as not applicable in its architecture suite; the adoption inventory is corrected in place.
           Revised 2026-12-06: graceful shutdown now also covers both consumer UI web hosts through an overridable default factory, the decorator base gains a <code>UsesQueryCaching</code> switch that Helpdesk and a second MMCA.Common subclass set, ADC and Store add the composed-pipeline fact and three hosts add a 409 problem-details test, Helpdesk subclasses the tenancy fitness base, <code>ServiceHostTestFactory</code> exposes the OpenAPI document, and the lockstep pin is 1.338.0; see the Revision (2026-12-06) below.
           Revised 2026-12-08: MMCA.ADC, MMCA.Store and MMCA.Helpdesk all pin <code>MMCA.Common.Shared</code> 1.341.0; see the Revision (2026-12-08) below.
-          Revised 2026-12-18: MMCA.ADC, MMCA.Store and MMCA.Helpdesk all pin <code>MMCA.Common.Shared</code> 1.346.0, the graceful-shutdown inventory names the MMCA.Common UI gallery host as a fifth subclass, and the Trade-offs bullet on coarse assertions names the removed path, operation and response status code the baseline diff also reports; see the Revision (2026-12-18) below.</p>
+          Revised 2026-12-18: MMCA.ADC, MMCA.Store and MMCA.Helpdesk all pin <code>MMCA.Common.Shared</code> 1.346.0, the graceful-shutdown inventory names the MMCA.Common UI gallery host as a fifth subclass, and the Trade-offs bullet on coarse assertions names the removed path, operation and response status code the baseline diff also reports; see the Revision (2026-12-18) below.
+          Revised 2026-12-28 (MMCA.Common v1.359.0): the SQL Server fixture points the databases of the tenants at its own; see the Revision (2026-12-28) below.</p>
           <h2 id="context">Context</h2>
           <p>ADR-015 turned the architecture invariants into build-gating tests, and drew its own boundary
           explicitly: the fitness suite asserts &quot;<strong>structure / registration</strong>, not runtime behavior&quot;
@@ -631,7 +633,7 @@
           <p>The rule set is the reference-level mirror of <code>ArchitectureRules.Purity</code>, <code>.Transport</code> and <code>.Modules</code>
           and deliberately never exceeds it. The reference inventory of MMCA.ADC, MMCA.Store and MMCA.Helpdesk
           was checked against it before it shipped, and all three pass. A project opts out with
-          <code>&lt;MmcaLayerEnforcement&gt;false&lt;/MmcaLayerEnforcement&gt;</code> beside a comment saying why; the opt-out is per
+          <code>&lt;MmcaLayerEnforcement&gt;false&lt;/MmcaLayerEnforcement&gt;</code> and an entry with the reason in <code>AllowedLayerEnforcementOptOuts</code> (ADR-015); the opt-out is per
           project on purpose, so a whole repository cannot switch the rule off silently. The <code>package-consumption</code>
           job in <code>MMCA.Common/.github/workflows/ci.yml</code> builds one valid probe and two violating probes against
           the packed feed and asserts both error codes fire, so a file silently missing from the package cannot
@@ -970,9 +972,15 @@
           <p><code>GracefulShutdownTestsBase</code> also fails when a hosted service ignores the stop signal (Common v1.357.0). The
           host logs that case and returns from <code>IHost.StopAsync</code> normally, so the lifetime events alone did not show
           it. A consumer&#39;s failing service has to pass its stopping token on.</p>
-          <p>From the first release after v1.358.0, an opt-out from the consumer layer guard also needs an entry with its
+          <p>From MMCA.Common v1.359.0, an opt-out from the consumer layer guard also needs an entry with its
           reason in <code>AllowedLayerEnforcementOptOuts</code>, and one in a shared file is refused: see
           <a href="015-architecture-fitness-functions.html">ADR-015</a>, Revision (2026-12-26).</p>
+          <h2 id="revision-2026-12-28">Revision (2026-12-28)</h2>
+          <p><code>SqlServerIntegrationTestFixtureBase</code> now also covers a tenant with a SQL Server database of its own
+          (<a href="073-multi-tenancy-model.html">ADR-073</a>). It points each such setting at the throwaway database of the same source
+          (<code>SqlServerIntegrationTestFixtureBase.Databases.cs</code>, <code>PushTenantDataSourceOverrides</code>), so a test run never opens the
+          database the settings name. All tenants then share one set of tables, and only the tenant filter separates their rows,
+          which is what a tenancy test has to prove. A value set in <code>ConfigureTestEnvironment</code> wins.</p>
           <h2 id="related">Related</h2>
           <p>ADR-015 (the structural / registration fitness layer this complements; its stated non-goal, &quot;not
           runtime behavior&quot;, is exactly this ADR&#39;s scope, and the two tiers ship as two separate packages),
@@ -1016,6 +1024,7 @@
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#revision-2026-12-26">Revision (2026-12-26)</a></li>
+            <li><a href="#revision-2026-12-28">Revision (2026-12-28)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>
