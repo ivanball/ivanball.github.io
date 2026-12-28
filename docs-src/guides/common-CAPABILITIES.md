@@ -575,4 +575,4 @@ Design choices an adopter should read before sizing a plan around them. None is 
 
 ---
 
-Compiled 2026-12-25 against MMCA.Common v1.355.0, with the entries v1.359.0 adds or changes checked against v1.359.0 on 2026-12-28. The authoritative package and fitness counts live in [FACTS.md](https://github.com/ivanball/MMCA.Common/blob/main/FACTS.md) and the ADR range in the [ADR index](../adr/README.md); the package and fitness figures above match FACTS.md of v1.355.0 (30 packages; 226 fitness methods across 90 bases). Every capability is verified in framework source.
+Compiled 2026-12-25 against MMCA.Common v1.355.0, with the entries v1.359.0 adds or changes checked against v1.359.0 on 2026-12-28. The authoritative package and fitness counts live in [FACTS.md](https://github.com/ivanball/MMCA.Common/blob/main/FACTS.md) and the ADR range in the [ADR index](../adr/README.md); the package and fitness figures above match FACTS.md of v1.359.0 (30 packages; 231 fitness methods across 92 bases). Every capability is verified in framework source.
