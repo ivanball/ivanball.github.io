@@ -1,6 +1,6 @@
 # MMCA.Common Capability Catalog
 
-_As of: 2026-12-28 (framework v1.359.0, MMCA.Templates 1.109.0)._
+_As of: 2026-12-28 (framework v1.359.0, MMCA.Templates 1.110.0)._
 
 Everything an adopting team gets from the MMCA.Common framework: a .NET 10 and .NET 11 package set for building a modular monolith on DDD, Clean Architecture, and CQRS, with a tested path to extract modules into microservices later. Every item below is grounded in a real shipped type, guide, CI job, or consumer call site (MMCA.ADC, MMCA.Store, MMCA.Helpdesk), verified against framework source: the whole catalog at v1.355.0, and every entry that v1.359.0 adds or changes at v1.359.0.
 

@@ -5545,7 +5545,7 @@ later groups; this chapter is the engine those endpoints call into.
   no order parameter: it renders entries in the order its fetch method returns them. The ADC and Store
   pages that host the panel all ask for `NewestFirst`, so `OldestFirst` has no caller in either app. Helpdesk's
   ticket history page asks for `OldestFirst`
-  (`MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Components/Pages/TicketHistory.razor.cs`).
+  (`MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Components/Pages/TicketPages/TicketHistory.razor.cs`).
 
 ### Base32
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Auth.TwoFactor` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TwoFactor/Base32.cs` · Level 0 · class (internal static)

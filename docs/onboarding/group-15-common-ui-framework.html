@@ -4108,7 +4108,7 @@
           components, <a href="#deletemyaccountbutton">DeleteMyAccountButton</a>, <code>PasskeysPanel</code>, and the <code>UserAdminList</code>,
           <code>Sessions</code> and <code>TwoFactorAccount</code> pages. In the apps: ADC and Store pages such as each one&#39;s
           <code>UserDetail</code>, and Helpdesk&#39;s ticket pages
-          (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Components/Pages/Tickets.razor</code> and <code>Components/Pages/TicketDetail.razor</code>). A bUnit test pins the registration to this implementation
+          (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Components/Pages/TicketPages/Tickets.razor</code> and <code>Components/Pages/TicketPages/TicketDetail.razor</code>). A bUnit test pins the registration to this implementation
           (<code>MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Infrastructure/BunitComponentTestBaseFacadeTests.cs</code>).</li>
           </ul>
           <hr>
@@ -5032,7 +5032,7 @@
           <code>ProductVariantLookupService</code> and <code>BestSellerService</code>
           (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Services/Lookups/ProductVariantLookupService.cs</code>,
           <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Services/Storefront/BestSellerService.cs</code>)
-          and Helpdesk&#39;s single API client
+          and Helpdesk&#39;s API client, one partial class with a file per module
           (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Services/HelpdeskApiClient.cs</code>), and by some
           services inside it that need their own read, such as Store&#39;s <code>CustomerLookupService</code>
           (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Services/Lookups/CustomerLookupService.cs</code>).

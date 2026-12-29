@@ -179,7 +179,7 @@ fixes every choice above once, in one file.
   JSInterop call open does not lose it to the bound on a loaded machine
   (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/BunitTestBase.cs`). ADC Engagement and
   MMCA.Helpdesk have no subclass: their test classes derive from `BunitComponentTestBase` directly
-  (`MMCA.ADC/Tests/Modules/Engagement/MMCA.ADC.Engagement.UI.Tests/Pages/SessionLive/SessionLiveQuestionPanelTests.cs`, `MMCA.Helpdesk/Tests/Hosts/UI/MMCA.Helpdesk.UI.Web.Tests/Pages/TicketsPageTests.cs`).
+  (`MMCA.ADC/Tests/Modules/Engagement/MMCA.ADC.Engagement.UI.Tests/Pages/SessionLive/SessionLiveQuestionPanelTests.cs`, `MMCA.Helpdesk/Tests/Hosts/UI/MMCA.Helpdesk.UI.Web.Tests/Pages/TicketPages/TicketsPageTests.cs`).
 
 Every consumer project sits in a gating CI set, so the tier runs on every pull request rather than
 on a schedule: ADC's and Store's six UI test projects and two architecture projects through their CI
@@ -422,7 +422,7 @@ gates in all four repos, the base took over two registrations from the subclasse
 counts and inventories moved.
 1. MMCA.Helpdesk has a UI test project. `MMCA.Helpdesk.UI.Web.Tests` references `bunit` and the
    package (`MMCA.Helpdesk/Tests/Hosts/UI/MMCA.Helpdesk.UI.Web.Tests/MMCA.Helpdesk.UI.Web.Tests.csproj`),
-   derives the shipped base directly (`.../Pages/TicketsPageTests.cs`), and runs in the required
+   derives the shipped base directly (`.../Pages/TicketPages/TicketsPageTests.cs`), and runs in the required
    build-and-test job through the full solution (`MMCA.Helpdesk/MMCA.Helpdesk.slnx`, `MMCA.Helpdesk/.github/workflows/ci.yml`). The Context, the adoption paragraph and the version
    boundary rationale now say four repos, not three, and the per-repo pin trade-off (which already
    said four files have to agree) no longer says that no Helpdesk project references `bunit` or the
