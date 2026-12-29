@@ -1010,7 +1010,7 @@
           <p><strong>Payment review:</strong> all sales are final and no code issues a refund, so money the store cannot match to its
           order needs a person. Each such case logs a line that opens with &quot;Payment needs review&quot;
           (<code>PaymentReview.cs</code>): a payment for a cancelled or failed order, a second charge on a paid one, an amount
-          or currency that is not the order&#39;s, a completed session no order carries, and a signed event that
+          or currency that is not the order&#39;s, a paid session no order carries, and a signed event that
           Stripe&#39;s own session contradicts. The <code>store-alert-payment-review</code> rule in <code>infra/main.bicep</code> looks for the
           phrase every 15 minutes and alerts on the first line. A completed session that matches its order but took
           no payment is logged without the phrase.</p>

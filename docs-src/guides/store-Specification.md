@@ -566,7 +566,7 @@ startup, subscribed to the six event types above; locally the Stripe CLI started
 **Payment review:** all sales are final and no code issues a refund, so money the store cannot match to its
 order needs a person. Each such case logs a line that opens with "Payment needs review"
 (`PaymentReview.cs`): a payment for a cancelled or failed order, a second charge on a paid one, an amount
-or currency that is not the order's, a completed session no order carries, and a signed event that
+or currency that is not the order's, a paid session no order carries, and a signed event that
 Stripe's own session contradicts. The `store-alert-payment-review` rule in `infra/main.bicep` looks for the
 phrase every 15 minutes and alerts on the first line. A completed session that matches its order but took
 no payment is logged without the phrase.

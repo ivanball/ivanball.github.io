@@ -2151,7 +2151,7 @@ Catalog: OrderFulfilledHandler
           <p><strong>Payment review:</strong> all sales are final and no code issues a refund, so a payment the store cannot match
           to its order waits for a person. Every such log line opens with the phrase &quot;Payment needs review&quot;
           (<code>PaymentReview.cs</code>): a payment for an order already Cancelled or PaymentFailed, a second charge on a paid
-          order, an amount or currency that is not the order&#39;s, a completed session no order carries, and a signed event
+          order, an amount or currency that is not the order&#39;s, a paid session no order carries, and a signed event
           that Stripe&#39;s own session contradicts. The lines come from the webhook and from every other path that
           records a payment (<code>OrderPaymentRecorder.cs</code>). The <code>store-alert-payment-review</code> rule in <code>infra/main.bicep</code>
           looks for the phrase every 15 minutes and alerts on the first line; the operator compares the order with
@@ -3357,7 +3357,7 @@ Catalog: OrderFulfilledHandler
           <tr>
           <td><strong>Scheduled Jobs</strong></td>
           <td><code>IScheduledJob</code> classes run by the Sales host&#39;s scheduler on a cron expression</td>
-          <td><code>staff-alerts</code> (hourly), <code>stock-availability-publish</code> (daily, 07:00 UTC)</td>
+          <td><code>staff-alerts</code> (hourly), <code>stock-availability-publish</code> (daily, 07:00 UTC), <code>fill-missing-paid-on</code> (hourly; gives a paid order without a paid time the time it was placed)</td>
           </tr>
           <tr>
           <td><strong>Idempotency</strong></td>
