@@ -128,18 +128,19 @@
         <article class="doc-content">
           <p class="eyebrow doc-kicker">Guides &amp; specifications</p>
           <h1 id="mmca-business-specification-document">MMCA Business Specification Document</h1>
-          <p><em>As of: 2026-12-25 (MMCA.Store #349, MMCA.Common v1.355.0).</em></p>
+          <p><em>As of: 2026-12-28 (MMCA.Common v1.359.0).</em></p>
           <h2 id="1-system-overview">1. System Overview</h2>
           <p>MMCA is an <strong>e-commerce platform</strong> built with .NET 10.0 using DDD and Clean Architecture. The business logic is organized as modules (Catalog, Sales, Identity), each running as its own service host behind a YARP Gateway. The storefront is branded <strong>C.A.S.A Boutique</strong>. It enables shoppers to browse a product catalog, fill a bag, check out with or without an account, and pay; customers additionally keep a server-side cart, an order history and a profile. Administrators manage the product catalog, inventory, order fulfillment, user accounts and role permissions.</p>
           <p>The system operates in the <strong>online retail / e-commerce</strong> domain, supporting the full purchase lifecycle from product browsing through payment and delivery.</p>
           <p><strong>Major Business Areas:</strong></p>
           <ul>
-          <li><strong>Product Catalog Management</strong>: categories, products, and product variants with pricing and promotions</li>
+          <li><strong>Product Catalog Management</strong>: categories, products (draft, on sale, withdrawn), and product variants with pricing and promotions</li>
           <li><strong>Shopping &amp; Ordering</strong>: cart management, customer checkout, guest checkout (no account), order placement</li>
           <li><strong>Shipping &amp; Tax</strong>: a flat shipping rate with a free-shipping threshold, optional Stripe Tax sales tax, a shipping label per order</li>
           <li><strong>Payment Processing</strong>: Stripe-integrated checkout with webhook confirmation, a per-order payment deadline, a reconciliation sweep, and the recording of refunds and disputes made at Stripe</li>
-          <li><strong>Order Fulfilment</strong>: carrier shipment tracking from payment through delivery</li>
-          <li><strong>Inventory Management</strong>: stock tracking per product variant</li>
+          <li><strong>Order Fulfilment</strong>: a list of the orders to pack, and carrier shipment tracking from payment through delivery</li>
+          <li><strong>Inventory Management</strong>: stock tracking per product variant, with a permanent history, a low-stock level and an in-stock answer for the shop</li>
+          <li><strong>Staff Alerts and Reports</strong>: hourly emails about orders waiting to ship and low stock, an alert for payments that need a person, and sales figures with a CSV export</li>
           <li><strong>Product Reviews</strong>: verified-purchase star ratings and reviews, with moderation</li>
           <li><strong>Customer Identity &amp; Authentication</strong>: registration, login, multi-device refresh sessions, password reset, email confirmation, optional two-factor authentication</li>
           <li><strong>Administration</strong>: user accounts (lock, unlock, change role) and role-to-permission grants</li>
@@ -209,6 +210,10 @@
           <td>RatingSummary</td>
           <td>Derived average star rating and review count over the product&#39;s published reviews (Section 2.11); zero until the first review</td>
           </tr>
+          <tr>
+          <td>Status</td>
+          <td><code>Draft</code> (how every product starts), <code>OnSale</code> or <code>Withdrawn</code>. Shoppers see and buy only what is on sale (Section 3.22)</td>
+          </tr>
           </tbody></table></div>
           <p><strong>Relationships:</strong></p>
           <ul>
@@ -216,7 +221,7 @@
           <li>A Product contains zero or more Product Variants</li>
           <li>A Product has zero or more Product Images (at most 10, Section 3.10)</li>
           </ul>
-          <p><strong>Source:</strong> <code>Source/Modules/Catalog/MMCA.Store.Catalog.Domain/Products/Product.cs</code></p>
+          <p><strong>Source:</strong> <code>Source/Modules/Catalog/MMCA.Store.Catalog.Domain/Products/Product.cs</code> and <code>Product.Lifecycle.cs</code></p>
           <hr>
           <h3 id="23-product-variant">2.3 Product Variant</h3>
           <p><strong>Description:</strong> A specific purchasable configuration of a product (e.g., &quot;Gold Ring - Size 7&quot;). Variants carry the actual price and SKU used for inventory and order processing.</p>
@@ -243,6 +248,14 @@
           <tr>
           <td>Effective price</td>
           <td>Derived, never stored: <code>GetEffectivePrice(now)</code> returns the list price with the discount applied when the window covers that instant, and the list price otherwise</td>
+          </tr>
+          <tr>
+          <td>IsInStock</td>
+          <td>Whether the variant can be bought, as Sales last reported it; null until Sales reports, which the shop shows as available. Never a quantity (Section 3.23)</td>
+          </tr>
+          <tr>
+          <td>StockVersion</td>
+          <td>The version of that report. An older or repeated report is ignored</td>
           </tr>
           </tbody></table></div>
           <p><strong>Relationships:</strong></p>
@@ -390,6 +403,14 @@
           <td>Payment confirmation reference (<code>&quot;manual-admin-override&quot;</code> for a manual payment)</td>
           </tr>
           <tr>
+          <td>PaidOn</td>
+          <td>When the order was paid (UTC), by Stripe or by hand; null before that, and kept afterwards. The sales figures and the shipping alert count from it (Sections 3.24, 3.25)</td>
+          </tr>
+          <tr>
+          <td>OverdueAlertSentOn</td>
+          <td>When staff were told that the paid order waits too long to ship; null while they were not. One alert per order</td>
+          </tr>
+          <tr>
           <td>InventoryRestored</td>
           <td>The idempotency marker for the compensation that returns stock after a cancellation</td>
           </tr>
@@ -487,6 +508,18 @@
           <td>Computed: true when AvailableQuantity equals 0</td>
           </tr>
           <tr>
+          <td>LowStockLevel</td>
+          <td>The quantity at which staff are alerted (zero or more), or null for no alert</td>
+          </tr>
+          <tr>
+          <td>IsLowStock</td>
+          <td>Computed: true when AvailableQuantity is at or below LowStockLevel</td>
+          </tr>
+          <tr>
+          <td>LowStockAlertSentOn</td>
+          <td>When staff were told about the current shortage; cleared when the quantity goes above the level or the level changes, so the next shortage is reported again</td>
+          </tr>
+          <tr>
           <td>Sku / ProductId / ProductName</td>
           <td>Catalog labels copied across the database boundary (SKU max 50, product name max 100), so the inventory grid can sort and filter on them. Written from the <code>ProductVariantChanged</code> and <code>ProductInfoChanged</code> integration events and the create, set and bulk-set paths (<code>InventoryItem.cs</code>)</td>
           </tr>
@@ -494,6 +527,7 @@
           <p><strong>Relationships:</strong></p>
           <ul>
           <li>One Inventory Item per Product Variant (1:1 relationship, ID = ProductVariantId)</li>
+          <li>An Inventory Item has one or more Stock Movements (Section 2.14)</li>
           </ul>
           <p><strong>Source:</strong> <code>Source/Modules/Sales/MMCA.Store.Sales.Domain/Inventory/InventoryItem.cs</code></p>
           <hr>
@@ -728,6 +762,40 @@
           <p>Carries no personal data (three identifiers and a date), so it is deliberately neither audited nor anonymizable, and it is deliberately not repeated in the data-subject export: it is a derived copy of order facts Sales already owns and already exports.</p>
           <p><strong>Source:</strong> <code>Source/Modules/Catalog/MMCA.Store.Catalog.Domain/Reviews/VerifiedPurchase.cs</code></p>
           <hr>
+          <h3 id="214-stock-movement">2.14 Stock Movement</h3>
+          <p><strong>Description:</strong> One change of an inventory item&#39;s quantity. The movements of an item are its stock history, and they are permanent: one is never edited, and deleting one is always refused (<code>StockMovement.Permanent</code>).</p>
+          <p><strong>Key Properties:</strong></p>
+          <div class="table-wrap"><table>
+          <thead>
+          <tr>
+          <th>Property</th>
+          <th>Description</th>
+          </tr>
+          </thead>
+          <tbody><tr>
+          <td>ProductVariantId</td>
+          <td>The inventory item it belongs to</td>
+          </tr>
+          <tr>
+          <td>Kind</td>
+          <td><code>Opening</code>, <code>GoodsReceived</code>, <code>Correction</code>, <code>Sale</code> or <code>OrderCancelled</code></td>
+          </tr>
+          <tr>
+          <td>QuantityChange / QuantityAfter</td>
+          <td>The change, signed, and the quantity it left</td>
+          </tr>
+          <tr>
+          <td>Reason</td>
+          <td>Why, in the words of the person who made the change (max 200 characters): required on a correction, optional on goods received</td>
+          </tr>
+          <tr>
+          <td>OrderId</td>
+          <td>The order behind a <code>Sale</code> or an <code>OrderCancelled</code> movement, as a plain number</td>
+          </tr>
+          </tbody></table></div>
+          <p>Who made the change and when are the row&#39;s own audit fields.</p>
+          <p><strong>Source:</strong> <code>Source/Modules/Sales/MMCA.Store.Sales.Domain/Inventory/StockMovement.cs</code>, <code>StockMovementInvariants.cs</code></p>
+          <hr>
           <h2 id="3-business-workflows">3. Business Workflows</h2>
           <h3 id="31-customer-registration">3.1 Customer Registration</h3>
           <p><strong>Trigger:</strong> A new user submits registration with first name, last name, email, and password.</p>
@@ -777,7 +845,7 @@
           <p><strong>Steps:</strong></p>
           <ol>
           <li>Validate the request (quantity must be positive, and at most 10 of a variant counting what the cart already holds, <code>ShoppingCartItem.Quantity.TooMany</code>)</li>
-          <li>Verify the product variant exists in the Catalog (cross-module check via <code>IProductVariantService</code>)</li>
+          <li>Verify the product variant is on sale in the Catalog (cross-module check via <code>IProductVariantService.GetUnitPricesAsync</code>, which answers only for variants of products on sale)</li>
           <li>Fetch or create the customer&#39;s shopping cart</li>
           <li>If the cart was previously checked out, reactivate it (clears all old items, sets status back to Active)</li>
           <li>If the same product variant already exists in the cart, increase its quantity</li>
@@ -788,7 +856,7 @@
           <p><strong>Business Rules Applied:</strong></p>
           <ul>
           <li>Cart must be in Active status to accept items (or will be reactivated)</li>
-          <li>Product variant must exist in the catalog</li>
+          <li>Product variant must exist in the catalog and its product must be on sale</li>
           <li>Quantity must be greater than zero, and a line holds at most <code>Sales:MaxQuantityPerLine</code> units (10)</li>
           <li>Duplicate variants merge (quantities are combined)</li>
           <li>Reactivation clears all previous items</li>
@@ -812,8 +880,8 @@
           has 3 unpaid orders waiting (<code>Checkout.OpenOrders.TooMany</code>)</li>
           <li>Retrieve current pricing for all product variants from the Catalog module (cross-module call): the
           effective price, the list price it was struck from, and the active promotion&#39;s label. Reject the
-          checkout if any variant is missing from the price map (it was soft-deleted between cart-add and
-          checkout), naming the offending variant. Resolve the customer&#39;s display name from Identity (best
+          checkout if any variant is missing from the price map (it was deleted, or its product taken off sale,
+          between cart-add and checkout), naming the offending variant. Resolve the customer&#39;s display name from Identity (best
           effort)</li>
           <li>Quote the charges: a flat shipping rate waived at the free-shipping threshold, and sales tax when tax
           is enabled and a ship-to address is known (Section 3.16)</li>
@@ -828,8 +896,9 @@
           <li>Apply the quoted shipping and tax to the order (<code>Order.ApplyCharges</code>), refuse the checkout when the
           bag changed between the quote and the order (<code>Order.Charges.BagChanged</code>, <code>OrderQuoteApplier.cs</code>),
           and refuse a total below what the payment provider can charge (<code>OrderPlacement.cs</code>)</li>
-          <li>In the same transaction: the order insert, the <strong>atomic conditional inventory decrements</strong>, the start
-          of the payment window (<code>OrderPlacement.cs</code>), the cart transition, then the scheduled retry of the shipping label (only when the order has a shipping
+          <li>In the same transaction: the order insert with its payment window started and the cart transition,
+          then the <strong>atomic conditional inventory decrements</strong>, each with a <code>Sale</code> line in the stock history that
+          names the order (<code>OrderPlacement.cs</code>, <code>InventoryAllocationService.cs</code>), then the scheduled retry of the shipping label (only when the order has a shipping
           address) and the order&#39;s payment deadline (Section 3.17)</li>
           <li>After the commit, request the shipping label; a failure is logged, never fatal, and the retry
           scheduled for 5 minutes later issues it (<code>OrderPlacement.cs</code>, <code>PlacedOrderFinalizer.cs</code>)</li>
@@ -841,7 +910,7 @@
           <li>A customer holds at most 3 unpaid orders at a time (<code>Sales:MaxOpenUnpaidOrdersPerCustomer</code>, <code>CustomerOrderLimitsSettings.cs</code>)</li>
           <li>A delivery address needs a street, city, state, ZIP code and country; a United States address needs a
           valid state and ZIP code (<code>CheckoutDeliveryRequestValidator.cs</code>)</li>
-          <li>Every product variant must still exist in the Catalog module</li>
+          <li>Every product variant must still exist in the Catalog module, and its product must be on sale</li>
           <li>All product variants must have corresponding inventory records</li>
           <li>Sufficient inventory must be available for each item</li>
           <li>Prices are locked at checkout time (not at cart-add time)</li>
@@ -860,8 +929,10 @@
           <p><strong>Concurrency:</strong> the domain service&#39;s sufficiency check reads a point-in-time snapshot and is only a
           fail-fast. The real oversell guard is <code>IInventoryAllocationService.DecrementAsync</code>, which issues one
           atomic conditional <code>UPDATE</code> per variant: a row that no longer has enough stock matches zero rows, the
-          Result fails, and the whole transaction rolls back. Because that path uses <code>ExecuteUpdateAsync</code> it
-          bypasses the save pipeline, so <strong>no inventory domain event is raised on checkout</strong>.</p>
+          Result fails, and the whole transaction rolls back, the order included. Because that path uses <code>ExecuteUpdateAsync</code> it
+          bypasses the save pipeline, so <strong>no inventory domain event is raised on checkout</strong>; the allocation service
+          writes the stock history itself, and schedules the availability announcement for a variant that sold out
+          (Section 3.23).</p>
           <p><strong>Implemented in:</strong></p>
           <ul>
           <li><code>Source/Modules/Sales/MMCA.Store.Sales.Application/ShoppingCarts/UseCases/CheckOut/CheckOutHandler.cs</code></li>
@@ -919,11 +990,13 @@
           <li><code>charge.refunded</code>, <code>charge.dispute.created</code>, <code>charge.dispute.closed</code> -&gt; record the refund or the
           dispute on the order without moving its status (Section 3.19)</li>
           <li>Any other event type is acknowledged and ignored</li>
+          <li>A completed session, a refund or a dispute that no order carries is answered 503 while the event is
+          less than an hour old, so Stripe sends it again, and is acknowledged after that</li>
           </ul>
           </li>
           <li>Idempotent: skips processing if order is already in the appropriate terminal state. A payment
           reported for a <code>Cancelled</code> or <code>PaymentFailed</code> order, or for an order another payment intent already
-          paid, is logged for an operator and changes nothing (<code>OrderPaymentRecorder.cs</code>)</li>
+          paid, changes nothing and is logged for payment review (<code>OrderPaymentRecorder.cs</code>)</li>
           <li>After the commit, <code>OrderPaidHandler</code> schedules the <code>Sales.SendOrderPaidEmail</code> internal command, and
           <code>OrderPaymentFailedSagaHandler</code> schedules <code>Sales.SendOrderPaymentFailedEmail</code> (and re-arms the
           payment deadline, Section 3.17); both emails go to the order&#39;s recipient. <code>OrderPaymentFailed</code> is
@@ -934,6 +1007,13 @@
           </ol>
           <p>In production <code>StripeWebhookRegistrationService</code> verifies (or creates) the Stripe webhook endpoint at
           startup, subscribed to the six event types above; locally the Stripe CLI started by the Aspire AppHost forwards events to the Gateway.</p>
+          <p><strong>Payment review:</strong> all sales are final and no code issues a refund, so money the store cannot match to its
+          order needs a person. Each such case logs a line that opens with &quot;Payment needs review&quot;
+          (<code>PaymentReview.cs</code>): a payment for a cancelled or failed order, a second charge on a paid one, an amount
+          or currency that is not the order&#39;s, a paid session no order carries, and a signed event that
+          Stripe&#39;s own session contradicts. The <code>store-alert-payment-review</code> rule in <code>infra/main.bicep</code> looks for the
+          phrase every 15 minutes and alerts on the first line. A completed session that matches its order but took
+          no payment is logged without the phrase.</p>
           <p><strong>Implemented in:</strong></p>
           <ul>
           <li><code>Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UseCases/CreateCheckoutSession/CreateCheckoutSessionHandler.cs</code></li>
@@ -962,14 +1042,23 @@
           <li>Independently of the saga, <code>OrderCancelledHandler</code> schedules the <code>Sales.SendOrderCancelledEmail</code>
           internal command with the event&#39;s <code>OrderCancellationReason</code> (<code>OrderCancelledHandler.cs</code>). The
           email goes to the order&#39;s recipient (the customer, or a guest&#39;s contact email): <code>Requested</code> reads as
-          &quot;Order Cancelled&quot;, and <code>PaymentExpired</code> (the deadline and the sweep) as &quot;Your unpaid order
-          expired&quot; with its items released (<code>SendOrderCancelledEmailInternalCommandHandler.cs</code>)</li>
+          &quot;Order Cancelled&quot;, <code>PaymentExpired</code> (the deadline and the sweep) as &quot;Your unpaid order
+          expired&quot; with its items released, and <code>Refunded</code> (below) as &quot;Order Refunded and Cancelled&quot;
+          (<code>SendOrderCancelledEmailInternalCommandHandler.cs</code>)</li>
           </ol>
+          <p><strong>Closing a refunded order (<code>PUT /Orders/{id}/cancel-refunded</code>, <code>sales:orders:manage</code>, <code>[Idempotent]</code>,
+          mandatory <code>If-Match</code>):</strong> once staff refunded a <code>Paid</code> order in full at Stripe and the webhook recorded it,
+          an administrator closes the order. <code>Order.CancelRefunded()</code> refuses an order that is not <code>Paid</code>
+          (<code>Order.CancelRefunded.NotPaid</code>) or was not refunded in full (<code>Order.CancelRefunded.NotFullyRefunded</code>),
+          then raises <code>OrderCancelled</code> with the reason <code>Refunded</code>, so steps 5 and 6 return the stock and tell the
+          customer. It makes no Stripe call. A dispute does not block it, and a shipped or delivered order does not
+          qualify.</p>
           <p><strong>Business Rules Applied:</strong></p>
           <ul>
           <li>Orders in PendingPayment, PaymentInitiated, or PaymentFailed can be cancelled</li>
-          <li>Paid, shipped or delivered orders cannot be cancelled. The store starts no refund itself: an operator
-          refunds at Stripe, and the refund is recorded on the order (Section 3.19)</li>
+          <li>A customer or guest cannot cancel a paid, shipped or delivered order. The store starts no refund itself:
+          an operator refunds at Stripe, the refund is recorded on the order (Section 3.19), and a paid order
+          refunded in full can then be closed by an administrator</li>
           <li>The customer page and the guest page both ask for confirmation before cancelling
           (<code>OrderSummaryPanel.razor.cs</code>, <code>GuestOrderDetail.Lifecycle.razor.cs</code>)</li>
           <li>The reason is not stored: it rides the event and the email command row only
@@ -985,6 +1074,7 @@
           <ul>
           <li><code>Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UseCases/Cancel/CancelOrderHandler.cs</code></li>
           <li><code>Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UseCases/Cancel/OrderCancellation.cs</code></li>
+          <li><code>Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UseCases/CancelRefunded/CancelRefundedOrderHandler.cs</code></li>
           <li><code>Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Saga/OrderCancelledSagaHandler.cs</code></li>
           <li><code>Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/DomainEventHandlers/OrderCancelledHandler.cs</code></li>
           <li><code>Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/InternalCommands/LifecycleEmails/SendOrderCancelledEmailInternalCommandHandler.cs</code></li>
@@ -1002,7 +1092,7 @@
           re-read that shows it still open), the override is refused with HTTP 400
           (<code>Order.Pay.SessionStillPayable</code>), because proceeding risks a double charge</li>
           <li>Set payment intent ID to <code>&quot;manual-admin-override&quot;</code></li>
-          <li>Transition status to <code>Paid</code></li>
+          <li>Transition status to <code>Paid</code> and stamp <code>PaidOn</code></li>
           <li>Persist changes</li>
           </ol>
           <p><strong>Implemented in:</strong></p>
@@ -1140,19 +1230,26 @@
           </tr>
           <tr>
           <td><code>DELETE /Users/{userId}</code></td>
-          <td>Erase the account: soft-delete and anonymize the User and its linked Customer in one unit of work, revoke and anonymize every refresh session; the <code>CustomerErased</code> integration event carries the erasure into Sales and Catalog. Access tokens already issued are refused, and the last active administrator cannot be erased (<code>User.LastAdmin</code>, 409)</td>
+          <td>Erase the account: soft-delete and anonymize the User and its linked Customer in one unit of work, revoke and anonymize every refresh session; the <code>CustomerErased</code> integration event carries the erasure into Sales and Catalog. Access tokens already issued are refused, and the last active administrator cannot be erased (<code>User.LastAdmin</code>, 409). Refused while the customer has an open order (below)</td>
           </tr>
           <tr>
           <td><code>POST /Orders/guest/anonymize</code></td>
-          <td><code>users:manage</code>. Clears the name, contact email, phone and addresses on every unclaimed guest order placed with a given email, and answers how many it cleared. The orders and their totals stay</td>
+          <td><code>users:manage</code>. Clears the name, contact email, phone and addresses on every unclaimed guest order placed with a given email, and answers how many it cleared. The orders and their totals stay. Refused with nothing changed while one of those orders is open (<code>Order.GuestErasure.OpenOrder</code>, 409)</td>
           </tr>
           </tbody></table></div>
+          <p><strong>Open orders:</strong> what was paid for cannot ship without the delivery details, so erasure waits for it. An
+          order is open while a payment is in progress (<code>PaymentInitiated</code>), or while it is <code>Paid</code>, not refunded in
+          full and without a lost dispute (<code>DeliveryDetailsNeededSpecification.cs</code>). Before anything is erased,
+          Identity asks Sales through <code>ICustomerOpenOrderService</code>: an open order answers 409 <code>User.OpenOrder</code>, and no
+          answer from Sales is a 503 <code>User.OrdersNotChecked</code>. Either way nothing is erased, and the rule is the same for
+          the owner and an Admin. The profile page shows the reason.</p>
           <p><strong>Implemented in:</strong></p>
           <ul>
           <li><code>Source/Modules/Identity/MMCA.Store.Identity.API/Controllers/UsersDataExportController.cs</code></li>
           <li><code>Source/Modules/Identity/MMCA.Store.Identity.API/Controllers/UsersController.cs</code></li>
           <li><code>Source/Modules/Identity/MMCA.Store.Identity.Application/Users/UseCases/ExportUserData/ExportUserDataHandler.cs</code></li>
           <li><code>Source/Modules/Identity/MMCA.Store.Identity.Application/Users/UseCases/DeleteUser/DeleteUserHandler.cs</code></li>
+          <li><code>Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Erasure/CustomerOpenOrderService.cs</code></li>
           <li><code>Source/Modules/Sales/MMCA.Store.Sales.API/Controllers/GuestOrderErasureController.cs</code></li>
           </ul>
           <hr>
@@ -1234,7 +1331,7 @@
           <tbody><tr>
           <td><code>GET /Reviews/by-product/{productId}/paged</code></td>
           <td>Anonymous</td>
-          <td>Published reviews of one product, newest first, page size capped server-side. Returns <code>PublicProductReviewDTO</code>, which declares no <code>CustomerId</code>, no <code>OrderId</code> and no reviewer name: a pseudonymous key kept through anonymization would re-attach every anonymized review to one subject (ADR-005). The caller&#39;s <code>sortColumn</code> is validated against that same type. Output-cached under the shared <code>ProductsCache</code> policy</td>
+          <td>Published reviews of one product, newest first, page size capped server-side; an empty page for a product that is not on sale. Returns <code>PublicProductReviewDTO</code>, which declares no <code>CustomerId</code>, no <code>OrderId</code> and no reviewer name: a pseudonymous key kept through anonymization would re-attach every anonymized review to one subject (ADR-005). The caller&#39;s <code>sortColumn</code> is validated against that same type. Output-cached under the shared <code>ProductsCache</code> policy</td>
           </tr>
           <tr>
           <td><code>GET /Reviews/by-product/{productId}/mine</code></td>
@@ -1430,6 +1527,10 @@
           <li>A quote is anonymous and <code>[NonIdempotent]</code>: it writes nothing and reserves nothing, and checkout prices
           the bag again when the order is placed. The response carries the subtotal, shipping, tax (null when
           not calculated), total, the free-shipping threshold and the amount still needed for free shipping</li>
+          <li>A line checkout would refuse does not fail the quote. <code>UnavailableVariantIds</code> names the variants the
+          store does not sell, which are left out of the figures; <code>Shortages</code> names each variant the bag asks for
+          more of than there is, with the quantity available (zero when it has no stock record), and its line
+          still counts in full in the figures (<code>GetOrderQuoteHandler.cs</code>)</li>
           <li><strong>Shipping label:</strong> every order with a shipping address gets a label at placement from
           <code>IShippingLabelProvider</code>. The registered provider is a mock carrier that issues an invented label
           number (<code>CASA-{order}-{random}</code>) and a tracking number starting with <code>MOCK</code>, with no network call</li>
@@ -1541,8 +1642,8 @@
           <li>Mint the access token: 32 random bytes, base64url (<code>GuestCheckOutHandler.cs</code>, <code>GuestOrderLinks.cs</code>)</li>
           <li>In one retriable transaction: inventory snapshot and fail-fast sufficiency check,
           <code>Order.CreateForGuest()</code> (guest name required, contact email validated, only the token&#39;s SHA-256
-          hash kept), apply the charges, refuse an unchargeable total, insert, take the atomic inventory
-          decrements, start the payment window, save, count the email&#39;s unpaid orders again
+          hash kept), apply the charges, refuse an unchargeable total, start the payment window, insert and
+          save, take the atomic inventory decrements, count the email&#39;s unpaid orders again
           (<code>Order.GuestOpenOrders.TooMany</code> rolls everything back), then schedule the shipping label&#39;s retry and
           arm the payment deadline (Section 3.17)</li>
           <li>After the commit, request the shipping label as the customer checkout does (Section 3.4), then email the &quot;order received&quot; message carrying the private link (the token in the
@@ -1621,12 +1722,13 @@
           </ol>
           <p><strong>Business Rules Applied:</strong></p>
           <ul>
-          <li>The order status never moves: a refunded or disputed order stays <code>Paid</code>, <code>Shipped</code> or <code>Delivered</code></li>
+          <li>Recording never moves the order status: a refunded or disputed order stays <code>Paid</code>, <code>Shipped</code> or
+          <code>Delivered</code> until an administrator closes a paid one that was refunded in full (Section 3.6)</li>
           <li>An open or lost dispute, or a full refund, holds a <code>Paid</code> order: it can be neither shipped nor marked
           delivered. A won dispute releases the hold, and a partial refund holds nothing (<code>OrderRules.cs</code>)</li>
           <li>Recording is idempotent: a repeated event changes nothing, and a late <code>charge.dispute.created</code> does not
           reopen a closed dispute (<code>Order.Payment.cs</code>)</li>
-          <li>No stock is returned and no email is sent</li>
+          <li>Recording returns no stock and sends no email; closing the refunded order does both</li>
           </ul>
           <p><strong>Implemented in:</strong></p>
           <ul>
@@ -1703,6 +1805,179 @@
           <li><code>Source/Modules/Identity/MMCA.Store.Identity.Application/Users/UseCases/GetPreferences/GetUserPreferencesHandler.cs</code></li>
           </ul>
           <hr>
+          <h3 id="322-product-status">3.22 Product Status</h3>
+          <p><strong>Trigger:</strong> An administrator decides whether the shop shows and sells a product.</p>
+          <div class="table-wrap"><table>
+          <thead>
+          <tr>
+          <th>Status</th>
+          <th>Meaning</th>
+          </tr>
+          </thead>
+          <tbody><tr>
+          <td><code>Draft</code></td>
+          <td>Being prepared. Every product starts here, so its variants, photos, prices and stock can be entered before a shopper sees it</td>
+          </tr>
+          <tr>
+          <td><code>OnSale</code></td>
+          <td>In the shop</td>
+          </tr>
+          <tr>
+          <td><code>Withdrawn</code></td>
+          <td>Taken out of the shop. Its variants, stock record, reviews and past orders stay, and it can go back on sale</td>
+          </tr>
+          </tbody></table></div>
+          <p><strong>Put on sale (<code>PUT /Products/{id}/put-on-sale</code>):</strong> from <code>Draft</code> or <code>Withdrawn</code>; the product needs at least
+          one active variant (<code>Product.Status.NoVariants</code>), and one already on sale is refused
+          (<code>Product.Status.AlreadyOnSale</code>).</p>
+          <p><strong>Withdraw (<code>PUT /Products/{id}/withdraw</code>):</strong> from <code>OnSale</code> only (<code>Product.Status.NotOnSale</code>). It raises the
+          <code>ProductWithdrawn</code> integration event with the product&#39;s active variants, and Sales takes them out of every
+          active cart (<code>ProductWithdrawnHandler.cs</code>). Deleting a product that is on sale raises it too, and removing
+          one variant takes that variant out of the carts (<code>RemovedVariantCartHandler.cs</code>).</p>
+          <p>Both need <code>catalog:products:manage</code> and <code>If-Match</code>, are <code>[Idempotent]</code>, and answer 204.</p>
+          <p><strong>What a shopper sees:</strong> every anonymous product and category read returns, embeds and counts products on
+          sale only (<code>OnSaleProductsSpecification.cs</code>, <code>ShopCategoryQueryService.cs</code>), and any other product is a
+          404. The rule does not depend on the caller, because those answers are output-cached and shared. The
+          variant lookup still names a withdrawn product&#39;s variants, marked as not on sale, so an old order can show
+          what was bought; it leaves drafts out.</p>
+          <p><strong>What staff read:</strong> <code>/Products/manage</code> (<code>catalog:products:manage</code>) and <code>/Categories/manage</code>
+          (<code>catalog:categories:manage</code>) offer the same list, page, lookup and by-id reads over every product, and are
+          never output-cached. The two CSV exports are complete too.</p>
+          <p><strong>What can be bought:</strong> Catalog prices only variants of products on sale, and the add to cart, the quote and
+          both checkouts all ask it for the price, so none of them accepts anything else.</p>
+          <p><strong>Implemented in:</strong></p>
+          <ul>
+          <li><code>Source/Modules/Catalog/MMCA.Store.Catalog.Domain/Products/Product.Lifecycle.cs</code></li>
+          <li><code>Source/Modules/Catalog/MMCA.Store.Catalog.API/Controllers/ProductAttributesController.cs</code></li>
+          <li><code>Source/Modules/Catalog/MMCA.Store.Catalog.API/Controllers/Management/ProductManagementController.cs</code></li>
+          <li><code>Source/Modules/Catalog/MMCA.Store.Catalog.API/Controllers/Management/CategoryManagementController.cs</code></li>
+          <li><code>Source/Modules/Sales/MMCA.Store.Sales.Application/ShoppingCarts/IntegrationEventHandlers/UnsellableCartLines.cs</code></li>
+          </ul>
+          <hr>
+          <h3 id="323-stock-history-low-stock-and-availability">3.23 Stock History, Low Stock and Availability</h3>
+          <p><strong>Trigger:</strong> Stock moves: an administrator changes a quantity, an order is placed, or a cancelled order
+          returns its items.</p>
+          <p><strong>History:</strong> each change writes one permanent Stock Movement (Section 2.14).</p>
+          <div class="table-wrap"><table>
+          <thead>
+          <tr>
+          <th>Change</th>
+          <th>Kind</th>
+          <th>Reason</th>
+          </tr>
+          </thead>
+          <tbody><tr>
+          <td>A stock record is created or restored</td>
+          <td><code>Opening</code></td>
+          <td>None</td>
+          </tr>
+          <tr>
+          <td>Increase (<code>PUT /InventoryItems/{id}/increaseinventory</code>)</td>
+          <td><code>GoodsReceived</code></td>
+          <td>Optional</td>
+          </tr>
+          <tr>
+          <td>Decrease, set, bulk set</td>
+          <td><code>Correction</code></td>
+          <td>Required; a bulk set gives one reason for the batch</td>
+          </tr>
+          <tr>
+          <td>Checkout, guest checkout</td>
+          <td><code>Sale</code></td>
+          <td>None; it names the order</td>
+          </tr>
+          <tr>
+          <td>A cancelled order</td>
+          <td><code>OrderCancelled</code></td>
+          <td>None; it names the order</td>
+          </tr>
+          </tbody></table></div>
+          <p>Setting a quantity to what it already is records nothing. <code>GET /InventoryItems/{id}/movements</code> returns the
+          history, newest first, 20 a page by default and 100 at most.</p>
+          <p><strong>Low stock:</strong> <code>PUT /InventoryItems/{id}/lowstocklevel</code> (<code>[Idempotent]</code>, mandatory <code>If-Match</code>) sets or clears
+          the level. An item at or below its level shows as low, can be filtered on, and is reported to staff once
+          (Section 3.24).</p>
+          <p><strong>Availability in the shop:</strong> Sales tells Catalog whether a variant can be bought, never how many are left.</p>
+          <ol>
+          <li>When a change crosses zero in either direction, or a record is created or restored,
+          <code>StockAvailabilityAnnouncer</code> schedules the <code>Sales.PublishStockAvailability</code> internal command together
+          with the change. A failure to schedule is logged and does not fail the change</li>
+          <li>The command publishes <code>StockAvailabilityChanged</code> with the current state and a version per variant</li>
+          <li>Catalog&#39;s <code>StockAvailabilityChangedHandler</code> stores the answer on the variant when the version is newer
+          than the one it holds, and evicts the product and category caches when something visible changed</li>
+          <li>The daily <code>stock-availability-publish</code> job (07:00 UTC) publishes every variant, 200 to an event, which
+          repairs anything missed</li>
+          </ol>
+          <p>The flag only guides the shopper. The atomic decrement at checkout decides (Section 3.4).</p>
+          <p><strong>Implemented in:</strong></p>
+          <ul>
+          <li><code>Source/Modules/Sales/MMCA.Store.Sales.API/Controllers/StockMovementsController.cs</code></li>
+          <li><code>Source/Modules/Sales/MMCA.Store.Sales.Application/Inventory/UseCases/LowStock/SetLowStockLevelApplier.cs</code></li>
+          <li><code>Source/Modules/Sales/MMCA.Store.Sales.Application/Inventory/Availability/StockAvailabilityPublisher.cs</code></li>
+          <li><code>Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Inventory/InventoryAllocationService.cs</code></li>
+          <li><code>Source/Modules/Catalog/MMCA.Store.Catalog.Application/Products/IntegrationEventHandlers/StockAvailabilityChangedHandler.cs</code></li>
+          </ul>
+          <hr>
+          <h3 id="324-staff-alerts">3.24 Staff Alerts</h3>
+          <p><strong>Trigger:</strong> The <code>staff-alerts</code> scheduled job, every hour on the hour.</p>
+          <ul>
+          <li><strong>Orders waiting to ship:</strong> paid orders that have waited <code>StaffAlerts:UnshippedWorkingDays</code> (2, from 1 to<ol start="60">
+          <li>working days since they were paid. An order held by a dispute or a full refund is left out until the
+          hold ends. Each order is reported once</li>
+          </ol>
+          </li>
+          <li><strong>Low stock:</strong> items at or below their low-stock level. Each shortage is reported once: the item is
+          reported again after its stock went above the level, or after the level changed</li>
+          </ul>
+          <p><strong>Business Rules Applied:</strong></p>
+          <ul>
+          <li>A working day is Monday to Friday in the store&#39;s time zone (<code>Store:TimeZoneId</code>, <code>America/New_York</code>). There
+          is no holiday calendar, so a public holiday counts as a working day (<code>WorkingTime.cs</code>)</li>
+          <li>Each kind sends at most one plain-text email per run, listing everything found with a link to each staff
+          page. It names order numbers and products, never a customer</li>
+          <li>The email goes out first and the rows are marked after it, so a failure in between can repeat an email
+          but never lose one</li>
+          <li><code>StaffAlerts:Enabled</code> is off by default; <code>infra/main.bicep</code> turns it on in production and names the
+          recipient, the same address the operations alerts use. Enabled with no recipient, the job logs a warning
+          and sends nothing</li>
+          </ul>
+          <p><strong>Implemented in:</strong></p>
+          <ul>
+          <li><code>Source/Modules/Sales/MMCA.Store.Sales.Application/StaffAlerts/StaffAlertsJob.cs</code></li>
+          <li><code>Source/Modules/Sales/MMCA.Store.Sales.Application/StaffAlerts/OverdueOrderAlert.cs</code></li>
+          <li><code>Source/Modules/Sales/MMCA.Store.Sales.Application/StaffAlerts/LowStockAlert.cs</code></li>
+          </ul>
+          <hr>
+          <h3 id="325-orders-to-pack-order-filters-and-sales-figures">3.25 Orders to Pack, Order Filters and Sales Figures</h3>
+          <p><strong>Orders to pack (<code>GET /Orders/to-pack</code>, <code>sales:orders:manage</code>):</strong> the orders that can ship (<code>Paid</code>, not
+          refunded in full, no open or lost dispute), the oldest payment first, 25 a page by default and 100 at most.
+          Each carries the order number, when it was paid, the customer name, the unit count, the shipping address and
+          the lines with product name, SKU and quantity.</p>
+          <p><strong>Order filters:</strong> the staff order list filters by status, by customer name (the name frozen on the order)
+          and by the first and last day the order was placed. The days are <code>yyyy-MM-dd</code> days in the store&#39;s time zone
+          (<code>Order.PlacedDate.Invalid</code> otherwise, <code>OrderPlacedDayFilters.cs</code>), and the CSV export accepts the same
+          filters.</p>
+          <p><strong>Sales figures (<code>GET /Orders/sales-figures</code>, and <code>/export</code> for CSV, <code>sales:reports:view</code>):</strong></p>
+          <ul>
+          <li>The period is two days in the store&#39;s time zone, both included: the last 30 days when none is given, 366
+          days at most</li>
+          <li>An order counts on the day it was paid, while it is <code>Paid</code>, <code>Shipped</code> or <code>Delivered</code> and was not refunded
+          in full</li>
+          <li>By day: orders and money taken, which is the order total (shipping and tax included) less what was
+          refunded, taken off the day the order was paid. Every day of the period is listed</li>
+          <li>By product variant: units and money at the price charged, before shipping, tax and partial refunds, so
+          these amounts do not add up to the money taken</li>
+          <li>Sales in more than one currency are refused (<code>Order.SalesFigures.MixedCurrencies</code>, 409)</li>
+          <li>The figures carry product names and amounts, never a customer</li>
+          </ul>
+          <p><strong>Implemented in:</strong></p>
+          <ul>
+          <li><code>Source/Modules/Sales/MMCA.Store.Sales.API/Controllers/Reports/OrdersToPackController.cs</code></li>
+          <li><code>Source/Modules/Sales/MMCA.Store.Sales.API/Controllers/Reports/SalesFiguresController.cs</code></li>
+          <li><code>Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UseCases/OrdersToPack/GetOrdersToPackHandler.cs</code></li>
+          <li><code>Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UseCases/SalesFigures/GetSalesFiguresHandler.cs</code></li>
+          </ul>
+          <hr>
           <h2 id="4-order-status-state-machine">4. Order Status State Machine</h2>
           <pre class="doc-pre" tabindex="0"><code class="">                  InitiatePayment                     MarkAsPaid
  PendingPayment ------------------&gt; PaymentInitiated -------------&gt; Paid -----Ship-----&gt; Shipped
@@ -1713,6 +1988,8 @@
        |                              |                          Delivered &lt;---------------+
        |  MarkAsCancelled             |  MarkAsCancelled
        +-----------------&gt; Cancelled &lt;+  (PaymentInitiated cancels the same way)
+                               ^
+                               +--- CancelRefunded (admin), from Paid, once refunded in full
 
  MarkAsPaidManually (admin) reaches Paid from PendingPayment, PaymentInitiated or PaymentFailed.
  MarkAsPaid (webhook, verify-payment, reconciliation sweep, a resumed checkout or a manual override
@@ -1720,19 +1997,21 @@
  UpdateShipment is a self-transition on Shipped: it replaces the recorded shipment and
  re-raises OrderShipped without moving the status.</code></pre>
           <p><strong>Cancellable States:</strong> PendingPayment, PaymentInitiated, PaymentFailed. <code>Shipped</code> is deliberately NOT
-          cancellable, for the same reason <code>Paid</code> is not: the goods and the money have both already moved.
+          cancellable: the goods and the money have both already moved. A <code>Paid</code> order can be closed by an
+          administrator only after a full refund (<code>Order.CancelRefunded</code>, Section 3.6).
           <strong>Shippable States:</strong> Paid (only), unless a dispute or a full refund holds the order (Section 3.19)
           <strong>Shipment-correctable States:</strong> Shipped (only)
           <strong>Deliverable States:</strong> Paid, Shipped. The carrier leg is optional: a fulfilment with no tracking to
-          record still goes Paid -&gt; Delivered directly, which is why Paid keeps both outgoing edges. The dispute
+          record still goes Paid -&gt; Delivered directly, which is why Paid keeps both of those edges. The dispute
           and refund hold applies to that direct edge, not to Shipped -&gt; Delivered.
           <strong>Manual Payment States:</strong> PendingPayment, PaymentInitiated, PaymentFailed
           <strong>Payment-initiating States:</strong> PendingPayment, PaymentFailed (a <code>PaymentInitiated</code> order resumes its existing session instead)
           <strong>Payment-failure States:</strong> PaymentInitiated (only)
           <strong>Terminal States:</strong> Cancelled, Delivered</p>
           <p>The Cancelled edges are taken by a customer or admin cancel (Section 3.6), by the order&#39;s own payment
-          deadline (Section 3.17, from <code>PendingPayment</code> or <code>PaymentFailed</code>) and by the reconciliation sweep
-          (Section 3.9, from those two states, and from <code>PaymentInitiated</code> past the 240-minute hold); all three land in the same <code>OrderCancelled</code> compensation. Each state is its own
+          deadline (Section 3.17, from <code>PendingPayment</code> or <code>PaymentFailed</code>), by the reconciliation sweep
+          (Section 3.9, from those two states, and from <code>PaymentInitiated</code> past the 240-minute hold) and by an
+          administrator closing a refunded order; all four land in the same <code>OrderCancelled</code> compensation. Each state is its own
           <code>IOrderState</code> class under <code>Sales.Domain/Orders/States/</code>, selected from the order&#39;s <code>Status</code>.</p>
           <p>The <code>OrderStatus</code> numeric values are persisted and travel on the <code>user_sales_export</code> gRPC contract, so
           members are only ever appended: <code>Shipped</code> is last in the enum even though it sits mid-lifecycle.</p>
@@ -1933,6 +2212,21 @@
           <td><code>ProductInvariants.cs</code>, <code>Product.SetDiscountOnAllVariants()</code></td>
           </tr>
           <tr>
+          <td>Only products on sale are sold</td>
+          <td>The shop lists and prices only products whose status is <code>OnSale</code>; a draft or withdrawn product is a 404 to a shopper</td>
+          <td><code>OnSaleProductsSpecification.cs</code>, <code>ProductStatus.cs</code></td>
+          </tr>
+          <tr>
+          <td>Putting on sale needs a variant</td>
+          <td>A product with no active variant cannot go on sale (<code>Product.Status.NoVariants</code>), and only a product on sale can be withdrawn (<code>Product.Status.NotOnSale</code>)</td>
+          <td><code>ProductInvariants.cs</code>, <code>Product.Lifecycle.cs</code></td>
+          </tr>
+          <tr>
+          <td>Availability never goes back</td>
+          <td>A stock report not newer than the one a variant holds is ignored</td>
+          <td><code>StockAvailabilityChangedHandler.cs</code></td>
+          </tr>
+          <tr>
           <td>Discounting is a separate permission</td>
           <td>Setting or clearing a discount requires <code>catalog:pricing:manage</code>, not the broader variant-management permission</td>
           <td><code>CatalogPermissions.cs</code>, <code>ProductVariantsController.cs</code></td>
@@ -1973,9 +2267,14 @@
           <td><code>CustomerOrderLimitsSettings.cs</code>, <code>CheckOutCommandValidator.cs</code></td>
           </tr>
           <tr>
-          <td>Variant must exist</td>
-          <td>Product variant must exist in catalog before adding to cart (<code>ShoppingCart.InvalidProductVariant</code>)</td>
+          <td>Variant must be on sale</td>
+          <td>Product variant must exist in the catalog, and its product must be on sale, before adding to cart (<code>ShoppingCart.InvalidProductVariant</code>)</td>
           <td><code>AddItemHandler.cs</code></td>
+          </tr>
+          <tr>
+          <td>Unsellable lines leave the cart</td>
+          <td>A withdrawn or deleted product&#39;s variants, and a removed variant, are taken out of every active cart</td>
+          <td><code>ProductWithdrawnHandler.cs</code>, <code>RemovedVariantCartHandler.cs</code></td>
           </tr>
           <tr>
           <td>Duplicate merging</td>
@@ -2104,8 +2403,18 @@
           </tr>
           <tr>
           <td>Cancellation restriction</td>
-          <td>Only PendingPayment, PaymentInitiated, or PaymentFailed orders can be cancelled</td>
+          <td>Only PendingPayment, PaymentInitiated, or PaymentFailed orders can be cancelled by a customer, a guest, an administrator or the payment deadline</td>
           <td><code>States/*State.cs</code> (<code>CanMarkAsCancelled</code>)</td>
+          </tr>
+          <tr>
+          <td>Closing a refunded order</td>
+          <td>An administrator can cancel a Paid order only once its payment was refunded in full (<code>Order.CancelRefunded.NotPaid</code>, <code>Order.CancelRefunded.NotFullyRefunded</code>)</td>
+          <td><code>Order.Cancellation.cs</code></td>
+          </tr>
+          <tr>
+          <td>Open orders keep their delivery details</td>
+          <td>Erasing an account or a guest&#39;s orders is refused while a payment is in progress or a paid order still has to ship</td>
+          <td><code>DeliveryDetailsNeededSpecification.cs</code>, <code>CustomerOpenOrderService.cs</code>, <code>AnonymizeGuestOrdersHandler.cs</code></td>
           </tr>
           <tr>
           <td>Payment initiation restriction</td>
@@ -2139,7 +2448,7 @@
           </tr>
           <tr>
           <td>Shipped is not cancellable</td>
-          <td>Cancellation is refused from Shipped exactly as it is from Paid</td>
+          <td>Every cancellation is refused from Shipped, a full refund included</td>
           <td><code>ShippedState.cs</code></td>
           </tr>
           <tr>
@@ -2169,7 +2478,7 @@
           </tr>
           <tr>
           <td>Refunds and disputes are recorded, not acted on</td>
-          <td>The refunded total reported by the payment provider never decreases and must be in the order&#39;s currency (<code>Order.Refund.Invalid</code>); neither a refund nor a dispute changes the order status</td>
+          <td>The refunded total reported by the payment provider never decreases and must be in the order&#39;s currency (<code>Order.Refund.Invalid</code>); neither a refund nor a dispute changes the order status by itself</td>
           <td><code>Order.Payment.cs</code></td>
           </tr>
           <tr>
@@ -2248,6 +2557,21 @@
           <td><code>BulkSetInventoryRequestValidator.cs</code>, <code>BulkSetInventoryHandler.cs</code></td>
           </tr>
           <tr>
+          <td>Every change is recorded</td>
+          <td>A change of quantity writes one permanent stock movement; it cannot be deleted (<code>StockMovement.Permanent</code>)</td>
+          <td><code>StockMovement.cs</code>, <code>InventoryItem.cs</code>, <code>InventoryAllocationService.cs</code></td>
+          </tr>
+          <tr>
+          <td>A correction needs a reason</td>
+          <td>A decrease, a set and a bulk set carry a reason of at most 200 characters (<code>StockMovement.Reason.Required</code>, <code>StockMovement.Reason.TooLong</code>)</td>
+          <td><code>StockMovementInvariants.cs</code></td>
+          </tr>
+          <tr>
+          <td>Low-stock level</td>
+          <td>Zero or more (<code>Inventory.LowStockLevel.Negative</code>), or none</td>
+          <td><code>InventoryItemInvariants.cs</code></td>
+          </tr>
+          <tr>
           <td>Seed never resets live stock</td>
           <td>Startup seeding lifts only a row still at zero; any other count is live stock, and a deleted row is left alone</td>
           <td><code>SalesModuleDbSeeder.cs</code></td>
@@ -2300,6 +2624,11 @@
           <tr>
           <td>Last administrator stays</td>
           <td>The last active Admin account cannot be erased (<code>User.LastAdmin</code>)</td>
+          <td><code>DeleteUserHandler.cs</code></td>
+          </tr>
+          <tr>
+          <td>Open orders block erasure</td>
+          <td>An account with a payment in progress or a paid order still to ship cannot be erased (<code>User.OpenOrder</code>), nor can one whose orders could not be checked (<code>User.OrdersNotChecked</code>)</td>
           <td><code>DeleteUserHandler.cs</code></td>
           </tr>
           <tr>
@@ -2480,6 +2809,11 @@
           <td>Subtotal, shipping, the amount still needed for free shipping and, once an address is entered, sales tax (<code>POST /Orders/quote</code>)</td>
           </tr>
           <tr>
+          <td>See what can be bought</td>
+          <td>Anonymous or Customer</td>
+          <td>Which products and sizes are out of stock in the shop, and which bag lines are short or no longer sold, before paying</td>
+          </tr>
+          <tr>
           <td>Change cart item quantity</td>
           <td>Customer</td>
           <td>Update the quantity of an item already in cart (+/- controls)</td>
@@ -2592,7 +2926,7 @@
           <tr>
           <td>Erase my account</td>
           <td>Account owner</td>
-          <td>Delete the account and anonymize its personal data</td>
+          <td>Delete the account and anonymize its personal data, once no paid order waits to ship and no payment is in progress</td>
           </tr>
           </tbody></table></div>
           <h3 id="administrator-facing">Administrator-Facing</h3>
@@ -2612,7 +2946,12 @@
           <tr>
           <td>Manage products</td>
           <td>Admin</td>
-          <td>Create, rename, update description/brand/category of products</td>
+          <td>Create (as a draft), rename, update description/brand/category of products</td>
+          </tr>
+          <tr>
+          <td>Put a product on sale, withdraw it</td>
+          <td>Admin</td>
+          <td>Decide when shoppers see and can buy a product (Section 3.22)</td>
           </tr>
           <tr>
           <td>Manage product variants</td>
@@ -2627,7 +2966,42 @@
           <tr>
           <td>Manage inventory</td>
           <td>Admin</td>
-          <td>Increase, decrease, or set stock levels per variant</td>
+          <td>Increase, decrease, or set stock levels per variant, with the reason for each correction</td>
+          </tr>
+          <tr>
+          <td>Read the stock history</td>
+          <td>Admin</td>
+          <td>See every change of an item&#39;s stock: what, why, when, by whom, and the order behind it</td>
+          </tr>
+          <tr>
+          <td>Watch low stock</td>
+          <td>Admin</td>
+          <td>Set a low-stock level per item, list the low items, and get an email when an item reaches its level</td>
+          </tr>
+          <tr>
+          <td>Get told about late orders</td>
+          <td>Staff</td>
+          <td>Receive an email about paid orders that have waited too many working days to ship</td>
+          </tr>
+          <tr>
+          <td>Pack orders</td>
+          <td>Admin</td>
+          <td>Work through the paid orders that can ship, oldest payment first, with their lines and address</td>
+          </tr>
+          <tr>
+          <td>See the sales figures</td>
+          <td>Holder of <code>sales:reports:view</code></td>
+          <td>Orders, units and money for a period, by day and by product, on the page or as CSV</td>
+          </tr>
+          <tr>
+          <td>Close a refunded order</td>
+          <td>Admin</td>
+          <td>Cancel a paid order that was refunded in full at Stripe: the stock returns and the customer is emailed</td>
+          </tr>
+          <tr>
+          <td>Settle a payment that needs review</td>
+          <td>Admin</td>
+          <td>Act on the alert for a payment the store could not match to its order, at Stripe</td>
           </tr>
           <tr>
           <td>Mark order as paid</td>
@@ -2662,7 +3036,7 @@
           <tr>
           <td>View all orders</td>
           <td>Admin</td>
-          <td>View orders across all customers with filtering/pagination</td>
+          <td>View orders across all customers, filtered by status, customer name and the days they were placed, with pagination</td>
           </tr>
           <tr>
           <td>Cancel order</td>
@@ -2702,7 +3076,7 @@
           <tr>
           <td>Bulk set inventory</td>
           <td>Admin</td>
-          <td>Set the stock of up to 500 variants in one request</td>
+          <td>Set the stock of up to 500 variants in one request, under one reason</td>
           </tr>
           <tr>
           <td>Export data</td>
@@ -2754,7 +3128,7 @@
           <td><code>ProductChanged</code></td>
           <td>Lifecycle: <code>Added</code>, <code>Updated</code>, <code>Deleted</code></td>
           <td><code>Product.Create</code>; <code>Product.Rename</code> (only if the name actually differs); <code>Product.Delete</code> (soft delete)</td>
-          <td>An item becomes available for sale, is relabelled, or is withdrawn. Description, brand and category reassignment raise no event, and deleting a product raises none for its variants</td>
+          <td>An item is entered in the catalog (as a draft), is relabelled, or is deleted. Description, brand and category reassignment raise no event, nor does putting a product on sale; withdrawing one raises only the <code>ProductWithdrawn</code> integration event. Deleting a product raises none for its variants</td>
           </tr>
           <tr>
           <td><code>ProductImageChanged</code></td>
@@ -2844,8 +3218,8 @@
           </tr>
           <tr>
           <td><code>OrderCancelled</code></td>
-          <td>Business event (carries the <code>OrderCancellationReason</code>: <code>Requested</code> or <code>PaymentExpired</code>)</td>
-          <td><code>Order.MarkAsCancelled</code></td>
+          <td>Business event (carries the <code>OrderCancellationReason</code>: <code>Requested</code>, <code>PaymentExpired</code> or <code>Refunded</code>)</td>
+          <td><code>Order.MarkAsCancelled</code> and <code>Order.CancelRefunded</code></td>
           <td><code>OrderCancelledSagaHandler</code> restores the inventory taken at checkout; <code>OrderCancelledHandler</code> schedules the cancellation email (<code>Sales.SendOrderCancelledEmail</code>), worded by the reason</td>
           </tr>
           <tr>
@@ -2903,7 +3277,7 @@
           </tr>
           </tbody></table></div>
           <h3 id="integration-events-cross-service">Integration Events (cross-service)</h3>
-          <p>The events above are in-process domain events. These four cross the service boundary through the
+          <p>The events above are in-process domain events. These six cross the service boundary through the
           outbox and the message broker, and each one is a signal for the consumer to create or refresh a
           denormalized copy IT owns, never a prompt to query back into the publisher (<a href="../adr/006-database-per-service.html">ADR-006</a>).
           Contracts live in the publisher&#39;s Shared layer, so a consumer never references the publisher&#39;s Domain.
@@ -2923,8 +3297,8 @@
           <td><code>ProductVariantChanged</code></td>
           <td><code>Catalog.ProductVariantChanged.v1</code></td>
           <td><code>State</code>, <code>ProductId</code>, <code>ProductVariantId</code>, <code>Sku</code>, <code>Price</code>, <code>ProductName</code></td>
-          <td>Catalog -&gt; Sales: raised by <code>Product</code> for <code>Updated</code> and <code>Deleted</code>; for <code>Added</code>, <code>AddVariantHandler</code> schedules the <code>Catalog.PublishProductVariantChanged</code> internal command after the save, so the publish is durable. Consumer <code>ProductVariantChangedHandler</code></td>
-          <td>Variant lifecycle; Sales auto-creates the zero-stock inventory record and refreshes its denormalized SKU/product sort labels; it ignores <code>Deleted</code> and leaves a deleted inventory row alone. <code>Price</code> is always the <strong>list</strong> price</td>
+          <td>Catalog -&gt; Sales: raised by <code>Product</code> for <code>Updated</code> and <code>Deleted</code>; for <code>Added</code>, <code>AddVariantHandler</code> schedules the <code>Catalog.PublishProductVariantChanged</code> internal command after the save, so the publish is durable. Consumers <code>ProductVariantChangedHandler</code> and <code>RemovedVariantCartHandler</code></td>
+          <td>Variant lifecycle; Sales auto-creates the zero-stock inventory record and refreshes its denormalized SKU/product sort labels, and leaves a deleted inventory row alone. On <code>Deleted</code> the inventory record stays as it is and the variant leaves every active cart. <code>Price</code> is always the <strong>list</strong> price</td>
           </tr>
           <tr>
           <td><code>ProductInfoChanged</code></td>
@@ -2932,6 +3306,20 @@
           <td><code>State</code>, <code>ProductId</code>, <code>Name</code></td>
           <td>Catalog -&gt; Sales: raised by <code>Product.Rename</code> and <code>Product.Delete</code>. Consumer <code>ProductInfoChangedHandler</code></td>
           <td>A product rename or delete fans out to those same labels on every inventory row of the product</td>
+          </tr>
+          <tr>
+          <td><code>ProductWithdrawn</code></td>
+          <td><code>Catalog.ProductWithdrawn.v1</code></td>
+          <td><code>ProductId</code>, <code>ProductVariantIds</code></td>
+          <td>Catalog -&gt; Sales: raised by <code>Product.Withdraw</code>, and by <code>Product.Delete</code> for a product on sale. Consumer <code>ProductWithdrawnHandler</code></td>
+          <td>A product left the shop; Sales takes its variants out of every active cart</td>
+          </tr>
+          <tr>
+          <td><code>StockAvailabilityChanged</code></td>
+          <td><code>Sales.StockAvailabilityChanged.v1</code></td>
+          <td><code>Variants</code> (variant id, whether it is in stock, version)</td>
+          <td>Sales -&gt; Catalog: published by the <code>Sales.PublishStockAvailability</code> internal command and the daily <code>stock-availability-publish</code> job. Consumer <code>StockAvailabilityChangedHandler</code></td>
+          <td>Whether each variant can be bought, never a quantity; Catalog keeps the newest answer on the variant for the shop pages</td>
           </tr>
           <tr>
           <td><code>OrderFulfilled</code></td>
@@ -2957,7 +3345,7 @@
           <ul>
           <li><strong>Checkout Session Creation</strong>: Creates hosted payment pages with order details, converting internal Money values to Stripe&#39;s smallest currency unit (cents). Sends the merchandise as one line item (&quot;Order #n&quot;, with the number of items), plus a &quot;Shipping&quot; and a &quot;Sales tax&quot; line when they are above zero, takes cards only, and pre-fills the payer&#39;s email. The session stays open for the length of the unpaid window counted from its own creation, never less than 31 minutes or more than 24 hours.</li>
           <li><strong>Session status and expiry</strong>: Reads a session&#39;s status (verify-payment, reconciliation, resume) and expires a session when an order leaves <code>PaymentInitiated</code> by cancellation or manual payment.</li>
-          <li><strong>Webhook Processing</strong>: Receives payment status notifications, verifies the signature (<code>EventUtility.ValidateSignature()</code>) against either trusted secret, then parses the event (<code>EventUtility.ParseEvent()</code>). Handles <code>checkout.session.completed</code> (after reading the session again from Stripe), <code>checkout.session.expired</code>, <code>charge.refunded</code>, <code>charge.dispute.created</code> and <code>charge.dispute.closed</code> events; <code>payment_intent.payment_failed</code> is only logged. It answers 503, so that Stripe sends the event again, when the session cannot be confirmed or a recent refund or dispute matches no order yet. <code>StripeWebhookRegistrationService</code> verifies or creates the webhook endpoint at startup when <code>WebhookBaseUrl</code> is set, adds missing event types, and removes endpoints it registered for an earlier address.</li>
+          <li><strong>Webhook Processing</strong>: Receives payment status notifications, verifies the signature (<code>EventUtility.ValidateSignature()</code>) against either trusted secret, then parses the event (<code>EventUtility.ParseEvent()</code>). Handles <code>checkout.session.completed</code> (after reading the session again from Stripe), <code>checkout.session.expired</code>, <code>charge.refunded</code>, <code>charge.dispute.created</code> and <code>charge.dispute.closed</code> events; <code>payment_intent.payment_failed</code> is only logged. It answers 503, so that Stripe sends the event again, when the session cannot be confirmed or a recent completed session, refund or dispute matches no order yet. <code>StripeWebhookRegistrationService</code> verifies or creates the webhook endpoint at startup when <code>WebhookBaseUrl</code> is set, adds missing event types, and removes endpoints it registered for an earlier address.</li>
           <li><strong>Stripe Tax</strong>: <code>StripeTaxCalculator</code> calculates sales tax on the merchandise and the shipping from the ship-to address, only while <code>Tax:Enabled</code> is on (Section 3.16).</li>
           <li><strong>Resilience</strong>: every payment and tax call to Stripe runs under a retry (up to 3 retries after the first call) and a circuit breaker (<code>Payment.Stripe.CircuitOpen</code> while open).</li>
           <li><strong>Error Handling</strong>: Stripe API errors return <code>Result.Failure</code> with codes <code>&quot;Payment.Stripe.SessionCreationFailed&quot;</code>, <code>&quot;Payment.Stripe.SessionRetrievalFailed&quot;</code>, <code>&quot;Payment.Stripe.SessionExpirationFailed&quot;</code>, <code>&quot;Payment.Stripe.UnsupportedCurrency&quot;</code> and <code>&quot;Payment.Stripe.ChargesDoNotAddUp&quot;</code>. Webhook failures return <code>&quot;Payment.SignatureVerification.Failed&quot;</code>, <code>&quot;Payment.Webhook.SecretMissing&quot;</code> or <code>&quot;Payment.Webhook.ParseFailed&quot;</code>.</li>
@@ -3029,6 +3417,11 @@
           <td><code>SendGuestOrderLinkInternalCommandHandler</code></td>
           <td>The <code>Sales.SendGuestOrderLink</code> internal command scheduled by <code>RequestGuestOrderLinkHandler</code>; the token is minted in the handler, so the row holds the order id only</td>
           </tr>
+          <tr>
+          <td>Orders waiting to ship, and low stock, to staff (Section 3.24)</td>
+          <td><code>OverdueOrderAlert</code> and <code>LowStockAlert</code>, through <code>StaffAlertMailer</code></td>
+          <td>The hourly <code>staff-alerts</code> job, to the configured recipients; sent before the rows are marked, so a failure can repeat it</td>
+          </tr>
           </tbody></table></div>
           <p>No email goes out when a signed-in customer places an order: the payment confirmation is the customer&#39;s receipt (Section 14.1).</p>
           <p>The five order lifecycle emails (payment, shipping, payment failed, delivered, cancelled) resolve their recipient through <code>OrderRecipient</code>: a customer&#39;s address is looked up in Identity through <code>ICustomerService</code> (so mail follows a later address change), a guest order uses its own frozen <code>ContactEmail</code>. Scheduling them as durable internal commands keeps the mail alive across a host that dies after the order transition committed (<a href="../adr/114-internal-commands-durable-job-queue.html">ADR-114</a>).</p>
@@ -3053,7 +3446,7 @@
           <tbody><tr>
           <td>Anonymous</td>
           <td>No auth required</td>
-          <td>Catalog browsing (GET categories, products, the storefront product page, the variant lookup, product images), published product reviews (<code>GET /Reviews/by-product/{productId}/paged</code>), login, registration, token refresh, password reset, email confirmation, the order quote, best sellers, guest checkout and the guest order endpoints (read, pay and cancel require the order&#39;s access token instead), the guest link request (202 whether or not the order matched), payment webhooks</td>
+          <td>Catalog browsing, products on sale only (GET categories, products, the storefront product page, the variant lookup, product images), published product reviews (<code>GET /Reviews/by-product/{productId}/paged</code>), login, registration, token refresh, password reset, email confirmation, the order quote, best sellers, guest checkout and the guest order endpoints (read, pay and cancel require the order&#39;s access token instead), the guest link request (202 whether or not the order matched), payment webhooks</td>
           </tr>
           <tr>
           <td>Authenticated</td>
@@ -3063,7 +3456,7 @@
           <tr>
           <td>Permission</td>
           <td>A role granted the capability</td>
-          <td>Catalog, inventory and fulfilment management, manual payment, review moderation, customer, user and role administration (table below)</td>
+          <td>Catalog, inventory and fulfilment management, manual payment, review moderation, customer, user and role administration, sales figures (table below)</td>
           </tr>
           </tbody></table></div>
           <p><strong>Permissions:</strong> each module declares its capabilities in <code>{Module}Permissions</code> and grants them to roles
@@ -3082,12 +3475,12 @@
           <tbody><tr>
           <td>Catalog</td>
           <td><code>catalog:categories:manage</code></td>
-          <td>Category create, rename, re-parent, delete</td>
+          <td>Category create, rename, re-parent, delete, the staff reads (<code>/Categories/manage</code>), CSV export</td>
           </tr>
           <tr>
           <td>Catalog</td>
           <td><code>catalog:products:manage</code></td>
-          <td>Product create, delete, attribute edits, CSV export</td>
+          <td>Product create, delete, attribute edits, put on sale, withdraw, the staff reads (<code>/Products/manage</code>), CSV export</td>
           </tr>
           <tr>
           <td>Catalog</td>
@@ -3112,12 +3505,17 @@
           <tr>
           <td>Sales</td>
           <td><code>sales:orders:manage</code></td>
-          <td><code>pay</code>, <code>ship</code>, <code>shipment</code>, <code>deliver</code>, the order lookup</td>
+          <td><code>pay</code>, <code>ship</code>, <code>shipment</code>, <code>deliver</code>, <code>cancel-refunded</code>, the orders to pack, the order lookup</td>
+          </tr>
+          <tr>
+          <td>Sales</td>
+          <td><code>sales:reports:view</code></td>
+          <td><code>GET /Orders/sales-figures</code> and its CSV export</td>
           </tr>
           <tr>
           <td>Sales</td>
           <td><code>sales:inventory:manage</code></td>
-          <td>Every <code>/InventoryItems</code> endpoint</td>
+          <td>Every <code>/InventoryItems</code> endpoint, the stock history included</td>
           </tr>
           <tr>
           <td>Sales</td>
@@ -3186,7 +3584,7 @@
           <td><code>IProductVariantService</code></td>
           <td>Catalog</td>
           <td>Sales</td>
-          <td>Verify variant existence (one or a batch), check SKU uniqueness, fetch unit pricing (effective price, list price and promotion label), get ID by SKU, and fetch the denormalizable catalog labels (product id and name, SKU) for a batch of variants</td>
+          <td>Verify variant existence (one or a batch, whatever the product&#39;s status), check SKU uniqueness, fetch unit pricing (effective price, list price and promotion label) of variants on sale, get ID by SKU, and fetch the denormalizable catalog labels (product id and name, SKU) for a batch of variants</td>
           </tr>
           <tr>
           <td><code>ICustomerService</code></td>
@@ -3206,20 +3604,27 @@
           <td>Identity</td>
           <td>The product-reviews section of the same document</td>
           </tr>
+          <tr>
+          <td><code>ICustomerOpenOrderService</code></td>
+          <td>Sales</td>
+          <td>Identity</td>
+          <td>Whether a customer has an order that still needs its delivery details, asked before an account is erased (Section 3.11)</td>
+          </tr>
           </tbody></table></div>
           <p>Across process boundaries these interfaces are satisfied by gRPC clients, resolved through service
-          discovery (<a href="../adr/007-grpc-extraction.html">ADR-007</a>). The contracts are four <code>.proto</code> files:
+          discovery (<a href="../adr/007-grpc-extraction.html">ADR-007</a>). The contracts are five <code>.proto</code> files:
           <code>product_variants.proto</code> (<code>Exists</code>, <code>SkuExists</code>, <code>GetIdBySku</code>, <code>GetUnitPrices</code>, <code>GetExistingIds</code>,
-          <code>GetCatalogInfo</code>), <code>user_catalog_export.proto</code>, <code>customer_service.proto</code> (<code>GetContactInfoById</code>) and
-          <code>user_sales_export.proto</code>, in the <code>MMCA.Store.{Module}.Contracts</code> projects. Both export edges out of Identity are
+          <code>GetCatalogInfo</code>), <code>user_catalog_export.proto</code>, <code>customer_service.proto</code> (<code>GetContactInfoById</code>),
+          <code>user_sales_export.proto</code> and <code>customer_open_orders.proto</code> (<code>HasOpenOrder</code>), in the <code>MMCA.Store.{Module}.Contracts</code> projects. Both export edges out of Identity are
           <strong>best-effort</strong>: an unreachable peer degrades that one section of the export rather than failing the
-          export, so neither carries a startup wait.</p>
+          export, so neither carries a startup wait. The open-order question fails closed instead: no answer refuses
+          the erasure. Sales answers it only for the caller&#39;s own customer or for a holder of <code>sales:orders:manage</code>.</p>
           <p><strong>Confirmed behaviors:</strong></p>
           <ul>
           <li>Sales module cannot directly access Catalog domain entities</li>
           <li>A service host enables its own module only and names the providers it calls over gRPC in <code>Modules:{name}:RemoteDependencies</code> (Sales names Catalog and Identity); a required provider that is neither enabled nor named there stops the host at startup (<code>ModuleLoader.cs</code>)</li>
           <li>Sales module declares hard dependencies on Catalog and Identity (<code>RequiresDependencies = true</code>): it will not start without them (<code>SalesModule.cs</code>)</li>
-          <li>Asynchronous edges travel as the four integration events of Section 7 through the outbox and the message broker (RabbitMQ locally by default, the Azure Service Bus emulator with <code>STORE_BROKER=servicebus</code>, Azure Service Bus in production)</li>
+          <li>Asynchronous edges travel as the six integration events of Section 7 through the outbox and the message broker (RabbitMQ locally by default, the Azure Service Bus emulator with <code>STORE_BROKER=servicebus</code>, Azure Service Bus in production)</li>
           <li>Module discovery uses reflection; registration follows topological dependency order (Kahn&#39;s algorithm)</li>
           </ul>
           <hr>
@@ -3259,6 +3664,8 @@
           <li>Remove individual items at once, with an Undo in the toast that restores the variant at its quantity</li>
           <li>Clear all items, after a confirmation</li>
           <li>Subtotal plus a free-shipping line (&quot;X away from free shipping&quot; or &quot;You get free shipping&quot;) from the server quote (<code>POST /Orders/quote</code>)</li>
+          <li>Stock beside each line from the same quote: &quot;Out of stock&quot;, &quot;Only N left&quot; or &quot;No longer available&quot;. While any line is in one of those states the checkout button is disabled and the drawer says why (<code>QuoteStockExtensions.cs</code>)</li>
+          <li>A line the store no longer sells is taken out of a signed-out shopper&#39;s bag, and a toast names it</li>
           <li>&quot;Checkout &amp; Pay&quot; button navigates to the checkout page (<code>/checkout</code>)</li>
           <li>&quot;Checked Out&quot; chip and read-only mode for checked-out carts</li>
           <li>Empty state with a &quot;Shop&quot; button to the catalog</li>
@@ -3269,11 +3676,12 @@
           <p>The checkout page (<code>/checkout</code>) provides:</p>
           <ul>
           <li>A shipping address in the United States (the state picked from the US postal regions) plus an optional phone; the page asks for no billing address, so the order bills to where it ships and the card&#39;s billing details are taken on the Stripe page; the summary shows the quote, with sales tax once the address is complete</li>
+          <li>Stock on each summary line, as in the drawer. The order cannot be placed while a line is short or no longer sold: a line nobody can buy has a Remove button, &quot;Change your bag&quot; opens the drawer, and a refused order prices the bag again so the shopper sees what changed (<code>Checkout.Stock.cs</code>)</li>
           <li>For a signed-in customer: the saved profile address pre-fills the form, the cart becomes the order (<code>PUT /ShoppingCarts/{id}/checkout</code>), then the Stripe session opens</li>
           <li>For a signed-out shopper: sign in or register and return to <code>/checkout</code>, or continue as a guest with a name and an email; the device cart becomes a guest order (<code>POST /Orders/guest</code>), the private token is remembered on the device, the device cart is kept with the order and its lines remembered, and the guest goes on to pay</li>
           </ul>
           <p>The guest order page (<code>/orders/guest/{id}</code>) opens from the private link (the token in the URL fragment): the items, addresses, status, date placed, tracking and totals, a pay action, a thank-you block once paid, Cancel order while unpaid (after a confirmation), and an offer to create an account from the order&#39;s own details, which signs in and claims that order (a signed-in shopper is offered to add the order to the account instead). Once the order is paid, its lines leave the device bag. A link that does not open the order points to find my order (<code>/orders/find</code>), where the order number and the checkout email ask for a new link by email; the page shows the same confirmation whether or not an order matched.</p>
-          <p>The customer&#39;s order page (<code>/orders/{id}</code>) shows the date placed in its summary and, once the Stripe return confirms payment, the same thank-you block (order number, date, where the receipt went, what happens next). For an administrator it shows the shipping label with its Print action, a chip for a refunded or disputed payment, the reason shipping is held, and the order&#39;s change history. <code>/orders</code> lists a customer&#39;s orders as cards (order number, status, date placed, item count, total) and keeps the data grid for an administrator.</p>
+          <p>The customer&#39;s order page (<code>/orders/{id}</code>) shows the date placed in its summary and, once the Stripe return confirms payment, the same thank-you block (order number, date, where the receipt went, what happens next). For an administrator it shows the shipping label with its Print action, a chip for a refunded or disputed payment, the reason shipping is held, &quot;Cancel refunded order&quot; on a paid order refunded in full, and the order&#39;s change history. <code>/orders</code> lists a customer&#39;s orders as cards (order number, status, date placed, item count, total) and keeps the data grid for an administrator, with filters for the status, the customer name and the days the order was placed.</p>
           <p><code>OrphanOrderRecovery</code> (a content-header component) detects an order left in <code>PendingPayment</code> or <code>PaymentInitiated</code> after the shopper backed out of Stripe Checkout and offers to resume or cancel it. It re-reads the order when the app returns to the foreground (<code>IAppLifecycleNotifier.Resumed</code>, MAUI only), so an order paid in the system browser drops the banner.</p>
           <p>The checkout return page (<code>/checkout/return?order=&amp;payment=success|cancelled[&amp;guest=true]</code>, anonymous) is where the MAUI app&#39;s Stripe session comes back. Inside the app it goes straight to the order page. In a browser it offers &quot;Open in the app&quot; (the <code>casaboutique://</code> link) and &quot;Continue on the website&quot;.</p>
           <h3 id="114-storefront-and-catalog-browse">11.4 Storefront and Catalog Browse</h3>
@@ -3287,7 +3695,8 @@
           <li>Clear filters, and up to four best sellers, when a filtered search finds nothing</li>
           <li>Star rating and review count on each card, read straight off the product&#39;s denormalized <code>RatingSummary</code> so a grid of cards costs no per-card aggregate query</li>
           <li>Effective-price range per card, with a sale badge and the struck-through list price when any variant on the card carries an active discount</li>
-          <li>Quick &quot;Add to Cart&quot; per variant, shown to signed-out shoppers too</li>
+          <li>Products on sale only, a sold-out one included: its card carries an &quot;Out of stock&quot; chip</li>
+          <li>Quick &quot;Add to Cart&quot; per variant, shown to signed-out shoppers too and disabled for a sold-out variant</li>
           <li>&quot;View Details&quot; navigation to product detail page</li>
           </ul>
           <p>The product detail page (<code>/catalog/{id}</code>) shows:</p>
@@ -3297,6 +3706,7 @@
           <li>Product photos, description and category (the brand is shown on the administration pages only)</li>
           <li>Variant choice, price, quantity selector, and &quot;Add to Cart&quot;. A discounted variant shows the effective price beside the struck-through list price and a sale badge, and carries an accessible &quot;Was X, now Y&quot; label so a screen reader hears both numbers rather than the visual strike alone</li>
           <li>&quot;Buy Now&quot; (adds the variant and opens <code>/checkout</code>)</li>
+          <li>An &quot;Out of stock&quot; chip when nothing is left; the page opens on the first variant in stock, marks a sold-out one, and disables &quot;Add to Cart&quot; and &quot;Buy Now&quot; for it</li>
           <li>Information sections (materials, care, shipping, returns)</li>
           <li>A reviews section (anchor <code>#reviews</code>) listing the published reviews, plus the review editor for a signed-in customer who is eligible to write or revise one</li>
           </ul>
@@ -3304,11 +3714,11 @@
           <p><strong>Sidebar</strong> (role-based, dynamically populated from <code>IUIModule</code> registrations; Home comes from the framework navigation):</p>
           <ul>
           <li>Customer: Home, Shop, My Orders, My Profile, Two-factor authentication</li>
-          <li>Admin: Home, Shop, Categories, Products, Reviews, Inventory, Shopping Carts, Orders, Customers, Users, Roles, My Profile, Two-factor authentication</li>
+          <li>Admin: Home, Shop, Categories, Products, Reviews, Inventory, Shopping Carts, Orders, Orders to Pack, Sales Figures, Customers, Users, Roles, My Profile, Two-factor authentication</li>
           <li>MAUI app only: Device Settings, for every visitor</li>
           </ul>
           <p><strong>Top App Bar</strong>: the shop search and the bag icon with badge count for every visitor (each module&#39;s <code>PublicAppBarComponentTypes</code>, also in the mobile quick-actions row), then user email and Logout button (authenticated) or Login/Register buttons (anonymous)</p>
-          <p><strong>Administration pages:</strong> <code>/users</code> and <code>/users/{id}</code> (lock, unlock, change role), <code>/roles</code> and <code>/roles/{role}</code> (edit stored grants), alongside the catalog, inventory, cart, order and customer pages. The product and order pages show the record&#39;s change history to a holder of <code>audit:view</code>. Every signed-in user has the two-factor page (<code>/profile/two-factor</code>). The profile page (<code>/profile</code>) edits the name, address and password, links to the customer&#39;s orders (&quot;My orders&quot;) and the device list (&quot;Manage devices&quot;), picks the state from the US postal regions, and carries the &quot;Your data&quot; card for export and erasure.</p>
+          <p><strong>Administration pages:</strong> <code>/users</code> and <code>/users/{id}</code> (lock, unlock, change role), <code>/roles</code> and <code>/roles/{role}</code> (edit stored grants), alongside the catalog, inventory, cart, order and customer pages, the packing list (<code>/orders/to-pack</code>) and the sales figures (<code>/sales-figures</code>). The product list shows and filters by status, and the product page puts a product on sale or withdraws it. The inventory page sets the quantity with a reason and the low-stock level, and shows the stock history; the inventory list can show the low items only. The product and order pages show the record&#39;s change history to a holder of <code>audit:view</code>. Every signed-in user has the two-factor page (<code>/profile/two-factor</code>). The profile page (<code>/profile</code>) edits the name, address and password, links to the customer&#39;s orders (&quot;My orders&quot;) and the device list (&quot;Manage devices&quot;), picks the state from the US postal regions, and carries the &quot;Your data&quot; card for export and erasure, which shows the reason when an open order stands in the way.</p>
           <h3 id="116-module-registration">11.6 Module Registration</h3>
           <p>UI modules implement <code>IUIModule</code> (providing <code>NavItems</code> and <code>Assembly</code> for route discovery, plus optional component slots: Store&#39;s Catalog module contributes the shop search to <code>PublicAppBarComponentTypes</code>, the footer links and the not-found content; its Sales module contributes the cart button to <code>PublicAppBarComponentTypes</code>, the cart drawer as a layout component and the orphan-order banner as a content header; <a href="../adr/067-ui-module-shell-composition.html">ADR-067</a>). <code>UIModuleConfiguration.IsModuleEnabled(configuration, moduleName)</code> decides whether a head enables a UI module, with the rule the service hosts apply to their own modules (ADR-059): the module needs a <code>Modules:{name}</code> entry whose <code>Enabled</code> is not false, so a module missing from <code>Modules</code> (or a missing section) is off (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/Settings/UIModuleConfiguration.cs</code>). The WebAssembly client receives the server head&#39;s resolved flag for each module through <code>/client-config</code> (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/ClientConfig/ClientConfigEndpointExtensions.cs</code>), so both halves of the web head register the same modules.</p>
           <hr>
@@ -3397,19 +3807,23 @@
           <p>Conditional writes carry <code>[SupportsIfMatch]</code>: the response to a read carries an ETag, the <code>If-Match</code>
           header is mandatory on the guarded mutation, a stale tag is answered <strong>412 Precondition Failed</strong> and a
           missing one <strong>428 Precondition Required</strong> (<code>SupportsIfMatchAttribute.cs</code>, <a href="../adr/035-optimistic-concurrency.html">ADR-035</a>). It guards the rename, re-parent, attribute, SKU, price
-          and discount edits, image reordering, inventory increase, decrease and set, the order transitions (pay,
-          ship, shipment, deliver, cancel, and the guest cancel), review revision and moderation, and the customer
+          and discount edits, putting a product on sale and withdrawing it, image reordering, inventory increase,
+          decrease, set and low-stock level, the order transitions (pay,
+          ship, shipment, deliver, cancel, the cancel of a refunded order, and the guest cancel), review revision and moderation, and the customer
           profile edits. A malformed tag is a 400, and the bulk inventory set carries a row version per item in its
           body instead.</p>
           <h3 id="126-internal-commands-and-the-outbox">12.6 Internal Commands and the Outbox</h3>
           <p>Work that must survive a host restart after the triggering transaction committed is scheduled as a
           durable internal command row and run by the framework&#39;s processor
-          (<a href="../adr/114-internal-commands-durable-job-queue.html">ADR-114</a>). Store defines eleven:
+          (<a href="../adr/114-internal-commands-durable-job-queue.html">ADR-114</a>). Store defines twelve:
           <code>Catalog.PublishProductVariantChanged</code>, <code>Identity.SendEmailConfirmation</code>, <code>Identity.ForgotPassword</code>,
           <code>Sales.ExpireUnpaidOrder</code>, <code>Sales.CreateShippingLabel</code>, <code>Sales.SendOrderPaidEmail</code>, <code>Sales.SendOrderShippedEmail</code>, <code>Sales.SendOrderPaymentFailedEmail</code>,
-          <code>Sales.SendOrderDeliveredEmail</code>, <code>Sales.SendOrderCancelledEmail</code> and <code>Sales.SendGuestOrderLink</code>. Each
+          <code>Sales.SendOrderDeliveredEmail</code>, <code>Sales.SendOrderCancelledEmail</code>, <code>Sales.SendGuestOrderLink</code> and
+          <code>Sales.PublishStockAvailability</code>. Each
           handler is idempotent and treats &quot;nothing left to do&quot; as success. Integration events leave through each
           service&#39;s transactional outbox.</p>
+          <p>Recurring work runs as scheduled jobs (<code>IScheduledJob</code>) in the Sales service: <code>staff-alerts</code>, every hour
+          (Section 3.24), and <code>stock-availability-publish</code>, daily at 07:00 UTC (Section 3.23).</p>
           <hr>
           <h2 id="13-testing">13. Testing</h2>
           <h3 id="131-test-structure">13.1 Test Structure</h3>
@@ -3430,7 +3844,7 @@
           </tr>
           <tr>
           <td><strong>Architecture</strong></td>
-          <td>1 project (94 <code>*Tests.cs</code> files)</td>
+          <td>1 project (99 <code>*Tests.cs</code> files)</td>
           <td>Fitness rules from <code>MMCA.Common.Testing.Architecture</code>: layer dependencies, module isolation, domain purity, naming conventions, folder width, and <code>IntegrationEventContractTests</code>, which freezes every integration event payload</td>
           </tr>
           <tr>
@@ -3445,7 +3859,7 @@
           </tr>
           <tr>
           <td><strong>E2E</strong></td>
-          <td>1 project (46 <code>*Tests.cs</code> files)</td>
+          <td>1 project (48 <code>*Tests.cs</code> files)</td>
           <td>Playwright, page objects, Blazor wait helpers: full user journeys including checkout, guest checkout, Buy Now, Stripe payment, orphaned-order recovery, password reset, role administration, accessibility, phone viewport, the installable web app and web vitals</td>
           </tr>
           </tbody></table></div>
@@ -3460,14 +3874,14 @@
           <hr>
           <h2 id="14-missing-or-unclear-business-logic">14. Missing or Unclear Business Logic</h2>
           <h3 id="141-no-email-when-a-signed-in-customer-places-an-order">14.1 No Email When a Signed-In Customer Places an Order</h3>
-          <p><strong>Observation:</strong> Email goes out for the password reset and the email confirmation (Sections 3.12, 3.14), the guest&#39;s order-received message and a guest&#39;s replacement order link (Section 3.18), the payment confirmation (which prints a struck &quot;Was&quot; amount and the promotion label on a discounted line and a &quot;You saved&quot; total when the order saved anything), the shipping notice (re-sent on every shipment correction), the payment-failed notice, the delivery notice (<code>OrderDeliveredHandler</code>) and the cancellation notice (<code>OrderCancelledHandler</code>). The cancellation notice covers all three cancellation paths, worded by the event&#39;s <code>OrderCancellationReason</code>: a customer, guest or administrator cancel reads as a cancellation, and the payment deadline (<code>Sales.ExpireUnpaidOrder</code>) or the payment reconciliation sweep reads as an unpaid order that expired (<code>SendOrderCancelledEmailInternalCommandHandler.cs</code>). The delivery and cancellation notices go to customers and guests alike (<code>OrderRecipient</code>). A signed-in customer gets no email when the order is placed (<code>OrderChanged</code> with the <code>Added</code> state); that absence is deliberate: the payment confirmation is the customer&#39;s receipt.
+          <p><strong>Observation:</strong> Email goes out for the password reset and the email confirmation (Sections 3.12, 3.14), the guest&#39;s order-received message and a guest&#39;s replacement order link (Section 3.18), the payment confirmation (which prints a struck &quot;Was&quot; amount and the promotion label on a discounted line and a &quot;You saved&quot; total when the order saved anything), the shipping notice (re-sent on every shipment correction), the payment-failed notice, the delivery notice (<code>OrderDeliveredHandler</code>) and the cancellation notice (<code>OrderCancelledHandler</code>). The cancellation notice covers every cancellation path, worded by the event&#39;s <code>OrderCancellationReason</code>: a customer, guest or administrator cancel reads as a cancellation, the payment deadline (<code>Sales.ExpireUnpaidOrder</code>) or the payment reconciliation sweep reads as an unpaid order that expired, and closing a refunded order reads as refunded and cancelled (<code>SendOrderCancelledEmailInternalCommandHandler.cs</code>). The delivery and cancellation notices go to customers and guests alike (<code>OrderRecipient</code>). A signed-in customer gets no email when the order is placed (<code>OrderChanged</code> with the <code>Added</code> state); that absence is deliberate: the payment confirmation is the customer&#39;s receipt.
           <strong>Recommendation:</strong> None; the signed-in order-placed email is deliberately absent, and this entry records the decision so the absence is not mistaken for a gap.</p>
           <h3 id="142-no-returnrefund-workflow">14.2 No Return/Refund Workflow</h3>
-          <p><strong>Observation:</strong> Cancellation is possible only from <code>PendingPayment</code>, <code>PaymentInitiated</code> and <code>PaymentFailed</code>. Once an order is <code>Paid</code> it can only move forward: to <code>Shipped</code> or straight to <code>Delivered</code>, then from <code>Shipped</code> to <code>Delivered</code>, with shipment corrections allowed while <code>Shipped</code>. <code>Delivered</code> and <code>Cancelled</code> are terminal. No return or exchange workflow exists, and the payment service has no refund operation: a refund is made at Stripe. The store then records it, and any card dispute, from the webhook and holds the order from shipping while it is fully refunded or in an open or lost dispute (Section 3.19), but the order keeps its status, no stock is returned and no email is sent. A cancel that finds the Stripe session already paid is refused with a message saying the order must be refunded instead.
-          <strong>Recommendation:</strong> Clarify whether returns are in scope, and whether an administrator should be able to start a refund from the order page.</p>
+          <p><strong>Observation:</strong> A customer or guest can cancel only from <code>PendingPayment</code>, <code>PaymentInitiated</code> and <code>PaymentFailed</code>. A <code>Paid</code> order moves to <code>Shipped</code> or straight to <code>Delivered</code>, then from <code>Shipped</code> to <code>Delivered</code>, with shipment corrections allowed while <code>Shipped</code>; an administrator can also close a <code>Paid</code> order once it was refunded in full. <code>Delivered</code> and <code>Cancelled</code> are terminal. No return or exchange workflow exists, and the payment service has no refund operation: a refund is made at Stripe. The store then records it, and any card dispute, from the webhook and holds the order from shipping while it is fully refunded or in an open or lost dispute (Section 3.19). Closing the refunded order returns its stock and emails the customer (Section 3.6); a shipped or delivered order that is refunded keeps its status and returns no stock. A cancel that finds the Stripe session already paid is refused with a message saying the order must be refunded instead. All sales are final, so the absence of a refund operation is a decision.
+          <strong>Recommendation:</strong> Clarify whether returns are in scope; goods that come back are entered as received stock by hand.</p>
           <h3 id="143-no-inventory-check-at-cart-add-time">14.3 No Inventory Check at Cart-Add Time</h3>
-          <p><strong>Observation:</strong> When a customer adds an item to the cart, the system verifies the product variant exists but does <strong>not</strong> check if inventory is available. Stock is checked and reserved only at checkout (an atomic conditional decrement), and the cart shows no stock indicator; only the administrator inventory pages show in-stock and out-of-stock status.
-          <strong>Recommendation:</strong> This may be intentional (allowing customers to add items that are temporarily out of stock) or may warrant a stock availability indicator on the cart.</p>
+          <p><strong>Observation:</strong> When a customer adds an item to the cart, the system verifies the product variant is on sale but does <strong>not</strong> check if inventory is available. The shop disables the add for a sold-out variant, and the bag and the checkout page name each short line from the quote and hold checkout until it is changed (Sections 3.16, 11.2). Those are readings, not reservations: stock is reserved only at checkout (an atomic conditional decrement), so an item can still sell out between the last quote and the order, which is then refused.
+          <strong>Recommendation:</strong> None, unless an add beyond the stock should be refused by the API as well.</p>
           <h3 id="144-a-customers-failed-or-cancelled-order-does-not-restore-the-bag">14.4 A Customer&#39;s Failed or Cancelled Order Does Not Restore the Bag</h3>
           <p><strong>Observation:</strong> A guest&#39;s device bag is not affected: guest checkout keeps it and takes the ordered lines out only once the order is paid (Section 3.18), so an abandoned, failed, expired or cancelled guest order leaves the bag as it was. A signed-in customer&#39;s server cart behaves differently. The cart turns <code>CheckedOut</code> and its lines are soft-deleted when checkout creates the order, before payment (<code>ShoppingCart.cs</code>), which is correct for an order that goes on to be paid, because those lines have become the order. The next add reactivates the empty cart. When the order&#39;s payment fails, its payment deadline expires or it is cancelled, the lines are not returned to the bag: the shopper rebuilds it by hand. A <code>PaymentFailed</code> order can still be paid again from the order itself, but a cancelled or expired one cannot.
           <strong>Recommendation:</strong> Decide whether a cancellation (and possibly a payment failure) should restore the order&#39;s lines to a customer&#39;s bag, which would be a handler on <code>OrderCancelled</code> or <code>OrderPaymentFailed</code>, or whether starting over is the intended recovery.</p>
@@ -3505,12 +3919,12 @@
           <ul>
           <li>Categories: &quot;Jewelry&quot; (id=1), &quot;Watches&quot; (id=2)</li>
           <li>Product: &quot;Gold Ring&quot; (id=11, description &quot;18K Gold Ring&quot;, brand: &quot;WhatNot&quot;, category: Jewelry)</li>
-          <li>Variants: &quot;Gold Ring - Size 6&quot; ($15.00), &quot;Gold Ring - Size 7&quot; ($15.50), &quot;Gold Ring - Size 8&quot; ($16.00): all USD, the SKU doubling as the variant name (<code>CatalogModuleDbSeeder.cs</code>)</li>
+          <li>Variants: &quot;Gold Ring - Size 6&quot; ($15.00), &quot;Gold Ring - Size 7&quot; ($15.50), &quot;Gold Ring - Size 8&quot; ($16.00): all USD, the SKU doubling as the variant name (<code>CatalogModuleDbSeeder.cs</code>). The product is put on sale</li>
           </ul>
           <p><strong>Inventory</strong> (Sales, under the same <code>Seeding:IncludeSampleCatalog</code> flag): 100 units per variant for all 3 Gold Ring sizes (<code>SalesModuleDbSeeder.cs</code>). Sales resolves each SKU to its variant id through Catalog&#39;s gRPC service and skips a SKU when Catalog is unreachable; the <code>ProductVariantChanged</code> event creates the row later.</p>
           <p><strong>Seeding is idempotent</strong>: the Identity and Catalog seeders check for existing data via <code>ExistsAsync()</code> before inserting. The inventory seeder creates a missing row and lifts an existing row only while it still holds zero, because any other count is live stock; a deleted row is left alone (<code>SalesModuleDbSeeder.cs</code>).</p>
           <hr>
-          <p><em>This specification is derived entirely from the source code. All business rules, workflows, and behaviors described above are confirmed implementations traceable to the referenced source files. Last updated: 2026-12-24.</em></p>
+          <p><em>This specification is derived entirely from the source code. All business rules, workflows, and behaviors described above are confirmed implementations traceable to the referenced source files. Last updated: 2026-12-28.</em></p>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/guides/index.html">← Back to Guides &amp; Specifications</a>

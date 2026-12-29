@@ -327,7 +327,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/056-blazor-render-mode-strategy.html</loc>
-    <lastmod>2026-12-28</lastmod>
+    <lastmod>2026-12-29</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -562,7 +562,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/103-bunit-component-test-tier.html</loc>
-    <lastmod>2026-12-28</lastmod>
+    <lastmod>2026-12-29</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -772,7 +772,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/145-opt-in-cursor-paging.html</loc>
-    <lastmod>2026-12-28</lastmod>
+    <lastmod>2026-12-29</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -872,7 +872,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/onboarding/group-08-auth.html</loc>
-    <lastmod>2026-12-28</lastmod>
+    <lastmod>2026-12-29</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -907,7 +907,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/onboarding/group-15-common-ui-framework.html</loc>
-    <lastmod>2026-12-28</lastmod>
+    <lastmod>2026-12-29</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -1087,12 +1087,12 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/guides/common-BUILD-BY-HAND.html</loc>
-    <lastmod>2026-12-28</lastmod>
+    <lastmod>2026-12-29</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/guides/common-CAPABILITIES.html</loc>
-    <lastmod>2026-12-28</lastmod>
+    <lastmod>2026-12-29</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -1132,7 +1132,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/guides/common-TEMPLATES.html</loc>
-    <lastmod>2026-12-28</lastmod>
+    <lastmod>2026-12-29</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -1142,22 +1142,22 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/guides/store-ACCESSIBILITY-SCREENREADER-PASS.html</loc>
-    <lastmod>2026-12-25</lastmod>
+    <lastmod>2026-12-29</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/guides/store-BusinessWorkflows.html</loc>
-    <lastmod>2026-12-28</lastmod>
+    <lastmod>2026-12-29</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/guides/store-NavigationFlow.html</loc>
-    <lastmod>2026-12-25</lastmod>
+    <lastmod>2026-12-29</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/guides/store-Specification.html</loc>
-    <lastmod>2026-12-28</lastmod>
+    <lastmod>2026-12-29</lastmod>
     <priority>0.6</priority>
   </url>
   <url>

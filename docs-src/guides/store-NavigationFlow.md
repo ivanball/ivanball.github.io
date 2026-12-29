@@ -1,6 +1,6 @@
 # Navigation Flow
 
-_As of: 2026-12-25 (MMCA.Store on MMCA.Common v1.355.0)._
+_As of: 2026-12-28 (MMCA.Store on MMCA.Common v1.359.0)._
 
 This document maps the site navigation flow for each actor in the MMCA.Store application. Each mermaid diagram shows the pages accessible to that actor and the directional navigation links between them. (Companion to MMCA.ADC's `NavigationFlow.md`; same per-actor format.)
 
@@ -12,7 +12,7 @@ This document maps the site navigation flow for each actor in the MMCA.Store app
 | **Customer** | Anonymous + profile, two-factor settings, server cart, own orders | Authenticated, default `Customer` role (`customer_id` claim) |
 | **Admin** | Full access: Catalog/Sales/Identity admin CRUD | Authenticated, `Admin` role |
 
-> **Roles and enforcement:** `Admin` is the only elevated role (registration creates a `Customer`). The 19 admin pages are gated by capability, not by role name: each carries page-level `[HasPagePermission(...)]` naming the same permission its API requires, read from the token's `permission` claims, and the Admin role holds all of them. The three per-module `*RouteAuthorizationTests` (`MMCA.Store.CI.slnf`), subclasses of `PagePermissionRouteAuthorizationTestsBase`, regression-gate all 19 in CI and pin which permission each page states; the Identity test governs `.Pages.Customers`, `.Pages.Roles` and the two user-administration namespaces `.Pages.Users.UserList` and `.Pages.Users.UserDetail` (`IdentityRouteAuthorizationTests.cs`). Customer-facing data is additionally row-scoped server-side (see **Authorization Model** at the end), so the page gate is defense-in-depth, never the boundary.
+> **Roles and enforcement:** `Admin` is the only elevated role (registration creates a `Customer`). The 21 admin pages are gated by capability, not by role name: each carries page-level `[HasPagePermission(...)]` naming the same permission its API requires, read from the token's `permission` claims, and the Admin role holds all of them. The three per-module `*RouteAuthorizationTests` (`MMCA.Store.CI.slnf`), subclasses of `PagePermissionRouteAuthorizationTestsBase`, regression-gate all 21 in CI and pin which permission each page states; the Identity test governs `.Pages.Customers`, `.Pages.Roles` and the two user-administration namespaces `.Pages.Users.UserList` and `.Pages.Users.UserDetail` (`IdentityRouteAuthorizationTests.cs`). Customer-facing data is additionally row-scoped server-side (see **Authorization Model** at the end), so the page gate is defense-in-depth, never the boundary.
 
 ---
 
@@ -95,7 +95,9 @@ flowchart TD
 
 > Add-to-cart works signed out. An anonymous shopper's cart lives on the device in the `GuestCartStore` (variant ids and quantities only; `GuestCartStore.cs`), and `AddItemAsync` writes there for an anonymous shopper (`CartStateService.cs`). `CartButton` is a public app bar component (`SalesUIModule.cs`), which the framework renders for every visitor, signed in or not, in the app bar and in the mobile quick-actions row (MMCA.Common v1.354.0 `MainLayout.razor`, `NavMenu.razor`), so a signed-out shopper and a customer open the same drawer from the same button. The drawer's "Checkout & Pay" and the product page's "Buy now" both open `/checkout` (`CartDrawer.razor.cs`, `CatalogProductDetail.razor.cs`).
 
-> The shop search is a public app bar component too (`CatalogUIModule.cs`): on every page it sends the term to `/catalog?q=`, and below 1024px it is an icon button that opens the field (`StoreSearchBox.razor`). The home page's Special Offers banner opens `/catalog?sale=true` and renders only while at least one product is on sale (`StoreHome.razor`, `StoreHome.razor.cs`). A filtered browse that comes back empty offers Clear filters and up to four best sellers, whose cards open the product page (`CatalogBrowse.razor`, `CatalogBrowse.Filters.razor.cs`).
+> The shop search is a public app bar component too (`CatalogUIModule.cs`): on every page it sends the term to `/catalog?q=`, and below 1024px it is an icon button that opens the field (`StoreSearchBox.razor`). The home page's Special Offers banner opens `/catalog?sale=true` and renders only while at least one product is on sale (`StoreHome.razor`, `StoreHome.razor.cs`). A filtered browse that comes back empty offers Clear filters and up to four best sellers, whose cards open the product page (`CatalogBrowse.razor`, `CatalogBrowse.Filters.razor.cs`). Every shop page shows products that are on sale only: `/catalog/{Id}` of a draft or withdrawn product finds nothing, for an admin too, because the public reads answer 404 for it (`OnSaleProductsSpecification.cs`). A sold-out product keeps its page and its card, marked "Out of stock", with adding to the bag and "Buy now" disabled for the variants that have none left.
+
+> The drawer and `/checkout` read the stock from the bag's quote (`POST Orders/quote`). A line that asks for more than there is says "Out of stock" or "Only N left", and a line the store no longer sells says "No longer available"; while any line is in one of those states, "Checkout & Pay" and the place-order button are disabled (`QuoteStockExtensions.cs`, `CartDrawer.razor`, `Checkout.razor`). On `/checkout` a line nobody can buy has its own Remove button, and "Change your bag" opens the drawer (`Checkout.razor`, `Checkout.Stock.cs`). A line the store no longer sells is taken out of a signed-out shopper's bag, with a message naming it; a signed-in customer's line is marked instead (`CartStateService.Quote.cs`, `CartDrawer.razor.cs`).
 
 > `/checkout` is `[AllowAnonymous]` (`Checkout.razor`): a signed-out shopper either follows the sign-in link to `/login?returnUrl=/checkout` (`Checkout.razor.cs`) or continues as a guest with a name and an email, and no account is created (`Checkout.razor.cs`). A guest order is placed through the API, its private access token is remembered on the device, and the browser cart is kept, with the order and the lines it was placed with remembered beside it, so a shopper who abandons the Stripe page still has the bag (`Checkout.razor.cs`). The success and cancel URLs point at `/orders/guest/{Id}?payment=...` and carry no token, because Stripe stores both; the page reads the token this device remembers (`Checkout.razor.cs`, `WebCheckoutReturnLinks.cs`). If the payment session cannot be opened, the guest lands on the guest order page instead, with the token in the URL fragment, which the browser never sends to a server (`Checkout.razor.cs`). A repeated submit that the API answers from its replay cache comes back without a token, so the page tells the guest to open the order from the email (`Checkout.razor.cs`).
 
@@ -172,9 +174,9 @@ flowchart TD
 
 > A signed-in checkout sends the customer to Stripe with `/orders/{Id}?payment=success` as the return (`CartStateService.cs`); from the mobile app the return goes through `/checkout/return` first. Once that return confirms the payment, the order page shows a thank-you block above the summary: the order number, the date placed, where the receipt went and what happens next (`OrderDetail.razor`, `OrderConfirmation.razor`). When the Stripe session fails after the order exists, the page lands on the order instead, which offers payment; when the order id is unknown, it lands on `/orders` (`Checkout.razor.cs`).
 
-> A delivered order's lines carry a "Rate this product" link to that product's reviews anchor, which is the shortest path from "my parcel arrived" to writing the review the delivery entitled the customer to. The link renders on the viewer's own order only, never for an admin reading someone else's (`OrderDetail.razor.cs`, `OrderLinesPanel.razor`). The editor inside the section still checks eligibility server-side (`GET /Reviews/by-product/{productId}/mine`, `ReviewEligibilityController.cs`), so the link is a shortcut, never the authorization.
+> A delivered order's lines carry a "Rate this product" link to that product's reviews anchor, which is the shortest path from "my parcel arrived" to writing the review the delivery entitled the customer to. The link renders on the viewer's own order only, never for an admin reading someone else's (`OrderDetail.razor.cs`, `OrderLinesPanel.razor`). The editor inside the section still checks eligibility server-side (`GET /Reviews/by-product/{productId}/mine`, `ReviewEligibilityController.cs`), so the link is a shortcut, never the authorization. A line whose product is no longer on sale keeps its name and gets no link, because the shop has no page for it (`OrderLinesPanel.razor.cs`).
 
-> `/orders` lists only the caller's own orders (ownership `Specification` row-scoping); an admin on the same route sees all orders. A customer gets them as a list of order cards (order number, status, date placed, item count and total, each opening the order) while an admin keeps the data grid; the page picks by role (`OrderList.razor`, `OrderList.razor.cs`, `CustomerOrderList.razor`). The profile page links to the same list (`Profile.razor`). The order detail data is ownership-checked server-side with 404-not-403 semantics so foreign order ids do not leak existence. The summary panel shows the date placed (`OrderSummaryPanel.razor`), and a cancel asks for confirmation first (`OrderSummaryPanel.razor.cs`). Abandoned Stripe payments are recovered by `OrphanOrderRecovery`, a banner above the page content (`SalesUIModule.cs`) whose "Resume" button opens the order page and whose "Cancel order" button cancels the order (`OrphanOrderRecovery.razor`).
+> `/orders` lists only the caller's own orders (ownership `Specification` row-scoping); an admin on the same route sees all orders. A customer gets them as a list of order cards (order number, status, date placed, item count and total, each opening the order) while an admin keeps the data grid; the page picks by role (`OrderList.razor`, `OrderList.razor.cs`, `CustomerOrderList.razor`). The profile page links to the same list (`Profile.razor`). Its "Your data" card deletes the account and signs the user out, unless a paid order still has to ship or a payment is in progress: the API refuses with 409 and the page stays where it is and shows the reason (`DeleteAccountButton.razor.cs`, `DeleteUserHandler.cs`). The order detail data is ownership-checked server-side with 404-not-403 semantics so foreign order ids do not leak existence. The summary panel shows the date placed (`OrderSummaryPanel.razor`), and a cancel asks for confirmation first (`OrderSummaryPanel.razor.cs`). Abandoned Stripe payments are recovered by `OrphanOrderRecovery`, a banner above the page content (`SalesUIModule.cs`) whose "Resume" button opens the order page and whose "Cancel order" button cancels the order (`OrphanOrderRecovery.razor`).
 
 > `/profile/two-factor` is a framework page that Store turns on in all three UI heads (`MauiProgram.cs`). It turns a second factor on or off, shows the recovery codes and generates new ones, and its nav item sits in the My Account section (`TwoFactorUIModule.cs`). An account that turned it on gets a code step on `/login` after its password (`Login.razor`). No Store role is required to hold a second factor (`Authorization:MultiFactor:RequiredForRoles` is empty, `Identity.Service/appsettings.json`); if one were, a refused call would send the session to this page (`MultiFactorRequiredListener.cs`).
 
@@ -203,7 +205,9 @@ flowchart TD
         Carts["/shoppingcarts<br/>Shopping Cart List"]
         CartDetail["/shoppingcarts/:Id<br/>Shopping Cart Detail"]
         OrdersAll["/orders<br/>All Orders"]
+        OrdersToPack["/orders/to-pack<br/>Orders to Pack"]
         OrderDetailAdm["/orders/:Id<br/>Order Detail"]
+        SalesFigures["/sales-figures<br/>Sales Figures"]
     end
 
     subgraph IdentityAdmin["Identity Admin"]
@@ -224,6 +228,8 @@ flowchart TD
     Home -->|nav menu| Inventory
     Home -->|nav menu| Carts
     Home -->|nav menu| OrdersAll
+    Home -->|nav menu| OrdersToPack
+    Home -->|nav menu| SalesFigures
     Home -->|nav menu| Customers
     Home -->|nav menu| Users
     Home -->|nav menu| Roles
@@ -235,7 +241,9 @@ flowchart TD
     Inventory -->|row link| InventoryDetail
     Inventory -->|create| InventoryCreate
     Carts -->|row link| CartDetail
+    InventoryDetail -->|order link in the stock history| OrderDetailAdm
     OrdersAll -->|row link| OrderDetailAdm
+    OrdersToPack -->|row link| OrderDetailAdm
     Customers -->|row link| CustomerDetail
     Customers -->|create| CustomerCreate
     ReviewsAdm -->|reviewed product| ProductDetailAdm
@@ -248,7 +256,13 @@ flowchart TD
     RoleEdit -->|back| Roles
 ```
 
-> The admin order detail page opens `ShipOrderDialog` for both shipment actions: "Ship order" on a Paid order and "Edit tracking" on a Shipped one. One dialog instance serves both, and the summary panel picks the endpoint (`OrderSummaryPanel.razor`, `OrderSummaryPanel.razor.cs`). "Ship order" and "Mark as Delivered" are disabled, with the reason beside them, while the payment is disputed or fully refunded (`OrderSummaryPanel.razor`). It is a dialog rather than a route, so it does not appear as a node above. The same page shows the order's shipping label to an admin only (`OrderDetail.razor`), and the order's change history to a holder of the `audit:view` permission (`OrderDetail.razor`), as the product detail page does for the product (`ProductDetail.razor`).
+> The admin order detail page opens `ShipOrderDialog` for both shipment actions: "Ship order" on a Paid order and "Edit tracking" on a Shipped one. One dialog instance serves both, and the summary panel picks the endpoint (`OrderSummaryPanel.razor`, `OrderSummaryPanel.razor.cs`). "Ship order" and "Mark as Delivered" are disabled, with the reason beside them, while the payment is disputed or fully refunded (`OrderSummaryPanel.razor`). It is a dialog rather than a route, so it does not appear as a node above. A Paid order whose payment was refunded in full also offers "Cancel refunded order", which asks for confirmation, closes the order and returns its stock (`OrderSummaryPanel.razor`, `OrderSummaryPanel.razor.cs`). The same page shows the order's shipping label to an admin only (`OrderDetail.razor`), and the order's change history to a holder of the `audit:view` permission (`OrderDetail.razor`), as the product detail page does for the product (`ProductDetail.razor`).
+
+> `/orders/to-pack` is the packing list: the paid orders that can ship, the oldest payment first, each with what goes in the box and where it goes (`OrdersToPack.razor`). It has no action of its own: a row opens the order page, where the order is shipped. `/sales-figures` shows what sold between two days, by product and by day, opens on the last 30 days and offers the same figures as a CSV file (`SalesFigures.razor`). Its permission, `sales:reports:view`, is separate from the order permission, so a role can be given one without the other (`SalesPermissions.cs`).
+
+> On `/orders` an admin gets four filters beside the search box: status, customer name, and the first and last day the order was placed, counted in the store's time zone. They are kept in the page address (`OrderListFilters.razor`, `OrderListFilter.cs`). A customer has no filters, and one left in the address is ignored (`OrderList.razor.cs`).
+
+> `/products` lists drafts and withdrawn products beside the ones on sale, with a status column and a status filter (`ProductList.razor`). A created product is a draft, and its page (`/products/{Id:int}`) carries "Put on sale" and "Withdraw from sale". `/inventory/{Id:int}` shows the item's stock history, newest first, and holds its low-stock level; a line written by an order links to that order (`StockHistory.razor`), and `/inventory` can show the low-stock items only (`InventoryItemList.razor`).
 
 > The admin shopping cart detail page carries a "Checkout" action that checks the customer's cart out on their behalf and stays on the page, reporting the created order in a toast (`ShoppingCartDetail.razor`, `ShoppingCartDetail.razor.cs`). It is an action, not a navigation, so it adds no edge above.
 
@@ -282,6 +296,7 @@ This table lists every routable page Store itself ships, one row per route, with
 | `/orders` | OrderList | Authenticated |
 | `/orders/find` | FindGuestOrder | Anonymous |
 | `/orders/guest/{Id:int}` | GuestOrderDetail | Anonymous |
+| `/orders/to-pack` | OrdersToPack | Permission: sales:orders:manage |
 | `/orders/{Id:int}` | OrderDetail | Anonymous |
 | `/privacy` | StoreInfo | Anonymous |
 | `/products` | ProductList | Permission: catalog:products:manage |
@@ -292,6 +307,7 @@ This table lists every routable page Store itself ships, one row per route, with
 | `/reviews` | ReviewList | Permission: catalog:reviews:moderate |
 | `/roles` | RoleList | Permission: roles:manage |
 | `/roles/{Role}` | RoleEdit | Permission: roles:manage |
+| `/sales-figures` | SalesFigures | Permission: sales:reports:view |
 | `/settings/device` | DeviceSettings | Anonymous |
 | `/shipping` | StoreInfo | Anonymous |
 | `/shoppingcarts` | ShoppingCartList | Permission: sales:shopping-carts:manage |
@@ -306,7 +322,7 @@ This table lists every routable page Store itself ships, one row per route, with
 
 Three cooperating layers; the API is always the boundary:
 
-1. **Page-level route guards.** The 19 admin pages carry `[HasPagePermission(...)]` for the permission their API states, `/profile` and `/orders` carry `[Authorize]`, and the thirteen storefront routes (`/catalog` and its detail page, `/checkout`, `/checkout/return`, `/orders/guest/{Id:int}`, `/orders/find`, `/about`, the five store information routes, and `/orders/{Id:int}`) are `[AllowAnonymous]`, as is the MAUI head's `/settings/device`. `/orders/{Id:int}` is anonymous deliberately (see the customer section; the order API is its gate), and the guest order page likewise defers to the API, where the order's access token is the credential. SSR session-cookie auth (ADR-022, `mmca_auth_access` HttpOnly cookie) lets these attributes pass on fresh GETs, F5, and new tabs, so deep links never render a protected shell to the wrong actor. Regression-gated by `Catalog/Sales/IdentityRouteAuthorizationTests` in CI for all 19 admin pages, the `/users` pair included (`IdentityRouteAuthorizationTests.cs`); `SharedOrderPages_AreNotAdminGated` keeps the shared order pages off any role gate and any page permission (`SalesRouteAuthorizationTests.cs`). The full route-by-route list is the **Route Contract** section above.
+1. **Page-level route guards.** The 21 admin pages carry `[HasPagePermission(...)]` for the permission their API states, `/profile` and `/orders` carry `[Authorize]`, and the thirteen storefront routes (`/catalog` and its detail page, `/checkout`, `/checkout/return`, `/orders/guest/{Id:int}`, `/orders/find`, `/about`, the five store information routes, and `/orders/{Id:int}`) are `[AllowAnonymous]`, as is the MAUI head's `/settings/device`. `/orders/{Id:int}` is anonymous deliberately (see the customer section; the order API is its gate), and the guest order page likewise defers to the API, where the order's access token is the credential. SSR session-cookie auth (ADR-022, `mmca_auth_access` HttpOnly cookie) lets these attributes pass on fresh GETs, F5, and new tabs, so deep links never render a protected shell to the wrong actor. Regression-gated by `Catalog/Sales/IdentityRouteAuthorizationTests` in CI for all 21 admin pages, the `/users` pair included (`IdentityRouteAuthorizationTests.cs`); `SharedOrderPages_AreNotAdminGated` keeps the shared order pages off any role gate and any page permission (`SalesRouteAuthorizationTests.cs`). The full route-by-route list is the **Route Contract** section above.
 2. **API resource ownership (ADR-033).** `OwnerOrAdminFilter` 403s requests whose `customer_id` claim mismatches the owner parameter, and `OwnershipHelper.GetOwnershipSpecification()` row-scopes collection queries so customers only ever receive their own carts/orders. Per-mutation checks on orders return 404-not-403 to avoid leaking existence. Guest orders have no customer: the anonymous guest-order actions (read, pay, cancel) take the order's access token in a request header and answer any refusal with NotFound, so they cannot be used to learn which order numbers exist (`GuestOrdersController.cs`); the anonymous link request answers 202 whatever it matched and sends the new link only to the address already on the order; only the claim into an account requires a signed-in caller.
 3. **In-page conditionals.** `AuthorizeView` and role checks shape the page per actor: the framework app bar renders a module's `AppBarComponentTypes` for a signed-in principal only and its `PublicAppBarComponentTypes` for every visitor (MMCA.Common v1.354.0 `MainLayout.razor`), and Store puts both of its app bar components, `CartButton` and `StoreSearchBox`, in the public slot (`SalesUIModule.cs`, `CatalogUIModule.cs`); `/orders` renders the order cards for a customer and the grid for an admin (`OrderList.razor`); the guest order page offers "add to my account" or "create an account" by sign-in state (`GuestOrderAccountPanel.razor`); and admin-only affordances (shipment actions, the shipping label, review moderation inside the product page) render only for the Admin role (`OrderDetail.razor.cs`, `ProductReviewsPanel.razor.cs`), while the change-history panels follow the `audit:view` permission (`OrderDetail.razor.cs`). These are UX sugar on top of layers 1-2, never the enforcement.
 

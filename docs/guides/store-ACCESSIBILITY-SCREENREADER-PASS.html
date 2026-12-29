@@ -128,7 +128,7 @@
         <article class="doc-content">
           <p class="eyebrow doc-kicker">Guides &amp; specifications</p>
           <h1 id="manual-screen-reader-pass-runbook-21-accessibility">Manual Screen-Reader Pass: Runbook (§21 Accessibility)</h1>
-          <p><em>As of: 2026-12-24.</em></p>
+          <p><em>As of: 2026-12-28.</em></p>
           <p>The automated layer (axe-core WCAG 2.1 AA scans in <code>Tests/E2E/MMCA.Store.E2E.Tests/Workflows/AccessibilityTests.cs</code>, the shared
           Login/Register/Profile/password-reset bases in <code>MMCA.Common.Testing.E2E</code>, and the cart-drawer keyboard contract in <code>CartDrawerKeyboardTests.cs</code>
           over the shared <code>KeyboardOperabilityTestsBase</code>) catches programmatic violations: missing labels, contrast, ARIA misuse, landmark gaps.
@@ -207,7 +207,7 @@
           <tr>
           <td>3</td>
           <td><strong>Profile</strong> (<code>/profile</code>)</td>
-          <td>Name/address save confirmations announced; change-password per-field errors plus summary announced; the &quot;Your data&quot; card&#39;s download and delete-account results announced and its delete confirm dialog traps focus</td>
+          <td>Name/address save confirmations announced; change-password per-field errors plus summary announced; the &quot;Your data&quot; card&#39;s download and delete-account results announced and its delete confirm dialog traps focus; a refused deletion (an open order) announces its reason</td>
           </tr>
           <tr>
           <td>4</td>
@@ -222,7 +222,7 @@
           <tr>
           <td>6</td>
           <td><strong>Shopper, cart drawer</strong> (signed in or anonymous)</td>
-          <td>Add-to-cart announces the added item; opening the drawer from the app-bar cart button moves focus into it; quantity increase/decrease and Remove announce the result; Escape closes it and returns focus to the cart button; Checkout &amp; Pay closes the drawer and lands on <code>/checkout</code></td>
+          <td>Add-to-cart announces the added item; opening the drawer from the app-bar cart button moves focus into it; quantity increase/decrease and Remove announce the result; Escape closes it and returns focus to the cart button; a line that is short (&quot;Out of stock&quot;, &quot;Only N left&quot;, &quot;No longer available&quot;) reads its state, and so does the reason Checkout &amp; Pay is disabled; Checkout &amp; Pay closes the drawer and lands on <code>/checkout</code></td>
           </tr>
           <tr>
           <td>7</td>
@@ -236,8 +236,8 @@
           </tr>
           <tr>
           <td>9</td>
-          <td><strong>Admin sales review</strong>, order actions (<code>/orders/{id}</code>), inventory adjust/set (<code>/inventory/{id}</code>), shopping carts (<code>/shoppingcarts</code>)</td>
-          <td>Mark as Paid / Ship order / Edit tracking / Mark as Delivered have names, and a held order announces why Ship order or Mark as Delivered is disabled; the ship dialog traps focus and its fields are named; adjustment result announced (increase/decrease/set snackbars); In Stock / Out of Stock chips announced</td>
+          <td><strong>Admin sales review</strong>, order actions (<code>/orders/{id}</code>), inventory adjust/set (<code>/inventory/{id}</code>), shopping carts (<code>/shoppingcarts</code>), packing list (<code>/orders/to-pack</code>), sales figures (<code>/sales-figures</code>)</td>
+          <td>Mark as Paid / Ship order / Edit tracking / Mark as Delivered have names, and a held order announces why Ship order or Mark as Delivered is disabled; the ship dialog traps focus and its fields are named; adjustment result announced (increase/decrease/set snackbars); the required reason of a correction is named and its error announced; In Stock / Low stock / Out of Stock chips announced; the stock history, packing list and sales figures tables read with their column headers</td>
           </tr>
           <tr>
           <td>10</td>
