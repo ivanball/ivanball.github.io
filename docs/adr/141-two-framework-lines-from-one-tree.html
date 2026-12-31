@@ -278,7 +278,9 @@
           Revised 2026-12-18: the store half of the open item is closed (mobile 1.11.0, build 111, is live in
           the stores) and its device half narrowed to the iOS launch and the full device walk of the R8 Android
           build, the per-line versions and the SDK pin are updated to the current pins, MMCA.ADC&#39;s required
-          checks are eleven, and anchors are refreshed.</p>
+          checks are eleven, and anchors are refreshed.
+          Revised 2026-12-30: decision 4 names the Serilog and Firebase Messaging properties of v1.361.0, and
+          the Firebase Messaging hold in the trade-offs is now a version per line.</p>
           <h2 id="context">Context</h2>
           <p>.NET 11 shipped on 2026-11-10. The workspace had one target framework, <code>net10.0</code>, named once per
           repo. Three forces met on that day:</p>
@@ -331,9 +333,10 @@
           <code>MmcaFrameworkVersion</code> (10.0.16 / 11.0.1) covers ASP.NET Core and the runtime
           <code>Microsoft.Extensions.*</code> packages;
           <code>MmcaMauiVersion</code> (10.0.130 / 11.0.20), <code>MmcaMauiToolkitVersion</code> (16.0.0 / 18.0.0) and
-          <code>MmcaAndroidBiometricVersion</code> (1.1.0.30 / 1.1.0.33) cover the MAUI train. <code>MmcaEfCoreVersion</code> and
+          <code>MmcaAndroidBiometricVersion</code> (1.1.0.30 / 1.1.0.33) cover the MAUI train, and
+          <code>MmcaFirebaseMessagingVersion</code> (125.0.0.1 / 125.0.2) the Android push binding. <code>MmcaEfCoreVersion</code> and
           <code>MmcaNpgsqlVersion</code> (decision 5), <code>MmcaExtensionsVersion</code>, <code>MmcaAspNetOAuthVersion</code> and
-          <code>MmcaSerilogAspNetCoreVersion</code> follow the same pattern (<code>MMCA.Common/Directory.Packages.props</code>
+          <code>MmcaSerilogExtensionsVersion</code> follow the same pattern (<code>MMCA.Common/Directory.Packages.props</code>
           for <code>net10.0</code>, for <code>net11.0</code>).
           Never a second <code>PackageVersion</code> item. A consumer that pins the same packages mirrors the properties
           (<code>MMCA.ADC/Directory.Packages.props</code>).</p>
@@ -382,8 +385,10 @@
           <li>The Blazor WebAssembly payload grew with the .NET 11 runtime: MMCA.ADC&#39;s compressed budget went
           from 5900 KB to 6510 KB (<code>MMCA.ADC/.github/workflows/deploy.yml</code>, the earlier budget noted).</li>
           <li>The MAUI package builds eight targets instead of four, and its Android bindings need a version
-          per framework (decision 4). <code>Xamarin.Firebase.Messaging</code> is held at 124.1.2 on both: the newer
-          release fails restore on either MAUI line.</li>
+          per framework (decision 4). <code>Xamarin.Firebase.Messaging</code> is held at 125.0.0.1 on
+          <code>net10.0</code>, where 125.0.1 fails the android restore (NU1608), and at 125.0.2 on <code>net11.0</code>, where
+          125.1.0 deprecates the token calls the framework makes and 125.1.1.1 fails the restore as well
+          (<code>MMCA.Common/Directory.Packages.props</code>, the pin comment).</li>
           <li>The store build and the second line declare different Android target levels (decision 8), so a
           device pass on one line does not cover the other&#39;s Android behaviour.</li>
           <li>One analyzer rule is suppressed on the head&#39;s windows target only: the .NET 11 WinRT analyzer
@@ -556,6 +561,17 @@
           <li>Trade-offs: all four repos pin SDK 11.0.101 (<code>global.json</code> in each).</li>
           <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
+          <h2 id="revision-2026-12-30">Revision (2026-12-30)</h2>
+          <p>Two statements corrected after MMCA.Common v1.361.0 (<code>MMCA.Common/Directory.Packages.props</code>). The
+          other decisions were not re-audited.</p>
+          <ol>
+          <li>Decision 4: <code>MmcaSerilogAspNetCoreVersion</code> is gone, because MMCA.Common.Aspire references
+          Serilog.Extensions.Logging instead of Serilog.AspNetCore; the property is now
+          <code>MmcaSerilogExtensionsVersion</code>. <code>MmcaFirebaseMessagingVersion</code> joins the per-line properties.</li>
+          <li>Trade-offs: <code>Xamarin.Firebase.Messaging</code> is no longer held at 124.1.2 on both lines. It is
+          125.0.0.1 on <code>net10.0</code> and 125.0.2 on <code>net11.0</code>, each the newest version that line can take.
+          MMCA.ADC no longer pins the package (<code>MMCA.ADC/Directory.Packages.props</code>).</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -577,6 +593,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2026-12-30">Revision (2026-12-30)</a></li>
             </ul>
           </nav>
         </aside>
