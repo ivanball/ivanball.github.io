@@ -19,6 +19,8 @@ Revised 2026-12-18: the store half of the open item is closed (mobile 1.11.0, bu
 the stores) and its device half narrowed to the iOS launch and the full device walk of the R8 Android
 build, the per-line versions and the SDK pin are updated to the current pins, MMCA.ADC's required
 checks are eleven, and anchors are refreshed.
+Revised 2026-12-30: decision 4 names the Serilog and Firebase Messaging properties of v1.361.0, and
+the Firebase Messaging hold in the trade-offs is now a version per line.
 
 ## Context
 .NET 11 shipped on 2026-11-10. The workspace had one target framework, `net10.0`, named once per
@@ -78,9 +80,10 @@ PublicAPI file; none exists.
 `MmcaFrameworkVersion` (10.0.16 / 11.0.1) covers ASP.NET Core and the runtime
 `Microsoft.Extensions.*` packages;
 `MmcaMauiVersion` (10.0.130 / 11.0.20), `MmcaMauiToolkitVersion` (16.0.0 / 18.0.0) and
-`MmcaAndroidBiometricVersion` (1.1.0.30 / 1.1.0.33) cover the MAUI train. `MmcaEfCoreVersion` and
+`MmcaAndroidBiometricVersion` (1.1.0.30 / 1.1.0.33) cover the MAUI train, and
+`MmcaFirebaseMessagingVersion` (125.0.0.1 / 125.0.2) the Android push binding. `MmcaEfCoreVersion` and
 `MmcaNpgsqlVersion` (decision 5), `MmcaExtensionsVersion`, `MmcaAspNetOAuthVersion` and
-`MmcaSerilogAspNetCoreVersion` follow the same pattern (`MMCA.Common/Directory.Packages.props`
+`MmcaSerilogExtensionsVersion` follow the same pattern (`MMCA.Common/Directory.Packages.props`
 for `net10.0`, for `net11.0`).
 Never a second `PackageVersion` item. A consumer that pins the same packages mirrors the properties
 (`MMCA.ADC/Directory.Packages.props`).
@@ -134,8 +137,10 @@ and one in MMCA.ADC (decision 2).
 - The Blazor WebAssembly payload grew with the .NET 11 runtime: MMCA.ADC's compressed budget went
   from 5900 KB to 6510 KB (`MMCA.ADC/.github/workflows/deploy.yml`, the earlier budget noted).
 - The MAUI package builds eight targets instead of four, and its Android bindings need a version
-  per framework (decision 4). `Xamarin.Firebase.Messaging` is held at 124.1.2 on both: the newer
-  release fails restore on either MAUI line.
+  per framework (decision 4). `Xamarin.Firebase.Messaging` is held at 125.0.0.1 on
+  `net10.0`, where 125.0.1 fails the android restore (NU1608), and at 125.0.2 on `net11.0`, where
+  125.1.0 deprecates the token calls the framework makes and 125.1.1.1 fails the restore as well
+  (`MMCA.Common/Directory.Packages.props`, the pin comment).
 - The store build and the second line declare different Android target levels (decision 8), so a
   device pass on one line does not cover the other's Android behaviour.
 - One analyzer rule is suppressed on the head's windows target only: the .NET 11 WinRT analyzer
@@ -305,3 +310,14 @@ substance; the pinned versions moved and the store half of the open item closed.
    (2026-12-15) adds `coverage-risk` (`MMCA.ADC/CONTRIBUTING.md`; the full list, the applied configuration). `build-and-test-net10` is still among them.
 5. Trade-offs: all four repos pin SDK 11.0.101 (`global.json` in each).
 6. The code references in this ADR were re-checked against the source.
+
+## Revision (2026-12-30)
+Two statements corrected after MMCA.Common v1.361.0 (`MMCA.Common/Directory.Packages.props`). The
+other decisions were not re-audited.
+
+1. Decision 4: `MmcaSerilogAspNetCoreVersion` is gone, because MMCA.Common.Aspire references
+   Serilog.Extensions.Logging instead of Serilog.AspNetCore; the property is now
+   `MmcaSerilogExtensionsVersion`. `MmcaFirebaseMessagingVersion` joins the per-line properties.
+2. Trade-offs: `Xamarin.Firebase.Messaging` is no longer held at 124.1.2 on both lines. It is
+   125.0.0.1 on `net10.0` and 125.0.2 on `net11.0`, each the newest version that line can take.
+   MMCA.ADC no longer pins the package (`MMCA.ADC/Directory.Packages.props`).
