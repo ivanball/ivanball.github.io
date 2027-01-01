@@ -338,7 +338,8 @@
           Revised 2027-01-01: direct <code>ICacheService</code> entries are no longer described as safe without a tenant prefix (the
           account-level ones are keyed by email or user id and carry no tenant), and the Decision names the output-cache
           policy as a second tenant-aware cache layer, the background sweeps that run per tenant, and the all-tenants
-          members of <code>ITenantContext</code>; see Revision (2027-01-01).</p>
+          members of <code>ITenantContext</code>; see Revision (2027-01-01). Since MMCA.Common v1.365.0 the framework&#39;s own
+          account-level entries carry the tenant (point 6 there).</p>
           <h2 id="context">Context</h2>
           <p>MMCA.Common already partitions data along two axes and neither of them is a tenant. ADR-006 partitions by
           <strong>source name</strong> (every entity resolves to a <code>DataSourceKey(Engine, Name)</code>, each module or service owning
@@ -643,19 +644,18 @@
           <li><strong>A direct cache or counter consumer gets no tenant prefix automatically.</strong> The key it passes to
           <code>ICacheService</code> or <code>ICounterStore</code> is whatever it builds, and no rule requires a tenant in it. Some examples
           follow; the list is not complete. The OAuth exchange entries are keyed by a one-time code, which no two tenants
-          share. Account-level entries are not separated that way. Login protection keeps its failure counts and lockout
-          markers in <code>ICounterStore</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/ICounterStore.cs</code>) and its lockout flag and
-          expiry in <code>ICacheService</code>, under keys with no tenant
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.Lockout.cs</code>).
-          <code>AccountScope</code> keys by a hash of the email address alone, so where one address may hold an account in each
-          tenant, as in Helpdesk, those accounts always share that count and lockout. <code>NetworkScope</code> adds a hash of the
-          client network when the address is usable, so they share that one only for failures from the same
-          network, or from no usable address. The deleted-user marker
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SoftDeletedUserCache.cs</code>, <code>KeyFor</code>) and the
-          idempotency record of a signed-in caller
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyFilter.cs</code>, <code>BuildCacheKey</code>) use the
-          user id, which is distinct across tenants only while they share one Identity database. The
+          share. The framework&#39;s own account-level entries add the tenant themselves, through the public
+          <code>TenantCacheKey.Scope</code>: the password reset, email confirmation and sign-in link tokens and their request
+          counts, the failed sign-in counts and lockouts
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.Lockout.cs</code>), the last
+          accepted second-factor step
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TwoFactor/TwoFactorAuthenticator.cs</code>) and the
+          idempotency record
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyFilter.CacheKey.cs</code>, <code>BuildCacheKey</code>).
+          The deleted-or-locked marker names the tenant only when the tenant has its own accounts database
+          (<a href="047-soft-deleted-user-session-revocation.html">ADR-047</a>). The registration count per client address stays one
+          count for the host. An app&#39;s own key that names an account by email address or user id has to go through
+          <code>TenantCacheKey.Scope</code> too, and nothing enforces it. The
           decorators also prefix only when a tenant is resolved
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/TenantCacheKey.cs</code>) and
           never consult <code>IsAllTenants</code>, so an all-tenants scope and an unresolved scope share the unprefixed
@@ -1117,6 +1117,19 @@
           <li><strong>Helpdesk&#39;s tenant-owned entities include its accounts.</strong> <code>User</code> in the Identity module implements
           <code>ITenantEntity</code> beside <code>Ticket</code> and <code>TicketComment</code>, and the per-tenant override covers the <code>Default</code> source
           only (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/appsettings.json</code>).</li>
+          <li><strong>Account-level entries carry the tenant (MMCA.Common v1.365.0).</strong> Point 1 describes the keys up to v1.364.0,
+          where one address in two tenants shared its tokens, counts and lockouts. The services that own those keys now
+          take the scope&#39;s <code>ITenantContext</code> and build them with <code>TenantCacheKey.Scope</code>, which is public for an app&#39;s own
+          keys (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/TenantCacheKey.cs</code>). An emailed link
+          therefore works only at an address that resolves to the tenant that sent it. With no tenant resolved the keys
+          are the same as before. The Trade-offs bullet now says so.</li>
+          <li><strong>A tenant with its own accounts database is recognized.</strong> User ids start again in each such database.
+          <code>IAccountDatabaseTenant</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Auth/IAccountDatabaseTenant.cs</code>)
+          answers the tenant when it overrides the data source of every account entity the host maps, and null
+          otherwise (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/AccountDatabaseTenant.cs</code>).
+          <code>TenantStampingTokenService</code> then adds <code>acct_tenant</code> (<code>AuthClaimTypes.AccountTenant</code>) to the token, and it
+          stamps view-as and machine-client tokens as well as those of the sign-in path.</li>
           </ol>
           
         <div class="doc-foot btn-row">

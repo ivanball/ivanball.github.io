@@ -17,7 +17,8 @@ privilege ceiling, the `MachineClients` table is mapped by a model contributor (
 partial files. Revised 2027-01-01: point 5 drops the removed `IRequiresMfa` marker and states that the
 role-level second-factor rule exempts machine tokens, point 10 names `AddApplicationDecorators` as the
 source of the fallback permission registry, and the Consequences limit the machine-client refusal to
-conference participation and record webhooks as shipped.
+conference participation and record webhooks as shipped. Since MMCA.Common v1.365.0 the token carries the tenant
+claim.
 
 ## Context
 Only a person could obtain a token: every token-issuing path in the framework is an interactive
@@ -86,9 +87,10 @@ writes the soft-deleted marker, and a role that could escalate can never back a 
    consumer already inherits, so a consumer that does not adopt machine clients gets no new route and
    no change to its committed OpenAPI documents.
 5. **The token is a person-shaped token for the service account.** `MachineClientService.IssueTokenAsync`
-   checks the secret, reads the account through the provisioner on every mint, and mints through the
-   raw `ITokenService.GenerateShortLivedAccessToken`, the view-as precedent, with `client_id` and
-   `token_use=machine` added
+   checks the secret, reads the account through the provisioner on every mint, and mints through
+   `ITokenService.GenerateShortLivedAccessToken`, the view-as precedent, with `client_id` and
+   `token_use=machine` added, and with the tenant claim when the scope has a tenant
+   ([ADR-073](073-multi-tenancy-model.md))
    (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/MachineClients/MachineClientService.cs`; `MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/AuthClaimTypes.cs`). The
    token's `sub` is the service account and its permission claims are the role's, baked in exactly
    as for a person
@@ -349,7 +351,7 @@ declares `[RefuseMachineClients]` at class level on eight controllers.
 ## Revision (2027-01-01)
 Re-verified against current source. The decision is unchanged: client credentials over a service-account user,
 the four refused permissions, the 15-minute cap, revocation through the soft-deleted marker and ADC's eight
-class-level `[RefuseMachineClients]` controllers all hold. Four descriptions are corrected.
+class-level `[RefuseMachineClients]` controllers all hold. Four descriptions are corrected, and point 5 is new.
 
 1. **A machine token is exempt from the second-factor rule.** The `IRequiresMfa` marker no longer exists
    (removed in v1.324.0, `MMCA.Common/CHANGELOG.md`), and `AuthorizationGate.Evaluate` checks only
@@ -373,6 +375,12 @@ class-level `[RefuseMachineClients]` controllers all hold. Four descriptions are
 4. **Webhooks left the register.** They ship opt-in
    ([ADR-142](142-outbound-webhooks-and-delivery-lane.md)), so of the two items the Consequences named
    only versioned OpenAPI with Sunset is still deferred.
+5. **The token carries the tenant claim since MMCA.Common v1.365.0.** `AddMachineClients` builds
+   `MachineClientService` over the tenant-stamping token service
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.MachineClients.cs`), so a machine token
+   resolves to its tenant from the claim alone. Revocation writes the marker through
+   `ISoftDeletedUserMarkerWriter`, which names the tenant where the tenant has its own accounts database
+   ([ADR-047](047-soft-deleted-user-session-revocation.md)). Decision point 5 is corrected.
 
 ## Related
 [ADR-004](004-authentication-dual-fetch.md) (the JWKS validation every service already does),

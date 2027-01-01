@@ -301,7 +301,8 @@
           waiting for the client timeout, and only while the client is disconnected; see Revision (2026-12-23).
           Revised 2027-01-01: Helpdesk now hosts an Identity module and still registers no validator, so it is the
           example of an Identity host on the marker-only path, and the SSR prerender pass is described as not
-          gated by this middleware.</p>
+          gated by this middleware. Since MMCA.Common v1.365.0 the marker names the tenant when the tenant has its own
+          accounts database (point 4 of Revision (2027-01-01)).</p>
           <h2 id="context">Context</h2>
           <p>Soft-delete is the framework&#39;s default deletion model (ADR-005): <code>AuditableBaseEntity.Delete()</code> sets
           <code>IsDeleted = true</code> and EF global query filters hide the row, but the record survives for audit,
@@ -384,8 +385,12 @@
           <code>SoftDeletedUserCache.KeyFor(userId)</code> builds <code>xsvc:user:deleted:{userId}</code> under the invariant culture
           (<code>SoftDeletedUserCache.cs</code>). The <code>xsvc:</code> prefix is <code>CrossServiceCacheKeys.Prefix</code>
           (<code>Source/Core/MMCA.Common.Application/Interfaces/CrossServiceCacheKeys.cs</code>): the Identity service writes the
-          marker and every other service reads it, so the key is not qualified with each host&#39;s own namespace. The
-          middleware builds the key (<code>SoftDeletedUserMiddleware.cs</code>) and reads it through
+          marker and every other service reads it, so the key is not qualified with each host&#39;s own namespace.
+          Where a tenant has its own accounts database, two people can hold the same user id, so the writers use
+          <code>KeyFor(userId, tenantId)</code>, which builds <code>xsvc:user:deleted:t:{tenantId}:{userId}</code>. Accounts in a shared
+          database keep the key without a tenant, whatever tenant the request runs in. The
+          middleware picks the key from the token (<code>SoftDeletedUserMiddleware.cs</code>, <code>MarkerKeys</code>; point 4 of the
+          Revision (2027-01-01)) and reads it through
           <code>ICacheService.GetFromSharedStoreAsync&lt;bool?&gt;</code>, never from a replica&#39;s local copy. The interface member has
           no default body (<code>Source/Core/MMCA.Common.Application/Interfaces/ICacheService.cs</code>, its remarks): its
           contract is that a store with no process-local tier answers it exactly as <code>GetAsync</code> and a store with one
@@ -954,6 +959,15 @@
           ADR-022 entry under Related says so.</li>
           <li><strong>ADC forwards an ordinary refresh-session store.</strong> The <code>DeleteUserHandler</code> parameter is
           <code>IRefreshSessionStore</code>; only <code>IViewAsGrantStore</code> is a view-as type. The Decision is corrected.</li>
+          <li><strong>The marker names the tenant where user ids repeat (MMCA.Common v1.365.0).</strong> <code>SoftDeletedUserMarkerWriter</code>
+          asks <code>IAccountDatabaseTenant</code> whether the accounts of its scope are in the tenant&#39;s own database
+          (<a href="073-multi-tenancy-model.html">ADR-073</a>) and writes the key with the tenant only then. A token of such an account
+          carries <code>acct_tenant</code> (<code>AuthClaimTypes.AccountTenant</code>,
+          <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/AuthClaimTypes.cs</code>) and is checked against that one key. A token
+          without the claim is checked against the key without a tenant and, when its tenant is known, against that
+          tenant&#39;s key as well, which covers a token issued before the claim existed or minted by the app itself. In such
+          an app the other services are upgraded before Identity, because an older service does not read the key with the
+          tenant. An app without tenants writes and reads the same key as before.</li>
           </ol>
           
         <div class="doc-foot btn-row">
