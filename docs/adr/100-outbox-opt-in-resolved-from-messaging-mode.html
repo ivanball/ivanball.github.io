@@ -285,7 +285,9 @@
           Revised 2026-12-08: anchors refreshed after the registration block moved and <code>ApplicationDbContext</code>
           was split into partial files by concern (the outbox model configuration now sits in the <code>Model</code> and
           <code>FrameworkTables</code> partials).
-          Revised 2026-12-18: anchors refreshed after the v1.343.0 release.</p>
+          Revised 2026-12-18: anchors refreshed after the v1.343.0 release.
+          Revised 2027-01-01: Decision 3 now limits the outbox fallback to a caller that supplies no
+          <code>MessageBusSettings</code> options at all; options that resolve with nothing bound turn the outbox off.</p>
           <h2 id="context">Context</h2>
           <p>ADR-003 gives every host a transactional outbox: domain and integration events are written to
           <code>OutboxMessages</code> in the same transaction as the aggregate changes, <code>OutboxProcessor</code> publishes them,
@@ -333,8 +335,10 @@
           <code>InProcessEventBus</code> takes its direct-dispatch branch when the outbox is off, with no rows, no save
           and no processor to retry (<code>Source/Core/MMCA.Common.Infrastructure/Messaging/InProcessEventBus.cs</code>, branch, documented), and <code>DomainEventSaveChangesInterceptor</code> captures and
           dispatches in-process without writing rows
-          (<code>Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs</code>, flag, contract, row-writing gate, in-process else branch). Both fall back to the outbox path when no options are resolvable, so a
-          container that binds neither keeps the previous behavior. This is the same branch a context
+          (<code>Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs</code>, flag, contract, row-writing gate, in-process else branch). Both fall back to the outbox path only when they receive no
+          <code>IOptions&lt;MessageBusSettings&gt;</code> at all (direct construction, or a container without the options
+          services). Options that resolve with nothing bound are not that case: <code>Provider</code> defaults to
+          <code>InProcess</code>, so the outbox resolves off. This is the same branch a context
           without outbox support (Cosmos) already took, reached by a second condition rather than a new one.</p>
           </li>
           <li><p><strong>A broker with the outbox explicitly disabled fails at startup.</strong> <code>EnsureOutboxAvailableForProvider</code>
@@ -493,6 +497,20 @@
           <ol>
           <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. No decision, default or rationale changed: an unset <code>EnableOutbox</code> still
+          resolves ON for a broker and OFF for in-process, and both write points still read <code>IsOutboxEnabled</code> with the
+          <code>?? true</code> fallback. One consequence in Decision 3 was wrong.</p>
+          <ol>
+          <li>Decision 3 said a container that binds no options keeps the previous (outbox) behavior. The fallback in
+          <code>InProcessEventBus</code> (<code>Source/Core/MMCA.Common.Infrastructure/Messaging/InProcessEventBus.cs</code>) and
+          <code>DomainEventSaveChangesInterceptor</code>
+          (<code>Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs</code>)
+          applies only when the optional <code>messageBusOptions</code> constructor argument is null. A container with the
+          options services supplies a default <code>MessageBusSettings</code> even when no section is bound, and its
+          <code>Provider</code> is <code>InProcess</code>, so <code>IsOutboxEnabled</code> is false and events dispatch directly. Decision 3 now
+          says so.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="003-outbox-dual-dispatch.html">ADR-003</a> (the outbox itself: the dual-dispatch contract, the processor,
           the retry and dead-letter policy, all unchanged for a host that runs it),
@@ -529,6 +547,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

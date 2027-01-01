@@ -19,6 +19,9 @@ pattern ends in `\z`.
 Revised 2026-12-21 (v1.349.0): with tenancy on, the hub adds each connection to its tenant's group on
 connect, a broadcast stays inside the sender's tenant, and the tenant group prefix is reserved against
 channel joins; see the Revision (2026-12-21).
+Revised 2027-01-01: no delivery order is promised for channel events (clients drop a stale tally by its
+marker), ADC's publish queue coalesces tallies latest-wins under ADR-121, and the Context no longer
+attributes seconds of latency to the outbox path.
 ## Context
 
 Conference-day features (live polls, session Q&A, live result counters) need sub-second fan-out of
@@ -26,8 +29,9 @@ small events to whoever is looking at a page right now. The existing notificatio
 (ADR-024) is deliberately durable: one use case writes a per-user inbox row and fires a transient
 SignalR push, with the inbox as the source of truth. Live updates are the opposite shape: high
 frequency, broadcast to an interest group rather than a user list, worthless seconds later, and
-wrong to persist. Routing them through the outbox/broker path adds seconds of latency
-(`Outbox:ProcessingDelaySeconds`, ADR-003) and per-user rows nobody will read.
+wrong to persist. Routing them through the outbox/broker path (ADR-003) would write a durable row per
+event and carry it through at-least-once delivery, a guarantee a live update has no use for; routing
+them through the ADR-024 inbox would add per-user rows nobody will read.
 
 A second WebSocket/hub for live traffic would double the connection count per client, need its own
 auth, reconnect, and backplane story, and split the client-side connection management in two.
@@ -82,8 +86,14 @@ delivery guarantee).
 ## Trade-offs
 
 - Ephemeral means lossy: a client that connects after an event was published never sees it.
-  Features must treat channel events as cache-invalidation hints over fetchable state, not as the
-  state itself.
+  The state must stay fetchable, and a channel event is by default a hint to reload it. ADC's
+  high-frequency tallies (poll results, upvote counts) are the exception: the payload carries the
+  fresh count and the page patches it in place, reloading only when the patch cannot be applied.
+- No delivery order is promised, so an older event can arrive after a newer one. A payload that
+  replaces displayed state needs its own monotonic marker: ADC's poll tallies and upvote counts carry
+  `TalliedAtTicks`, and the client ignores a tally older than the last one it applied. For upvote
+  counts that memory lasts only as long as the loaded question list: a reload starts clean, so the
+  first upvote payload after it is applied whatever its age.
 - Handlers receive raw JSON and deserialize themselves; type safety is by convention (shared
   payload records in the consuming app's Shared project).
 - The single settable `NotificationCallback` for durable notifications remains single-subscriber;
@@ -279,8 +289,43 @@ whatever `ChannelKeyPattern` allows (`NotificationHub.cs`, prefix at
 Channel groups themselves are not qualified by tenant; the Revision (2026-12-21) of
 [ADR-073](073-multi-tenancy-model.md) states the addressing rules and their limits.
 
+## Revision (2027-01-01)
+Re-verified against current source. The single hub, the two publisher boundaries and the best-effort
+delivery are unchanged. Two statements in the 2026-07-24 revision no longer describe ADC's publish
+queue, and the Context gave a latency reason that the outbox defaults do not support.
+
+1. **No delivery order is promised.** This supersedes "per-session-ordered" in the lead of the
+   2026-07-24 revision. Each Engagement replica drains its own queue first in, first out, but handlers
+   enqueue after their own commits in no fixed order
+   (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/Live/ILiveChannelPublishQueue.cs`).
+   Poll tallies and upvote counts carry `TalliedAtTicks`, and `LiveBroadcastPatch.TryApplyPollResults`
+   and `TryApplyUpvoteCount` ignore a payload older than the last one applied
+   (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Services/SessionLive/LiveBroadcastPatch.cs`).
+   The poll marker is on the list entry itself; the upvote markers (`AppliedUpvoteMarkers`) are kept per
+   question list instance, so a reload, which replaces the list, starts clean. Trade-offs now states
+   this, and names these tallies as the exception to treating a channel event as a reload hint.
+2. **Tallies are coalesced before `DropOldest` applies.** This extends item 2 of the 2026-07-24
+   revision. A work item with a `CoalesceKey` holds one slot per key in `LiveChannelPublishQueue`, and a
+   newer tally replaces the pending one
+   (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/Live/LiveChannelPublishQueue.cs`).
+   `DropOldest` is the last resort when the drain falls behind; drops are still counted on
+   `DroppedCount` and logged. `TryWrite` returns true only until `Complete` runs at host shutdown; a
+   later write is refused silently. ADR-121 owns the queue design and is listed under Related.
+3. **The outbox is ruled out by durability, not by a built-in delay.** `Outbox:ProcessingDelaySeconds`
+   defaults to 0, so an integration-event row is eligible at once and the post-save signal wakes the
+   processor
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxSettings.cs`).
+   A local domain-event row is different: on the async save path it is inserted under the
+   `Outbox:LeaseSeconds` lease while its handlers run in-process, and the processor does not claim it
+   until that lease expires
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs`).
+   The Context now names the durable row per event and the at-least-once delivery, and attributes the
+   per-user rows to the ADR-024 inbox.
+
 ## Related
 
 - [ADR-024](024-push-notifications.md): the durable push notification pipeline and hub this ADR extends.
 - [ADR-135](135-application-namespace-keyspace-isolation.md): One Application Namespace Isolates
   Shared Infrastructure Keyspaces (owns the namespace the backplane prefix derives from).
+- [ADR-121](121-ephemeral-in-process-work-queue.md): the bounded in-process queue and hosted drain that
+  carry ADC's live broadcasts off the request path.

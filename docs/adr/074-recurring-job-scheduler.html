@@ -283,7 +283,10 @@
           per-job failure guard (v1.331.0), and no longer claim that an occurrence can never run twice or that
           start lag is bounded by one polling interval. Revised 2026-12-26 (MMCA.Common v1.358.0): an expression
           or a job name longer than its column stops only its own job, where it used to stop every job of the host, and the
-          scheduler can be held back after a restore (<a href="151-holding-background-work-back-after-a-restore.html">ADR-151</a>). The implementation lands in the MMCA.Common &quot;enterprise capability wave&quot; release
+          scheduler can be held back after a restore (<a href="151-holding-background-work-back-after-a-restore.html">ADR-151</a>).
+          Revised 2027-01-01: the settings paragraph now says which scheduler settings stop the host at boot (a cron
+          override and a Cosmos <code>DataSource</code> do not), and the interval-sweep subsection no longer counts the
+          audit-trail purge among the <code>PeriodicBackgroundService</code> subclasses. The implementation lands in the MMCA.Common &quot;enterprise capability wave&quot; release
           and is opt-in: a host calls <code>AddScheduledJobs(configuration)</code> and sets <code>Scheduler:Enabled</code>. Until it does,
           the framework creates no table and starts no runner.</p>
           <h2 id="context">Context</h2>
@@ -389,8 +392,12 @@
           <code>LeaseSeconds</code> (default 300) and <code>DataSource</code>, the engine of the Default database the runner claims from
           (default <code>SQLServer</code>; <code>.../Infrastructure/Scheduling/SchedulerSettings.cs</code>), through the mandatory
           <code>AddOptions&lt;T&gt;().Bind(...).ValidateDataAnnotations().ValidateOnStart()</code> chain of
-          <a href="070-fail-fast-configuration-contract.html">ADR-070</a>, so a malformed scheduler section stops the host at boot
-          rather than at 03:00.</p>
+          <a href="070-fail-fast-configuration-contract.html">ADR-070</a>. A value of one of those four settings that does not
+          convert to its type, or a <code>PollingIntervalSeconds</code> or <code>LeaseSeconds</code> outside its <code>[Range]</code>, stops the host at
+          boot rather than at 03:00.
+          Nothing else in the section is checked there: a malformed <code>Scheduler:Jobs:{Name}:Cron</code> parks its own job when
+          the runner first syncs (see Trade-offs), and <code>DataSource</code> accepts <code>CosmosDB</code>, which its documentation rules out
+          because the table is relational.</p>
           <p><code>SchedulerMetrics</code> (<code>.../Infrastructure/Scheduling/SchedulerMetrics.cs</code>) follows the same conventions as
           <code>OutboxMetrics</code> (<code>.../Persistence/Outbox/Processing/OutboxMetrics.cs</code>) under
           <a href="041-observability-and-telemetry.html">ADR-041</a>: one meter per subsystem, never a second <code>Meter</code> with the
@@ -429,8 +436,8 @@
           (<code>.../Design/DesignTimeDbContextHelper.cs</code>). Without that flag the design-time
           model diverges from the runtime model and <code>dotnet ef</code> breaks for every consumer.</p>
           <h3 id="interval-sweeps-run-on-one-replica">Interval sweeps run on one replica</h3>
-          <p>Not every recurring job moves to the scheduler. The framework&#39;s own retention purges stay
-          <code>PeriodicBackgroundService</code> subclasses, and the &quot;every replica&quot; problem the Context names is answered in
+          <p>Not every recurring job moves to the scheduler. The audit-trail purge runs on it (next subsection), while the
+          framework&#39;s interval sweeps listed below stay <code>PeriodicBackgroundService</code> subclasses, and the &quot;every replica&quot; problem the Context names is answered in
           that base class instead: a subclass that returns a <code>CycleLock</code> runs a cycle only while it holds that
           <code>IDistributedLock</code> on <code>CycleLockKey</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Hosting/Background/PeriodicBackgroundService.cs</code>). The lock is taken with
@@ -683,6 +690,23 @@
           (<code>SchedulerMetrics.cs</code>).</li>
           <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. No decision, rationale, trade-off, default or adoption statement changed.
+          Two statements in the Decision were broader than the code.</p>
+          <ol>
+          <li><strong>Boot validation covers part of the <code>Scheduler</code> section, not all of it.</strong> The Decision said a malformed
+          section stops the host at boot. <code>SchedulerSettings</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Scheduling/SchedulerSettings.cs</code>) carries <code>[Range]</code> on
+          <code>PollingIntervalSeconds</code> (1 to 3600) and <code>LeaseSeconds</code> (10 to 3600) and no other validation, so the host
+          stops only on those two ranges or on an <code>Enabled</code>, <code>PollingIntervalSeconds</code>, <code>LeaseSeconds</code> or <code>DataSource</code>
+          value that does not convert to its type. A cron override is parsed by the running host
+          (<code>SyncRegistrationsAsync</code>, <code>ScheduledJobRunner.Registrations.cs</code>) and a bad one parks its job, as the cron
+          trade-off already said. A Cosmos <code>DataSource</code> is not rejected at boot.</li>
+          <li><strong>The audit-trail purge is not an interval sweep.</strong> The subsection &quot;Interval sweeps run on one replica&quot; said
+          the framework&#39;s own retention purges stay <code>PeriodicBackgroundService</code> subclasses. <code>AuditTrailCleanupJob</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailCleanupJob.cs</code>) is an
+          <code>IScheduledJob</code>; the subsection&#39;s <code>PeriodicBackgroundService</code> statement now covers only the sweeps it lists.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="003-outbox-dual-dispatch.html">ADR-003</a> (the outbox whose claim-lease idiom and smart wait this reuses
           verbatim, and whose at-least-once posture it inherits along with the idempotency obligation on job bodies),
@@ -725,6 +749,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

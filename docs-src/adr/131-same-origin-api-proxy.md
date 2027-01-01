@@ -38,7 +38,9 @@ handoff forces a real refresh when an API refused its token and answers 503 rath
 endpoint cannot decide (v1.343.0), the composed pipeline runs response compression ahead of the proxy outside
 Development (v1.346.0). Revised 2026-12-28 (MMCA.Common v1.359.0): a host can keep the forwarding off with
 `SameOriginApiProxy:ForwardApiRequests`, and `MapProviderNotice` and `MapSignInCallback` pass single addresses on to
-the API; see Revision (2026-12-28).
+the API; see Revision (2026-12-28). Revised 2027-01-01: the statement above that a host
+that does not call `AddCommonSameOriginApiProxy` is unchanged held only until v1.325.0, since when
+such a host gets no session cookie at sign-in from the framework, and the hidden-prefix gate class is listed.
 
 ## Context
 A Blazor WebAssembly client calls the API through the gateway, which is a different origin from the
@@ -83,6 +85,11 @@ bearer it reads from the HttpOnly cookie. The browser never holds a token that a
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs`)
   and `UseMmcaBlazorWebPipeline` maps it unconditionally, so
   every host built on the composed helper has the proxy, and `ForwardApiRequests` decides whether it forwards (MMCA.ADC, `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs`, and MMCA.Store, `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs`).
+  A host that leaves the proxy out has no proxy route, a `/client-config` without the same-origin address and
+  `Lax` session cookies, but the framework writes it no session cookie at sign-in: `JsFetchSessionCookieSync.SyncAsync`
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/JsFetchSessionCookieSync.cs`) sends nothing, and
+  the sign-in writers are the proxy's own rewrite and cookie handoff. Such a host calls
+  `ISessionCookieStore.Write` itself if it wants the cookies.
 - **Forwarding can be off.** `ForwardApiRequests` is `true` unless a host says otherwise. With `false`, for a site that
   renders everything on the server, every request under the prefix is answered 404 before any gate or session step, with
   the host's status-code pages off, and nothing of it reaches the gateway. The circuit goes on calling the gateway
@@ -261,8 +268,8 @@ bearer it reads from the HttpOnly cookie. The browser never holds a token that a
   (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/appsettings.json`, the two settings). MMCA.Store also sets `Lax`, so a shopper returning from Stripe Checkout or arriving
   from a mailed deep link keeps the session on the first server render
   (`MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/appsettings.json`).
-- **Gates.** The behavior is pinned by `SameOriginApiProxyOptInTests` (hosts that do not opt in are
-  unchanged, `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Web.Tests/SameOriginProxy/SameOriginApiProxyOptInTests.cs`),
+- **Gates.** The behavior is pinned by `SameOriginApiProxyOptInTests` (a host that does not
+  opt in has no proxy route, an unchanged `/client-config` and `Lax` cookies, `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Web.Tests/SameOriginProxy/SameOriginApiProxyOptInTests.cs`),
   `SameOriginApiProxyCsrfTests` (`SameOriginApiProxyCsrfTests.cs`), `SameOriginApiProxyOriginTests`
   (`SameOriginApiProxyOriginTests.cs`), `SameOriginApiProxyRefreshOutcomeTests`
   (`SameOriginApiProxyRefreshOutcomeTests.cs`), `SameOriginApiProxyHubTests`
@@ -272,7 +279,9 @@ bearer it reads from the HttpOnly cookie. The browser never holds a token that a
   (`SameOriginApiProxyBodySizeTests.cs`), `SameOriginApiProxyRegistrationTests`
   (`SameOriginApiProxyRegistrationTests.cs`), `SameOriginApiProxyViewAsTests`
   (`SameOriginApiProxyViewAsTests.cs`) and `SessionHandoffServicesTests`
-  (`SessionHandoffServicesTests.cs`), all in the same folder.
+  (`SessionHandoffServicesTests.cs`), all in the same folder, and by `HiddenApiTests` in its `Hidden/`
+  subfolder (`Hidden/HiddenApiTests.cs`), which pins `ForwardApiRequests`: `true` by default, and with `false`
+  an empty 404 for every method and for a WebSocket upgrade, no session refresh, and working handoff endpoints.
 
 ## Rationale
 - **Tokens out of script, with no infrastructure prerequisite.** An injected script can still call the
@@ -372,8 +381,8 @@ bearer it reads from the HttpOnly cookie. The browser never holds a token that a
   does not fit. A host that wires the primitives itself registers after the session-cookie and token
   registrations, maps next to the session-cookie endpoints after `UseAuthorization`, configures the
   section only where a default does not fit, and calls `UseCommonUiForwardedHeaders()` first behind
-  an ingress (`UPGRADING.md`). Step 4 there still names a
-  `POST /auth/session-cookie`, which is not mapped: the session-cookie endpoints are
+  an ingress (`UPGRADING.md`). Step 4 there marks
+  `POST /auth/session-cookie` as removed in 1.325.0: the session-cookie endpoints are
   `DELETE /auth/session-cookie` and `POST /auth/session/token` (`SessionCookieEndpoints.cs`).
 - **The gateway URL stays configured.** `ApiEndpoint` keeps the gateway address for full-page
   navigations that must reach the gateway itself, such as the external sign-in challenge
@@ -633,6 +642,26 @@ way to let a provider's notice through.
 The gate classes are `ProviderNoticeTests`, `SignInCallbackTests`, `PassThroughMappingTests` and
 `PassThroughTrustedCallerTests`
 (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Web.Tests/ApiPassThrough/`).
+
+## Revision (2027-01-01)
+Re-verified against current source (MMCA.Common v1.364.0). No decision changed: this revision corrects what the
+ADR says about a host without the proxy, one gate class it left out and one adoption note.
+
+1. **A host without the proxy is not wholly unchanged.** The Status sentence describes v1.218.0, when
+   `JsFetchSessionCookieSync.SyncAsync` still posted the tokens to the UI host. Item 1 of the 2026-12-08
+   revision repeated it for v1.341.0, where it no longer held. Since v1.325.0 the
+   `POST /auth/session-cookie` route and the `mmcaAuthCookie.set` script function do not exist
+   (`MMCA.Common/UPGRADING.md`, section 1.325.0) and `SyncAsync` sends nothing
+   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/JsFetchSessionCookieSync.cs`). The framework
+   writes the session pair at sign-in only from the proxy's rewrite (`SameOriginProxyTransformer.cs`) and the
+   cookie handoff (`SessionHandoffEndpoints.cs`); `CookieSessionRefresher.cs` only rewrites a pair it has
+   refreshed. What holds without the proxy is no proxy route, an unchanged `/client-config` and `Lax` cookies
+   (`SameOriginApiProxyOptInTests.cs`). The first Decision bullet and the Gates bullet now say so.
+2. **Gate class for the closed prefix.** `HiddenApiTests`
+   (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Web.Tests/SameOriginProxy/Hidden/HiddenApiTests.cs`) pins
+   `ForwardApiRequests` and joins the Gates bullet.
+3. **Adoption step 4.** `UPGRADING.md` step 4 now marks `POST /auth/session-cookie` as removed in 1.325.0, so the
+   Adoption consequence no longer warns about it.
 
 ## Related
 [ADR-022](022-browser-session-cookie-auth.md) (the HttpOnly session cookie the proxy reads),

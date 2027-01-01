@@ -16,7 +16,10 @@ by `AddInfrastructure` ([ADR-148](148-model-contributors-for-optional-framework-
 `AuthenticationServiceBase` was split into partial files by concern. Revised 2026-12-18: deleting a passkey
 needs the same recent sign-in as registering one, and startup validation refuses an http origin outside
 loopback and an origin outside the relying party. Revised 2026-12-25 (MMCA.Common v1.356.0): a passkey sign-in
-applies the confirmed-address rule a password sign-in applies (Decision 7).
+applies the confirmed-address rule a password sign-in applies (Decision 7). Revised 2027-01-01: Decision 7
+separates the sign-in refusals: a refused assertion answers `AssertionFailed` and a spent or unknown
+challenge answers `Passkeys.ChallengeInvalid`, both logged, while the account checks after the assertion
+log nothing in the framework.
 
 ## Context
 A password plus a TOTP code is phishable: a convincing proxy page collects both and replays them
@@ -120,8 +123,14 @@ Registering or deleting a passkey needs an interactive sign-in at most ten minut
    mint; `AuthClaimTypes.cs`), so the token pair, the refresh session and the sign-in history are
    the ones every other sign-in produces. A passkey is possession plus the authenticator's own user
    verification, so it satisfies the second factor itself, which is why it skips the second-factor
-   challenge `IssueTokensAsync` would run (`AuthenticationServiceBase.AlternateSignIn.cs`). Failures answer one vague `AssertionFailed` to the caller and log the specific reason as a
-   Warning with no key material (`PasskeyService.cs`).
+   challenge `IssueTokensAsync` would run (`AuthenticationServiceBase.AlternateSignIn.cs`). A refused
+   assertion (malformed, unknown credential, bad signature, counter) answers one vague `AssertionFailed`
+   and logs the specific reason as a Warning with no key material; an unknown, expired or already used
+   challenge answers `Passkeys.ChallengeInvalid`, also logged as a Warning (`PasskeyService.cs`,
+   `CompleteSignInAsync` and `VerifyAssertionAsync`; `PasskeyErrors.cs`). After the assertion verifies,
+   a missing or service account answers `AssertionFailed`, and the login-candidate and confirmed-address
+   refusals answer their own errors; `SignInWithPasskeyAsync` logs none of these
+   (`AuthenticationServiceBase.AlternateSignIn.cs`).
 8. **Registration and deletion need a recent interactive sign-in, judged by `auth_time`.** Every
    interactive sign-in that opens a session stamps `auth_time` (Unix seconds), and a refresh carries it UNCHANGED
    (`AuthClaimTypes.cs`; carried at `AuthenticationServiceBase.Sessions.cs`, stamped at
@@ -187,7 +196,8 @@ Registering or deleting a passkey needs an interactive sign-in at most ten minut
 - **One gated table migration where enabled,** on the Identity database only.
 - **Login protection does not meter passkey failures by account.** Login protection is keyed by email,
   which a discoverable sign-in does not carry before the assertion, so failures are metered per IP by
-  the `auth-ip` policy and logged as Warnings instead (`PasskeyService.cs`).
+  the `auth-ip` policy instead, and a refused assertion or challenge is logged as a Warning
+  (`PasskeyService.cs`).
 - **A token minted before the claim shipped cannot register or delete a passkey** until its holder
   signs in again, because it has no `auth_time` (`PasskeyStepUp.cs`).
 - **An app with external logins must override `HasExternalLoginAsync`,** or the last-passkey rule
@@ -325,6 +335,21 @@ shipped in MMCA.Common v1.343.0 (`MMCA.Common/UPGRADING.md`).
    default (`PasskeySettingsValidator.cs`; `PasskeySettings.cs`), so Consequences now
    lists it.
 4. The code references in this ADR were re-checked against the source.
+
+## Revision (2027-01-01)
+Re-verified against current source. The order of the passkey sign-in checks and the `mfa=passkey` mint
+through `IssueTokensCoreAsync` are unchanged. What changed is how this ADR describes a refused sign-in:
+it said every failure answers `AssertionFailed` and is logged.
+
+1. **Sign-in refusals do not all answer or log alike.** `CompleteSignInAsync` answers
+   `Passkeys.ChallengeInvalid` for an unknown, expired or already used challenge and `AssertionFailed`
+   for a refused assertion, and logs both as Warnings
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Passkeys/PasskeyService.cs`;
+   `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Passkeys/PasskeyErrors.cs`).
+   `SignInWithPasskeyAsync` then answers `AssertionFailed` for a missing or service account and passes
+   on the login-candidate and confirmed-address errors, without logging any of them
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.AlternateSignIn.cs`).
+   Decision 7 and Trade-offs now say so.
 
 ## Related
 [ADR-036](036-external-oauth-login.md) (the exchange-code burn the challenge store copies),

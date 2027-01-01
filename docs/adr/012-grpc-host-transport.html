@@ -275,7 +275,8 @@
           Revised 2026-11-23: hosts now select their Kestrel profile through <code>MmcaServiceHostOptions</code> on <code>AddMmcaServiceHost</code> instead of calling <code>ConfigureEndpointsWithHealthProbe</code> themselves, both Notification gRPC services are authorized, the Context lists ADC&#39;s service-token edges (Engagement -&gt; Identity verified-user lookup, Identity -&gt; Engagement ticket invitation, Engagement -&gt; Conference event-live validation), and anchors refreshed across both apps.
           Revised 2026-12-06: east-west gRPC clients retry only a failure to reach the peer, their circuit breaker counts failing grpc-status values and expired deadlines, and unary calls get a 5 s default deadline, so the 2026-08-29 resilience update no longer calls a status-aware predicate deferred; the Context marks which ADC edges carry a service token (Notification -&gt; Identity attendee lookup does, Engagement -&gt; Conference event-live validation is anonymous); anchors refreshed across both apps and MMCA.Common.
           Revised 2026-12-08: anchors refreshed after line shifts in ADC&#39;s <code>infra/main.bicep</code> and MMCA.Common&#39;s <code>MiddlewarePipelineBuilder</code>; no decision or value changed.
-          Revised 2026-12-18: the Store Gateway readiness note no longer says the gateway&#39;s <code>/health/ready</code> fans out to its downstreams (those checks run only on <code>/health</code>), the Context notes that Store&#39;s Sales -&gt; Identity customer lookup carries a service token under the <code>InternalCaller</code> policy, and anchors refreshed across both apps and MMCA.Common.</p>
+          Revised 2026-12-18: the Store Gateway readiness note no longer says the gateway&#39;s <code>/health/ready</code> fans out to its downstreams (those checks run only on <code>/health</code>), the Context notes that Store&#39;s Sales -&gt; Identity customer lookup carries a service token under the <code>InternalCaller</code> policy, and anchors refreshed across both apps and MMCA.Common.
+          Revised 2027-01-01: Store&#39;s Sales serves a second authorized gRPC service on its <code>grpc</code> endpoint (<code>CustomerOpenOrderGrpcService</code>), so the Context lists a third Identity-driven Store edge, the Identity -&gt; Sales open-order check that an account deletion depends on; the mixed-endpoint port cost names <code>appsettings.Development.json</code> instead of the launch profile.</p>
           <h2 id="update-2026-06-22-store-converged-to-profile-a">Update (2026-06-22): Store converged to Profile A</h2>
           <p>Store originally chose Profile B, but its cross-service gRPC failed in Azure Container Apps. With
           <code>Http1AndHttp2</code> Kestrel + <code>transport: &#39;auto&#39;</code> ingress on a <strong>cleartext</strong> endpoint there is no ALPN, so
@@ -296,7 +297,7 @@
           <code>VersionPolicy=RequestVersionExact</code>, so their routes carry HTTP/2; the Sales cluster states no
           version pair, so its routes stay HTTP/1.1.</li>
           <li>Sales (no gRPC server) stays <code>Http1AndHttp2</code> with <code>transport: &#39;http&#39;</code>.
-          <em>(The &quot;no gRPC server&quot; half was superseded on 2026-08-14: Sales serves one inbound gRPC contract
+          <em>(The &quot;no gRPC server&quot; half was superseded on 2026-08-14: Sales serves inbound gRPC
           from a dedicated <code>Http2</code>-only named endpoint. Its default endpoint and <code>transport: &#39;http&#39;</code> ingress
           still hold. See the 2026-08-14 update below.)</em></li>
           <li>JWKS authority differs by environment: <strong>prod ACA</strong> keeps the direct <code>http://identity</code> authority (the
@@ -315,7 +316,7 @@
           endpoint alongside its Http1AndHttp2 default endpoint: see the mixed-endpoint update below, and the
           2026-08-07 update for the second gRPC service that endpoint now carries. Store&#39;s Sales is no longer
           a no-inbound-gRPC host either: it runs that same mixed-endpoint profile today, for
-          <code>IUserSalesExportService</code>. See the 2026-08-14 update below.)</em></p>
+          <code>IUserSalesExportService</code> and <code>ICustomerOpenOrderService</code>. See the 2026-08-14 update below.)</em></p>
           <h2 id="update-2026-07-09-adc-notification-adds-a-mixed-endpoint-profile-per-endpoint-protocols">Update (2026-07-09): ADC Notification adds a mixed-endpoint profile (per-endpoint protocols)</h2>
           <p>The live-channel push pipeline (ADR-039) gave ADC&#39;s Notification service an <strong>inbound cleartext gRPC
           server</strong> (<code>LiveChannelPushService.PushToChannel</code>, called best-effort by Engagement command handlers)
@@ -349,8 +350,9 @@
           <p>Rule refinement: a service that needs the HTTP/1.1 Upgrade handshake AND must serve inbound cleartext
           gRPC uses this <strong>mixed-endpoint profile</strong>: Profile B protocols on the default endpoint, a Profile A
           <code>Http2</code>-only named endpoint for gRPC, discovery via the named-endpoint scheme, and (in ACA) an
-          additional internal TCP port. It costs one extra port everywhere (appsettings, launch profile, Bicep)
-          and is only worth it when both constraints genuinely meet in one host.</p>
+          additional internal TCP port. It costs one extra port everywhere (<code>appsettings.json</code>,
+          <code>appsettings.Development.json</code>, and the Bicep <code>additionalPortMappings</code>) and is only worth it when
+          both constraints genuinely meet in one host.</p>
           <h2 id="update-2026-07-25-probe-listeners-are-adcs-answer-not-tcp-probes-and-gateway-routed-jwks-is-a-local-only-rule">Update (2026-07-25): probe listeners are ADC&#39;s answer, not TCP probes; and gateway-routed JWKS is a local-only rule</h2>
           <p>Two claims above were written from an earlier state of the code and no longer describe either app.</p>
           <p><strong>1. ADC probes never touch the traffic endpoint; TCP probes were then Store-only.</strong> Every ADC service now
@@ -507,7 +509,12 @@
           with <code>.RequireAuthorization()</code> (<code>Program.cs</code>) because it returns personal data keyed by a raw
           <code>CustomerId</code>; the caller forwards the end user&#39;s JWT. That matches the reasoning recorded for
           ADC&#39;s export endpoint in the 2026-08-07 update.</li>
-          <li><strong>Discovery:</strong> Identity registers the client with <code>AddSalesUserExportClient()</code>
+          <li><strong>The same endpoint carries a second gRPC service:</strong> <code>CustomerOpenOrderGrpcService</code>
+          (<code>ICustomerOpenOrderService</code>), also mapped with <code>.RequireAuthorization()</code> (<code>Program.cs</code>), answers
+          whether a customer has an open order before Identity deletes the account. As with Notification, the
+          extra service costs no extra port.</li>
+          <li><strong>Discovery:</strong> Identity registers the clients with <code>AddSalesUserExportClient()</code> and
+          <code>AddSalesOpenOrderClient()</code>
           (<code>MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs</code>), whose default service
           name is the named-endpoint scheme <code>_grpc.sales</code>
           (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Contracts/DependencyInjection.cs</code>). Locally the
@@ -571,6 +578,13 @@
           (the authorized <code>UserSalesExportGrpcService</code>, <code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs</code>, AppHost
           <code>MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs</code>) and Identity -&gt; Catalog (the
           authorized <code>UserCatalogExportGrpcService</code>, <code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs</code>, AppHost).
+          A third Identity-driven edge is not an export: before an account deletion, Identity asks Sales
+          whether the customer has an open order (the authorized <code>CustomerOpenOrderGrpcService</code>, Sales
+          <code>Program.cs</code>, client <code>AddSalesOpenOrderClient</code> at
+          <code>MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs</code>), over the same AppHost
+          reference and <code>_grpc.sales</code> endpoint as the Sales export. It forwards the caller&#39;s JWT and attaches
+          no service token. Unlike the exports it is not best effort: when Sales gives no answer,
+          <code>DeleteUserHandler</code> refuses the deletion and nothing is erased.
           Sales -&gt; Identity carries a service token on calls with no user token to forward
           (<code>AddIdentityCustomerClient</code> calls <code>WithServiceToken()</code>, <code>MMCA.Store/Source/Services/MMCA.Store.Identity.Contracts/DependencyInjection.cs</code>), and Identity
           maps <code>CustomersGrpcService</code> with <code>.RequireAuthorization(ServiceTokenDefaults.InternalCallerPolicy)</code>
@@ -1021,6 +1035,32 @@
           of <code>CustomersManage</code>. Anything else is refused with <code>PermissionDenied</code>.</li>
           <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. No profile changed: Store&#39;s Sales still runs the mixed-endpoint
+          profile, with <code>Http1AndHttp2</code> on 8080 and an <code>Http2</code>-only <code>grpc</code> endpoint on 8081. What changed is
+          the number of gRPC services that endpoint carries, one Store edge, and one statement about where the
+          extra port is declared.</p>
+          <ol>
+          <li>Sales maps a second gRPC service on its <code>grpc</code> endpoint, <code>CustomerOpenOrderGrpcService</code>, with
+          <code>.RequireAuthorization()</code> (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs</code>). The
+          service answers only for the caller&#39;s own customer or for a holder of <code>OrdersManage</code>, and refuses
+          anything else with <code>PermissionDenied</code>
+          (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Grpc/CustomerOpenOrderGrpcService.cs</code>). The
+          2026-06-22 and 2026-08-14 updates are corrected in place.</li>
+          <li>The Context Store bullet now lists the edge that calls it, Identity -&gt; Sales through
+          <code>AddSalesOpenOrderClient</code>
+          (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Contracts/DependencyInjection.cs</code>, default service
+          name <code>_grpc.sales</code>). It reuses <code>identityService.WithReference(salesService)</code>
+          (<code>MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs</code>) and the
+          <code>services__sales__grpc__0</code> variable (<code>MMCA.Store/infra/main.bicep</code>), so it adds no wiring. It
+          fails closed: <code>DeleteUserHandler.EnsureNoOpenOrderAsync</code>
+          (<code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/UseCases/DeleteUser/DeleteUserHandler.cs</code>)
+          returns an <code>Unavailable</code> error when Sales gives no answer, where an unreachable export peer only
+          degrades its section.</li>
+          <li>The 2026-07-09 update&#39;s rule refinement no longer names the launch profile as a place the extra
+          port is declared. Both mixed-endpoint hosts declare their dev ports in
+          <code>appsettings.Development.json</code>, as the 2026-08-07 and 2026-08-14 updates already say.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <ul>
           <li>ADR-004 (cross-service token validation via JWKS / OIDC discovery), ADR-007 (gRPC cross-service
@@ -1061,6 +1101,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

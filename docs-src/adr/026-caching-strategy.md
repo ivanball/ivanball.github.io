@@ -88,6 +88,11 @@ refreshed.
 Revised 2026-12-23 (MMCA.Common v1.352.0): the shared cache store, the invalidation tokens and the distributed lock
 join the counter store's outage circuit, but only while the Redis client is disconnected, and every
 framework Redis connection gives up on a command after two seconds; see Revision (2026-12-23).
+Revised 2027-01-01: the store is described as an explicit startup registration rather than an auto-swap, ADC
+Conference has twelve public-read policies with eleven bypassing privileged callers and the permission
+bypass on its session materials policy, anonymous callers are no longer described as exempt from the
+rate limiter, the removed client tier leaves Related, the output-cache key is recorded as leaving out the
+host name, and the ended-view marker is recorded as read through a probe that reports an unreadable store.
 
 ## Context
 The framework needs caching in two distinct places. Inside the application pipeline, query results
@@ -109,7 +114,7 @@ sit on.
 ## Decision
 Cache in two tiers, each with its own substrate.
 
-### Tier 1: an application `ICacheService` substrate with a runtime memory-or-distributed swap
+### Tier 1: an application `ICacheService` substrate with a memory-or-distributed store chosen at startup
 - **One abstraction.** `ICacheService` (`MMCA.Common.Application/Interfaces/ICacheService.cs`) exposes
   `GetAsync`, `TryGetAsync` (which reports presence separately from the value, so a
   cached `default(T)` is not mistaken for a miss), `GetFromSharedStoreAsync` (which reads past
@@ -232,7 +237,9 @@ Cache in two tiers, each with its own substrate.
   `MMCA.Common.API/Caching/PublicEndpointOutputCachePolicy.cs`). On a host that
   versions its API, caching also requires a readable API version: a request whose version is
   ambiguous or unparseable is neither served from nor stored into the cache, and the
-  resolved version joins the key so a v1 body is never replayed to a v2 request. ADC Conference, Store Catalog
+  resolved version joins the key so a v1 body is never replayed to a v2 request. The host name is not part
+  of the key, so the policy also requires a response that does not depend on it (ADR-040 owns that
+  rule). ADC Conference, Store Catalog
   and Store Sales register these policies and apply them on their public read controllers; ADR-040 records
   that the built-in default policy served 0% of logged-in (bearer-carrying) traffic on conference day.
 - **One adopter exempts a privileged role from the cache.** `AddPublicEndpointPolicy` has a second
@@ -245,17 +252,21 @@ Cache in two tiers, each with its own substrate.
   needs it registers the policy with the built-in `AddPolicy(name, policy)`. Store Catalog's three
   policies and the one in Store Sales use the plain overload and cache every caller alike
   (`MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs`; `MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs`).
-  ADC Conference exempts privileged callers from ten of its eleven public-read policies, passing an
+  ADC Conference exempts privileged callers from eleven of its twelve public-read policies, passing an
   `adminBypassRoles` array projected from `ConferenceReadAudience.PrivilegedRoles`
   (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs`), the same list the API
   layer's visibility checks read, because those roles receive an elevated payload (unpublished rows)
-  that must never be stored under a key the public shares. Nine of the ten use the bypass overload; the tenth, the sessions policy
-  (`ConferenceCacheTags.SessionsPolicy`), constructs the policy directly so it can
-  also bypass a caller holding `ConferencePermissions.SessionAssetsManage`, because the session-assets
-  read answers that permission with materials the public cannot see.
+  that must never be stored under a key the public shares. Ten of the eleven use the bypass overload. The
+  eleventh, the session materials policy (`ConferenceCacheTags.SessionAssetsPolicy`), constructs the policy
+  directly so it can also bypass a caller holding `ConferencePermissions.SessionAssetsManage`, because the
+  session-assets read answers that permission with materials the public cannot see, and wraps it in
+  `SessionAssetsOutputCachePolicy`
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Caching/SessionAssetsOutputCachePolicy.cs`),
+  which keeps a caller whose token carries a speaker id out of the cache as well
+  ([ADR-040](040-authenticated-output-caching-for-public-reads.md) owns that rule).
   So "cache authenticated requests too" holds for the attendee and anonymous traffic that is the
   conference-day load, and stops at the privileged reader. The one public-read policy with no bypass
-  list, `NowNextCache`, returns the same payload to every role. Those eleven are all the
+  list, `NowNextCache`, returns the same payload to every role. Those twelve are all the
   named policies Conference registers: there is no further plain built-in policy beside them.
 - **The output-cache store itself is Redis-backed wherever a service that caches responses runs more
   than one replica.**
@@ -306,13 +317,18 @@ v1.301.0:
   and speaker lookups do), where the invalidation rules match the one read pattern they serve.
 
 ## Rationale
-- **One substrate, swapped by environment.** Keeping `ICacheService` as the only thing application code
-  sees lets the deployment decide memory vs distributed. The auto-swap (presence of a real
-  `IDistributedCache`) means there is no flag to forget and no per-handler branching.
+- **One substrate, chosen by environment.** Keeping `ICacheService` as the only thing application code
+  sees lets the deployment decide memory vs distributed, with no per-handler branching. The shared store
+  is an explicit registration, which the composed service host makes whenever the Redis connection string
+  is configured, so a service built on it has nothing to remember. A host that registers a shared
+  distributed cache itself and forgets `AddCommonHybridCache` fails when `ICacheService` resolves, rather
+  than silently caching in memory.
 - **Two tiers because the jobs differ.** Tier 1 memoizes handler results and invalidates them precisely
   on mutation (prefix/`ICacheInvalidating`). Tier 2 skips the handler entirely for public reads at the
-  HTTP edge. It began as the anonymous-traffic lever ADR-019 leans on (anonymous callers are exempt from
-  the per-user rate limiter, so output caching absorbs that load instead); as amended by ADR-040 the
+  HTTP edge. It began as the anonymous-traffic lever ADR-019 leans on (anonymous callers were then exempt
+  from the global rate limiter, so output caching absorbed that load instead; by framework default the
+  limiter now meters them per client address, and [ADR-019](019-rate-limiting.md) owns the current rule
+  and where each app applies it); as amended by ADR-040 the
   adopters' public-read policies now cache authenticated (bearer-carrying) requests too, so the edge
   absorbs logged-in read load as well (the anonymous-only description is the pre-ADR-040 behavior). They
   are not unified by design: different keys, different lifetimes, different eviction.
@@ -466,8 +482,7 @@ substrate follows), [ADR-025](025-startup-warmup-readiness.md) (why both tiers r
 `MMCA.Common.Aspire`'s `AddRedisCaching` / `AddRedisOutputCaching` wrappers rather than Aspire's
 integrations directly, and the PING-only health check that replaced the untagged one), ADR-040
 (amends this ADR's Tier 2: the adopters' public-read policies cache authenticated, bearer-carrying
-requests too, not only anonymous traffic, and its
-`CacheVaryByRules.QueryKeys = "*"` rule is the key shape the optional client tier mirrors),
+requests too, not only anonymous traffic),
 [ADR-077](077-hybridcache-substrate.md) (amends this ADR's Tier 1: the opt-in `HybridCacheService`
 substrate and the disjoint `hc:` keyspace that generalizes the `WRONGTYPE` lesson; counters now sit
 under their own `ctr:` segment in `ICounterStore`, per the counter trade-off above),
@@ -1179,3 +1194,56 @@ a login lockout is recorded. The `ICacheService` member list is also completed.
    (`MMCA.Common.Application/Interfaces/ICacheService.cs`), an omission rather than a
    source change.
 4. The code references in this ADR were re-checked against the source.
+
+## Revision (2027-01-01)
+Re-verified against current source. The two tiers, the generation-token invalidation and the counter store
+are unchanged. One ADC policy is new, the output-cache key and the read of the ended-view marker changed,
+and the remaining items correct or update descriptions.
+
+1. **ADC Conference registers twelve public-read policies, and eleven bypass privileged callers.** The new
+   one is `ConferenceCacheTags.SessionAssetsPolicy`
+   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Caching/ConferenceCacheTags.cs`), used
+   only by `SessionAssetsController.GetBySessionAsync`. It takes the
+   `ConferencePermissions.SessionAssetsManage` bypass over from the sessions policy, which is now a plain
+   role-bypass registration (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs`), and adds a
+   speaker rule through `SessionAssetsOutputCachePolicy`.
+   [ADR-040](040-authenticated-output-caching-for-public-reads.md) owns both. Decision updated.
+2. **The store is not auto-swapped.** The Rationale still described a swap triggered by the presence of an
+   `IDistributedCache`, which the Revision (2026-11-04) removed, and the Tier 1 heading still called it a
+   runtime swap. `AddCaching`
+   registers the memory store only, its factory throws when a shared distributed cache has no hybrid cache
+   over it (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Caching.cs`), and the
+   composed service host makes the explicit call
+   (`MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs`). Both now say so.
+3. **Anonymous callers are metered by framework default.** The Rationale gave their exemption from the rate
+   limiter in the present tense. `RateLimitingSettings.AnonymousPermitLimit`
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RateLimitingSettings.cs`) reversed it;
+   [ADR-019](019-rate-limiting.md) records the reversal and the value each app runs.
+4. **Related no longer names the client tier**, removed on 2026-11-17. The `QueryKeys = "*"` rule itself is
+   still in force
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Caching/PublicEndpointOutputCachePolicy.cs`).
+5. **The eviction consumer registration changed shape.** The Revisions dated 2026-08-18, 2026-08-23,
+   2026-10-06 and 2026-10-28 describe it as it stood on their date. `RegisterOutputCacheEvictionConsumer()`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/IntegrationEventConsumerExtensions.cs`)
+   now takes no parameter and extends `IBrokerConsumerBuilder`. No fault consumer is registered: the
+   framework's receive pipeline dead-letters an exhausted message, logs it and counts it
+   (`broker.fault.count`). `RegisterUpcastedIntegrationEventConsumer<TEvent>()` is a member of that
+   interface
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Broker/IBrokerConsumerBuilder.cs`) and
+   takes no endpoint-configuration callback. Registering one of the two per event, never both, still holds.
+6. **The output-cache key leaves out the host name**, since MMCA.Common v1.356.0, for every adopter.
+   `PublicEndpointOutputCachePolicy` sets `CacheVaryByRules.VaryByHost = false`
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Caching/PublicEndpointOutputCachePolicy.cs`), so callers
+   that reach a service by different names share one entry.
+   [ADR-040](040-authenticated-output-caching-for-public-reads.md) owns the rule. Decision updated.
+7. **An ended-view marker that cannot be read no longer counts as absent in the view-as guard.** Items 3 and
+   4 of the Revision (2026-12-23) describe it as it stood on that date. Since MMCA.Common v1.357.0
+   `AddCaching` also registers `ICrossServiceKeyProbe`, whose implementation
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/CrossServiceKeyProbe.cs`) asks the host's own
+   `IDistributedCache`, past the two-level cache and its outage circuit, and throws when the store cannot be
+   read. On a service without the grant store, `ViewAsGuardMiddleware`
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/ViewAsGuardMiddleware.cs`) reads the marker
+   through it and refuses the request on that error. Reads through `ICacheService`, the deleted-user and
+   lockout markers included, still answer a held-back read as a miss.
+   [ADR-137](137-read-only-view-as-support-access.md) owns the guard's rule and
+   [ADR-077](077-hybridcache-substrate.md) the substrate side.

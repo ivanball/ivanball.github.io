@@ -297,7 +297,9 @@
           refreshes anchors that moved. Revised 2026-12-18: names the page-permission policy scan as a third
           framework reader of the registered modules&#39; <code>Assembly</code> property, records that a page layout which
           replaces <code>MainLayout</code> must render the modules&#39; layout components itself, and refreshes anchors that
-          moved.</p>
+          moved. Revised 2027-01-01: records that the Helpdesk Web head now calls
+          <code>AddUIShared</code> for sign-in and registers <code>NotificationUIModule</code> while still not composing its shell from
+          <code>IUIModule</code>, and that modules with extra services use <code>AddUIModule</code> too.</p>
           <p>Amended 2026-11-17 (MMCA.Common v1.301.0): the notification-page gate is unconditional (a host that
           registers no <code>NotificationUIModule</code> answers the notification routes with the not-found page, and the
           <code>Layout:HideNotificationPagesWhenUnregistered</code> and <code>Layout:ClearToastsOnNavigation</code> flags are
@@ -398,10 +400,14 @@
           (<code>services.AddAssignableTypes(...)</code>, linked into MMCA.Common.UI from
           <code>MMCA.Common/Source/Build/DependencyInjection/ServiceCollectionDecoration.cs</code>) for the module&#39;s entity
           services and then registers the descriptor as a singleton <code>IUIModule</code>
-          (<code>MMCA.Common.UI/DependencyInjection.cs</code>); modules with extra services register the descriptor directly with
-          <code>AddSingleton&lt;IUIModule, TModule&gt;()</code> after their own registrations
-          (<code>MMCA.Common.UI/Notifications/DependencyInjection.cs</code>,
-          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/DependencyInjection.cs</code>). <code>AddTwoFactorUI()</code>
+          (<code>MMCA.Common.UI/DependencyInjection.cs</code>). A module with extra services makes the same call and adds
+          them after it (<code>AddSalesUI()</code> in
+          <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/DependencyInjection.cs</code>, <code>AddConferenceUI()</code> in
+          <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs</code>). The scan is
+          optional: a module that registers its services explicitly can register the descriptor alone with
+          <code>AddSingleton&lt;IUIModule, TModule&gt;()</code>, as <code>AddNotificationUI()</code>
+          (<code>MMCA.Common.UI/Notifications/DependencyInjection.cs</code>) and <code>AddEngagementUI()</code>
+          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/DependencyInjection.cs</code>) do. <code>AddTwoFactorUI()</code>
           registers its descriptor with <code>TryAddEnumerable(ServiceDescriptor.Singleton&lt;IUIModule, TwoFactorUIModule&gt;())</code>, so a host that calls it from two places registers the module once
           (<code>MMCA.Common.UI/TwoFactor/DependencyInjection.cs</code>).</p>
           </li>
@@ -493,10 +499,15 @@
           <code>MauiProgram.cs</code>), and Store&#39;s <code>MauiUIModule</code> contributes a device settings nav item and page plus
           the <code>DeepLinkListener</code>, <code>BiometricGate</code>, <code>NativeThemeSync</code> and <code>CartDrawerStatusBar</code> layout components
           (<code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/MauiUIModule.cs</code>, registered
-          at <code>MauiProgram.cs</code>). MMCA.Helpdesk deliberately does <strong>not</strong> adopt this: the seed&#39;s Blazor head
-          owns its own <code>Routes.razor</code> and <code>MainLayout</code> and never calls <code>AddUIShared</code>, because it has no
-          <code>ApiSettings</code>-backed client pipeline (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs</code>);
-          it registers the facades on their own with <code>AddCommonUiFacades()</code> instead.</p>
+          at <code>MauiProgram.cs</code>). MMCA.Helpdesk does <strong>not</strong> compose its shell this way: the seed&#39;s Blazor head
+          owns its own <code>Routes.razor</code>, whose <code>Router</code> names only the host&#39;s assembly, and its own <code>MainLayout</code>,
+          which reads no module registrations
+          (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Components/Routes.razor</code>,
+          <code>Components/Layout/MainLayout.razor</code>). It does use the framework&#39;s registrations. <code>AddSignIn</code> calls
+          <code>AddUIShared</code> for the sign-in services (<code>Hosting/SignInHosting.cs</code>), and <code>AddNotificationUI()</code> registers
+          <code>NotificationUIModule</code> (<code>Program.cs</code>), but the layout places <code>NotificationListener</code> by hand and renders
+          neither the module&#39;s nav items nor its bell. <code>Program.cs</code> also calls <code>AddCommonUiFacades()</code> directly, so
+          the ticket pages have the facades whether or not sign-in is present.</p>
           <h2 id="rationale">Rationale</h2>
           <ul>
           <li><strong>One composition model across both tiers.</strong> A module already declares its server-side surface
@@ -822,6 +833,27 @@
           (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Layouts/PresenterLayout.razor</code>).</li>
           <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The contract, the shell, the router and its page gates, the nav
+          trimming and ordering, the vendor choice and the facades are unchanged; the description of the Helpdesk
+          Web head and the registration rule for modules with extra services had drifted.</p>
+          <ol>
+          <li><strong>Helpdesk uses the framework&#39;s registrations, not its shell composition.</strong> The Web head&#39;s <code>AddSignIn</code>
+          calls <code>AddUIShared</code>
+          (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Hosting/SignInHosting.cs</code>), which brings the
+          <code>ApiSettings</code>-backed <code>APIClient</code> pipeline
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs</code>), and <code>Program.cs</code> calls
+          <code>AddNotificationUI()</code>, which registers <code>NotificationUIModule</code>. The head still owns
+          <code>Components/Routes.razor</code> and <code>Components/Layout/MainLayout.razor</code>, neither of which reads the
+          <code>IUIModule</code> registrations, so the trade-off that the seed does not demonstrate the pattern stands.
+          <code>AddCommonUiFacades()</code> is called directly in addition to <code>AddUIShared</code>, not instead of it.</li>
+          <li><strong>Extra services do not decide the registration form.</strong> Store Sales and Identity and ADC Conference
+          and Identity call <code>AddUIModule&lt;TModule&gt;()</code> and add their own services after it
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/DependencyInjection.cs</code>,
+          <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs</code>). The direct
+          <code>AddSingleton&lt;IUIModule, TModule&gt;()</code> form skips the entity-service scan; the notification module and
+          ADC Engagement use it and register their services explicitly. The Decision now says so.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p>ADR-059 (the server-side <code>IModule</code> contract this mirrors in the presentation layer), ADR-056 (the
           render-mode strategy for the web heads, which decides how these components render but not who supplies
@@ -855,6 +887,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

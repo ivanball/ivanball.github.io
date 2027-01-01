@@ -66,6 +66,10 @@ Revised 2026-12-08: anchors refreshed after the v1.340.0 release.
 
 Revised 2026-12-18: anchors refreshed after the v1.346.0 release. Revised 2026-12-24: the Rationale names the MassTransit ban of ADR-118 instead of the retired v8 pin.
 
+Revised 2027-01-01: Decision point 1 names four factory-created clients outside the standard handler
+instead of two, adding the `"APIClient"` of a Blazor Server host built with `AddMmcaBlazorWebHost`
+and the Notification Hubs client. See the Revision (2027-01-01) at the end.
+
 ## Context
 The framework already supplies the *mechanisms* for surviving partial failure: a standard Polly
 resilience handler (timeout / retry / circuit breaker), the outbox for at-least-once delivery
@@ -82,7 +86,8 @@ resilience handler (timeout / retry / circuit breaker), the outbox for at-least-
 1. **Resilience is a framework invariant, not a per-call choice.** Every outbound `HttpClient`
    created through `IHttpClientFactory` in a host that calls `AddServiceDefaults` (typed clients,
    named clients), and every gRPC client registered through
-   `AddTypedGrpcClient`, wires the **standard resilience handler**. A client constructed by hand with
+   `AddTypedGrpcClient`, wires the **standard resilience handler**, apart from the four factory-created
+   clients named below. A client constructed by hand with
    `new HttpClient(...)` is outside this default and owns its own bounds, and so is the YARP
    forwarder's client, which YARP's own forwarder client factory builds: YARP's stock factory by
    default, replaced by the framework's subclass of it
@@ -91,14 +96,28 @@ resilience handler (timeout / retry / circuit breaker), the outbox for at-least-
    (`MMCA.Common/Source/Hosting/MMCA.Common.Gateway/GatewayReverseProxyExtensions.cs`), and
    that registration throws at startup when the host already registered a different forwarder
    factory; [ADR-088](088-gateway-edge-responsibilities.md) records no Polly pipeline
-   on that hop. Two
+   on that hop. Four
    factory-created clients are outside it on purpose. The outbound webhook client clears every
    additional handler a host default adds, the resilience pipeline included
-   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Webhooks/WebhookServiceCollectionExtensions.cs`, reasoning), because its retries are the internal-command attempts of the webhook
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Webhooks/WebhookServiceCollectionExtensions.cs`), because its retries are the internal-command attempts of the webhook
    delivery lane rather than Polly retries, and it is bounded by its own `Webhooks:TimeoutSeconds`; [ADR-142](142-outbound-webhooks-and-delivery-lane.md) owns the lane's rules. The
    gateway's downstream health-probe client removes every resilience handler, because a retry inside
    its probe budget would turn a healthy downstream into a timed-out one
-   (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayHealthCheckExtensions.cs`, rationale, removal). The HTTP default is the
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayHealthCheckExtensions.cs`). The
+   `"APIClient"` of a Blazor Server host built with `AddMmcaBlazorWebHost` loses the handler in that call
+   (`RemoveApiClientResilienceHandler` in
+   `MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs`), because
+   the handler's 30-second attempt timeout cuts off a large upload that streams from the browser over
+   the circuit; it is bounded by one 90-second `HttpClient.Timeout`, as on WebAssembly and MAUI, and
+   user-facing retries belong to the UI service base classes. A Blazor Server host that calls
+   `AddServiceDefaults` and `AddUIShared` itself, as MMCA.Helpdesk's does, keeps the handler on its
+   `"APIClient"`. The Azure Notification Hubs client, which
+   `AddAzureNotificationHubsPush` registers when native push is enabled and configured
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/AzureServiceCollectionExtensions.cs`), loses it
+   because the client carries its own retry (`NotificationHubRetryPolicy`) and a 60-second attempt
+   timeout: stacked on top, the handler would cut each attempt at 30 seconds and multiply the attempts
+   of the installation calls (the send is a POST, which the handler never retries)
+   ([ADR-044](044-native-push-delivery.md) owns the channel). The HTTP default is the
    global `ConfigureHttpClientDefaults` registration
    (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs`, scoped by its comment, the handler), which takes its timeouts, retry budget and sampling window from
    `HttpResilienceDefaults` and switches the retry off for POST and PATCH. Its
@@ -608,3 +627,49 @@ gates stand as recorded. Only line positions moved.
 
 1. The code references in this ADR were re-checked against the source. The `MmcaGateway:Retry:Enabled`
    condition is unchanged.
+
+## Revision (2027-01-01)
+Re-verified against current source. Decision points 2 and 3, the reference objectives, the HTTP and
+gRPC resilience values, and the webhook and gateway health-probe exceptions stand as recorded.
+Decision point 1 is corrected: it named two factory-created clients outside the standard handler,
+source has four, and the 2026-12-06 and 2026-12-18 revisions repeated the count of two after the other two had
+shipped.
+
+1. **The `"APIClient"` of a host built with `AddMmcaBlazorWebHost` has no resilience handler.** That call runs
+   `RemoveApiClientResilienceHandler` after `AddServiceDefaults` and `AddUIShared`
+   (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs`), since
+   v1.309.0 (`MMCA.Common/CHANGELOG.md`). In Server mode the request body is read from the browser
+   over the circuit, so an attempt lasts as long as the user's own upload, and the handler's 30-second
+   attempt timeout, with POST never retried, cut a large one off. The client keeps one
+   `HttpClient.Timeout` of `HttpResilienceDefaults.TotalRequestTimeout` (90 seconds), set by
+   `AddUIShared` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs`), and the
+   user-facing retries live in the UI service base classes (`AuthenticatedServiceBase`,
+   `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/AuthenticatedServiceBase.cs`). ADC and
+   Store both build their web host this way (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs`,
+   `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs`). MMCA.Helpdesk does not: its host calls
+   `AddServiceDefaults` (`MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs`) and
+   registers the client through `AddUIShared` in its own `AddSignIn`
+   (`MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Hosting/SignInHosting.cs`), and nothing there
+   removes the handler, so its `"APIClient"` keeps the standard handler and the 30-second attempt
+   timeout. `ApiClientPipelineTests` pins the
+   missing handler, the timeout, and that other factory clients keep the handler
+   (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Web.Tests/Hosting/ApiClientPipelineTests.cs`).
+2. **The Notification Hubs client owns its retry.** `AddAzureNotificationHubsPush` registers the
+   typed client `INotificationHubRestClient` only when `NativePush:Enabled` is true and the connection
+   string and hub name are set, and removes every resilience handler from it
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/AzureServiceCollectionExtensions.cs`), since
+   v1.318.0. `NotificationHubRetryPolicy.Default` retries a transient failure up to three times. The
+   wait is the hub's own `Retry-After` when it sends one, 10 seconds for a 429 without one
+   (`DefaultThrottleWait`,
+   `MMCA.Common/Source/Hosting/MMCA.Common.Azure/Notifications/NotificationHubWireFormat.cs`), and
+   otherwise an exponential backoff of 2, 4 and 8 seconds plus a small jitter, each capped at one
+   minute (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/Notifications/NotificationHubRetryPolicy.cs`),
+   and `NotificationHubRestClient.OperationTimeout` bounds each attempt at 60 seconds. The policy
+   covers the send and the installation create-or-update, read and delete; only
+   `GetRegistrationsByTagAsync` is a single attempt
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/Notifications/NotificationHubRestClient.cs`). ADC
+   registers it in its Identity service
+   (`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs`) and its Notification module
+   (`MMCA.ADC/Source/Modules/Notification/MMCA.ADC.Notification.API/DependencyInjection.cs`).
+   `AzureServiceCollectionExtensionsTests` pins the removal
+   (`MMCA.Common/Tests/Hosting/MMCA.Common.Azure.Tests/AzureServiceCollectionExtensionsTests.cs`).

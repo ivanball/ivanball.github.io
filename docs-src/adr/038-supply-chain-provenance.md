@@ -24,6 +24,8 @@ Revised 2026-12-02: two more first-party composite actions, `aspire-cli` and `gi
 Revised 2026-12-06: the SBOM is now attested together with the packages and attached to the GitHub release by a `github-release` job, the accept-list is described as empty throughout (Rationale and Trade-offs still named the retired Pkcs pair), the comment-proofing of the audit accept-list is stated at its actual line-based scope, and `lint-workflows` is recorded as the eighth first-party action (see the Revision below).
 Revised 2026-12-08: `license-scan` (added in 1.339.0) is recorded as the ninth first-party action, a fail-closed licence allow-list gate that CI runs beside the audit, the local-path `uses:` lines number ten, and the CHANGELOG anchors are refreshed after the v1.339.0 to v1.341.0 releases (see the Revision below).
 Revised 2026-12-18: anchors refreshed after the v1.342.0 to v1.346.0 releases. Revised 2026-12-24: the Rationale and Related name the MassTransit ban of ADR-118 instead of the retired v8 pin.
+Revised 2027-01-01: the SBOM action checks the CycloneDX package against a pinned SHA-512 before it installs it, the lock-file decision names the three development tools that carry no lock file and limits locked mode to the four restores that use it, both apps also run the shared audit weekly as detection, Context no longer describes the retired MassTransit v8 pin as current, and the way first-party action pins move in the consumers is corrected (see the Revision below).
+
 ## Context
 MMCA.Common is a published framework: on every `v*` tag (release.yml) it packs its NuGet packages
 and pushes them to both GitHub Packages (release.yml) and nuget.org through OIDC trusted
@@ -35,8 +37,10 @@ a published framework such as MMCA.Common (ArchitectureEvaluationCriteria.md), a
 provenance and integrity (SBOM, lock files, trusted sources only) on top of the versioning hygiene
 §15 covers (ArchitectureEvaluationCriteria.md).
 
-ADR-016 answers two dependency-governance questions (how the packages version and roll out, and the
-MassTransit-v8 license pin), but it deliberately stops there. The four controls that actually
+ADR-016 answers two dependency-governance questions (how the packages version and roll out, and how to
+hold a dependency below a major that changes its license), and
+[ADR-118](118-message-transport-library-policy.md) owns the MassTransit ban, but both deliberately stop
+there. The four controls that actually
 establish provenance and integrity, an SBOM release gate, committed lock files, a CI vulnerability
 audit, and package source mapping, already live in the release and CI workflows,
 `Directory.Build.props`, and `nuget.config`, and are summarized for consumers in SECURITY.md
@@ -51,7 +55,10 @@ posture ADR-015 applies to architecture rules. Four controls, each a hard gate:
 1. **A CycloneDX SBOM is a hard release gate.** The release workflow's `pack` job calls the shared
    `cyclonedx-sbom` composite action with output directory `./sbom` (release.yml), which
    installs the CycloneDX tool (.github/actions/cyclonedx-sbom/action.yml) and generates a JSON
-   software bill of materials for the whole solution (action.yml). It then fails the release
+   software bill of materials for the whole solution (action.yml). The action downloads the exact
+   tool package from nuget.org, checks it against the SHA-512 in its `tool-sha512` input, and
+   installs from that checked file alone, so a `tool-version` override without its matching hash
+   fails before anything installs (action.yml). It then fails the release
    (`exit 1`) when the BOM file is missing or empty (`test -s "$bom"`, action.yml) or lists zero
    components (action.yml), and the upload step sets `if-no-files-found: error`
    (release.yml). `pack-maui` runs the same action over `./sbom-maui` (release.yml)
@@ -63,9 +70,14 @@ posture ADR-015 applies to architecture rules. Four controls, each a hard gate:
 2. **NuGet lock files are committed for reproducible restores.** `RestorePackagesWithLockFile` is set
    repo-wide (Directory.Build.props), so each project records its full resolved transitive graph in
    a committed `packages.lock.json` (for example Source/Core/MMCA.Common.Domain/packages.lock.json).
-   Restore in CI and in the release pack jobs runs against that committed graph in locked mode
-   (ci.yml, release.yml), so the versions CI vets and the release packs are the
-   ones on record.
+   Three development tools outside `MMCA.Common.slnx` turn off both the lock file and `NuGetAudit`:
+   `build/facts` and `build/perfgate`, which reference no package, and
+   `Tests/Performance/MMCA.Common.Benchmarks`, which references BenchmarkDotNet. None of them ships.
+   The `MMCA.Common.slnx` restores in CI's `build-and-test-tfm` and `build-and-test-checks` jobs
+   (ci.yml) and the restores in the release's `pack` and `pack-maui` jobs (release.yml) run against
+   that committed graph in locked mode, so the versions those CI jobs vet and the release packs are
+   the ones on record. The other CI jobs that compile, and the runs of the three tools, restore
+   implicitly without `--locked-mode`.
 
 3. **CI fails on any non-suppressed vulnerable package.** The audit step calls the shared
    `nuget-vulnerability-audit` composite action in CI's `build-and-test-checks` job (ci.yml; skipped with the rest of the code steps on a docs-only change), and the release `pack`
@@ -106,7 +118,9 @@ posture ADR-015 applies to architecture rules. Four controls, each a hard gate:
    `NuGetAudit` with `NuGetAuditMode=all` (Directory.Build.props)
    under repo-wide `TreatWarningsAsErrors` (Directory.Build.props) already promotes an advisory to a
    build failure, and the CI step adds a solution-wide, transitive check carrying an auditable
-   accept-list.
+   accept-list. ADC and Store run the same action in their `deploy.yml`, and once a week against
+   `main` in `nuget-audit.yml`, so an advisory published after the last merge still turns a run red.
+   That weekly run is detection only: it is neither a deploy gate nor a required check.
 
 4. **Package source mapping pins every dependency to an explicit feed.** `nuget.config` clears
    inherited sources and declares nuget.org only (nuget.config), then a `packageSourceMapping`
@@ -509,6 +523,46 @@ mapping. The roster of nine first-party actions and the ten local-path `uses:` l
      `@ae9340d3faca629d08b068f0e3099f6f497299ec # v1.343.0`, for example the audit and SBOM gates at
      `MMCA.ADC/.github/workflows/deploy.yml` and
      `MMCA.Store/.github/workflows/deploy.yml`.
+
+## Revision (2027-01-01)
+Re-verified against current source. The four controls are unchanged: the CycloneDX SBOM hard gate in both pack
+jobs, committed lock files restored in locked mode, the fail-closed audit that re-applies the single
+`NuGetAuditSuppress` accept-list (still empty, `MMCA.Common/Directory.Build.props`), and nuget.org-only source
+mapping. The roster of nine first-party actions and the ten local-path `uses:` lines hold too. What changed is
+how the SBOM tool is installed, a scheduled audit in both apps, and three statements that were too broad or
+out of date.
+
+1. **The SBOM tool is verified before it installs.** Since 1.350.0 (`MMCA.Common/CHANGELOG.md`) the
+   `cyclonedx-sbom` action downloads the exact CycloneDX package, compares it with the `tool-sha512`
+   input, and installs from that file only, with its own feed, tool path and package cache
+   (`MMCA.Common/.github/actions/cyclonedx-sbom/action.yml`). The tool runs in the jobs that produce the
+   release record, so a version pin alone was not enough. This is the same digest check that the
+   2026-12-02 Revision records for `aspire-cli` and `gitleaks-install`. Decision 1 now says so.
+2. **Three development tools have no lock file.** `build/facts/facts.csproj`,
+   `build/perfgate/perfgate.csproj` and
+   `Tests/Performance/MMCA.Common.Benchmarks/MMCA.Common.Benchmarks.csproj` set
+   `RestorePackagesWithLockFile` and `NuGetAudit` to `false`. The first two reference no package, so
+   Benchmarks is the only project whose package graph is neither locked nor audited. It is outside
+   `MMCA.Common.slnx` and is not packed. Decision 2 now names the three, and it limits the
+   locked-mode statement to the four restores that pass `--locked-mode`: `build-and-test-tfm` and
+   `build-and-test-checks` in `MMCA.Common/.github/workflows/ci.yml`, `pack` and `pack-maui` in
+   `MMCA.Common/.github/workflows/release.yml`.
+3. **Both apps audit weekly as well as on change.** `MMCA.ADC/.github/workflows/nuget-audit.yml` and
+   `MMCA.Store/.github/workflows/nuget-audit.yml` restore the app's `CI.slnf` in locked mode and run the
+   shared `nuget-vulnerability-audit` action on a weekly schedule. The run reports and blocks nothing.
+   Decision 3 now says so.
+4. **Consumer pins move by hand; Dependabot proposes the move monthly.** The
+   2026-11-23 item 7 says the Dependabot group opens its PR when Common tags a release. The group runs on
+   a monthly schedule instead (`MMCA.ADC/.github/dependabot.yml`, `MMCA.Store/.github/dependabot.yml`),
+   and as of 2027-01-01 none of its PRs has landed a first-party pin move: every move since the pins
+   became commit SHAs came by hand, in a consumer PR. MMCA.Helpdesk has no Dependabot
+   configuration, so its pins move by hand only. The rest of item 7 holds: each pin is the commit SHA of a
+   Common release tag, and a change merged to Common `main` reaches a consumer only through a PR there.
+   A pin can therefore name an older release than the packages do. The current pins are in each
+   consumer's workflow files, and they have moved past the v1.343.0 that the 2026-12-18 Revision records.
+5. **Context no longer describes the MassTransit v8 pin as current.** ADR-016 keeps the license-pin
+   pattern with no live instance, and [ADR-118](118-message-transport-library-policy.md) owns the
+   MassTransit ban.
 
 ## Related
 ADR-016 (lockstep versioning) and [ADR-118](118-message-transport-library-policy.md) (the MassTransit ban, a licensing-driven dependency rule; this record extends dependency

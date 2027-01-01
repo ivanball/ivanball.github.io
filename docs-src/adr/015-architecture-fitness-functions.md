@@ -83,14 +83,18 @@ registered, and two opt-in bases cover hand-written loads of scoped entities and
 see Revision (2026-12-24). The Rationale and Related name the MassTransit ban of ADR-118 instead of the
 retired v8 pin. Revised 2026-12-26 (MMCA.Common v1.359.0): a project that switches the layer guard off must be listed
 with a reason; see Revision (2026-12-26). Revised 2026-12-28 (MMCA.Common v1.359.0): two bases compare host settings
-with each other and with the migrations; see Revision (2026-12-28).
+with each other and with the migrations; see Revision (2026-12-28). Revised 2027-01-01: the Context names the
+MassTransit ban instead of the retired v8 pin, the Trade-offs say which shared rules run code, what
+the gRPC and HTTP resilience gates check and where Common-only checks live, and the map completeness base
+and the idempotency gate are recorded with their current reach.
 
 ## Context
 The codebase rests on invariants that are easy to state and easy to erode by accident: clean-
 architecture layer flow (Domain depends on nothing above it), module isolation (no module reaches into
 another's internals), transport staying at the edge (no MassTransit / gRPC / Protobuf in Domain /
 Application / Shared, ADR-006/007/008), every integration event declaring a `SchemaVersion`
-(ADR-010), every outbound client wiring resilience (ADR-009), and the MassTransit-v8 pin (ADR-016).
+(ADR-010), every outbound client wiring resilience (ADR-009), and the MassTransit ban
+([ADR-118](118-message-transport-library-policy.md)).
 "Remember the rule" does not survive a growing change history. Several existing ADRs already rely on
 "a fitness function enforces this" without an ADR that establishes the approach itself.
 
@@ -163,13 +167,20 @@ invariant is written once and inherited by every consumer.
   change into a reviewable baseline diff at compile time.
 
 ## Trade-offs
-- The tests assert **structure / registration**, not runtime behavior. ADR-009's test proves a client
-  *wires* resilience, not that its policy values are correct; parameter tuning stays a review concern.
+- Almost all rules in the shared library assert **structure / registration**, not runtime behavior. The
+  exceptions include `PiiConventionTestsBase`, which runs `Anonymize()` on a sample of each
+  anonymizable entity and compares the property values before and after, and `DesignTimeFactoryHostSettingsTestsBase`, which runs
+  each design-time factory and reads the model it builds. The ADR-009 gates are separate tests in
+  MMCA.Common. For the gRPC client path, `ResilienceHandlerTests` in `MMCA.Common.Grpc.Tests` asserts the
+  configured timeout, retry and breaker values and which failures the retry and the breaker act on. For the
+  service-defaults HTTP pipeline, `ServiceDefaultsRetryTests` in `MMCA.Common.Aspire.Tests` runs the retry
+  predicate. Whether the configured values are the right ones stays a review concern.
 - Some rules are necessarily reflection / convention based (naming, namespace shape) and can be
   brittle; keeping them in the shared library means a fix propagates everywhere in one change.
 - A consumer must implement `IArchitectureMap` and subclass the bases to get the gating (opt-in wiring),
-  even though the framework ships the rules. Common-only checks that cannot generalize live in
-  `FrameworkSanityTests`.
+  even though the framework ships the rules. Common-only checks that cannot generalize are direct
+  tests in `MMCA.Common.Architecture.Tests`, for example `FrameworkSanityTests`, `PasskeysIsolationTests`
+  and `FrameworkMeterExportTests`.
 
 ## Revision (2026-08-18)
 Two new rule families joined the shared library, and a **third enforcement layer** joined the two the
@@ -1173,6 +1184,37 @@ running (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Gove
    reference to each migrations project with `ReferenceOutputAssembly="false"`, so that what it reads is never stale. The
    assemblies it loads count as measured code, so a repository with a coverage floor leaves them out of the figure.
 2. **`BrowserHostTenantSettingsTestsBase`** compares the website's `BrowserHostTenants:Hosts` with the tenants of the API.
+
+## Revision (2027-01-01)
+Re-verified against current source. The four enforcement layers are unchanged. Three statements in the live text
+are corrected in place, and two dated entries are brought up to date here.
+
+1. **The Context names the MassTransit ban.** There is no v8 pin to enforce: `DependencyVersionTestsBase`
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/DependencyVersionTestsBase.cs`)
+   fails on any `MassTransit*` `PackageVersion` entry in `Directory.Packages.props`
+   ([ADR-118](118-message-transport-library-policy.md)).
+2. **The resilience tests check values and behavior, not only wiring.** `ResilienceHandlerTests`
+   (`MMCA.Common/Tests/Presentation/MMCA.Common.Grpc.Tests/ResilienceHandlerTests.cs`) asserts the timeout,
+   retry and breaker values that `AddTypedGrpcClient` configures, pins the values themselves, and runs the
+   retry and breaker predicates. It covers the gRPC client path. The service-defaults HTTP pipeline has its
+   own gate, `ServiceDefaultsRetryTests`
+   (`MMCA.Common/Tests/Hosting/MMCA.Common.Aspire.Tests/Resilience/ServiceDefaultsRetryTests.cs`), which runs
+   its retry predicate ([ADR-009](009-resilience-and-recovery-objectives.md)). The Trade-offs also name the
+   shared rules that do run code.
+3. **`FrameworkSanityTests` is not the only home of Common-only checks.** It holds three layer-placement facts.
+   `Passkeys/PasskeysIsolationTests.cs` and `Governance/Telemetry/FrameworkMeterExportTests.cs` sit beside it in
+   `MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/`.
+4. **Three apps subclass `ArchitectureMapCompletenessTestsBase`.** MMCA.Helpdesk adopted it on 2026-12-28, with
+   no project listed, in place of its own standalone test
+   (`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Layering/ArchitectureMapCompletenessTests.cs`).
+   This supersedes the list of adopters in item 3 of the Revision (2026-12-24), which names MMCA.ADC and
+   MMCA.Store.
+5. **The idempotency gate covers conditional PUT as well as POST.** Since v1.357.0
+   `IdempotencyConventionTestsBase` has a second fact,
+   `ConditionalPutActions_ShouldDeclare_IdempotencyIntent`: a PUT action with `[SupportsIfMatch]`, on itself or
+   on its controller, declares `[Idempotent]` or `[NonIdempotent(justification)]`. The reason is in the
+   Revision (2026-12-26) of [ADR-017](017-request-idempotency.md). This supersedes the "POST only" scope in the
+   Revision (2026-08-18): Section B rule families.
 
 ## Related
 ADR-009 (resilience gate), ADR-010 (event-version gate), [ADR-118](118-message-transport-library-policy.md) (the MassTransit ban gate), ADR-016 (the

@@ -11,6 +11,7 @@ Revised 2026-10-28: the moderation handler's queue writes (one unconditional eve
 Revised 2026-11-23: the `ITransactional` premise narrowed to the four enqueuing commands (the ticket roster commands in Engagement do implement it), with the scoring trigger, scoring handler, queue registration, drain processor registration, upvote handler and live poll open handler anchors refreshed.
 Revised 2026-12-06: the live queue coalesces tallies latest-wins (one slot per key, resolved by the drain), `DropOldest` becomes the last resort for a stuck drain, and the Rationale no longer claims ordering (no delivery order is promised; clients drop a stale tally by `TalliedAtTicks`), with queue, drain, scoring and handler anchors refreshed.
 Revised 2026-12-18: anchors refreshed after ADC's MMCA.Common v1.343.0 bump moved the ticket roster commands.
+Revised 2027-01-01: the post-save ordering trade-off names the shapes that can actually break it (an enqueue inside `CreateUnderClaimAsync` ahead of its save, or in a base-class handler's `MutateAsync` override), Related counts live channel push as one of two instances of the pattern, and the scoring handler's removed cache evict is recorded.
 
 ## Context
 ADR-052 ran two different kinds of work through one mechanism: ephemeral broadcasts that must not
@@ -210,10 +211,14 @@ Two implementations exist: `LiveChannelPublishQueue` / `LiveChannelPublishProces
   broadcast given a key would be silently folded away. The queue cannot tell the two apart except
   by the key, which the producers take from the two key helpers
   (`ILiveChannelPublishQueue.cs`).
-- **One post-save ordering is remembered rather than enforced.** The three base-class handlers cannot
-  express the wrong order, but `SubmitQuestionHandler` can: an edit that lifted its enqueue above the
-  `CreateUnderClaimAsync` call (`SubmitQuestionHandler.cs`) would broadcast a question that
-  may never have persisted, and no test or analyzer catches that shape.
+- **The post-save ordering is a convention, not a guarantee.** `MutateEntityHandlerBase` gives three
+  of the handlers a post-save hook, so the right place is the obvious one, but it does not rule out
+  the wrong one: each holds the queue and overrides `MutateAsync`, which the base runs before the
+  save, so an enqueue placed there compiles and broadcasts state that may never persist.
+  `SubmitQuestionHandler` has no hook to lean on, and the same mistake there is an enqueue inside
+  `CreateUnderClaimAsync`, ahead of `SaveChangesAsync` (`SubmitQuestionHandler.cs`). Only
+  `OpenLivePollHandler` has a test that asserts the save comes before the enqueue
+  (`OpenLivePollHandlerTests`); for the other three no test or analyzer catches the shape.
 - **Choosing this over ADR-114 is a per-job judgement.** Putting must-run work on a `DropOldest`
   channel loses it silently, and putting a broadcast through a durable command pays a row, a poll
   interval and a lease for something worth less than the write.
@@ -337,12 +342,37 @@ Re-verified against current source. The decision, rationale and trade-offs are u
 implement it, and none of them enqueues a live broadcast).
 1. The code references in this ADR were re-checked against the source.
 
+## Revision (2027-01-01)
+Re-verified against current source. The decision and rationale are unchanged, and so is the
+`SubmitQuestionHandler` rule (the enqueue stays below the `CreateUnderClaimAsync` call); what changed is one
+trade-off, one Related entry and a fact the 2026-10-01 revision records.
+1. The remembered-ordering trade-off names the mistake that is reachable. Lifting the enqueue above the
+   `CreateUnderClaimAsync` call in `HandleAsync` does not compile, because the question it enqueues comes out
+   of that call's result. Enqueuing the new question inside `CreateUnderClaimAsync`, between
+   `SessionQuestion.Create` and `SaveChangesAsync`, does compile
+   (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/SessionQuestions/UseCases/Submit/SubmitQuestionHandler.cs`),
+   and `SubmitQuestionHandlerTests` neither checks the save-then-enqueue order nor covers a failing save.
+   The trade-off also no longer says the three `MutateEntityHandlerBase` handlers cannot express the wrong
+   order: an enqueue in their `MutateAsync` override runs before the base saves
+   (`MutateCoreAsync` in
+   `MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Crud/MutateEntityHandlerBase.cs`), and only
+   `OpenLivePollHandlerTests` asserts the order.
+2. Related no longer calls ADR-039 the one instance of this pattern. Two drains are registered,
+   `LiveChannelPublishProcessor` and `BookmarkCacheEvictionProcessor`
+   (`AddModuleEngagementInfrastructure` in
+   `MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Infrastructure/DependencyInjection.cs`), as the
+   Decision already states.
+3. The scoring handler no longer evicts a cache, before the claim or after the pass: its remarks say that the
+   only response carrying scores is the permission-gated organizer dashboard, which is never output-cached
+   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/DecisionSupport/ScoreEventSessions/ScoreEventSessionsInternalCommandHandler.cs`).
+   The evict that the 2026-10-01 revision describes is gone.
+
 ## Related
 [ADR-114](114-internal-commands-durable-job-queue.md) (the durable, leased, retrying queue that owns
 expensive and must-run work),
 [ADR-108](108-distributed-lock-primitive.md) (the cross-replica claim that replaced this record's
 per-replica dedup),
-ADR-039 (live channel push, the one instance of this pattern),
+ADR-039 (live channel push, one of the two instances of this pattern),
 ADR-003 (the outbox, and the post-commit domain-event deferral the first enqueue shape relies on),
 ADR-014 (the transactional decorator whose commit boundary post-commit work attaches to),
 ADR-025 (startup warm-up, one of several framework hosted services alongside the outbox and

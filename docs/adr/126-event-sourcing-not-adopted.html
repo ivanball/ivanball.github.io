@@ -269,7 +269,7 @@
           mechanism. Revised 2026-10-01: citations re-anchored. Revised 2026-10-06: the ADR-075 history claim
           is scoped to opted-in entities, with retention purging only where the host runs the scheduler. Revised 2026-10-07: the rationale acknowledges ADC&#39;s append-only points ledger and why it
           is not event sourcing, and the Marten rejection separates framework PostgreSQL support (ADR-113)
-          from production, where no deployment runs a PostgreSQL server. Revised 2026-10-21: anchors refreshed after Common and ADC source commits moved the outbox, inbox, provider and snapshot lines. Revised 2026-10-26: anchors refreshed after Common source commits on 2026-10-25 moved the PostgreSQL provider pin and reference lines. Revised 2026-10-28: anchors refreshed after the Common output-cache Redis reference (#615) moved the PostgreSQL provider reference line. Revised 2026-11-23: anchors refreshed after Common and ADC source commits moved the soft-delete, save-identity, outbox, provider-pin and snapshot lines. Revised 2026-12-06: the dispatcher is no longer described as making only one decision, the outbox-duplication rationale is scoped to the events that actually get an outbox row (a local event nothing handles gets none), and anchors are refreshed after Common and ADC source commits moved them. Revised 2026-12-08: the Related entry for ADR-086 now records that its deferral was resolved for single-aggregate state by ADR-143, and anchors are refreshed after <code>ApplicationDbContext</code> was split into partial classes by concern and Common package-pin and <code>OutboxProcessor</code> file-split commits moved them. Revised 2026-12-18: anchors refreshed after the Common December security commit (#886) moved the PostgreSQL provider reference line.</p>
+          from production, where no deployment runs a PostgreSQL server. Revised 2026-10-21: anchors refreshed after Common and ADC source commits moved the outbox, inbox, provider and snapshot lines. Revised 2026-10-26: anchors refreshed after Common source commits on 2026-10-25 moved the PostgreSQL provider pin and reference lines. Revised 2026-10-28: anchors refreshed after the Common output-cache Redis reference (#615) moved the PostgreSQL provider reference line. Revised 2026-11-23: anchors refreshed after Common and ADC source commits moved the soft-delete, save-identity, outbox, provider-pin and snapshot lines. Revised 2026-12-06: the dispatcher is no longer described as making only one decision, the outbox-duplication rationale is scoped to the events that actually get an outbox row (a local event nothing handles gets none), and anchors are refreshed after Common and ADC source commits moved them. Revised 2026-12-08: the Related entry for ADR-086 now records that its deferral was resolved for single-aggregate state by ADR-143, and anchors are refreshed after <code>ApplicationDbContext</code> was split into partial classes by concern and Common package-pin and <code>OutboxProcessor</code> file-split commits moved them. Revised 2026-12-18: anchors refreshed after the Common December security commit (#886) moved the PostgreSQL provider reference line. Revised 2027-01-01: the rationale names Store&#39;s <code>StockMovement</code> history as another append-only record kept beside current-state rows and says why it is not event sourcing, and the audit-history rationale records that the ADR-075 trail does not cover Store&#39;s checkout and cancellation stock changes.</p>
           <h2 id="context">Context</h2>
           <p>Event sourcing keeps an append-only log of the facts that happened to an aggregate and treats that log
           as the system of record. Current state becomes a fold over the log, a &quot;state as of&quot; question is that
@@ -319,11 +319,13 @@
           <h2 id="rationale">Rationale</h2>
           <ul>
           <li><strong>No workload asks the question event sourcing answers.</strong> Neither ADC nor MMCA.Store has an
-          aggregate that needs replayable per-aggregate history or a &quot;state as of&quot; query. Engagement data is a
-          live tally read as it stands, and Store&#39;s order flow answers questions about the order as it is now
+          aggregate whose state must be rebuilt by replaying its history, or that answers a
+          &quot;state as of&quot; query. Engagement data is a live tally read as it stands, and Store&#39;s order flow
+          answers questions about the order as it is now
           (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/LivePolls/UseCases/GetPollResults/GetPollResultsHandler.cs</code>).
-          The nearest shape is Engagement&#39;s points ledger: <code>PointsEntry</code> is append-only, with no mutators, so
-          a total is the sum of its entries
+          Some records are append-only, and two examples show why that is not enough. The first is
+          Engagement&#39;s points ledger:
+          <code>PointsEntry</code> is append-only, with no mutators, so a total is the sum of its entries
           (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Domain/Points/PointsEntry.cs</code>), the one
           write that does move a total being the soft delete or erasure of an entry. That is not
           event sourcing: each entry is its own current-state aggregate row, not an event replayed to rebuild
@@ -332,6 +334,20 @@
           <code>IAuditedEntity</code> because it decides a prize-bearing leaderboard, so that the append-only
           rule can be proven rather than asserted, and the <a href="075-audit-trail.html">ADR-075</a> trail
           answers that need without a replayable stream.</li>
+          <li><strong>Store&#39;s stock history is a table beside the state, not the source of it.</strong> The second example is
+          <code>StockMovement</code>, one permanent row per change of a stock level with its kind, quantity change,
+          quantity after, reason and order number
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Inventory/StockMovement.cs</code>). It has no
+          mutators and its <code>Delete()</code> always refuses. It is still not event sourcing, because the current level
+          is stored in <code>InventoryItem.AvailableQuantity</code>
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Inventory/InventoryItem.cs</code>) and no code
+          rebuilds it from the rows. Staff changes set the quantity and add the row on the aggregate
+          (<code>RecordMovement</code>). Checkout and cancellation update the quantity in SQL first, then write rows from
+          the resulting level in the caller&#39;s transaction
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Inventory/InventoryAllocationService.cs</code>,
+          <code>RecordAsync</code>). The one read over the table, <code>GetStockMovementsHandler</code>, returns a page of rows and
+          takes no &quot;as of&quot; time. Nor does the table meet the revisit trigger below: staff read it as a list, and
+          a history table answers that without an event store.</li>
           <li><strong>The per-aggregate log would duplicate the outbox.</strong> The facts an aggregate would append to its
           stream are the events it already serializes into <code>OutboxMessages</code> on a relational source with the
           outbox on (every integration event, and every local event the host may handle; under the default
@@ -345,8 +361,12 @@
           the audit fields plus <a href="075-audit-trail.html">ADR-075</a>&#39;s field-level change history, committed in the
           same transaction as the change for entities marked <code>IAuditedEntity</code> and purged after the configured
           retention window only where the host also runs the scheduler; &quot;where did this row go&quot; is soft
-          delete. And
-          <a href="005-soft-delete-vs-erasure.html">ADR-005</a> commits to anonymizing personal data on request, which an
+          delete. The trail sees only what passes through the change tracker, so for Store&#39;s stock levels it
+          misses checkout and cancellation, which move the quantity with <code>ExecuteUpdateAsync</code>; there the
+          permanent answer is the <code>StockMovement</code> table, from the <code>Opening</code> row each stock record starts with.
+          Its rows say when and for which order, and their <code>CreatedBy</code> names the user only when one was signed
+          in: a write with no signed-in user is stamped 0, which <code>GetStockMovementsHandler</code> returns as no user.
+          And <a href="005-soft-delete-vs-erasure.html">ADR-005</a> commits to anonymizing personal data on request, which an
           immutable system of record turns into a rewrite rather than an update.</li>
           </ul>
           <h2 id="trade-offs">Trade-offs</h2>
@@ -355,8 +375,12 @@
           an aggregate that already has production data, deployed migrations and reads written as EF queries.</li>
           <li><strong>Some history is genuinely unrecoverable.</strong> Intermediate states between two saves are gone, and the
           outbox is a delivery buffer with a retention window rather than a partial event log to read later.</li>
-          <li><strong>The rejection relies on the trigger being noticed.</strong> No gate fires when an aggregate quietly grows
-          a status-history table, which is the shape a real requirement for history takes on its first day.</li>
+          <li><strong>The rejection relies on the trigger being noticed.</strong> No gate asks for a second look at this
+          record when an aggregate grows a history table, which is the shape a real requirement for history takes on its first day. Store&#39;s
+          <code>StockMovement</code> is such a table. The fitness test that reacts to it, <code>CascadeSoftDeleteConventionTests</code>
+          (<code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Domain/CascadeSoftDeleteConventionTests.cs</code>),
+          asks whether children are deleted with their root, and <code>InventoryItem</code> is exempt there because its
+          history must outlive it. Nothing ties the table to the revisit trigger.</li>
           </ul>
           <h2 id="alternatives-rejected">Alternatives rejected</h2>
           <ul>
@@ -502,6 +526,28 @@
           <ol>
           <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The decision (event sourcing not adopted) and the revisit trigger
+          are unchanged: aggregates are still current-state rows. The rationale now accounts for the permanent
+          stock history that MMCA.Store keeps.</p>
+          <ol>
+          <li>Engagement&#39;s <code>PointsEntry</code> is no longer the only append-only record named. Store&#39;s <code>StockMovement</code>
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Inventory/StockMovement.cs</code>) keeps one
+          permanent row per stock change beside <code>InventoryItem</code>, whose <code>AvailableQuantity</code> stays the stored
+          state. Stock records that existed before the table start from a single <code>Opening</code> row holding the
+          quantity at migration time
+          (<code>MMCA.Store/Source/Hosting/MMCA.Store.Migrations.SqlServer.Sales/Migrations/20261229020924_AddStoreOperations.cs</code>),
+          so the rows cannot reconstruct anything earlier.</li>
+          <li>The audit-history rationale is scoped again. <code>InventoryItem</code> is marked <code>IAuditedEntity</code>, but the
+          <a href="075-audit-trail.html">ADR-075</a> trail does not see the SQL updates that checkout and cancellation make
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Inventory/InventoryAllocationService.cs</code>,
+          <code>DecrementAsync</code> and <code>IncrementAsync</code>), and the Sales host purges it after
+          <code>AuditTrail:RetentionDays</code>. The stock history is not purged, but a checkout or cancellation row
+          written with no signed-in user names only the order.</li>
+          <li>The Trade-offs entry on history tables names <code>StockMovement</code> as the existing example, and says that
+          the cascade soft-delete fitness test exempts its owner without tying the table to the revisit
+          trigger.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="003-outbox-dual-dispatch.html">ADR-003</a> (at-least-once delivery of domain events, the mechanism a
           per-aggregate event log would duplicate rather than replace),
@@ -542,6 +588,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

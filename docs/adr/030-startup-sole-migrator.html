@@ -279,7 +279,10 @@
           (each context the failed save touched, only when the failure carries a <code>DbUpdateException</code>); anchors
           refreshed. Revised 2026-12-08: anchors refreshed after later ADC <code>main.bicep</code> and <code>deploy.yml</code>
           changes moved the cited lines. Revised 2026-12-18: anchors refreshed after later ADC and Store
-          <code>main.bicep</code>, <code>deploy.yml</code> and host <code>Program.cs</code> changes moved the cited lines.</p>
+          <code>main.bicep</code>, <code>deploy.yml</code> and host <code>Program.cs</code> changes moved the cited lines. Revised 2027-01-01:
+          with sample data on (local and E2E only), ADC&#39;s Conference seeding runs under a distributed lock,
+          because the unique-violation tolerance cannot protect sample rows that have no unique key; the
+          <code>minReplicas: 1</code> reasons are attributed to the app that states each.</p>
           <h2 id="context">Context</h2>
           <p>Under database-per-service (ADR-006), each service owns its own database and its own migrations project,
           so <em>something</em> must apply pending migrations on every deploy. The framework&#39;s
@@ -331,14 +334,26 @@
           violation is classified by the unit of work&#39;s <code>IUniqueConstraintViolationDetector</code> when it exposes one, else
           by <code>SqlServerUniqueConstraintViolationDetector</code>. Both apps&#39; seeders save through it: ADC&#39;s
           <code>ConferenceModuleDbSeeder</code>
-          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Infrastructure/Persistence/DbContexts/Seeding/ConferenceModuleDbSeeder.cs</code>,
-          nine calls), Store&#39;s Catalog and Sales seeders
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Infrastructure/Persistence/DbContexts/Seeding/ConferenceModuleDbSeeder.cs</code>
+          and its partial <code>ConferenceModuleDbSeeder.Events.cs</code>, which holds the event steps), Store&#39;s Catalog and Sales seeders
           (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Infrastructure/Persistence/DbContexts/Seeding/CatalogModuleDbSeeder.cs</code>,
           <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Persistence/DbContexts/Seeding/SalesModuleDbSeeder.cs</code>),
           and both Identity seeders by deriving Common&#39;s <code>IdentityModuleDbSeederBase</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Seeding/IdentityModuleDbSeederBase.cs</code>).
-          The <code>minReplicas: 1</code> floor is a warm-replica cost choice, not a race guard (ADC <code>MMCA.ADC/infra/main.bicep</code>;
-          Store <code>MMCA.Store/infra/main.bicep</code>; ADR-003 makes the outbox scale-out safe independently).</li>
+          The <code>minReplicas: 1</code> floor is not a race guard: ADC&#39;s bicep calls it a cost floor
+          (<code>MMCA.ADC/infra/main.bicep</code>), Store&#39;s says it keeps a warm replica for the migrate-on-startup path
+          (<code>MMCA.Store/infra/main.bicep</code>), and ADR-003 makes the outbox scale-out safe independently.</li>
+          <li><strong>Sample data is seeded under a distributed lock.</strong> The tolerance above works only for rows a unique index
+          or a fixed primary key protects. ADC&#39;s sample speakers, sponsors, partners and activities have neither, so
+          when <code>Seeding:IncludeSampleConferenceData</code> is true <code>ConferenceModuleSeeder.SeedAsync</code> runs the whole
+          Conference seeder under an <code>IDistributedLock</code> (<code>SampleSeedLockKey</code>, five-minute time to live, two-minute
+          wait): one replica seeds, the next waits and finds the rows. A replica whose wait runs out seeds anyway,
+          so it still starts with its data. The lock spans replicas only when a Redis multiplexer is registered;
+          otherwise it is process-local
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Caching.cs</code>). Only the AppHost
+          sets the flag (<code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs</code>), for local runs and E2E. Production
+          leaves it unset, takes no lock, and relies on the unique-violation tolerance alone
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/ConferenceModuleSeeder.cs</code>).</li>
           <li><strong>No deploy-step backstop, on purpose.</strong> Both <code>deploy.yml</code> files carry an explicit comment that there
           is <em>no external <code>sqlcmd</code> migration backstop</em> and that each service is the <strong>sole migrator</strong>
           (<code>MMCA.Store/.github/workflows/deploy.yml</code>, <code>MMCA.ADC/.github/workflows/deploy.yml</code>).
@@ -651,6 +666,34 @@
           <code>uiApp</code>) set no <code>DatabaseInitStrategy</code>; <code>ModuleLoader.SeedAllAsync</code> skips a disabled module and adds an
           enabled module&#39;s seeder; the host call sites are all still ahead of <code>app.RunAsync()</code>.</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. Unchanged: every service host still sets <code>DatabaseInitStrategy = &#39;Migrate&#39;</code> in production, and the service replicas still scale above <code>minReplicas: 1</code> (Store to 2; ADC to
+          <code>conferenceScaledMaxReplicas</code>, still <code>conferenceMode ? 4 : 2</code>, in <code>MMCA.ADC/infra/main.bicep</code>, and
+          Notification to 2). What changed is how ADC seeds its sample data, and three statements about seeding and
+          the replica floor are made exact.</p>
+          <ol>
+          <li><strong>Sample-data seeding takes a distributed lock.</strong> <code>ConferenceModuleSeeder.SeedAsync</code>
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/ConferenceModuleSeeder.cs</code>) runs the
+          Conference seeder under an <code>IDistributedLock</code> when <code>Seeding:IncludeSampleConferenceData</code> is true, because
+          sample speakers, sponsors, partners and activities have no unique key for
+          <code>SaveToleratingConcurrentSeedAsync</code> to trip on. Sample sessions have fixed primary keys and the speaker
+          links have unique indexes, so the tolerance already covers those. Production leaves the flag unset and
+          takes no lock. The Decision carries this as its own bullet.</li>
+          <li><strong>The Conference seeder is two partial files.</strong> The event steps and their Sessionize-code probes are in
+          <code>ConferenceModuleDbSeeder.Events.cs</code>, beside <code>ConferenceModuleDbSeeder.cs</code>; the Decision names both and
+          no longer counts the save calls.</li>
+          <li><strong>Stable-identity probes cover events, questions and sessions only.</strong> This narrows the 2026-10-06
+          revision: the sample speaker, sponsor, partner and activity probes key on the name alone, so a renamed
+          sample row is seeded again on the next start.</li>
+          <li><strong>Deterministic seed identifiers are not universal.</strong> This narrows item 3 of the 2026-08-07 revision:
+          in ADC and Store only Store&#39;s <code>CatalogModuleDbSeeder</code> calls <code>DbSeeder.GetId</code>. ADC creates its events and
+          its sample speakers, sponsors, partners and activities with a null id, so a repeated insert mints a new
+          key; the unique <code>SessionizeCode</code> index (<code>EventConfiguration</code>) stops a duplicate event, and the existence
+          probes plus the lock in item 1 guard the other four.</li>
+          <li><strong>The <code>minReplicas: 1</code> reasons are attributed separately.</strong> ADC&#39;s bicep states the cost floor, Store&#39;s
+          the warm replica for the migrate-on-startup path. Neither floor guards a race: both <code>deploy.yml</code> comments
+          say the migrations lock serializes concurrent replicas.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -678,6 +721,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             </ul>
           </nav>
         </aside>

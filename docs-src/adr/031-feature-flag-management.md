@@ -41,6 +41,9 @@ gate inside `ApplicationDbContext`; anchors refreshed. Revised 2026-12-08: ancho
 `ApplicationDbContext` was split into partial files and the package, UI and changelog lines moved.
 Revised 2026-12-18: anchors refreshed after the `AddAPI` registration, the
 model-contributor enumeration and the release-note headings moved.
+Revised 2027-01-01: the last Trade-offs entry now says that a Targeting default rollout between 0 and
+100 percent gives all anonymous callers one shared answer per flag, which can be on, where it used to
+say a targeted feature is off for them unless the audience opts everyone in or names their tenant.
 
 ## Context
 The apps need to decouple *release* from *deploy*: ship code dark, flip a kill switch, or roll a feature
@@ -63,7 +66,8 @@ is enforced at two independent surfaces:
   `X` is off, `DisabledFeatureHandler` returns an **RFC 9457 ProblemDetails `404`** ("Feature not
   available", `MMCA.Common.API/FeatureManagement/DisabledFeatureHandler.cs`). The body is built by
   hand, so it does not carry the `ApiControllerBase.HandleFailure` shape (title "Operation failed" plus
-  an `errors` extension, `MMCA.Common.API/Controllers/ApiControllerBase.cs`, title, `errors`).
+  an `errors` extension, built by `ErrorHttpMapping.BuildFailure`,
+  `MMCA.Common.API/Middleware/ErrorHttpMapping.cs`).
 - **CQRS pipeline:** a command/query implements `IFeatureGated` (exposing `FeatureName`). The
   `FeatureGateQueryDecorator` is the **outermost** query decorator, and the
   `FeatureGateCommandDecorator` sits directly inside `ViewAsCommandDecorator`, outside every other
@@ -121,8 +125,12 @@ is enforced at two independent surfaces:
   Targeting-filter rollout gives a signed-in user the same answer across requests and replicas, keyed
   on the targeting id: the `sub` (or mapped `NameIdentifier`) claim, falling back to `Identity.Name`
   when a principal carries neither (`MMCA.Common.API/FeatureManagement/CurrentUserTargetingContextAccessor.cs`).
-  An anonymous caller gets no user id, and its only group is the resolved tenant's, if any, so it matches no named user or role; the accessor documents a targeted feature as off
-  for anonymous callers unless the audience opts everyone in or names their tenant. When the
+  An anonymous caller gets no user id, and its only group is the resolved tenant's, if any, so it matches no named user or role. The filter still applies `DefaultRolloutPercentage` to it: at 0
+  a targeted feature is off for anonymous callers unless the audience names their tenant, at 100 it is
+  on, and in between they all share one bucket per flag, so the default rollout turns the flag on for
+  every anonymous caller or for none of them, and which one depends on the flag name. A stored
+  percentage override behaves the same way, because it becomes a targeting default rollout
+  (`MMCA.Common.Infrastructure/FeatureFlags/FeatureFlagDefinitions.cs`). When the
   request has resolved a tenant, every caller also carries the group `tenant:<tenantId>` (see the
   Revision (2026-11-07)). The built-in **Percentage** filter never reads the targeting
   context: it activates on a random percentage at each evaluation, so a Percentage-filter flag can
@@ -444,3 +452,29 @@ Revisions stay as written.
    `ApplyModelContributors`, called for the before-entity-passes phase the override contributor uses and for
    the after-entity-passes phase. The release notes are the `[1.281.0]` sections of `MMCA.Common/CHANGELOG.md`
    and `MMCA.Common/UPGRADING.md`; find them by version heading.
+
+## Revision (2027-01-01)
+Re-verified against current source. The decision is unchanged: both surfaces answer `404`, the edge writes its
+own "Feature not available" ProblemDetails, both decorators delegate to `FeatureFlagGate`, and the override
+layer stays opt-in. No behavior moved; one live Trade-offs statement was wrong and is corrected.
+
+1. **Anonymous callers are part of a partial default rollout.** The last Trade-offs entry said a targeted
+   feature is off for anonymous callers unless the audience opts everyone in or names their tenant. That
+   is wrong for any `DefaultRolloutPercentage` between 0 and 100. `CurrentUserTargetingContextAccessor.GetContextAsync`
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/FeatureManagement/CurrentUserTargetingContextAccessor.cs`)
+   gives an anonymous caller a null `UserId`, and the targeting filter of `Microsoft.FeatureManagement` 4.8.0
+   still places a null id in a bucket derived from the flag name. Evaluating that filter directly with a null
+   id and no groups gave off at 0 percent and on at 100; at 25 and 75 percent some flag names were on and
+   others off, and each flag repeated its own answer. Anonymous traffic therefore moves as one block per
+   flag, not as a percentage of visitors. The same holds for a stored override in `Percentage` mode, or in
+   `Targeting` mode with a percentage, since `FeatureFlagDefinitions.ToDefinition` turns both into a
+   targeting default rollout
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/FeatureFlags/FeatureFlagDefinitions.cs`). This
+   corrects the Revision (2026-08-18), which says an empty context keeps anonymous traffic on the flag's
+   non-targeted result, and item 1 of the Revision (2026-10-26), which repeats the "off unless" wording.
+   The XML doc comment on `CurrentUserTargetingContextAccessor` still carries that wording as of this
+   revision; the filter behavior described here is the one that applies.
+2. **The failure body is built in `ErrorHttpMapping`.** `ApiControllerBase.HandleFailure` returns
+   `ErrorHttpMapping.BuildFailure`, which sets the "Operation failed" title and the `errors` extension
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/ErrorHttpMapping.cs`). The Decision now
+   names that member.

@@ -16,6 +16,7 @@ Revised 2026-12-06: an accepted refund or dispute event that arrives within an h
 Revised 2026-12-08: anchors refreshed after the Common gateway rate-limiting kit and the `StripeWebhookSecretProvider` lines moved.
 Revised 2026-12-18: a completed checkout pays its order only after the session is re-read from Stripe and confirms the payment, a failed re-read being a second post-acceptance case answered 503 (with no time window); a signed event that Stripe contradicts logs at `Error`; and the `Critical` rejection line is written at most once per code per minute on each replica, carrying the folded count.
 Revised 2026-12-24 (MMCA.Common v1.353.0): the payment rules and their save moved from the webhook handler to `OrderPaymentRecorder`, shared with the other payment paths, and an expired session for a shipped or delivered order is acknowledged with a `Warning` instead of failing; see Revision (2026-12-24).
+Revised 2027-01-01: a completed checkout that matches no order is answered 503 for an hour like an early refund or dispute, a payment nobody can match to its order raises its own log alert, a plain-text shared secret is refused on a host with a shared key ring, and a transport fault while deleting a stale endpoint is recorded as ending the startup reconcile.
 ## Context
 Four ADRs already cover how a message crosses a boundary in this workspace. ADR-003 decides how an
 event leaves a service (outbox, at-least-once). ADR-021 decides how a redelivered broker message is
@@ -86,8 +87,8 @@ and **a self-registering, self-provisioning endpoint registration at startup**.
   Everything past acceptance returns 200, **including an order that cannot be found**, because
   retrying those would fail identically forever (`PaymentsController.cs`), with
   **two exceptions**, held in a second `FrozenSet` named `RedeliveryCodes`. An accepted
-  refund or dispute event that arrived ahead of its order fails with `OrderNotYetKnown`
-  (`IPaymentService.cs`), and an accepted completed checkout whose session could not be re-read
+  refund, dispute or completed-checkout event that is recent and matches no order yet fails with
+  `OrderNotYetKnown` (`IPaymentService.cs`), and an accepted completed checkout whose session could not be re-read
   from Stripe to confirm the payment fails with `SessionNotConfirmed` (`IPaymentService.cs`).
   The endpoint answers either **503** so Stripe redelivers it (`PaymentsController.cs`, declared with `[ProducesResponseType(503)]`). Both codes sit outside `RejectionCodes`, so
   neither logs a `Critical` line. These are the coded outcomes: an exception thrown after acceptance
@@ -125,8 +126,15 @@ and **a self-registering, self-provisioning endpoint registration at startup**.
   (`PaymentWebhook.*`) never fires it, and the rule is provisioned only when
   `enableSecuritySignalAlerts` is true (default `false`).
   A post-acceptance failure logs `Warning` and still returns 200 (`PaymentsController.cs`).
-  The two 503s return before that line, but are not silent: the Common Logging decorator, a standard
-  step of the command pipeline Sales boots through `AddMmcaServiceHost`
+  A second log alert covers money rather than delivery: `paymentReviewAlert`
+  (`MMCA.Store/infra/main.bicep`), which has no provisioning flag, checks every 15 minutes for a log
+  line at `Warning` or above containing `PaymentReview.Phrase` ("Payment needs review",
+  `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Payments/PaymentReview.cs`).
+  The lines that carry the phrase are a payment for a cancelled or failed order, a second payment
+  intent on a paid order, a paid session whose amount or currency is not the order's, a paid session
+  that no order carries once the retry window has passed, and a signed event that Stripe contradicts.
+  The two 503s return before the endpoint's own post-acceptance `Warning`, but are not silent: the
+  Common Logging decorator, a standard step of the command pipeline Sales boots through `AddMmcaServiceHost`
   (`MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs`), logs every failed `Result`
   at `Warning` with its error codes (`LoggingCommandDecorator.cs`). Ahead of that, the
   handler logs `OrderNotYetKnown` at `Information`, and for `SessionNotConfirmed` the failed Stripe
@@ -136,7 +144,13 @@ and **a self-registering, self-provisioning endpoint registration at startup**.
   Exactly two move an order through payment: `checkout.session.completed` pays it and
   `checkout.session.expired` fails it, while `payment_intent.payment_failed` is recorded and nothing
   else.
-  The handler finds the order and decides whether to ask Stripe; whether the order's state may change,
+  A completed session that matches no order goes through `UnmatchedCompletedSession`: created no more
+  than `UnmatchedEventRetryWindow` ago (one hour), it fails with `OrderNotYetKnown` and logs at
+  `Information`, because the checkout that opened the session may still be saving it on its order. Past
+  the window, or with no creation time, it is acknowledged: a paid one logs a `Warning` for payment
+  review, an unpaid one only an `Information` line. An expired session that matches no order fails with
+  not found, which the endpoint answers 200.
+  For a session that matches, the handler decides whether to ask Stripe; whether the order's state may change,
   and the save, belong to `OrderPaymentRecorder`
   (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Payments/OrderPaymentRecorder.cs`),
   which the direct verify, the checkout resume and the reconciliation sweep also use
@@ -151,7 +165,9 @@ and **a self-registering, self-provisioning endpoint registration at startup**.
   (`ProcessPaymentWebhookHandler.cs`) applies two
   checks before the order is paid. First, unless `PaymentProof.IsPaymentForOrder` confirms from the
   event a paid session for this order's total and currency, the event is acknowledged with success
-  and the order is left unchanged for an operator. Second, the session is **re-read from
+  and the order is left unchanged. Only a session reported as paid is raised for an operator, as a
+  payment-review `Warning`; one with any other payment status took no money and logs a plain
+  `Warning` (`LogUnverifiedPayment`). Second, the session is **re-read from
   Stripe** through `GetCheckoutSessionStatusAsync`, because the signing secret is all that stands
   behind the event. A read that fails returns `SessionNotConfirmed`, hence the 503 above. A session Stripe does not report as paid for this order's total and currency is
   acknowledged with the order unchanged, and logged at `Error` because a correctly signed event that
@@ -212,8 +228,10 @@ and **a self-registering, self-provisioning endpoint registration at startup**.
 - **It deletes only endpoints it created itself.** Every auto-created endpoint carries the description
   prefix `Auto-registered by MMCA`. `IsStaleAutoRegistered` returns `false` for any
   endpoint without that prefix, so an operator-created endpoint is never touched, and
-  `true` for an auto-registered one whose URL no longer matches or whose status is not `enabled`, which is what collapses the disabled same-URL duplicate that caused the 2026 incident. Cleanup is best-effort and per-endpoint isolated: a failed delete is logged and never
-  aborts the others or the reconcile (per-endpoint `try`/`catch`).
+  `true` for an auto-registered one whose URL no longer matches or whose status is not `enabled`, which is what collapses the disabled same-URL duplicate that caused the 2026 incident. Cleanup is isolated per endpoint for errors
+  Stripe itself returns: `RemoveStaleEndpointsAsync` catches `StripeException` around each delete, logs
+  a `Warning` and continues with the others and the reconcile. A transport fault is not isolated (see
+  Trade-offs).
 - **The signing secret is minted once, shared across replicas, and never printed.**
   Before anything else the service adopts a secret already minted for the same URL from the shared
   `IStripeWebhookSecretStore`. Stripe returns a signing secret
@@ -222,7 +240,9 @@ and **a self-registering, self-provisioning endpoint registration at startup**.
   Protection purpose when the host registers `SharedDataProtectionKeyRing`
   ([ADR-069](069-shared-data-protection-key-ring.md)), and as the plain secret otherwise, with one
   `Information` line saying so; an entry this host cannot unprotect is treated as absent with a
-  `Warning`
+  `Warning`. So is a plain signing secret found by a host that has the shared key ring: that host never
+  writes one, and accepting it would let anyone able to write the cache choose the secret webhooks are
+  verified against
   (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Payments/Stripe/SharedCacheStripeWebhookSecretStore.cs`; `AddDataProtection` at `DependencyInjection.cs`). On every incoming event `StripePaymentService`
   builds its candidate secrets from the runtime value and then the configured `Stripe:WebhookSecret`,
   keeping the distinct ones that are usable signing secrets, meaning non-blank and carrying the
@@ -269,9 +289,9 @@ configured placeholder alone mints a fresh secret, a real one is trusted and wri
   payment status update. Encoding acceptance is the only mapping that keeps the caller's retry machine
   pointed at the cases a retry can actually fix. The two 503s are the only failed results past
   acceptance coded that way (a thrown exception also surfaces as a 5xx), and both are cases a later
-  delivery can fix: a refund or dispute that outran its order is recorded by a later delivery, while
-  acknowledging it would lose it for good, since Stripe never sends it again
-  (`ProcessPaymentWebhookHandler.cs`), and a completed checkout that could not be confirmed is
+  delivery can fix: a refund, dispute or completed checkout that outran its order is recorded by a
+  later delivery, while acknowledging a refund or dispute would lose it for good, since Stripe never
+  sends it again (`ProcessPaymentWebhookHandler.cs`), and a completed checkout that could not be confirmed is
   confirmed once Stripe answers the read.
 - **An order is paid on Stripe's own record, not on the event alone.** The signing secret is all that
   stands behind an event, so anyone holding a leaked one could forge a paid session. Re-reading the
@@ -283,7 +303,8 @@ configured placeholder alone mints a fresh secret, a real one is trusted and wri
   after the wrong thing (`StripePaymentService.cs`, `PaymentsController.cs`).
 - **`Critical` is the level this environment can see.** The production log floor is `Warning`
   (`PaymentsController.cs`), and a total payment-status outage that logs at `Warning` is
-  indistinguishable from noise: that is exactly how it went unnoticed for weeks.
+  indistinguishable from noise. The level was one of two reasons the outage went unnoticed for weeks;
+  the other was that the service hosts' log lines did not reach Application Insights at the time.
 - **Self-registration removes a manual step the platform keeps invalidating.** The public URL is a
   Container Apps default domain, so it changes on a region move; a hand-registered endpoint drifts and
   a dead one keeps firing failing-webhook alerts (`StripeWebhookRegistrationService.cs`).
@@ -319,6 +340,13 @@ configured placeholder alone mints a fresh secret, a real one is trusted and wri
   (`StripeSettingsValidator.cs`), so with a `WebhookBaseUrl` set the host starts and the
   registration call fails against Stripe, caught and logged at `Error`
   (`StripeWebhookRegistrationService.cs`).
+- **A transport fault during stale cleanup ends the whole reconcile.** The per-endpoint catch in
+  `RemoveStaleEndpointsAsync` takes `StripeException` only, while a network fault surfaces as
+  `HttpRequestException` and a timeout as `TaskCanceledException`. Either one skips the remaining
+  deletes and everything after them: the current endpoint is not checked, created or given missing
+  event types. The last-resort catch in `ExecuteAsync` logs it as a `Warning`
+  (`LogRegistrationFailed`) and the host keeps running, but nothing tries again until the next start
+  (`StripeWebhookRegistrationService.cs`).
 - **A replica that loses the lock race does not reconcile.** It adopts whatever the shared store holds
   and leaves Stripe alone, so if the holder fails mid-reconcile, the endpoint is checked
   again only on a later start; the 2-minute time to live bounds how long a dead holder blocks the key. Nor does it look at the shared store again: the store is read only during
@@ -347,8 +375,11 @@ configured placeholder alone mints a fresh secret, a real one is trusted and wri
   (`StripeWebhookRegistrationService.cs`).
 - **200 hides processing failures from Stripe by design.** A post-acceptance failure is invisible in
   the Stripe dashboard's delivery view, so it has to surface through our own telemetry: the `Warning`
-  log (`PaymentsController.cs`) and, for an order left stuck because no webhook ever completed the
-  work, the ADR-054 reconciliation sweep (`PaymentReconciliationService`, `DependencyInjection.cs`). The 200 for a post-acceptance failure is itself pinned by test
+  log (`PaymentsController.cs`), the payment-review alert for money that cannot be matched to its
+  order (`paymentReviewAlert`, `main.bicep`) and, for an order left stuck because no webhook ever
+  completed the work, the ADR-054 reconciliation sweep (`PaymentReconciliationService`,
+  `DependencyInjection.cs`). The alert does not cover a refund or dispute that matches no order, nor a
+  refund in another currency: each leaves only a plain `Warning`. The 200 for a post-acceptance failure is itself pinned by test
   (`PaymentsControllerTests.cs`).
 - **A configured secret is trusted, never validated.** A stale `Stripe:WebhookSecret` cannot be
   detected at startup and is discovered only on the first rejected delivery
@@ -357,13 +388,15 @@ configured placeholder alone mints a fresh secret, a real one is trusted and wri
   reassuring "endpoint found" line while the deployment is already broken.
 - **Losing the shared secret costs one re-mint.** A restart adopts the shared secret and takes the
   trusted path (`StripeWebhookRegistrationService.cs`), so it does not mint again. The
-  no-secret path deletes and recreates the endpoint to mint a fresh one only when the
-  shared entry is gone: a cache flush or replacement, or the 365-day entry lifetime
+  no-secret path deletes and recreates the endpoint to mint a fresh one only when no usable secret is
+  configured and the shared entry is gone or cannot be used. It is gone after a cache flush or
+  replacement, or at the end of its 365-day lifetime. It cannot be used when the cache read fails, when
+  this host cannot unprotect it, or when it is plain text on a host with the shared key ring
   (`SharedCacheStripeWebhookSecretStore.cs`). With no distributed cache configured, the
   in-memory fallback degrades to per-process behavior, so a restart there mints a new
   secret that supersedes the previous one until a human saves a value into configuration.
-- **A refund or dispute ahead of its order is answered non-2xx for up to an hour.** Inside the
-  retry window every delivery of such an event is a 503
+- **A refund, dispute or completed checkout ahead of its order is answered non-2xx for up to an
+  hour.** Inside the retry window every delivery of such an event is a 503
   (`ProcessPaymentWebhookHandler.cs`, `PaymentsController.cs`), the kind of
   response that, if failures persist, leads Stripe to disable the endpoint, so the window is kept
   short. The handler's own line is only `Information` (`ProcessPaymentWebhookHandler.cs`),
@@ -371,13 +404,14 @@ configured placeholder alone mints a fresh secret, a real one is trusted and wri
   generic failed-command `Warning`, which names the command and the
   `Order.PaymentEvent.NotYetKnown` code
   (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/LoggingCommandDecorator.cs`),
-  and, past the window, the handler's unmatched-event `Warning`
-  (`ProcessPaymentWebhookHandler.cs`).
+  and, past the window, the handler's unmatched-event `Warning` for a refund or dispute, or its
+  payment-review `Warning` for a paid checkout (`ProcessPaymentWebhookHandler.cs`). An unpaid
+  checkout past the window logs only `Information`.
 - **Paying an order by webhook depends on a live Stripe read, and its 503 has no time window.** The
   session re-read is an outbound call inside the webhook request, so while it fails (a Stripe outage,
   an open circuit breaker, a bad API key) every `checkout.session.completed` delivery that passes the
   event check for an order still awaiting payment answers 503
-  (`ProcessPaymentWebhookHandler.cs`). Unlike the refund and dispute case, nothing bounds
+  (`ProcessPaymentWebhookHandler.cs`). Unlike the case of an event ahead of its order, nothing bounds
   this by the event's age, so a long read failure is the persistent non-2xx that can lead Stripe to
   disable the endpoint. The price is accepted so that an order is never paid on an unconfirmed event;
   the reconciliation sweep is the backstop (`IPaymentService.cs`), and each failed read is
@@ -718,6 +752,42 @@ it, and the Decision, Rationale and Trade-offs are corrected in place.
    `Paid`, so such an event reached a transition the order refuses and came back as a failure. The
    recorder now logs a `Warning` and leaves any paid, shipped or delivered order unchanged
    (`OrderPaymentRecorder.cs`). Stripe sees 200 either way.
+
+## Revision (2027-01-01)
+Re-verified against current source. The acceptance contract is otherwise unchanged: the same five
+rejection codes answer 400, the same two redelivery codes answer 503, an order is paid only after the
+session is re-read from Stripe, deletion stays marker-scoped, and the reconcile stays under the ADR-108
+lock. Three behaviors are newly recorded (items 1 to 3), one description was wrong (item 4), and the Decision,
+Rationale and Trade-offs are corrected in place.
+
+1. **A completed checkout that matches no order is redelivered while recent.**
+   `UnmatchedCompletedSession`
+   (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UseCases/ProcessPaymentWebhook/ProcessPaymentWebhookHandler.cs`)
+   fails it with `OrderNotYetKnown` for one hour after the event's creation, so the endpoint answers
+   503. Before, it was acknowledged at once. Past the window it is acknowledged, and a paid one is
+   raised for review.
+2. **A payment that needs a person raises an alert.** The lines that report money the store cannot
+   match to its order share `PaymentReview.Phrase`
+   (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Payments/PaymentReview.cs`),
+   and `paymentReviewAlert` (`MMCA.Store/infra/main.bicep`) fires on them. For an
+   order still awaiting payment, a completed session that took no money logs a plain `Warning`
+   instead, outside the alert.
+3. **A plain-text shared secret is refused on a host with the shared key ring.**
+   `SharedCacheStripeWebhookSecretStore`
+   (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Payments/Stripe/SharedCacheStripeWebhookSecretStore.cs`)
+   treats it as absent with a `Warning`.
+4. **Stale cleanup is isolated only for errors Stripe returns.** The earlier text said a failed delete
+   never aborts the reconcile. A network fault or a timeout does abort it, until the next start
+   (`RemoveStaleEndpointsAsync` and `ExecuteAsync` in
+   `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Payments/Stripe/StripeWebhookRegistrationService.cs`).
+   A trade-off records it.
+5. **The cancel rule of the 2026-09-07 and 2026-10-06 revisions lives in a shared helper.**
+   `OrderCancellation.RetirePaymentSessionAsync`
+   (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UseCases/Cancel/OrderCancellation.cs`)
+   holds the guard, the `PaymentAlreadyCompleted` refusal and the session expiry, and both
+   `CancelOrderHandler` and `GuestCancelOrderHandler` go through it.
+6. **The Rationale no longer blames the log level alone** for the webhook outage going unnoticed: the
+   service hosts' log lines were not reaching Application Insights either.
 
 ## Related
 ADR-003 (outbound at-least-once delivery, the other end of the same family), ADR-021 (broker-side

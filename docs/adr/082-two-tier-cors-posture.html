@@ -261,7 +261,7 @@
           <p class="eyebrow doc-kicker">Architecture Decision Record</p>
           <h1 id="adr-082-two-tier-cross-origin-posture-allow-listed-service-policies-an-any-header-gateway-policy">ADR-082: Two-Tier Cross-Origin Posture: Allow-Listed Service Policies, an Any-Header Gateway Policy</h1>
           <h2 id="status">Status</h2>
-          <p>Accepted (2026-08-14). Revised 2026-10-07: anchors refreshed after the v1.233.0 release. Revised 2026-10-21: the ADC and Store browser clients now send API traffic through the UI host&#39;s same-origin proxy (ADR-131), whose own deny-all cross-origin gate replaces the &quot;no UI API surface&quot; statement; anchors refreshed. Revised 2026-10-26: anchors refreshed after the host, Bicep and pipeline-extension lines shifted. Revised 2026-10-28: anchors refreshed after the host and Bicep lines shifted again. Revised 2026-11-23: the service hosts now reach <code>AddCommonCors</code> and <code>UseCommonMiddlewarePipeline()</code> through the MMCA.Common.ServiceHost package and the UI heads reach the same-origin proxy through the UI.Web host package, the service header allow-list is recorded as a fixed four that omits headers the framework reads, the unsupported SignalR load-bearing claim is withdrawn, and anchors are refreshed. Revised 2026-12-06: anchors refreshed after the framework pipeline, service-host, UI host, proxy and Bicep lines shifted. Revised 2026-12-08: anchors refreshed after the framework pipeline builder and ADC gateway Bicep lines shifted, and the step-order test range now includes its assertion. Revised 2026-12-18: the Key Vault path for the gateway allow-list is recorded on both gateways rather than Store only, the test trade-off is narrowed to the headers the two policies emit, Related no longer places the security headers in the service pipelines or calls the ADR-070 omission deliberate, and anchors are refreshed.</p>
+          <p>Accepted (2026-08-14). Revised 2026-10-07: anchors refreshed after the v1.233.0 release. Revised 2026-10-21: the ADC and Store browser clients now send API traffic through the UI host&#39;s same-origin proxy (ADR-131), whose own deny-all cross-origin gate replaces the &quot;no UI API surface&quot; statement; anchors refreshed. Revised 2026-10-26: anchors refreshed after the host, Bicep and pipeline-extension lines shifted. Revised 2026-10-28: anchors refreshed after the host and Bicep lines shifted again. Revised 2026-11-23: the service hosts now reach <code>AddCommonCors</code> and <code>UseCommonMiddlewarePipeline()</code> through the MMCA.Common.ServiceHost package and the UI heads reach the same-origin proxy through the UI.Web host package, the service header allow-list is recorded as a fixed four that omits headers the framework reads, the unsupported SignalR load-bearing claim is withdrawn, and anchors are refreshed. Revised 2026-12-06: anchors refreshed after the framework pipeline, service-host, UI host, proxy and Bicep lines shifted. Revised 2026-12-08: anchors refreshed after the framework pipeline builder and ADC gateway Bicep lines shifted, and the step-order test range now includes its assertion. Revised 2026-12-18: the Key Vault path for the gateway allow-list is recorded on both gateways rather than Store only, the test trade-off is narrowed to the headers the two policies emit, Related no longer places the security headers in the service pipelines or calls the ADR-070 omission deliberate, and anchors are refreshed. Revised 2027-01-01: the Helpdesk UI host is recorded as adopting the same-origin proxy with API forwarding off, and the test trade-off now credits the ADC gateway&#39;s pipeline-level CORS tests, leaving the service policy and the Store gateway without one.</p>
           <h2 id="context">Context</h2>
           <p>Both deployed applications put a YARP gateway in front of per-module service hosts (ADR-008), and
           clients reach the gateway origin while the services answer on their own internal origins. MAUI
@@ -329,7 +329,8 @@
           (<code>WebApplicationBuilderExtensions.cs</code>; the gating step itself is
           <code>MiddlewarePipelineBuilder.cs</code>); the gateway&#39;s Development branch is the same shape
           under the same suppression (<code>GatewayCorsExtensions.cs</code>), selected by <code>environment .IsDevelopment()</code> at registration time because the gateway has only one policy slot.</li>
-          <li><strong>Allowed origins are configuration, empty by default, filled at deploy time.</strong> Every host ships
+          <li><strong>Allowed origins are configuration, empty by default, filled at deploy time.</strong> Every gateway and
+          API host ships
           <code>&quot;Cors&quot;: { &quot;AllowedOrigins&quot;: [] }</code>
           (<code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json</code>, <code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json</code>, <code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/appsettings.json</code>, <code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/appsettings.json</code>), and Bicep injects the
           real value into the gateway container of both applications as
@@ -348,9 +349,10 @@
           the MMCA.Common.ServiceHost package rather than their own <code>Program.cs</code>: <code>AddMmcaServiceHost</code> runs
           <code>AddCommonCors</code> unconditionally
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs</code>) and
-          <code>UseMmcaServiceHostAsync</code> runs <code>UseCommonMiddlewarePipeline()</code> so the selection above applies
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostApplicationExtensions.cs</code> with
-          the MiniProfiler insertion, without).
+          <code>UseMmcaServiceHostAsync</code> runs <code>UseCommonMiddlewarePipeline()</code> so the selection above applies,
+          passing <code>ServiceHostProfiling.InsertMiddleware</code> to it when <code>ApplicationSettings:UseMiniProfiler</code>
+          is true
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostApplicationExtensions.cs</code>).
           Every service host calls that pair (<code>AddMmcaServiceHost</code> / <code>UseMmcaServiceHostAsync</code> at
           <code>MMCA.ADC.Identity.Service/Program.cs</code>; <code>MMCA.ADC.Conference.Service/Program.cs</code>; <code>MMCA.ADC.Engagement.Service/Program.cs</code>; <code>MMCA.ADC.Notification.Service/Program.cs</code>; <code>MMCA.Store.Catalog.Service/Program.cs</code>; <code>MMCA.Store.Identity.Service/Program.cs</code>; <code>MMCA.Store.Sales.Service/Program.cs</code>). The Helpdesk reference host is the one host
           that still makes both calls itself (<code>AddCommonCors</code> at
@@ -371,7 +373,18 @@
           <code>Authorization</code>, the CSRF header and the session cookies
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SameOriginProxyTransformer.cs</code>), so a browser <code>Origin</code> naming the UI host is forwarded and matches the allow-listed UI
           FQDN; the resulting <code>Access-Control-*</code> response headers go to the proxy, not to a browser deciding
-          on them. Helpdesk&#39;s UI host does not adopt the proxy.</p>
+          on them.</p>
+          <p>The Helpdesk UI host adopts the same proxy with forwarding off. It registers and maps it directly,
+          without <code>AddMmcaBlazorWebHost</code> (<code>AddSignIn</code> and <code>MapSignIn</code> in
+          <code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Hosting/SignInHosting.cs</code>), and sets
+          <code>SameOriginApiProxy:ForwardApiRequests</code> to <code>false</code>
+          (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/appsettings.json</code>), so the
+          <code>/api/**</code> endpoint answers 404 to every request that reaches it, preflight included, and forwards none
+          to the API (<code>MapCommonSameOriginApiProxy</code> in
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SameOriginApiProxyEndpointExtensions.cs</code>).
+          What stays live from the proxy is its two session handoff endpoints, which require the <code>X-CSRF</code>
+          header
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SessionHandoffEndpoints.cs</code>).</p>
           <h2 id="rationale">Rationale</h2>
           <ul>
           <li><strong>A proxy cannot allow-list what it does not own.</strong> The gateway has no controllers and no
@@ -414,15 +427,21 @@
           class, no <code>ValidateOnStart</code>, and no entry in the fail-fast configuration contract (ADR-070). A
           host deployed without the value starts happily and fails closed at the first cross-origin request,
           which is the safe direction but shows up as a browser console error rather than a boot failure.</li>
-          <li><strong>Nothing asserts the <code>Access-Control-*</code> headers either policy emits.</strong> The tests assert the registered policy
+          <li><strong>Only the ADC gateway has its emitted <code>Access-Control-*</code> headers tested.</strong> Its <code>CorsTests</code>
+          (<code>MMCA.ADC/Tests/Hosts/MMCA.ADC.Gateway.Tests/CorsTests.cs</code>) send <code>GET</code> and <code>OPTIONS</code> through the
+          real pipeline pinned to Production: a foreign origin gets no grant, and the configured origin gets
+          <code>Access-Control-Allow-Origin</code> naming it. They do not assert the credentials, header or method
+          grants for the configured origin, so dropping <code>AllowCredentials()</code> or narrowing the headers there
+          would pass them. Elsewhere the tests assert the registered policy
           objects (origins, credentials, the allow-all shape, and fail-closed with no configured origins:
           <code>MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/Startup/WebApplicationBuilderExtensionsTests.cs</code>
-          for the service tier, none of which asserts the header or method allow-list, <code>MMCA.Common/Tests/Hosting/MMCA.Common.Aspire.Tests/Gateway/GatewayCorsExtensionsTests.cs</code>, for the gateway), not a real preflight response. The only tests that send <code>OPTIONS</code> and check those
-          headers are the same-origin proxy&#39;s, which assert that no grant is returned
+          for the service tier, none of which asserts the header or method allow-list, <code>MMCA.Common/Tests/Hosting/MMCA.Common.Aspire.Tests/Gateway/GatewayCorsExtensionsTests.cs</code>, for the gateway), not a real preflight response. The
+          same-origin proxy&#39;s tests also send <code>OPTIONS</code>, but they assert that no grant is returned
           (<code>MMCA.Common/Tests/Presentation/MMCA.Common.UI.Web.Tests/SameOriginProxy/SameOriginApiProxyOriginTests.cs</code>) and touch neither policy. For service hosts the position of <code>UseCors</code>
-          is still pinned, by the shared pipeline&#39;s step-order test
-          (<code>MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/Startup/Pipeline/MiddlewarePipelineBuilderTests.cs</code>, <code>Cors</code> between <code>Routing</code> and <code>Authentication</code>); the gateways&#39; hand-written <code>app.UseCors()</code> has no
-          such guard, so an ordering regression there would not be caught by a test.</li>
+          is pinned by the shared pipeline&#39;s step-order test
+          (<code>MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/Startup/Pipeline/MiddlewarePipelineBuilderTests.cs</code>, <code>Cors</code> between <code>Routing</code> and <code>Authentication</code>). The gateways write <code>app.UseCors()</code> by hand:
+          on ADC, removing it fails <code>CorsTests</code>, but no test pins its place ahead of the rate limiter; on
+          Store no test covers it at all.</li>
           </ul>
           <h2 id="revision-2026-10-01">Revision (2026-10-01)</h2>
           <p>No decision changed. Two statements were corrected: the S5122 comment names <code>UseCommonMiddlewarePipeline</code>
@@ -555,6 +574,23 @@
           deliberate: the absence holds, but neither ADR-070 nor the code records it as a choice.</li>
           <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The two tiers, both policies and their shapes, the environment selection
+          step, the deploy-time origin injection and adoption on the seven service hosts, Helpdesk and both gateways are
+          unchanged. What changed is the Helpdesk UI host&#39;s API surface and the test coverage of the gateway policy.</p>
+          <ol>
+          <li>The Helpdesk UI host does adopt the same-origin proxy, through <code>AddSignIn</code> and <code>MapSignIn</code>
+          (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Hosting/SignInHosting.cs</code>), with
+          <code>SameOriginApiProxy:ForwardApiRequests</code> set to <code>false</code>: the <code>/api/**</code> endpoint answers 404 without
+          forwarding, and only the session handoff endpoints stay live. The Decision section now says so.</li>
+          <li>The ADC gateway policy is tested through the real pipeline
+          (<code>MMCA.ADC/Tests/Hosts/MMCA.ADC.Gateway.Tests/CorsTests.cs</code>), for a foreign and for the configured
+          origin. The test trade-off now states what those tests leave unasserted, and that the service policy
+          and the Store gateway have no equivalent.</li>
+          <li>The allowed-origins bullet says &quot;every gateway and API host&quot;, because no UI host ships a <code>Cors</code>
+          section, and the adoption bullet names the setting that adds the MiniProfiler step
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostApplicationExtensions.cs</code>).</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="079-shared-http-middleware-pipeline.html">ADR-079</a> (the shared middleware pipeline whose fixed order
           places the environment-selected CORS policy between routing and authentication), ADR-008 (the
@@ -593,6 +629,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

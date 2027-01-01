@@ -32,6 +32,12 @@ Revised 2026-12-24 (MMCA.Common v1.353.0): the ADC Identity and MMCA.Common subc
 with what they register now, and the `AngleSharp` hold is 1.11.3; see Revision (2026-12-24).
 Revised 2026-12-28 (MMCA.Common v1.359.0): the detail-page suite waits for the late answer it used to look for once;
 see Revision (2026-12-28).
+Revised 2027-01-01: the shared base renders as an interactive server page unless a
+test says otherwise, a service registered after the provider is built is recorded as throwing rather
+than being ignored, direct `Render<T>` and `SetRendererInfo` calls in test classes are recorded, the
+`AngleSharp` pin is now a security pin as well as a compatibility hold, and the consumer inventory
+gains Store's Services tests and the phone-viewport helper in Store's three subclasses.
+See Revision (2027-01-01).
 
 ## Context
 Three test tiers in this workspace are decided in writing and one is not. ADR-015 gates **structure**
@@ -50,10 +56,11 @@ It is a fixed set of choices that is the same answer in every repo: which bUnit 
 vendor's services, whether JSInterop is strict or loose, how a principal reaches both
 `<AuthorizeView>` and a page that injects `AuthenticationStateProvider` directly, how
 `IStringLocalizer<T>` resolves for ADR-027 markup, and when the renderer info is set. Getting one of
-them wrong does not fail as a setup error: it fails as what looks like a bug in the page under test.
-An unresolvable `IToastService`, a viewport that no browser answers so the card/grid choice comes down
-to timing, or a test double silently replaced by the framework default because its registration ran
-after the bUnit provider was frozen.
+them wrong usually does not read as a setup error: it reads as a bug in the page under test. (The
+exception is a service added after the renderer info is set, which bUnit rejects with a message that
+names the cause.) Examples are an unresolvable `IToastService`, a viewport that no browser
+answers so the card/grid choice comes down to timing, or a test double that never takes effect because
+it was added with `TryAdd` over a default that was already registered.
 
 ## Decision
 Ship the component-test tier as a package. `MMCA.Common.Testing.UI`
@@ -61,14 +68,20 @@ Ship the component-test tier as a package. `MMCA.Common.Testing.UI`
 `MMCA.Common.*` packages released in lockstep (`MMCA.Common/FACTS.md`), and its `BunitComponentTestBase`
 fixes every choice above once, in one file.
 
-- **bUnit v2, with the version-specific symbols isolated to this base.** The base derives from bUnit
+- **bUnit v2, with the context class named in this base.** The base derives from bUnit
   v2's `BunitContext`
   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.UI/Infrastructure/BunitComponentTestBase.cs`),
-  and its remarks state why: v2 is the line compatible with xUnit v3 and Microsoft Testing Platform,
-  and derived test classes call `RenderUnderTest` / `RenderAs` and never touch the version-specific
-  symbols, so a move off that line changes this file and no other
-  (`BunitComponentTestBase.cs`). The line is pinned at `bunit` 2.15.2 in each repo's central
-  package file (`MMCA.Common/Directory.Packages.props`, `MMCA.ADC/Directory.Packages.props`, `MMCA.Store/Directory.Packages.props`, `MMCA.Helpdesk/Directory.Packages.props`), and the
+  because v2 is the line compatible with xUnit v3 and Microsoft Testing Platform. The context class
+  is named there, and `RenderUnderTest` / `RenderAs` are the render entry points it offers derived
+  test classes. They are not the only ones in use: some test classes in all four repos call bUnit's
+  `Render<T>` directly
+  (`MMCA.Store/Tests/Modules/Catalog/MMCA.Store.Catalog.UI.Tests/Pages/Reviews/ReviewEditorTests.cs`).
+  Other bUnit types are named outside the base too. In the package, `MudPaletteVariableTestsBase`
+  creates its own `BunitContext` and `SignInLinkPageTestsBase` reads `BunitNavigationManager`; in the
+  test projects, some classes use `BunitNavigationManager` or bUnit's persistent component state
+  (`MMCA.Store/Tests/Modules/Catalog/MMCA.Store.Catalog.UI.Tests/Pages/Catalog/CatalogBrowseTests.cs`).
+  A move off the line changes this file and can change any of those. Each repo pins the
+  same `bunit` version in its central package file (`MMCA.Common/Directory.Packages.props`, `MMCA.ADC/Directory.Packages.props`, `MMCA.Store/Directory.Packages.props`, `MMCA.Helpdesk/Directory.Packages.props`), and the
   package carries a direct `AngleSharp` reference that holds it at the central version, because the
   test helpers use AngleSharp DOM types (`MMCA.Common.Testing.UI.csproj`, `MMCA.Common/Directory.Packages.props`).
 - **MudBlazor services plus the ADR-067 facades, registered once.** The constructor calls
@@ -115,7 +128,12 @@ fixes every choice above once, in one file.
   every head, so a component that injects a capability contract or shares a link resolves the same
   defaults production starts from, and a test that wants another implementation registers it
   afterwards (`BunitComponentTestBase.cs`).
-- **`SetRendererInfo` behind one helper, because its call ordering is load-bearing.**
+- **`SetRendererInfo` has a default and a list-page helper, because its call ordering is load-bearing.**
+  `RenderAs`, and `RenderUnderTest` through it, reports an interactive `Server` renderer when the
+  test has set none, so a page renders as the one a user acts on. A test that wants the pre-rendered
+  page or another renderer calls `SetRendererInfo` itself; the base hides bUnit's method with its own
+  only to record that the call was made. A direct `Render<T>` call does not get the default
+  (`BunitComponentTestBase.cs`).
   `ConfigureDataGridListPageHost` registers the list-page state services,
   by default substitutes MudBlazor's `IBrowserViewportService` with a desktop double that answers
   every `fireImmediately` subscription with a 1280 x 800 `Lg` breakpoint, so `IsMobile` stays
@@ -123,12 +141,11 @@ fixes every choice above once, in one file.
   viewport renders neither layout (`stubViewport: false` keeps
   the real service; which is why `Moq` is a package dependency rather than a
   hand-written stub, `MMCA.Common.Testing.UI.csproj`), adds bUnit's persistent component state
-  for the prerender boundary, and calls `SetRendererInfo` **last**. The rule is
-  written where the helper is: `SetRendererInfo` builds and freezes the bUnit service provider, so any
-  registration made after it is silently ignored and the page resolves the framework default instead
-  of the test's double. Fifty-four test files across MMCA.Common, MMCA.ADC and MMCA.Store
-  call the helper today (twelve in MMCA.Common, thirty-two in MMCA.ADC, ten in MMCA.Store, none in
-  MMCA.Helpdesk), and the package's own `DataGridListPageTestsBase` calls it on its first render
+  for the prerender boundary, and calls `SetRendererInfo` **last**. The reason is
+  that `SetRendererInfo` builds and freezes the bUnit service provider: bUnit throws on any service
+  added after it, and a `TryAdd` of a type that is already registered does nothing. Test classes in
+  MMCA.Common, MMCA.ADC and MMCA.Store call the helper, none in MMCA.Helpdesk does, and the
+  package's own `DataGridListPageTestsBase` calls it on its first render
   (`Pages/DataGridListPageTestsBase.cs`).
 - **The rest of the harness ships with it.** `RenderMudProviders` renders the popover, dialog and
   snackbar providers into the test's render root and returns handles;
@@ -146,7 +163,7 @@ fixes every choice above once, in one file.
   menu-to-page guard bases (`Navigation/NavigationContractTestsBase.cs`, `Navigation/NavItemGuardContractTestsBase.cs`) and a MudBlazor palette-variable guard
   (`Theming/MudPaletteVariableTestsBase.cs`). The package description advertises the two
   navigation bases and does not name the palette guard (`MMCA.Common.Testing.UI.csproj`).
-- **Adoption is a thin repo-local subclass, or the shipped base directly.** Nine consumer test
+- **Adoption is a thin repo-local subclass, or the shipped base directly.** Ten consumer test
   projects take the package reference. Seven are component-test projects: ADC Conference, Identity
   and Engagement
   (`MMCA.ADC/Tests/Modules/Conference/MMCA.ADC.Conference.UI.Tests/MMCA.ADC.Conference.UI.Tests.csproj`, `.../Identity/MMCA.ADC.Identity.UI.Tests/MMCA.ADC.Identity.UI.Tests.csproj`, `.../Engagement/MMCA.ADC.Engagement.UI.Tests/MMCA.ADC.Engagement.UI.Tests.csproj`), Store
@@ -154,14 +171,24 @@ fixes every choice above once, in one file.
   (`MMCA.Store/Tests/Modules/Catalog/MMCA.Store.Catalog.UI.Tests/MMCA.Store.Catalog.UI.Tests.csproj`, `.../Sales/MMCA.Store.Sales.UI.Tests/MMCA.Store.Sales.UI.Tests.csproj`, `.../Identity/MMCA.Store.Identity.UI.Tests/MMCA.Store.Identity.UI.Tests.csproj`), and the
   MMCA.Helpdesk UI host's tests
   (`MMCA.Helpdesk/Tests/Hosts/UI/MMCA.Helpdesk.UI.Web.Tests/MMCA.Helpdesk.UI.Web.Tests.csproj`).
-  The other two are the ADC and Store architecture test projects, which subclass the navigation and
+  Two are the ADC and Store architecture test projects, which subclass the navigation and
   palette fitness bases
-  (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/MMCA.ADC.Architecture.Tests.csproj`, `MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/MMCA.Store.Architecture.Tests.csproj`).
+  (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/MMCA.ADC.Architecture.Tests.csproj`, `MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/MMCA.Store.Architecture.Tests.csproj`);
+  Store's also renders the product and order pages to check that every audited field has a label
+  (`MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Ui/Auditing/AuditHistoryLabelTests.cs`).
+  The tenth is Store's Services tests, which render the real catalog page to compare its requests with
+  the ones the output-cache warm-up makes
+  (`MMCA.Store/Tests/Services/MMCA.Store.Services.Tests/Warmup/SelfHttpOutputCacheWarmupTaskTests.cs`).
   MMCA.Common's own UI tests take it by project reference
-  (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/MMCA.Common.UI.Tests.csproj`). Each repo's
-  subclass carries only what its head owns and nothing shared: Store Catalog's is empty, because the
-  base registers the capability defaults and the link builder its pages need
-  (`MMCA.Store/Tests/Modules/Catalog/MMCA.Store.Catalog.UI.Tests/BunitTestBase.cs`), ADC
+  (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/MMCA.Common.UI.Tests.csproj`). Each
+  subclass adds what its own tests need on top of the base. Store's three each carry the same
+  `ConfigurePhoneListPageHost(route)`, which answers the viewport as a 390 x 844 `Xs` phone, lets the
+  test decide when the read of the saved list state answers, and ends in
+  `ConfigureDataGridListPageHost(stubViewport: false)`. Catalog's and Identity's register nothing else
+  (`MMCA.Store/Tests/Modules/Catalog/MMCA.Store.Catalog.UI.Tests/BunitTestBase.cs`,
+  `MMCA.Store/Tests/Modules/Identity/MMCA.Store.Identity.UI.Tests/BunitTestBase.cs`), and Sales' also
+  TryAdds the web head's `ICheckoutReturnLinks`
+  (`MMCA.Store/Tests/Modules/Sales/MMCA.Store.Sales.UI.Tests/BunitTestBase.cs`). ADC
   Conference's adds inert configuration and the services its pages inject (session schedule, HTTP
   client settings, an inert session-asset service, an inert event lookup), plus a
   `TimeProvider.System` registration that repeats the base's own TryAdd default. Those
@@ -182,24 +209,26 @@ fixes every choice above once, in one file.
   (`MMCA.ADC/Tests/Modules/Engagement/MMCA.ADC.Engagement.UI.Tests/Pages/SessionLive/SessionLiveQuestionPanelTests.cs`, `MMCA.Helpdesk/Tests/Hosts/UI/MMCA.Helpdesk.UI.Web.Tests/Pages/TicketPages/TicketsPageTests.cs`).
 
 Every consumer project sits in a gating CI set, so the tier runs on every pull request rather than
-on a schedule: ADC's and Store's six UI test projects and two architecture projects through their CI
-subsets (`MMCA.ADC/MMCA.ADC.CI.slnf`, `MMCA.Store/MMCA.Store.CI.slnf`), and
+on a schedule: ADC's and Store's six UI test projects, their two architecture projects and Store's
+Services tests through their CI subsets (`MMCA.ADC/MMCA.ADC.CI.slnf`, `MMCA.Store/MMCA.Store.CI.slnf`), and
 MMCA.Helpdesk's, whose Blazor UI host runs on MudBlazor and `MMCA.Common.UI`
 (`MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/MMCA.Helpdesk.UI.Web.csproj`), through
 the full solution its required build-and-test job runs (`MMCA.Helpdesk/MMCA.Helpdesk.slnx`, `MMCA.Helpdesk/.github/workflows/ci.yml`). The tier is adopted in all four repos with a Blazor UI.
 
 ## Rationale
 - **The setup is what a component test gets wrong, so the setup is what the framework should own.**
-  Every item in the Decision is a choice with one correct answer per repo and a failure mode that
-  reads as a defect in the page under test. Shipping them as a base class turns "remember every
-  setup rule" into "inherit the base", the same invariant-over-discipline posture ADR-015 takes for
+  The setup items in the Decision are choices with one correct answer per repo, and most of them fail
+  in a way that reads as a defect in the page under test. Shipping them as a base
+  class turns "remember every setup rule" into "inherit the base", the same invariant-over-discipline posture ADR-015 takes for
   structure and ADR-058 takes for runtime contracts.
-- **One freeze rule, one call site.** The `SetRendererInfo` ordering constraint cannot be enforced by
-  the compiler, so the next best thing is to have exactly one place that gets it right and a helper
-  name that says when to call it (`BunitComponentTestBase.cs`).
-- **The version boundary is a single file.** Isolating `BunitContext` and `Render<T>` behind
-  `RenderUnderTest` / `RenderAs` means a bUnit line change is a framework edit, not a sweep across
-  every UI test class in four repos.
+- **The freeze rule is handled where it can be.** The compiler cannot enforce the `SetRendererInfo`
+  ordering, so the base makes the call itself: `RenderAs` at render time, after the constructors have
+  registered their services, and `ConfigureDataGridListPageHost` as its last step
+  (`BunitComponentTestBase.cs`). A test that calls `SetRendererInfo` itself keeps the order itself.
+- **The version boundary is mostly a single file.** Naming `BunitContext` in the base and rendering
+  through `RenderUnderTest` / `RenderAs` keeps most of a bUnit line change a framework edit. The
+  classes that use bUnit types or `Render<T>` directly, two of the package's own bases among them,
+  could change with it.
 - **Test-time and run-time resolve the same facades.** Because the base calls the production
   `AddCommonUiFacades` rather than registering its own doubles (`MMCA.Common.UI/DependencyInjection.cs`), a component test asserts against the real
   toast and dialog implementations ADR-067 put behind those interfaces, and a test that wants to
@@ -217,18 +246,19 @@ the full solution its required build-and-test job runs (`MMCA.Helpdesk/MMCA.Help
   The real `DefaultAuthorizationService` evaluates a view's `Roles` and the default deny-anonymous
   policy, so a component test can assert a role denial, but a render never runs the
   application's permission checks; permission behavior belongs to the handler and API tiers.
-- **The frozen-provider rule is a convention, not a compiler error.** Nothing fails a test that
-  registers a service after `SetRendererInfo`; the symptom is the framework default resolving quietly
-  in place of the double, which is exactly the failure the helper exists to prevent and
-  cannot prevent for a test that bypasses it.
+- **The frozen-provider rule fails at run time, not at compile time.** bUnit throws when a test adds a
+  service after `SetRendererInfo`, and its message says to register services first. The quiet case is
+  a `TryAdd` of a type the base already registered: it does nothing, before or after the freeze, and
+  the default answers in place of the double. Many test classes call `SetRendererInfo` directly, so
+  the order is theirs to keep.
 - **Nothing enforces adoption.** No fitness rule requires a UI test project to subclass the shared
   base, so a new project can still re-derive the block; the only inventory is a search.
 - **The base pulls MudBlazor and Moq into every consuming test project**
   (`MMCA.Common.Testing.UI.csproj`), so a repo that wanted a different mocking library in its UI
   tests still takes Moq transitively, and a non-MudBlazor UI could not use this base at all.
 - **The bUnit version is pinned per repo, not by the package.** The package references `bunit` without
-  a version (`MMCA.Common.Testing.UI.csproj`), and every consuming component-test project references
-  `bunit` directly as well
+  a version (`MMCA.Common.Testing.UI.csproj`), and every consuming component-test project, and
+  Store's Services tests, references `bunit` directly as well
   (`MMCA.ADC/Tests/Modules/Conference/MMCA.ADC.Conference.UI.Tests/MMCA.ADC.Conference.UI.Tests.csproj`),
   so each repo's central package file names the number
   (`MMCA.Common/Directory.Packages.props`, `MMCA.ADC/Directory.Packages.props`, `MMCA.Store/Directory.Packages.props`, `MMCA.Helpdesk/Directory.Packages.props`; MMCA.Helpdesk's
@@ -237,11 +267,13 @@ the full solution its required build-and-test job runs (`MMCA.Helpdesk/MMCA.Help
   `MMCA.Common/Directory.Packages.props`, and reaches consumers transitively through the
   package's own direct reference (`MMCA.Common.Testing.UI.csproj`); MMCA.Common's own UI tests
   take a direct reference as well
-  (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/MMCA.Common.UI.Tests.csproj`). It is a
-  compatibility hold rather than a security pin: `bunit` 2.15.2 already floors `AngleSharp` at
-  1.10.1, above the advisory fix, and the central version is 1.11.3, which the lock file requests
-  and resolves (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.UI/packages.lock.json`).
-  It is still constrained by the `bunit` number: an `AngleSharp` that adds an interface member an
+  (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/MMCA.Common.UI.Tests.csproj`). It is both
+  a security pin and a compatibility hold. As of 2027-01-01 `bunit` 2.16.3 floors `AngleSharp` at
+  1.11.3, one patch below the fix for advisory GHSA-582g-5fmf-jrqw, and the central version is that
+  fix, 1.11.4, which the lock file requests and resolves
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.UI/packages.lock.json`). Only the AngleSharp
+  repository lists the advisory, so the NuGet audit would not fail if the pin were dropped.
+  It is also constrained by the `bunit` number: an `AngleSharp` that adds an interface member an
   older `bunit` build does not implement fails every `Find` with a `TypeLoadException`, which is why
   the central file's comment ties the two together and asks that the current `bunit` be confirmed
   to load against a new version before it is raised (`MMCA.Common/Directory.Packages.props`).
@@ -521,3 +553,32 @@ watches the page for at least 200 milliseconds and 12 looks (`WatchForAsync`,
 `MMCA.Common/Source/Hosting/MMCA.Common.Testing.UI/Pages/DetailPageLoadStateTestsBase.cs`). A single look came too early,
 so a page that did show the late answer could pass. Nothing changes for a subclass, but a page that starts to fail has
 the fault.
+
+## Revision (2027-01-01)
+Re-verified against current source. The package and its role as the shared base are unchanged. The
+base sets a renderer default, the `AngleSharp` pin has a second reason, the consumer inventory grew,
+and three statements about the base claimed more than the code does.
+1. **Interactive by default.** `RenderAs` reports an interactive `Server` renderer when the test has
+   not called `SetRendererInfo`, and the base's own `SetRendererInfo` records that call
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.UI/Infrastructure/BunitComponentTestBase.cs`).
+   The Decision and the Rationale no longer describe the list-page helper as the only call site.
+2. **A late registration throws.** The pinned `bunit` checks every `Add` on its service collection and
+   throws once the provider is built, so the mistake is loud. This ADR said the registration was
+   ignored. Only a `TryAdd` of a type that is already registered is quiet.
+3. **Direct calls exist.** As of this date 65 test files call `ConfigureDataGridListPageHost` (15 in
+   MMCA.Common, 35 in MMCA.ADC, 15 in MMCA.Store, three of those being its `BunitTestBase.cs` files)
+   and 88 call `SetRendererInfo` themselves (22, 34 and 19, plus 13 in MMCA.Helpdesk). Test classes in
+   all four repos also call `Render<T>` directly, and `MudPaletteVariableTestsBase`,
+   `SignInLinkPageTestsBase` and some test classes name bUnit types themselves, so a bUnit line change
+   would not stay in one file.
+   The Decision no longer carries the helper's count.
+4. **Pins.** `bunit` is 2.16.3 in all four central package files and `AngleSharp` is 1.11.4
+   (`MMCA.Common/Directory.Packages.props`). The `AngleSharp` pin is a security pin again, because
+   `bunit` floors it one patch below the advisory fix.
+5. **Ten consumer projects.** `MMCA.Store.Services.Tests` takes `bunit` and the package
+   (`MMCA.Store/Tests/Services/MMCA.Store.Services.Tests/MMCA.Store.Services.Tests.csproj`) and runs
+   in Store's CI subset. Store's architecture project holds a component test besides its fitness
+   subclasses (`AuditHistoryLabelTests`), with `bunit` arriving through the package.
+6. **Store's subclasses.** Catalog's, Identity's and Sales' `BunitTestBase.cs` each carry a copy of
+   `ConfigurePhoneListPageHost`, and Sales' also registers `ICheckoutReturnLinks`. Catalog's was
+   recorded as empty.

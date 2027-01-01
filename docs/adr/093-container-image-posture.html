@@ -307,7 +307,9 @@
           Revised 2026-12-18: every final stage declares <code>HEALTHCHECK NONE</code>, now recorded in decision 4;
           decision 4 also states that the four Gateway and web-host images expose 8080 alone and that Store
           Sales runs the same mixed port profile as ADC Notification; and ADC&#39;s Dockerfile <code>USER</code> and
-          <code>main.bicep</code> sizing and port anchors are refreshed. See Revision (2026-12-18).</p>
+          <code>main.bicep</code> sizing and port anchors are refreshed. See Revision (2026-12-18).
+          Revised 2027-01-01: Context states that ADC keys its layer cache per image and framework line, not per framework
+          line alone; no decision or posture changed. See Revision (2027-01-01).</p>
           <h2 id="context">Context</h2>
           <p>Eleven Dockerfiles produce every deployable container in the two Azure-hosted applications: six in
           MMCA.ADC (four services, the Gateway, the Blazor web host) and five in MMCA.Store (three services,
@@ -358,7 +360,8 @@
           is for the net11.0 production line, so a net10.0 rollback build pushes the sha tag alone
           (<code>MMCA.ADC/.github/workflows/deploy.yml</code>). ADC passes the line and the analyzer switch as build arguments
           (<code>MMCA_NET</code> and <code>RUN_ANALYZERS</code>). Both cache layers in that same registry with <code>mode=max</code>, ADC under one cache
-          ref per framework line, Store under one ref per image (<code>MMCA.Store/.github/workflows/deploy.yml</code>). The build
+          ref per image and framework line (<code>buildcache:&lt;image&gt;-&lt;MMCA_NET&gt;</code>, <code>MMCA.ADC/.github/workflows/deploy.yml</code>),
+          Store under one ref per image (<code>buildcache:&lt;image&gt;</code>, <code>MMCA.Store/.github/workflows/deploy.yml</code>). The build
           step is gated per image on <code>matrix.changed</code> (ADC <code>MMCA.ADC/.github/workflows/deploy.yml</code>, Store
           <code>MMCA.Store/.github/workflows/deploy.yml</code>); a leg whose image is unchanged skips the build and instead re-tags
           the last <code>latest</code> to the commit sha with <code>az acr import</code> (ADC <code>MMCA.ADC/.github/workflows/deploy.yml</code>, Store
@@ -945,6 +948,17 @@
           and gives the Store Identity and Catalog ports.</li>
           <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source for the layer-cache statement in Context only. No decision, runtime posture
+          or rationale changed: both consumers still cache layers in their own registry with <code>mode=max</code>. The wording of
+          ADC&#39;s cache key was imprecise and is corrected in place.</p>
+          <ol>
+          <li><strong>ADC&#39;s cache ref is per image and per framework line.</strong> Context said one ref per framework line, which
+          reads as one cache shared by all six images. The <code>cache-from</code> and <code>cache-to</code> inputs of the build step use
+          <code>buildcache:&lt;image&gt;-&lt;MMCA_NET&gt;</code> (<code>MMCA.ADC/.github/workflows/deploy.yml</code>), so each image keeps its own
+          cache on each line, and a net10.0 rollback build neither reads nor overwrites the production line&#39;s layers.
+          Store builds one line and uses <code>buildcache:&lt;image&gt;</code> (<code>MMCA.Store/.github/workflows/deploy.yml</code>).</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -977,6 +991,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             </ul>
           </nav>
         </aside>

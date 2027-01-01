@@ -3,6 +3,8 @@
 ## Status
 Accepted (2026-12-26). Released in MMCA.Common v1.358.0 (`MMCA.Common/CHANGELOG.md`; what to look at when
 adopting it is in `MMCA.Common/UPGRADING.md`).
+Revised 2027-01-01: a feature that is switched off does not run, though the scheduler stays registered, and each switch
+logs that it is off without saying whether work is waiting; the decision is unchanged.
 
 ## Context
 A restore puts a database back to an earlier moment, and the hosts that start on it take up work at once. That
@@ -18,8 +20,8 @@ work was right when it was written and can be wrong now.
 
 An application that has to compare its rows with an outside system first (a payment provider, for example) needs all
 of this to wait, needs some of its own commands to run meanwhile, and still has to serve its administrators. Turning
-each feature off in configuration does not do that: a feature that is off is not registered, turning it on again
-takes a restart, and nothing says that work is waiting. The recovery objectives of
+each feature off in configuration does not do that: a feature that is off does not run, turning it on again takes a
+restart, and nothing says that work is waiting. The recovery objectives of
 [ADR-009](009-resilience-and-recovery-objectives.md) cover how the data comes back, not what runs on it.
 
 ## Decision
@@ -71,7 +73,8 @@ application that knows better than a setting when its data is right.
 
 ## Alternatives rejected
 - **A switch per feature** (weighed 2026-12-26). The outbox, the scheduler and the queue each have an enabled setting
-  already. It needs a restart to lift, does not cover the receivers or single commands, and gives no notice.
+  already. It needs a restart to lift, does not cover the receivers or single commands, and its one log line at start
+  does not say whether work is waiting.
 - **Stop the program and check with a script** (weighed 2026-12-26). The check needs the application's own rules and
   its own commands, so it would be written twice. Right for an application whose check is a query.
 - **The framework runs the check itself** (weighed 2026-12-26). What "right" means depends on the outside systems of
@@ -81,6 +84,22 @@ application that knows better than a setting when its data is right.
 - A test that pins a host's service registrations needs its list generated again.
 - After a restore: set `BackgroundWork:Held` to `All`, name the commands of the check in
   `BackgroundWork:AllowedCommands`, start the hosts, check, then set `Held` to `None`.
+
+## Revision (2027-01-01)
+Re-verified against current source. The decision, the held kinds and the gate are unchanged. Two statements about the
+per-feature switches are corrected.
+
+1. **Off means it does not run, not always that it is not registered** (Context). `AddScheduledJobs`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Jobs.cs`) registers `ScheduledJobRunner`
+   whatever `Scheduler:Enabled` says, and the runner returns at start when it is false. A
+   `PeriodicBackgroundService` (`Hosting/Background/`, same project) that is registered also returns at start when
+   its `IsEnabled` is false; whether it is registered is up to the code that adds it. The framework does not register
+   these when their switch is off: the outbox processor and its cleanup sweep, the internal-command processor, its
+   lanes and its cleanup sweep, `RefreshSessionCleanupService` (`RefreshSessions:Enabled`) and
+   `NotificationCleanupService` (`Notifications:RetentionEnabled`).
+2. **Each switch does log that it is off** (Alternatives rejected). `OutboxDisabledNoticeService`,
+   `InternalCommandsDisabledNoticeService` and `ScheduledJobRunner` write one information line when the host starts.
+   None of them says whether work is waiting, so the reason for rejecting a switch per feature stands.
 
 ## Related
 [ADR-003](003-outbox-dual-dispatch.md), [ADR-009](009-resilience-and-recovery-objectives.md),

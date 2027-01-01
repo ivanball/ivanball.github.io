@@ -37,6 +37,11 @@ ADR-057 and ADR-030 edits; the rollout and revision-only rollback model is uncha
 Revised 2026-12-18: the Trade-offs name ADC's manual `runtime=net10.0` dispatch (ADR-141) as a third
 by-hand revert path, not yet exercised against production; anchors refreshed after the Store and ADC
 `deploy.yml` and `main.bicep` growth and the CONTRIBUTING, ADR-057 and ADR-030 edits.
+Revised 2027-01-01: the record now says that only an app whose newest revision is not live is rolled
+back, so a probe-only failure reverts nothing and a partial activation failure splits the fleet even
+when every rollback call succeeds, that a rollback restores the old revision's settings along with its
+image, that a copied revision is not checked for activation, and that an unreachable database is
+caught by the activation tier rather than by the JWKS probe.
 
 ## Context
 Both production apps deploy to Azure Container Apps from a single `deploy.yml` job on push to `main`,
@@ -66,8 +71,9 @@ thing to contributors (`MMCA.Store/CONTRIBUTING.md`, `MMCA.ADC/CONTRIBUTING.md`)
 ADR records the rollout and rollback model those documents assume.
 
 ## Decision
-Roll out one revision at a time, verify it from outside, and auto-revert the **image only** when the
-verification fails.
+Roll out one revision at a time, verify it from outside, and, when the verification fails, auto-revert
+the **revision only** (its image and its settings, never data or schema) of each app whose newest
+revision is not live.
 
 - **Single-revision rollout.** Every container app runs `activeRevisionsMode: 'Single'`, so a deploy
   replaces the serving revision rather than splitting traffic across two: Store's identity, catalog,
@@ -121,14 +127,16 @@ verification fails.
   enforced; a 401 from the service proves the request traversed Gateway to service to auth pipeline.
 - **Hardening checks observe, they do not gate.** The Gateway `X-Content-Type-Options` check prints a
   warning and never sets the failure flag, because a missing hardening header is not a
-  "revision not serving" condition and must not trip a fleet-wide rollback
+  "revision not serving" condition and must not fail the run or start the rollback loop
   (`MMCA.Store/.github/workflows/deploy.yml`, `MMCA.ADC/.github/workflows/deploy.yml`).
-- **On failure, walk every app back to its last healthy revision.** The loop iterates the full app
+- **On failure, walk each app that is not live back to its last healthy revision.** The loop iterates the full app
   list (five for Store at `MMCA.Store/.github/workflows/deploy.yml`, six for ADC at
   `MMCA.ADC/.github/workflows/deploy.yml`). Per app it first re-reads the newest revision and
   skips that app entirely when the revision is already Healthy, Running and holding 100% of the
   traffic (`MMCA.Store/.github/workflows/deploy.yml`, `MMCA.ADC/.github/workflows/deploy.yml`), so a gate that failed for some other reason
-  cannot undo a good activation. For the rest it selects the newest revision that is `active`,
+  cannot undo a good activation. The consequence is that a tier-2 failure on a fleet whose newest
+  revisions all activated rolls nothing back: the new code keeps serving, the run is red, and reverting
+  is a manual decision. For the rest it selects the newest revision that is `active`,
   `Provisioned`, `Healthy` and not the newest by name, then issues
   `az containerapp revision copy --from-revision`
   (`MMCA.Store/.github/workflows/deploy.yml`, `MMCA.ADC/.github/workflows/deploy.yml`). Every app is attempted before any failure is
@@ -144,7 +152,8 @@ verification fails.
   (`MMCA.Store/.github/workflows/deploy.yml`, `MMCA.ADC/.github/workflows/deploy.yml`); neither has a clean-revert message.
 - **The run fails either way.** After the rollback loop the step exits 1
   (`MMCA.Store/.github/workflows/deploy.yml`, `MMCA.ADC/.github/workflows/deploy.yml`), so
-  a reverted deploy is still a red run: recovery is automatic, but it is never silent.
+  a reverted deploy is still a red run: recovery is automatic for an app whose newest revision is not
+  live, and it is never silent.
 - **What runs after the gate is housekeeping and cannot fail the deploy.** A build-cache purge is the
   job's final step and carries `continue-on-error: true`
   (`MMCA.Store/.github/workflows/deploy.yml`, `MMCA.ADC/.github/workflows/deploy.yml`), so a throttled or failed ACR purge can neither
@@ -152,7 +161,7 @@ verification fails.
 - **Rollback is revision-only and never touches data or schema.** There is no down-migration step and
   no deploy-time `sqlcmd` backstop anywhere in the pipeline; each service self-applies its own
   migrations at startup as the sole migrator
-  (`MMCA.Store/.github/workflows/deploy.yml`, `MMCA.ADC/.github/workflows/deploy.yml`). Reverting the image therefore leaves the new
+  (`MMCA.Store/.github/workflows/deploy.yml`, `MMCA.ADC/.github/workflows/deploy.yml`). Reverting the revision therefore leaves the new
   schema in place, which is exactly why ADR-057 requires every migration to be backward compatible
   one release back.
 
@@ -171,15 +180,26 @@ verification fails.
   the traffic is the only check that distinguishes a shipped deploy from a silently skipped one.
 - **Probing through the Gateway exercises the real path.** Hitting the public Gateway FQDN rather than
   each service directly proves ingress, YARP routing, service discovery and the target service's auth
-  pipeline in one request, which is what actually breaks: a service that deployed but cannot reach its
-  secrets or database fails JWKS long before it fails a container health probe.
+  pipeline in one request; the probes that must return 401 are the ones that prove the auth pipeline.
+  The probes are not what catches a service that cannot reach its database. That revision migrates
+  before it maps any endpoint (`UseMmcaServiceHostAsync` in
+  `MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostApplicationExtensions.cs`) and its
+  database checks gate `/health/ready` (`AddDatabaseHealthChecks` in
+  `MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Health.cs`), so it never goes ready and
+  tier 1 reports it. JWKS would not show it: the key set is built from configured key material with no
+  database read (`RsaJwksProvider` in
+  `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/RsaJwksProvider.cs`), and the previous
+  revision keeps answering the probe.
 - **Revision-only rollback is the cheap half that is safe to automate.** Copying a previous revision
-  is idempotent, fast and side-effect-free. Reverting data is neither, so it stays a human decision
+  changes no data or schema and is one control-plane call per app. It is not free of effects: each call
+  creates a new revision, which starts the old code with its old settings (the Trade-offs name a case
+  where that matters). Reverting data has neither property, so it stays a human decision
   backed by the drilled restore path (ADR-009) instead of being attempted by a workflow step at 2 a.m.
 - **Single-revision mode keeps the failure model legible.** With no traffic splitting there is exactly
   one serving revision per app, so "roll back" has an unambiguous meaning and an app whose rollback
-  call failed is explicitly reported as split rather than as reverted. An app with no rollback
-  candidate is not reported as split, which is the listing trade-off below.
+  call failed is named in the job summary, with a warning that the fleet may be split, rather than
+  counted as reverted. Two other outcomes carry no such warning: an app with no rollback candidate (the listing trade-off below), and a fleet where
+  some apps were skipped as live while others were rolled back (the split trade-off below).
 - **Loud beats tidy.** Failing the run after a successful rollback, and escalating harder when the
   rollback itself failed, keeps a broken release visible; a workflow that self-healed quietly would let
   the same bad commit ship again.
@@ -190,9 +210,27 @@ verification fails.
   ADR-057's expand/contract guard exists to keep survivable, and a half-applied migration still needs
   manual recovery (ADR-030). A destructive migration turns the rollback path itself into a broken
   release.
-- **A mid-fleet rollback failure splits revisions.** The loop is best-effort per app, so a partial
-  failure leaves some apps on the new revision and some on the old, with no automated reconciliation:
-  the escalation in the job summary is the entire remediation, and it is manual.
+- **A partial activation failure splits the fleet, and the loop does not undo the split.** The split
+  exists before the loop runs: the apps whose newest revision activated serve the new code, and each app
+  whose newest revision did not is still served by its previous revision. The loop skips the first group
+  and copies an old revision for the second, so the fleet stays split when every rollback call succeeds,
+  and a failed call leaves its app on the old code as well. The job summary gets the "rollback
+  incomplete" block only when `rollback_failed` is non-empty. Otherwise the summary shows the split only
+  as its "rolled back" and "skipped" counts, and the app names are in the run's log: tier 1 emits an
+  error annotation naming every app that did not activate, and the loop logs each app as it handles it
+  (`MMCA.Store/.github/workflows/deploy.yml`, `MMCA.ADC/.github/workflows/deploy.yml`). Nothing
+  reconciles the fleet automatically: the remediation is manual.
+- **A rollback is not verified.** An app counts as rolled back on the exit code of
+  `az containerapp revision copy` alone. The loop then writes the summary and exits without re-reading
+  the copied revision's health, running state or traffic
+  (`MMCA.Store/.github/workflows/deploy.yml`, `MMCA.ADC/.github/workflows/deploy.yml`), so a copy that
+  is accepted but never goes ready is still reported as rolled back.
+- **An old revision returns with its old settings.** Both runbooks name a case where that matters: a
+  revision from before the Service Bus topology was declared in Bicep runs with provisioning on, and
+  against an authorization rule without Manage its receiver retries provisioning forever and never
+  consumes, until Manage is added back by hand. The only automatic rollback they name as reaching such a
+  revision is that of the first deploy that declared the topology; past that deploy, the case applies to
+  an old revision activated by hand (`MMCA.Store/infra/OPERATIONS.md`, `MMCA.ADC/infra/OPERATIONS.md`).
 - **Smoke-test blind spots.** The tier-2 probes assert HTTP status codes on a handful of anonymous
   endpoints. The stale-code blind spot is closed: a green gate answered by the previous revision is
   now caught by tier 1 (`MMCA.Store/.github/workflows/deploy.yml`). The rest remain. A
@@ -236,8 +274,9 @@ verification fails.
   earlier step has already counted against the 40-minute job, so once those steps took more than five minutes
   (the normal case) the deadline falls after the job timeout and the protection is lost: a slow-failing outage
   is again cancelled inside the gate with no rollback.
-- **Only a smoke-gate failure triggers a rollback.** A regression that passes the probes and is found
-  minutes later is reverted by hand (a redeploy of the previous commit, a manual `revision copy`, or, in ADC and for a fault in the .NET 11 line only, a manual `deploy.yml` dispatch with
+- **Only a smoke-gate failure triggers a rollback, and only for an app whose newest revision is not
+  live.** A regression that fails only the tier-2 probes, or that passes them and is found minutes
+  later, is reverted by hand (a redeploy of the previous commit, a manual `revision copy`, or, in ADC and for a fault in the .NET 11 line only, a manual `deploy.yml` dispatch with
   `runtime=net10.0`, which rebuilds and redeploys all six images on the .NET 10 line until the next
   deploy, `MMCA.ADC/.github/workflows/deploy.yml`, ADR-141); there is no alert-driven
   auto-rollback wired to the SLO alerts (ADR-062). The `runtime=net10.0` path is unproven: it has not
@@ -449,6 +488,35 @@ silent fallback in ADC, the skip, selector and copy rules, the four-outcome roll
    `030-startup-sole-migrator.md`, and the CONTRIBUTING citations span
    `MMCA.Store/CONTRIBUTING.md` and `MMCA.ADC/CONTRIBUTING.md` ("NEW schema" in both).
 3. The code references in this ADR were re-checked against the source.
+
+## Revision (2027-01-01)
+
+**Re-verified against current source. The single-revision rollout, the two-tier gate, the probe set and its
+401/400 assertions, the skip, selector and copy rules and the four-outcome rollback summary are
+unchanged.** What changed is how this record describes their consequences.
+
+1. The Decision said the image is reverted whenever the verification fails. An app is rolled back only
+   when its newest revision is not live, so a tier-2 failure on a fully activated fleet rolls nothing
+   back and leaves the new code serving on a red run (the first guard of the rollback loop in
+   `MMCA.Store/.github/workflows/deploy.yml` and `MMCA.ADC/.github/workflows/deploy.yml`). The Decision
+   and the Trade-offs bullet on what triggers a rollback now say so, and the hardening-check bullet no
+   longer speaks of a fleet-wide rollback. The Decision also says "revision only" instead of "image
+   only", because `az containerapp revision copy` brings back the old revision's settings with its image.
+2. The Trade-offs named only a failed rollback call as the cause of a split fleet. The split comes from a
+   partial activation failure, exists before the loop runs, and remains when every call succeeds. In that
+   case `rollback_failed` is empty, so the job summary has no "rollback incomplete" block and shows only
+   the counts; the app names are in the tier 1 error annotation and the loop's log lines.
+3. The Trade-offs now record that neither loop checks that a copied revision activates: the exit code of
+   `az containerapp revision copy` is the only evidence behind "rolled back".
+4. The Rationale called copying a revision idempotent, fast and side-effect-free. Each call creates a new
+   revision that starts the old code with its old settings, and nothing in source measures its speed. The
+   Rationale now rests on what holds (no data or schema change, one control-plane call per app), and the
+   Trade-offs name the Service Bus topology case from both runbooks and its scope (`MMCA.Store/infra/OPERATIONS.md`,
+   `MMCA.ADC/infra/OPERATIONS.md`).
+5. The Rationale said a service that cannot reach its secrets or database fails JWKS before it fails a
+   health probe. For the database the order is the reverse: the host migrates before it maps any endpoint
+   (`UseMmcaServiceHostAsync`), every database check gates `/health/ready`
+   (`AddDatabaseHealthChecks`), and `RsaJwksProvider` reads no database. Tier 1 catches that fault.
 
 ## Related
 [ADR-057](057-expand-contract-schema-evolution-gate.md) (built on this model: revision-only rollback

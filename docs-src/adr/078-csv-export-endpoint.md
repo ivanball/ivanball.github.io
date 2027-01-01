@@ -4,7 +4,7 @@
 Accepted (2026-08-13; revised 2026-08-18, 2026-08-31, 2026-09-19, 2026-10-01, 2026-10-06, 2026-10-07, 2026-10-21). The endpoint ships in the MMCA.Common
 "enterprise capability wave" release (v1.150.0), its scoping hook in v1.151.0, and the widened
 read hook that supersedes that hook in v1.165.0; all three consumers run on pins that carry them.
-Every controller deriving from `EntityControllerBase` gains the route automatically, under that
+Every controller deriving from `EntityControllerBase` gains the route by default, under that
 controller's own authorization posture, so the consumers that carry OpenAPI contract tests (ADC and
 Store) re-baseline their snapshots in the sweep. What it returns is not automatic: since v1.218.0 the
 export is fail-closed, and a derivative that declares no row scope and does not opt in through
@@ -19,6 +19,7 @@ Revised 2026-12-06: the `AuthorizeExport()` caller gate (v1.327.0) is recorded a
 Revised 2026-12-08: anchors refreshed after the v1.329.0 release (the v1.327.0 `AuthorizeExport()` CHANGELOG anchor).
 Revised 2026-12-18: the default `GetReadSpecificationAsync` resolves a registered `IEntityScopeProvider` before falling back to `GetExportSpecification()` (v1.343.0), so a row scope can be declared outside the controller, Store's order and cart controllers now scope their reads and export through `OrderScopeProvider` and `ShoppingCartScopeProvider` instead of hook overrides, and anchors are refreshed.
 Revised 2026-12-24 (MMCA.Common v1.353.0): `GetExportSpecification()` is removed, so `GetReadSpecificationAsync` is the one hook that scopes the export and the reads it mirrors; see Revision (2026-12-24).
+Revised 2027-01-01: the `# export incomplete` marker and its warning cover only a page query that returns a failed `Result`, so a database exception after streaming began cuts the response off with neither, and a derivative can remove the inherited route with `[NonAction]`, as Store's `ProductsController` and `CategoriesController` do in favor of their staff controllers.
 
 ## Context
 The request is "export what you filtered". The generic entity surface of
@@ -129,15 +130,25 @@ whether rows were left behind, without querying a further page. There is no `X-E
 error: the response has already begun streaming by the time the cap is reached, so a status code is no longer
 available to carry it either.
 
-The same reasoning answers the other post-header failure. A page query that fails *after* streaming began
-cannot return Problem Details either, so the export logs a warning (`LogExportPageFailure`, `EntityControllerBase.cs`, passed to the exporter) and
+The same reasoning answers the other post-header failure. A page query that returns a failed `Result`
+*after* streaming began cannot return Problem Details either, so the export logs a warning (`LogExportPageFailure`, `EntityControllerBase.cs`, passed to the exporter) and
 closes the file with a second trailing marker, `# export incomplete after N rows` (`IncompleteMarker`,
 `EntityCsvExporter.cs`, written inside the mid-stream failure branch). The two markers say
 different things on purpose: truncated means the cap stopped a healthy read, incomplete means the read
-itself broke. Without the second one a failed export would look like a complete export of fewer rows. A
+itself reported a failure. Without the second one such an export would look like a complete export of fewer rows. A
 failure on the FIRST page, before any byte is written, comes back from the exporter as a failed `Result`
 (`EntityCsvExporter.cs`) that the controller still returns through `HandleFailure`
 (`EntityControllerBase.cs`).
+
+The incomplete marker does not cover an exception. Neither `WriteAsync` nor `ExportAsync` catches one, and the
+query service rethrows it (`MeasureAsync`,
+`Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.Telemetry.cs`). The default
+`EntityQueryService` returns a failed `Result` from a list read only when the request does not validate
+(`ReadListAsync`, `Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.cs`), and that
+already fails page one. With the default service, a database error or a timeout on a later page is therefore
+an exception: the response is cut off after the last page written, with no marker row and no
+`LogExportPageFailure` warning. Only a query service that returns its own failures (an override of
+`GetAllAsync` or another implementation) can reach the marker.
 
 ### An unscoped export is refused unless the controller opts in
 Since v1.218.0 the export is fail-closed. When the read specification resolves to null and the
@@ -220,10 +231,22 @@ without a special case for this one. A failure detected before streaming begins,
 fail-closed 403s included, still returns through `HandleFailure` (`EntityControllerBase.cs`).
 
 ### The route is inherited; the rows need a declared scope or an opt-in
-ADC, Store, and Helpdesk inherit the `/export` route on every `EntityControllerBase` derivative the
-moment they take the pin, and no registration call exists to make. Since v1.218.0 the route alone
+By default, ADC, Store, and Helpdesk inherit the `/export` route on every `EntityControllerBase`
+derivative the moment they take the pin, and no registration call exists to make. Since v1.218.0 the route alone
 returns rows only where a row scope is declared (a controller hook or a registered
 `IEntityScopeProvider`) or the controller opts in through `AllowUnscopedExport`.
+
+A derivative can also remove the inherited action, by overriding `ExportAsync` and marking the override
+`[NonAction]`. Store does this on two controllers whose own reads are public and output-cached:
+`ProductsController` and `CategoriesController`
+(`Source/Modules/Catalog/MMCA.Store.Catalog.API/Controllers/`). The inherited product reads show only
+products on sale; the category reads return every category but embed and count only the products on sale
+(`ShopCategoryQueryService`). Their staff siblings serve the export at the
+same addresses: `ProductManagementController` through `[HttpGet("~/Products/export")]` and
+`CategoryManagementController` through `[HttpGet("~/Categories/export")]` (`Controllers/Management/`). Both
+carry a class-level `[HasPermission]`, opt in with `AllowUnscopedExport => true`, are not output-cached, and
+override `ExportFileNamePrefix` so the file is named after its address.
+
 Helpdesk's `TicketsController` derives from the base at
 `Source/Modules/Tickets/MMCA.Helpdesk.Tickets.API/Controllers/TicketsController.cs` and carries one
 line of export code: `AllowUnscopedExport => true`, because tickets are a shared queue every
@@ -262,8 +285,8 @@ but the 200 dry-run body on the wire is its own `TicketRosterImportResultDTO` ma
 - **A hard ceiling with a signal beats an unbounded stream.** 100,000 rows is a number an operator can
   reason about; an unbounded export is a way to hold a connection and a database read open for as long as
   the data allows. `X-Export-Row-Limit` names the boundary up front rather than hiding it, and a trailing
-  marker row says when the export ran into it (or, in the other post-header failure, that the read broke
-  before the rows ran out).
+  marker row says when the export ran into it (or, when a later page query returns a failed `Result`, that
+  the read stopped before the rows ran out).
 - **A framework declines dependencies its consumers cannot decline.** Every pin MMCA.Common takes is one
   its packages carry into three applications under lockstep versioning (ADR-016), and RFC 4180 quoting is
   small, stable, and fully testable in-repo.
@@ -272,8 +295,8 @@ but the 200 dry-run body on the wire is its own `TicketRosterImportResultDTO` ma
   subtracts from that contract (the columns it cannot render) and never renames within it.
 
 ## Trade-offs
-- **Every derivative gains the route, and every consumer has to declare what it returns.** The route is
-  inherited unconditionally, but since v1.218.0 an unscoped bulk read is opt-in: a controller with no row
+- **Every derivative gains the route by default, and every consumer has to declare what it returns.** The route is
+  inherited unless the derivative removes it with `[NonAction]`, but since v1.218.0 an unscoped bulk read is opt-in: a controller with no row
   scope answers 403 `Export.RowScopeRequired` until it overrides `AllowUnscopedExport`
   (`EntityControllerBase.cs`). The cost moved from exposure to work: the v1.218.0 sweep had every
   consumer either declare a scope or opt in controller by controller, and a scoped resource that was safe
@@ -340,9 +363,10 @@ but the 200 dry-run body on the wire is its own `TicketRosterImportResultDTO` ma
   row cap and whatever the host and client already enforce.
 - **A short file is signalled where spreadsheets do not look.** The one export header,
   `X-Export-Row-Limit`, names the ceiling and never says whether the export hit it, and both trailing
-  comment rows that do say so (truncated at the cap, incomplete on a mid-stream query failure) are
+  comment rows that do say so (truncated at the cap, incomplete on a mid-stream failed `Result`) are
   invisible to a user who double-clicks the downloaded file: each opens as one more row at the bottom of a
-  sheet. A partial export can therefore be read as a complete one.
+  sheet. A partial export can therefore be read as a complete one. An export cut off by an exception after
+  streaming began has no marker row at all, so nothing in the file says it is short.
 - **No `Accept: text/csv` support at all.** A client that negotiates instead of routing gets JSON. That is
   the behavior this record chose, and it is still surprising to anyone who expects a modern API to answer
   a media type request.
@@ -568,6 +592,27 @@ removes `GetExportSpecification()`.
    Revision 2026-12-24), so an export is no longer refused because a provider was written and never registered.
 3. **`fields=` on the export follows the reads.** The columns are trimmed from the mapped row, and a name the
    response does not carry answers 400 ([ADR-034](034-generic-entity-query-layer.md), Revision 2026-12-24).
+
+## Revision (2027-01-01)
+Re-verified against current source. The dedicated route, the caller gate, the page loop, the row ceiling and
+its truncation marker, and the fail-closed unscoped export all hold as written. What the incomplete marker
+covers, and whether a derivative must keep the inherited route, are corrected.
+
+1. **The incomplete marker covers a returned failure, not an exception.** `EntityCsvExporter.WriteAsync`
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Export/EntityCsvExporter.cs`) writes
+   `# export incomplete after N rows` and reports to `LogExportPageFailure` only when a later page query
+   returns a failed `Result`. It catches nothing, and neither does `ExportAsync`
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs`). The default
+   `EntityQueryService` (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.cs`)
+   returns a failure only from request validation, so a database error on a later page is an exception and
+   the response is cut off with no marker and no export warning. The row-ceiling Decision subsection, the
+   Rationale and the short-file trade-off say so.
+2. **A derivative can remove the inherited route.** Store's `ProductsController` and `CategoriesController`
+   (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.API/Controllers/`) mark their `ExportAsync`
+   overrides `[NonAction]`, and `ProductManagementController` and `CategoryManagementController`
+   (`Controllers/Management/`) serve `/Products/export` and `/Categories/export` instead, behind a
+   class-level `[HasPermission]`. ADC and Helpdesk remove none. The inherited-route Decision subsection and
+   the first trade-off record it.
 
 ## Related
 [ADR-034](034-generic-entity-query-layer.md) (the generic entity surface and query contract this extends,

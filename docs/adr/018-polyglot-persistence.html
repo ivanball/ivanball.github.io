@@ -292,7 +292,11 @@
           2026-12-18: a multi-database host names its shared database through the top-level <code>ConnectionStrings</code> section
           (a <code>DataSources:Default</code> entry is reserved and fails startup), and cross-source consistency through the outbox
           is stated as conditional on the outbox being enabled
-          (<a href="100-outbox-opt-in-resolved-from-messaging-mode.html">ADR-100</a>).</p>
+          (<a href="100-outbox-opt-in-resolved-from-messaging-mode.html">ADR-100</a>). Revised 2027-01-01: the portability
+          promise now excludes SQL text, so moving an entity to another engine also means rewriting any SQL in its
+          configuration that the target engine does not accept (a move to PostgreSQL includes bracketed index filters
+          and the engine passed to <code>HasSoftDeleteFilter</code>), and splitting any query or navigation that would span the
+          two engines.</p>
           <h2 id="context">Context</h2>
           <p>ADR-006 (database-per-service) splits storage along the <strong>Name</strong> axis: several physically separate
           databases, all on the same engine (SQL Server), one per service. A second, orthogonal axis is the
@@ -346,10 +350,29 @@
           the right key generation: the relational engines use server identity (<code>ValueGeneratedOnAdd</code>) for
           an entity marked <code>[IdValueGenerated]</code> and <code>ValueGeneratedNever</code> otherwise
           (<code>SQLServerDataSourceEngine.cs</code>, <code>PostgreSQLDataSourceEngine.cs</code>, <code>SqliteDataSourceEngine.cs</code>), and Cosmos never generates a key (item 6).
-          The configuration <strong>body is portable</strong>: moving an entity between engines is a single attribute
-          change with no body edits, except that an entity marked <code>[IdValueGenerated]</code> cannot move to Cosmos
-          until it drops the attribute and assigns its id in its factory
-          (<code>CosmosDataSourceEngine.cs</code>).</li>
+          The configuration <strong>body is portable</strong> as long as it contains no SQL text and no provider-specific
+          call: lengths, required flags and plain indexes move between engines with a single attribute change
+          and no body edits. Relationship declarations need no edit either, but a relationship is kept only
+          when both of its ends are in the same physical source (item 5). These do not move on their own:<ul>
+          <li><strong>SQL text in the body</strong> (an index filter, a computed column, a check constraint) is written for one
+          engine, and the framework does not translate it. For example, ADC&#39;s <code>SessionConfiguration</code> computes
+          <code>Duration</code> with <code>DATEDIFF</code>, which neither PostgreSQL nor SQLite has
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Infrastructure/Persistence/EntityConfiguration/Sessions/SessionConfiguration.cs</code>).
+          A filter with bracketed identifiers works on SQL Server and SQLite and fails on PostgreSQL (ADR-113).
+          <code>HasSoftDeleteFilter</code> builds its predicate for the engine it is given and defaults to SQL Server, so
+          a call that omits the engine, or passes a fixed <code>DataSource.SQLServer</code>, also fails on PostgreSQL
+          (<code>Source/Core/MMCA.Common.Infrastructure/Persistence/Configuration/IndexBuilderExtensions.cs</code>).
+          Inside <code>Configure</code>, after the base call, <code>EffectiveEngine</code> names the engine of the model being built
+          (<code>EntityTypeConfiguration.cs</code>), and passing it keeps the predicate portable; an <code>additionalFilter</code>
+          is still SQL text that the caller writes. Index filters need no rewrite for Cosmos, because its
+          context removes every index (<code>CosmosDbContext.cs</code>).</li>
+          <li><strong>Covering (INCLUDE) columns</strong>: SQL Server and PostgreSQL each have their own <code>IncludeProperties</code>
+          extension and annotation, so a body that calls one of them directly does not carry the columns to
+          the other (<code>SQLServerDataSourceEngine.cs</code>, <code>PostgreSQLDataSourceEngine.cs</code>, <code>IncludeColumns</code>).</li>
+          <li><strong>A generated key</strong>: an entity marked <code>[IdValueGenerated]</code> cannot move to Cosmos until it drops the
+          attribute and assigns its id in its factory (<code>CosmosDataSourceEngine.cs</code>).</li>
+          </ul>
+          </li>
           <li><strong>One concrete context per engine, one instance per database.</strong> <code>SQLServerDbContext</code>,
           <code>PostgreSQLDbContext</code>
           (<code>Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/PostgreSQLDbContext.cs</code>),
@@ -423,14 +446,17 @@
           <h2 id="rationale">Rationale</h2>
           <ul>
           <li><strong>Right store per access pattern, as a configuration decision.</strong> The engine becomes an attribute on a
-          configuration class, not a rewrite. The same domain entity, application handler, and repository code
-          run unchanged whichever engine backs the aggregate.</li>
+          configuration class, not a rewrite of the aggregate. Domain, application and repository code use the
+          same abstractions whichever engine backs the aggregate; the limits are a generated key on Cosmos
+          (Decision item 2) and a query that spans engines (Trade-offs).</li>
           <li><strong>One mental model, one set of extension points.</strong> Polyglot persistence reuses the exact resolver, registry,
           context-factory, and degrade-convention machinery that database-per-service already needed, so there
           is no parallel data layer to maintain.</li>
-          <li><strong>Portability lowers the cost of being wrong.</strong> Because the configuration body is engine-agnostic, an
-          aggregate that turns out to be a poor fit for its engine can be moved with an attribute change plus a
-          data migration, not a code rewrite.</li>
+          <li><strong>Portability lowers the cost of being wrong.</strong> An aggregate that turns out to be a poor
+          fit for its engine can be moved with an engine declaration change, a rewrite of any configuration SQL
+          or provider-specific call the target engine does not accept, and a data migration. Application code
+          does not change unless a query or navigation spans the two engines (see Trade-offs), and the domain
+          entity does not change unless it has a generated key and moves to Cosmos (Decision item 2).</li>
           </ul>
           <h2 id="trade-offs">Trade-offs</h2>
           <ul>
@@ -657,6 +683,37 @@
           <code>Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Interceptors/DomainEventSaveChangesInterceptorOutboxDisabledTests.cs</code>.</li>
           <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The engine registry, the routing rules and the Cosmos key rule all
+          behave as described. The portability promise was too broad and is corrected: a configuration body moves
+          between engines unedited only when it contains no SQL text and no provider-specific call.</p>
+          <ol>
+          <li>Decision item 2 now says that SQL text in a configuration body is written for one engine. Nothing
+          translates it: <code>PostgreSQLDbContext</code> applies the configuration as written
+          (<code>Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/PostgreSQLDbContext.cs</code>), and
+          <code>SoftDeleteUniqueIndexConvention</code> keeps an existing filter and only appends to it
+          (<code>Source/Core/MMCA.Common.Infrastructure/Persistence/Conventions/SoftDeleteUniqueIndexConvention.cs</code>).
+          ADC&#39;s <code>SessionConfiguration</code> (a <code>DATEDIFF</code> computed column) and <code>EventConfiguration</code> (a bracketed
+          <code>HasFilter</code>) are current examples.</li>
+          <li>Decision item 2 also covers <code>HasSoftDeleteFilter</code>, whose <code>engine</code> parameter defaults to
+          <code>DataSource.SQLServer</code> (<code>IndexBuilderExtensions.cs</code>). That default produces <code>[IsDeleted] = 0</code>
+          (<code>SQLServerDataSourceEngine.cs</code>), while PostgreSQL needs <code>&quot;IsDeleted&quot; = false</code>
+          (<code>PostgreSQLDataSourceEngine.cs</code>). ADC and Store configurations call it without an engine, and
+          Helpdesk&#39;s <code>TicketConfiguration</code> passes a fixed <code>DataSource.SQLServer</code>, so each such call needs the
+          target engine before its entity can move to PostgreSQL. The framework&#39;s own
+          <code>UserNotificationConfiguration</code> passes <code>EffectiveEngine</code>.</li>
+          <li>The Rationale no longer calls the configuration body engine-agnostic, and no longer says that domain and
+          application code runs unchanged on every engine. It lists the SQL rewrite as part of a move, and
+          names two limits: a generated key on Cosmos, and a query or navigation that spans two engines. For
+          example, ADC&#39;s <code>UserNotificationExportService</code> joins <code>UserNotification</code> to <code>PushNotification</code> in one
+          LINQ query, so moving only one of them means splitting that query.</li>
+          <li>The Status sentence calling an engine move &quot;a config-base-class change plus connection strings&quot; is left
+          as written, because earlier Status sentences are not rewritten. The 2027-01-01 Status clause carries
+          the SQL-text exception.</li>
+          <li>Decision item 2 now says that a relationship is kept only when both ends are in the same physical source,
+          because <code>CrossDataSourceDegradeConvention</code> removes it otherwise. It also names covering columns, which
+          need the provider&#39;s own <code>IncludeProperties</code> call.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -683,6 +740,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             </ul>
           </nav>
         </aside>

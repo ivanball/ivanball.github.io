@@ -27,6 +27,9 @@ Revised 2026-12-06: Decision 4 and Related no longer call the metapackage a `net
 builds for both framework lines, ADR-141); metapackage, package-consumption CI and consumer pin
 anchors refreshed.
 Revised 2026-12-08: anchors refreshed after the package-consumption CI job moved in `ci.yml`.
+Revised 2027-01-01: the Rationale now says the API and service hosts take `MMCA.Common.Azure`
+directly, not only the ADC and Store Blazor web hosts, and that the other layers arrive through
+module projects or the framework packages a host references.
 
 ## Context
 ADR-053 made the install path credential-free: `dotnet add package MMCA.Common.API` works for anyone,
@@ -95,9 +98,10 @@ Publish a metapackage named `MMCA.Common` that carries dependencies and no code.
   service and Blazor web hosts, not the YARP gateway, which references `MMCA.Common.Aspire`,
   `MMCA.Common.Azure.Startup` and `MMCA.Common.Gateway` and through Aspire depends on Shared alone)
   end up depending on all six, although none references all of them
-  directly: a host references `MMCA.Common.Aspire` (plus `MMCA.Common.Azure` and `MMCA.Common.API` in
-  the ADC and Store Blazor web hosts) and receives the other layers transitively through its module projects or the
-  API package's own dependencies. Bundling a set that real hosts already depend on together is a
+  directly: a host references `MMCA.Common.Aspire` (the API and service hosts and the ADC and Store
+  Blazor web hosts also take `MMCA.Common.Azure`, and those two Blazor web hosts take
+  `MMCA.Common.API`) and receives the other layers transitively through its module projects or the
+  dependencies of the framework packages it references. Bundling a set that real hosts already depend on together is a
   shortcut, not a new opinion about what belongs where.
 - **A code-free package cannot drift from the layers.** With no assembly, there is nothing for the
   metapackage to expose, deprecate or version independently: it is a list of dependencies, and the
@@ -294,6 +298,30 @@ its throwaway consumer still references only API, Infrastructure and Testing.Arc
 `MMCA.Common` id.
 
 1. The code references in this ADR were re-checked against the source.
+
+## Revision (2027-01-01)
+Re-verified against current source. The decision, the Trade-offs and the "No consumer exercises it" statement
+are unchanged: the metapackage still bundles the six in layer order
+(`MMCA.Common/Source/MMCA.Common/MMCA.Common.csproj`), still ships no assembly with NU5128 suppressed, and the
+package-consumption check's throwaway consumer and probes still never reference the bare `MMCA.Common` id. Two
+Rationale statements, about which hosts take `MMCA.Common.Azure` and about how the other layers arrive, are
+corrected.
+
+1. **The API and service hosts take `MMCA.Common.Azure` directly too.** Every ADC and Store service host
+   references Aspire and Azure (for example
+   `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/MMCA.ADC.Conference.Service.csproj` and
+   `MMCA.Store/Source/Services/MMCA.Store.Sales.Service/MMCA.Store.Sales.Service.csproj`), and so does the
+   Helpdesk API host (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/MMCA.Helpdesk.Web.csproj`). The Rationale
+   bullet named Azure for the ADC and Store Blazor web hosts alone. Those two remain the only hosts that
+   reference `MMCA.Common.API` directly.
+2. **The other layers also arrive through framework packages besides API.** The service hosts reference
+   `MMCA.Common.ServiceHost`, which depends on API, Aspire and Grpc
+   (`MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/MMCA.Common.ServiceHost.csproj`). The Helpdesk Blazor
+   web host references `MMCA.Common.Aspire` and `MMCA.Common.Azure.Startup`
+   (`MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/MMCA.Helpdesk.UI.Web.csproj`) and gets API through
+   `MMCA.Common.UI.Web`
+   (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/MMCA.Common.UI.Web.csproj`). The Rationale bullet now
+   credits the framework packages a host references, not the API package alone.
 
 ## Related
 [ADR-053](053-dual-registry-package-publishing.md) (dual-registry publishing, which the metapackage

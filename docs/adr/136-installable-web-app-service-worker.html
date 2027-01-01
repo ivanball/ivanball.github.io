@@ -273,7 +273,9 @@
           so the no-inline-script constraint and the limiter reasoning cover all three hosts; anchors
           refreshed. Revised 2026-12-18: the rejected native Windows head names its target without a .NET
           version (the ADC and Store heads follow <code>MmcaNet</code>), and the shared-pipeline and Helpdesk anchors are
-          refreshed.</p>
+          refreshed. Revised 2027-01-01: Helpdesk now signs people in under the HttpOnly session cookie too, so
+          the cached-page risk applies to all three hosts, and the offline page is described as English and
+          Spanish.</p>
           <h2 id="context">Context</h2>
           <p>The Blazor Web hosts (ADC, Store and Helpdesk) can be added to a phone home screen or installed as a
           desktop app only if they ship a web app manifest and, for an offline page, a service worker. A
@@ -289,7 +291,11 @@
           the cookie-backed token storage by the shared <code>AddMmcaBlazorWebHost</code>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs</code>, <code>BlazorWebHostExtensions.cs</code>) that both hosts call (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs</code>, <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs</code>). Helpdesk renders
           <code>InteractiveServer</code> (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Components/App.razor</code>)
-          and registers no session cookie, but a generated app that adds sign-in inherits the same risk. A
+          and prerenders under the same session cookie, which its own <code>AddSignIn</code> registers with the
+          cookie-backed token storage
+          (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Hosting/SignInHosting.cs</code>). An app generated
+          from the Helpdesk template has that cookie only when it is scaffolded with sign-in or
+          notifications (<code>includeSignIn</code> in <code>MMCA.Helpdesk/.template.config/template.json</code>). A
           worker that cached navigations would hand one user&#39;s prerendered page to whoever opens the app
           next on that device, and would keep showing a signed-out user their old pages.</li>
           <li><strong>The CSP forbids inline script on every host outside Development (Helpdesk in every
@@ -390,8 +396,9 @@
           (<code>MauiLocalCacheStore</code>) for the conference floor.</li>
           <li><strong>One extra request per update check</strong>, and every GET navigation passes through the worker
           (mitigated by navigation preload).</li>
-          <li><strong>The offline page is English-only</strong> and generic: it cannot load the app&#39;s localized resources
-          while offline.</li>
+          <li><strong>The offline page is generic and shows every visitor both framework languages</strong>, English and then
+          Spanish (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/wwwroot/offline.html</code>): it cannot know
+          the visitor&#39;s culture or load the app&#39;s localized resources while offline.</li>
           <li><strong>iOS keeps a home-screen web app&#39;s storage separate from Safari</strong>, so a visitor signs in once
           more after adding it to the home screen.</li>
           <li><strong>The Gallery references MMCA.Common.UI.Web</strong>
@@ -529,6 +536,28 @@
           target without a .NET version; the reasons for rejecting it are unaffected.</li>
           <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The mechanism is unchanged: the endpoint, the worker (GET navigations
+          only, only the offline page cached), the register script, the kill switch, the host-owned identity, the CSP
+          and rate-limiter reasoning and the shared-pipeline adoption on ADC and Store read as written. What moved is
+          the Helpdesk session-cookie statement and the language of the offline page.</p>
+          <ol>
+          <li><strong>Helpdesk prerenders under the session cookie.</strong> Its <code>Program.cs</code> calls <code>AddSignIn</code> and <code>UseSignIn</code>
+          (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs</code>), and <code>AddSignIn</code> registers
+          <code>AddServerAuthSessionCookie</code>, <code>AddSessionCookieAuthentication</code> and <code>AddCommonServerTokenStorage</code>
+          (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Hosting/SignInHosting.cs</code>). It still renders
+          <code>InteractiveServer</code> and still wires these itself rather than through <code>AddMmcaBlazorWebHost</code>. The
+          never-cache rule therefore protects signed-in pages on all three hosts. A generated app gets the
+          sign-in parts when it is scaffolded with <code>--sign-in</code> or <code>--notifications</code>, on SQL Server with the
+          Aspire AppHost (<code>includeSignIn</code> in <code>MMCA.Helpdesk/.template.config/template.json</code>). The first
+          Context bullet now says so. The 2026-10-28 and 2026-11-23 statements that Helpdesk registers no
+          session cookie stay as written.</li>
+          <li><strong>The offline page is in English and Spanish.</strong> <code>offline.html</code> carries an English section and then a
+          <code>lang=&quot;es&quot;</code> section, both shown to every visitor, because a page with no script and no request cannot
+          know the visitor&#39;s culture
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/wwwroot/offline.html</code>). The Trade-offs bullet no
+          longer calls it English-only.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -550,6 +579,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             </ul>
           </nav>
         </aside>

@@ -39,6 +39,9 @@ anchors are refreshed. Revised 2026-12-08: anchors refreshed after a one-line sh
 builder. Revised 2026-12-18: anchors refreshed after the MMCA.Common v1.343.0 adoption in the apps.
 Revised 2026-12-23 (MMCA.Common v1.352.0): during a Redis outage the marker read fails at once instead of
 waiting for the client timeout, and only while the client is disconnected; see Revision (2026-12-23).
+Revised 2027-01-01: Helpdesk now hosts an Identity module and still registers no validator, so it is the
+example of an Identity host on the marker-only path, and the SSR prerender pass is described as not
+gated by this middleware.
 
 ## Context
 Soft-delete is the framework's default deletion model (ADR-005): `AuditableBaseEntity.Delete()` sets
@@ -60,7 +63,7 @@ Closing that gap the textbook way (a token deny-list or a per-request account-st
 exactly the stateful, per-request store lookup that stateless JWT was chosen to avoid. We wanted the
 deletion to take effect quickly without coupling every extracted service to the Identity database.
 Avoiding a database round trip on every authenticated request was an aim too, and the current design
-keeps it only on hosts that do not run Identity: on an Identity-hosting service it pays one
+keeps it only on hosts that register no validator: on a host that registers one it pays one
 account-status query per authenticated request, because a cached "not deleted" answer held by one
 replica would outlive a delete made on another (see the Decision).
 
@@ -68,9 +71,9 @@ replica would outlive a delete made on another (see the Decision).
 Add a shared-pipeline middleware, `SoftDeletedUserMiddleware`
 (`Source/Presentation/MMCA.Common.API/Middleware/SoftDeletedUserMiddleware.cs`, BR-133), that
 rejects an authenticated caller with HTTP 401 once the caller's account has been soft-deleted or
-locked. A deleted-or-locked marker in the shared cache store answers on every host; an
-Identity-hosting service also falls back to an uncached account-status query, which checks deletion
-only, when no marker is set.
+locked. A deleted-or-locked marker in the shared cache store answers on every host; a
+host that registers the validator (the Identity services of ADC and Store) also falls back to an
+uncached account-status query, which checks deletion only, when no marker is set.
 
 - **It runs after authentication, before authorization.** That position is data in a named-step
   pipeline builder (ADR-079), not a hand-ordered sequence of `Use*` calls:
@@ -106,8 +109,8 @@ only, when no marker is set.
   the filter-bypassing existence query
   `repository.ExistsAsync(u => u.Id == userId && u.IsDeleted, ignoreQueryFilters: true, ...)`
   (`SoftDeletedUserValidator.cs`) against whichever aggregate it is closed over
-  (`TUser : AuditableAggregateRootEntity<UserIdentifierType>`, `SoftDeletedUserValidator.cs`). Each
-  app closes it over its own `User` at registration and writes no subclass of its own
+  (`TUser : AuditableAggregateRootEntity<UserIdentifierType>`, `SoftDeletedUserValidator.cs`). ADC
+  and Store each close it over their own `User` at registration and write no subclass of their own
   (`services.TryAddScoped<ISoftDeletedUserValidator, SoftDeletedUserValidator<User>>()` at
   `MMCA.ADC.Identity.Application/DependencyInjection.cs` and `MMCA.Store.Identity.Application/DependencyInjection.cs`). The query bypasses the soft-delete
   global query filter deliberately, because a plain read would hide the very row it needs to find.
@@ -140,8 +143,8 @@ only, when no marker is set.
   `MarkerDurationFor` helper takes from the registered `ITokenService.AccessTokenLifetime` plus the bearer
   clock skew, falling back to `MarkerDuration` only when no token service is registered, and answers 401, and
   a live answer falls through to the next delegate without being written back. A "not deleted" answer is never
-  cached, because each replica would keep its own copy and it would outlive a delete made elsewhere. So on an
-  Identity-hosting service a live user costs one shared-store read and one status query on every authenticated
+  cached, because each replica would keep its own copy and it would outlive a delete made elsewhere. So on a
+  host that registers the validator a live user costs one shared-store read and one status query on every authenticated
   request, as the class summary states.
 - **The check fails open.** Every external call on the path is wrapped: a cache read failure is logged
   and falls through to the validator query (`SoftDeletedUserMiddleware.cs`), a validator failure
@@ -164,9 +167,9 @@ only, when no marker is set.
   while a cache miss, a cached `false` or an unreachable cache passes the request through
   (`SoftDeletedUserMiddleware.cs`; the method remarks): Identity is the source of
   truth. Resolving the validator as a constructor/parameter dependency would instead 500 every
-  request in those services. MMCA.Helpdesk wires the same pipeline
-  (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs`) but hosts only a Tickets module and
-  registers no validator, so it takes the same marker-only path.
+  request in those services. A host that does run an Identity module but registers no validator takes
+  the same marker-only path; MMCA.Helpdesk is that case (see "Enforcement depends on registration"
+  under Trade-offs).
 - **The marker also carries a lock, and only the marker rejects a locked user's issued tokens.** The
   same key means "deleted or locked" (`SoftDeletedUserCache.cs`). An administrator's lock writes
   it and an unlock clears it, both through `ISoftDeletedUserMarkerWriter`
@@ -204,11 +207,11 @@ behavior: the marker is read from the shared store and never through `GetAsync`,
 back, and a deleted user still writes the marker for `MarkerDuration`.
 
 **The marker write is part of the shared erasure workflow, so the window is uniform.** Without a
-marker an Identity-hosting service still rejects a soft-deleted account on its next request, through
+marker a host that registers the validator still rejects a soft-deleted account on its next request, through
 the uncached validator query (`SoftDeletedUserMiddleware.cs`), unless the query faults and
 fails open; a service with no validator keeps serving the account's still-valid tokens
 until the token itself expires. Writing the marker at delete time collapses that to the next
-request on every host, and spares the Identity host the query. That write is not left to each app's
+request on every host, and spares a host with a validator the query. That write is not left to each app's
 delete handler: it is a step of `DeleteUserHandlerBase.HandleAsync`, the shared account-erasure workflow in
 `MMCA.Common.Application`
 (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/DeleteUser/DeleteUserHandlerBase.cs`),
@@ -249,7 +252,7 @@ so every app that derives from the base gets the identical revocation window wit
   `InvalidOperationException` `MarkDeletedForAsync` throws when its read-back never finds the marker
   (`SoftDeletedUserCache.cs`). A failed write costs only the
   shortening on hosts without a validator: there the token keeps working until it expires, as the
-  base's remarks say (`DeleteUserHandlerBase.cs`). An Identity-hosting service still rejects
+  base's remarks say (`DeleteUserHandlerBase.cs`). A host that registers the validator still rejects
   the account on its next request through the validator query, as described above.
 - **Apps are told not to write it themselves.** The `afterCommit` parameter's own documentation says
   the base already wrote the marker ahead of the tail, so a subclass must not queue a second write
@@ -258,7 +261,7 @@ so every app that derives from the base gets the identical revocation window wit
 Both deployed apps therefore revoke at the same speed. MMCA.ADC's `DeleteUserHandler`
 (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/DeleteUser/DeleteUserHandler.cs`)
 carries no marker code of its own (its remarks defer to the base) and forwards the
-`ISoftDeletedUserMarkerWriter` it takes to the base, together with its view-as
+`ISoftDeletedUserMarkerWriter` it takes to the base, together with its
 refresh-session store, view-as grant store and internal-command scheduler. Its
 `OnAfterSoftDeleteAsync` tail raises the cross-service `UserDeleted` integration event on the
 aggregate and schedules the avatar blob delete as a durable internal command enrolled in the
@@ -273,27 +276,27 @@ write.
 - **Bounds the stateless-JWT revocation gap cheaply.** Stateless JWT (ADR-004) has no built-in
   revocation, so a deactivated account would otherwise stay usable for the full remaining token
   lifetime. The deleted marker turns "valid until the token expires" into "rejected on the next
-  request", and where no marker was written an Identity-hosting service still rejects on the next
-  request through the validator query, which is the point of the middleware.
+  request", and where no marker was written a host that registers the validator still rejects on the
+  next request through that query, which is the point of the middleware.
 - **The shared-store marker is what keeps non-Identity hosts stateless-friendly.** A service that
   does not host Identity never queries the account store; it pays one shared-store read per
-  authenticated request. The Identity host gives that up on purpose: it pays one status query per
+  authenticated request. A host that registers the validator gives that up on purpose: it pays one status query per
   authenticated request, because a cached "not deleted" answer held in one replica's local tier
   would outlive a delete made on another (`SoftDeletedUserMiddleware.cs`), and correctness
   across replicas was chosen over the lookup rate.
 - **The validator abstraction keeps the middleware in the framework.** The middleware lives in
   `MMCA.Common.API` and depends only on `ISoftDeletedUserValidator`, so it needs no reference to any
   app's `User` entity. The query itself is generic over the app's aggregate
-  (`SoftDeletedUserValidator<TUser>`), so each Identity module supplies only the type argument and the
-  registration, not a copy of the query.
+  (`SoftDeletedUserValidator<TUser>`), so the Identity modules of ADC and Store supply only the type
+  argument and the registration, not a copy of the query.
 - **Lazy resolution is what makes it safe everywhere.** One pipeline runs in Identity-hosting and
   non-Identity hosts alike; resolving the validator lazily lets the same middleware run the full
-  check where Identity lives and enforce only the marker where it does not, without a per-host
+  check where a validator is registered and enforce only the marker where none is, without a per-host
   pipeline variant.
 
 ## Trade-offs
-- **Next-request revocation on the Identity host costs a query per request.** With no "not deleted"
-  cache, every authenticated request on an Identity-hosting service runs one shared-store read and
+- **Next-request revocation without a marker costs a query per request.** With no "not deleted"
+  cache, every authenticated request on a host that registers the validator runs one shared-store read and
   one account-status query (`SoftDeletedUserMiddleware.cs`). There is no lookup window to tune:
   the database load scales with authenticated traffic on that host instead of with live users.
   The marker floor is compile-time (`SoftDeletedUserCache.MarkerDuration`, `SoftDeletedUserCache.cs`, 20 minutes), but a writer lengthens it for a raised access-token lifetime
@@ -307,8 +310,8 @@ write.
   `ISoftDeletedUserMarkerWriter` (`DeleteUserHandlerBase.cs`), so no app can forget it. What
   the base cannot cover is a soft-delete that never reaches it: an administrative `IsDeleted = true`
   applied by a migration, a support script or any handler other than a `DeleteUserHandlerBase`
-  subclass writes no marker. Those deletions still revoke on the next request on an
-  Identity-hosting service through the validator query (`SoftDeletedUserMiddleware.cs`),
+  subclass writes no marker. Those deletions still revoke on the next request on a
+  host that registers the validator, through its query (`SoftDeletedUserMiddleware.cs`),
   except while the query fails open,
   and not at all before token expiry on a service with no validator.
   Uniformity here is uniformity across the *erasure use case*, not across every path that can set the
@@ -328,8 +331,8 @@ write.
 - **The marker-only posture trusts the marker.** In a service with no validator registered, a
   soft-deleted user is rejected only when the deleted marker is present in that service's cache; on a
   miss, a cached `false` or a cache failure the token is accepted for its remaining lifetime there,
-  on the assumption that Identity is the source of truth. Only Identity-hosting hosts re-check the
-  database; extracted non-Identity services enforce the revocation only through the marker.
+  on the assumption that Identity is the source of truth. Only hosts that register the validator re-check
+  the database; every other host enforces the revocation only through the marker.
 - **Cache-scope-dependent.** The marker reaches every replica and service only when a distributed
   store backs the cache. The default `ICacheService` is `MemoryCacheService` when no non-memory
   `IDistributedCache` is registered
@@ -341,7 +344,14 @@ write.
   `InvalidOperationException` naming the call (`DependencyInjection.Caching.cs`, the throw).
 - **Enforcement depends on registration.** An Identity-hosting service that fails to register
   `ISoftDeletedUserValidator` silently degrades to the marker-only path, the same
-  audit-the-inventory caveat other opt-in framework capabilities carry (ADR-005).
+  audit-the-inventory caveat other opt-in framework capabilities carry (ADR-005). MMCA.Helpdesk is in
+  this position: its host wires the shared pipeline and names an Identity module
+  (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs`), but `AddModuleIdentityApplication`
+  (`MMCA.Helpdesk/Source/Modules/Identity/MMCA.Helpdesk.Identity.Application/DependencyInjection.cs`)
+  registers only the sign-in service and its validator bundle. Helpdesk has no account-deletion,
+  lock or machine-client use case, so nothing in it writes the marker either: its sign-in and refresh
+  checks refuse a deactivated or deleted account a new token, and a token already issued works until
+  it expires.
 
 ## Revision (2026-12-23)
 The check still fails open and its exposure is unchanged. The marker read goes through the connection's
@@ -355,7 +365,8 @@ only while disconnected, and then throws, so no deletion or lock is reported as 
 ADR-005 (soft-delete is the deletion model whose still-authenticated tokens this middleware revokes;
 deleting a user is a soft-delete, not a row removal), ADR-004 (the stateless RS256/JWKS validation
 that has no built-in revocation, which this bounds without a per-request store lookup), ADR-022 (the
-SSR session cookie carries the same JWT into the prerender path this middleware also gates), ADR-079
+SSR session cookie carries the same JWT into the prerender pass, which this middleware does not gate; it
+gates the calls that reach an API host), ADR-079
 (the shared named-step HTTP pipeline that now owns this middleware's registration and its order),
 ADR-073 (multi-tenancy, whose `TenantResolutionMiddleware` step sits between authentication and the
 rate limiter, ahead of this one), ADR-019 (the rate limiter that runs immediately before it, for its
@@ -670,3 +681,24 @@ Re-verified against current source. The decision, the marker-only path on Helpde
 delete commands in both apps are unchanged.
 
 1. The code references in this ADR were re-checked against the source.
+
+## Revision (2027-01-01)
+Re-verified against current source. The middleware, its pipeline position, the shared-store marker, the
+fail-open policy and the shared erasure write are unchanged. What changed is the description of
+Helpdesk, of the SSR prerender pass, and of one constructor parameter.
+
+1. **Helpdesk hosts an Identity module.** `MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs`
+   names `IdentityModule` beside `TicketsModule`, and `AddModuleIdentityApplication` registers no
+   `ISoftDeletedUserValidator`. The marker-only outcome is the same, but the reason is a missing
+   registration, not the absence of Identity, so the example moved from the "Services that do not host
+   Identity" bullet to the "Enforcement depends on registration" trade-off. The live sections now tie
+   the fallback query to a host that registers the validator, not to hosting Identity, and name ADC and
+   Store as the two apps that close the shared validator over their `User`.
+2. **The prerender pass is not gated by this middleware.** `UseMmcaBlazorWebPipeline`
+   (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs`) runs the
+   cookie refresh, authentication and authorization without `SoftDeletedUserMiddleware`, and
+   `SessionCookieAuthenticationHandler` checks only that the token is readable and unexpired. A deleted
+   or locked user's unexpired token still renders prerendered HTML, and the API refuses the call. The
+   ADR-022 entry under Related says so.
+3. **ADC forwards an ordinary refresh-session store.** The `DeleteUserHandler` parameter is
+   `IRefreshSessionStore`; only `IViewAsGrantStore` is a view-as type. The Decision is corrected.

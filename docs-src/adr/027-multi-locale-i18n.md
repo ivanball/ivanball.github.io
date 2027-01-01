@@ -4,6 +4,7 @@
 Accepted (2026-06-27, amended 2026-07-02, 2026-07-03, 2026-07-09, 2026-07-29, and 2026-09-15: the MudBlazor localization interceptor is replaced so no dependency assigns the current culture on a hybrid head; corrected 2026-08-01: the pseudo-locale CI gate is required on all three browser engines, and the hybrid applier sets only the thread defaults; revised 2026-10-01: four statements corrected to match the code; revised 2026-10-06: displayed times follow the viewer's clock except a conference schedule, which follows the event's own time zone (Decision 11), and client-synthesized HTTP failures localize by error code; revised 2026-10-07: when the caller supplies a localizer, a code-keyed client failure resolves from the framework's own `SharedResource` pair before the English fallback, and the stale "only coverage collection is chromium-only" note on the pseudo-locale gate is removed). Revised 2026-10-21: Decision 10 names the server-side account-email caller of `SupportedCultures.ResolveClosest`, the `Http.{status}` key count is corrected to eleven, and anchors are refreshed. Revised 2026-10-26: the pseudo-locale sentinel check is no longer retried (the test sets the culture cookie and waits for network idle), Decision 11 states that formatted times render empty rather than in UTC until the viewer's zone resolves, and anchors are refreshed. Revised 2026-10-28: anchors refreshed after the `ci.yml` and `Directory.Packages.props` line shifts. Revised 2026-11-23: Decision 8 states that the `ui-e2e` run step is skipped on a docs-only change, the MudBlazor key-mirror gap is recorded against the 9.14.0 pin, and anchors are refreshed. Revised 2026-11-28: Decision 5 states that the WASM bootstrap falls back to the browser languages when no culture cookie is set, matching the server render, and that the culture cookie is Secure on HTTPS. Revised 2026-12-06: Decision 9 names the malformed-response and file-too-large client failures among the code-keyed ones, Decision 8 states the `ui-e2e` floor of 145 expected tests per engine, and anchors are refreshed. Revised 2026-12-08: Decisions 1 and 8 state that a host widens the supported cultures through `Localization:SupportedCultures`, that Common's coverage gate covers the framework's own cultures, and that a culture a host adds is gated only once the host subclasses `AddedCultureTranslationTestsBase` (no consumer does yet), Decision 10 names the `sensitiveFileStagingFolderName` argument of `UseMauiDeviceCapabilities`, and anchors are refreshed. Revised 2026-12-18: Decision 6 states that the stored culture is applied only by sign-ins that finish on the login page (external and emailed-link sign-in do not apply it), Decision 8 names Helpdesk among the consumers that run the completeness gate, Decision 9 records the 21 MudBlazor keys the translation pair does not mirror, and the Related notes on ADR-015 and ADR-028 are corrected. **Supersedes [ADR-011](011-single-locale-i18n.md)** (single-locale by design).
 Revised 2026-12-22 (MMCA.Common v1.350.0): every completed sign-in applies the stored culture, external and emailed-link sign-in included; see Revision (2026-12-22).
 Revised 2026-12-28 (MMCA.Common v1.359.0): Decision 11 names the one rule for turning a wall-clock time into an instant (`WallClock`).
+Revised 2027-01-01: Decision 9 records that the Spanish MudBlazor translations cover every key of the pinned version and that a test enforces it, Decision 5 adds the query string ahead of the culture cookie in the WASM bootstrap, Decisions 1 and 8 add the WebAssembly ICU data to the locale-addition steps, and Decision 11 states that a schedule time is compared with the current time as an instant.
 
 ## Context
 ADR-011 recorded single-locale (en-US) as a deliberate, *revisitable* non-goal and sketched what
@@ -25,7 +26,8 @@ machine `Code`, which makes server-side error localization a keyed lookup rather
    lists its own cultures under the `Localization:SupportedCultures` configuration key, which
    `SupportedCultures.Configure` applies at startup and validates (default required, no pseudo
    locale, no duplicates). Adding a locale is a configuration entry plus its translations, not new
-   infrastructure.
+   infrastructure; a WebAssembly client that pins its ICU data must also ship data that covers the
+   culture (Decision 8).
 
 2. **Strings are externalized to `.resx`, co-located with the type that uses them, looked up by
    `IStringLocalizer<T>`.** `AddLocalization()` is registered with **no `ResourcesPath`** so a type's
@@ -60,15 +62,22 @@ machine `Code`, which makes server-side error localization a keyed lookup rather
    structured `errors` array instead, so the only reason `title` stayed English is gone
    ([ADR-013](013-result-pattern.md)).
 
-5. **One culture cookie is the single source of truth across SSR + Server + WASM.** UI hosts run
+5. **One culture cookie is the one persisted state that SSR, Server and WASM can all read.** UI hosts run
    `UseRequestLocalization([en-US, es])` with a `CookieRequestCultureProvider` so SSR prerender renders in
    the right culture; a `/culture/set` endpoint writes the standard ASP.NET culture cookie and forces a
-   full reload; the WASM client reads the same cookie on startup (`MmcaCultureBootstrap.SetBrowserCultureAsync`) and,
-   when no cookie is set, the browser languages (`navigator.languages`, matched to the supported list by the
-   server rules: the culture itself or a parent culture, at most three), then sets
+   full reload; the WASM client resolves the culture on startup (`MmcaCultureBootstrap.SetBrowserCultureAsync`)
+   from the same sources in the same order as the server: the query string, the same cookie, the browser
+   languages (`navigator.languages`, at most three), then `SupportedCultures.Default`. The query string
+   gives one value, `ui-culture` when it is present and not empty, otherwise `culture`. Each value is matched
+   to the supported list by the server rules (the culture itself or a parent culture), and a source that
+   matches nothing falls through to the next one, so an unsupported `ui-culture` goes to the cookie and not
+   to `culture`. The client then sets
    `CultureInfo.DefaultThreadCurrent[UI]Culture` before `RunAsync()`, so prerender and hydration agree even
-   for a first visit that the server rendered from `Accept-Language`. The cookie is `Secure` outside
-   Development and on any HTTPS request.
+   for a first visit that the server rendered from `Accept-Language`. The query string is not persisted, and
+   it holds after hydration only when the page hydrates into WebAssembly. An interactive Server circuit takes
+   its culture from the request that starts the circuit, which carries the cookie but not the page's query
+   string, so there a culture set only by the query string applies to the prerender and reverts on
+   hydration. The cookie is `Secure` outside Development and on any HTTPS request.
    The UI forwards the active culture to the API as `Accept-Language` (`CultureDelegatingHandler` on the
    `"APIClient"`), because the cross-origin Gateway does not carry the cookie to the services: that header
    is what makes backend errors come back localized. **This decision covers Blazor Web heads only**; a MAUI
@@ -111,12 +120,18 @@ machine `Code`, which makes server-side error localization a keyed lookup rather
    in the host's architecture tests, listing in `FrameworkResourceTranslations` each framework
    resource anchor the host renders against the host types that translate it; that subclass then
    fails the build until every listed framework resource and every host resource is translated for
-   each culture whose language the framework does not ship. The framework check covers only the
+   each culture whose language the framework does not ship; (d) on a host with a WebAssembly client that
+   pins its ICU data, check that the pinned file covers the culture. ADC and Store both set
+   `BlazorIcuDataFileName` to `icudt_EFIGS.dat` (English, French, Italian, German, Spanish) in
+   `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web.Client/MMCA.ADC.UI.Web.Client.csproj` and
+   `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web.Client/MMCA.Store.UI.Web.Client.csproj`, so a culture
+   outside that set needs another file or the full data, or its dates and numbers format as invariant
+   in the browser. No gate checks step (d). The framework check covers only the
    anchors the subclass lists: nothing discovers which framework resources a host renders. The base
    is opt-in and no consumer subclasses it today; the existing completeness gates
    of ADC, Store and Helpdesk hard-code `RequiredCultures => ["es"]` and do not read `Localization:SupportedCultures`, so a host
    that widens its list without writing the subclass gets no build gate for the added culture.
-   English is the runtime fallback. No other infrastructure change is needed: `UseRequestLocalization`, the culture
+   English is the runtime fallback. Beyond step (d), no infrastructure change is needed: `UseRequestLocalization`, the culture
    switcher, and the Identity `User.PreferredCulture` guard all read `SupportedCultures.All`, so they
    cannot drift from the allowlist.
 
@@ -210,10 +225,14 @@ machine `Code`, which makes server-side error localization a keyed lookup rather
    active culture, and a key the resource type does not declare renders as the raw string rather
    than as a blank entry. MudBlazor's own component chrome localizes through
    `ResxMudLocalizer` over the `MudTranslations` resource pair (MudBlazor's own `LanguageResource`
-   keys as of v9.6.0, en + es, `.../MMCA.Common.UI/Resources/MudTranslations.cs`), registered in `AddUIShared` and covered by the same completeness gate.
-   The pinned MudBlazor 9.15.0 (`MMCA.Common/Directory.Packages.props`) declares 21 keys the pair
-   does not mirror, and those render MudBlazor's built-in English under `es`; the gate compares the
-   pair's own siblings, so it does not report them.
+   keys, en + es, `.../MMCA.Common.UI/Resources/MudTranslations.cs`), registered in `AddUIShared` and covered by the same completeness gate.
+   That gate compares the pair's own siblings, so a second test holds the pair to MudBlazor itself:
+   `MudTranslationsKeyCoverageTests`
+   (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Globalization/MudTranslationsKeyCoverageTests.cs`)
+   fails when the referenced MudBlazor version (pinned in `MMCA.Common/Directory.Packages.props`)
+   declares a key that has no Spanish text, or when a translation changes the placeholders. A MudBlazor
+   bump in MMCA.Common that adds a key therefore cannot ship built-in English under `es` unnoticed. The
+   test does not cover a newer MudBlazor version that a consumer pins itself.
 
 10. **Applying a culture is host-specific, behind `ICultureApplier`; a hybrid head switches in process
     (amended 2026-07-29).** Decisions 5 and 6 are written around a request pipeline: a cookie, request
@@ -308,8 +327,11 @@ machine `Code`, which makes server-side error localization a keyed lookup rather
     IANA zone. Session times are wall-clock local to that zone in the DTOs, never UTC
     (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Services/HappeningNow/SessionReminderPlanner.cs`, which converts them to instants only to schedule reminders); the live window is computed from the
     event's zone (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Events/CurrentEventSelector.cs`, zone lookup), and the UI carries that zone in `LiveEventContext`
-    (`.../MMCA.ADC.Engagement.UI/Services/SessionLive/LiveEventContext.cs`), whose
-    `ToEventLocal` puts the current instant on the event's clock to compare with the schedule. The rule:
+    (`.../MMCA.ADC.Engagement.UI/Services/SessionLive/LiveEventContext.cs`).
+    To compare a schedule with the current time, the wall-clock times become instants in the event's zone
+    and are compared in UTC
+    (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/EventLiveValidationService.cs`,
+    `SessionReminderPlanner`); the current time is never moved onto the event's clock. The rule:
     a schedule is shown in the event zone; everything else is viewer-relative.
 
     A wall-clock time becomes an instant through `WallClock`
@@ -323,7 +345,8 @@ machine `Code`, which makes server-side error localization a keyed lookup rather
   already stable and already cross the wire; localizing at the edge keeps the Result pattern pure and means
   an untranslated code degrades gracefully to its English message instead of throwing.
 - **A single cookie avoids the InteractiveAuto split-brain.** SSR and WASM run in different runtimes; the
-  only state both can read before first paint is a non-HttpOnly cookie, so it is the source of truth.
+  one persisted state both can read before first paint is a non-HttpOnly cookie, so it carries the chosen
+  culture.
 - **Co-located `.resx` with no `ResourcesPath`** makes the resource base name predictable (the full type
   name) and packs cleanly through the lockstep NuGet pipeline (ADR-016) without per-project MSBuild tweaks.
 - **A shared component may not assume a shared host.** The switcher looked correct and worked in every
@@ -543,6 +566,31 @@ two statements, and two Related notes are corrected.
 MMCA.Common v1.350.0 removes the limitation Decision 6 recorded: external sign-in
 (`OAuthComplete.razor`) and emailed-link sign-in (`SignInLink.razor.cs`) now apply the stored
 culture and theme too, through the same `PostSignInNavigator` the login page uses (`Login.razor`, `Login.razor.cs`), so a new device picks them up whichever way the user signs in.
+
+## Revision (2027-01-01)
+Re-verified against current source. The supported cultures, the completeness gates and the hybrid path
+are unchanged; Decision 9 drops a gap that is closed, and Decisions 1, 5, 8 and 11 are corrected to
+match the code.
+
+1. Decision 9: the 21 unmirrored MudBlazor keys recorded on 2026-12-18 are translated, and both files of
+   the `MudTranslations` pair hold 166 entries.
+   `MudTranslationsKeyCoverageTests.EveryMudBlazorKey_HasASpanishTranslation` reads the keys from the
+   referenced MudBlazor assembly and fails when one has no Spanish text;
+   `EverySpanishTranslation_KeepsThePlaceholdersOfItsMudBlazorText` checks the format arguments
+   (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Globalization/MudTranslationsKeyCoverageTests.cs`).
+   The live text no longer names a mirrored version or a pin.
+2. Decision 5: `MmcaCultureBootstrap.SetBrowserCultureAsync` reads the query string before the cookie
+   (`getQueryCulture` in `MMCA.Common/Source/Presentation/MMCA.Common.UI/wwwroot/culture.js`), which is
+   the source order of the server's default request-culture providers, so a page opened with `?culture=es`
+   that hydrates into WebAssembly keeps the language the server prerendered. A page that attaches to an
+   interactive Server circuit does not: the request that starts the circuit carries no page query string.
+   The cookie is now described as the one persisted state both runtimes can read, here and in the
+   Rationale, because it is not the only source.
+3. Decisions 1 and 8: the locale-addition steps gain step (d). The ADC and Store WebAssembly clients pin
+   `icudt_EFIGS.dat` through `BlazorIcuDataFileName`, so the statement that no other infrastructure
+   change is needed did not hold for a culture outside that file.
+4. Decision 11: `LiveEventContext` has no `ToEventLocal`; its one method is `IsLiveAt`, which takes a UTC
+   instant. Schedule times become instants through `WallClock.ToInstant` and are compared in UTC.
 
 ## Related
 [ADR-011](011-single-locale-i18n.md) (superseded), [ADR-013](013-result-pattern.md) (the `Error.Code`

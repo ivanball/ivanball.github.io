@@ -293,7 +293,11 @@
           Revised 2026-12-08: anchors refreshed after the Shared public-API baseline grew; the eighteen
           shipped declarations are unchanged.
           Revised 2026-12-18: anchors refreshed after the Shared and Infrastructure public-API baselines and
-          <code>AddAPI</code> moved; the eighteen shipped declarations are unchanged.</p>
+          <code>AddAPI</code> moved; the eighteen shipped declarations are unchanged.
+          Revised 2027-01-01: MMCA.Helpdesk now declares three sets, adding <code>UserRole</code> and <code>UserLifecycle</code> in
+          its Identity module to <code>TicketLifecycle</code>; the plain-enum default and the choosing rule are unchanged,
+          and the record says that the two new sets do not meet that rule (Context, Decision points 12 and 13,
+          Trade-offs).</p>
           <h2 id="context">Context</h2>
           <p>A bounded set of named values shows up everywhere in this workspace: the state that triggered a
           domain event, an error category, a rate-limiting algorithm, a JWT signing algorithm. The framework answers that need with an ordinary CLR enum. <code>DomainEntityState</code>
@@ -317,14 +321,14 @@
           declares a per-module set. The remark on the type states the same three assertions and notes that
           the rule names no <code>record</code> and inspects no fields (<code>Enumeration.cs</code>), so nothing in it forbids
           the <code>public static readonly</code> field idiom the type exists for.</p>
-          <p><strong>Adoption is one set, in the reference app.</strong> No production type in MMCA.Common, MMCA.Store or
-          MMCA.ADC derives from <code>Enumeration&lt;T&gt;</code>; the reference app MMCA.Helpdesk&#39;s ticket lifecycle does
-          (Decision point 13), and the only other derivations are five private fixtures inside the three test
+          <p><strong>Adoption is three sets, all in the reference app.</strong> No production type in MMCA.Common, MMCA.Store or
+          MMCA.ADC derives from <code>Enumeration&lt;T&gt;</code>; the reference app MMCA.Helpdesk&#39;s ticket lifecycle, user role
+          and user lifecycle do (Decision point 13), and the only other derivations are five private fixtures inside the three test
           files. Every other bounded set the framework and its consumers declare is a plain C# enum. The
           string-keyed sibling <code>RoleValue</code> (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/RoleValue.cs</code>),
           which takes the same not-a-<code>ValueObject</code> trade-off for a closed string set, does have a production
           derivation in ADC (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/UserRole.cs</code>),
-          so the idiom is not foreign here, and the integer-keyed base now has its one production set too.</p>
+          so the idiom is not foreign here, and the integer-keyed base has its production sets too.</p>
           <p>That leaves two readings of the same code, and this record picks one. Either the choice between a
           plain enum and a smart enumeration is a decision worth writing down, with a stated rule for when
           each applies, or <code>Enumeration&lt;T&gt;</code> is dead public surface frozen by the ADR-015 public-API gate. This
@@ -443,11 +447,12 @@
           <code>*REMOVED*</code> entry, so the removal is promoted. Under
           ADR-015&#39;s RS0016/RS0017 gate, removing or reshaping any of it is a reviewable text diff and a
           breaking change to the package surface (the nullable converter&#39;s removal is one), which is
-          precisely why leaving an unadopted capability in place is a decision rather than an oversight.</p>
+          precisely why leaving a capability that only the reference app adopts in place is a decision rather
+          than an oversight.</p>
           </li>
-          <li><p><strong>Adoption is one set, in the reference app, and this record says so.</strong> No production type in
+          <li><p><strong>Adoption is three sets, all in the reference app, and this record says so.</strong> No production type in
           MMCA.Common, MMCA.Store or MMCA.ADC derives from <code>Enumeration&lt;T&gt;</code>. MMCA.Helpdesk, the reference
-          app and template source, declares one: <code>TicketLifecycle</code>
+          app and template source, declares three. The first is <code>TicketLifecycle</code>
           (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Domain/Tickets/TicketLifecycle.cs</code>),
           the ticket aggregate&#39;s status type (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Domain/Tickets/Ticket.cs</code>).
           Its four members carry the lifecycle rule as data (<code>IsLocked</code>, true for <code>Closed</code> only, <code>TicketLifecycle.cs</code>), and each member&#39;s value and name equal those of the
@@ -461,18 +466,32 @@
           (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Application/Tickets/DTOs/TicketDTOMapper.cs</code>, <code>TicketDTOProjector.cs</code>). The column is stored by name through the name converter with a
           32-character limit
           (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Infrastructure/Persistence/EntityConfiguration/TicketConfiguration.cs</code>),
-          the text it held when the property was the enum, so the adoption needed no
+          the text it held when the property was the enum, so that adoption needed no
           migration: no migration in the Tickets migrations project from
           <code>20261112163619_AddWebhookSubscriptions</code> through the newest,
-          <code>20261130191802_InboxConsumerAndOutboxDeadLetters</code>, alters the status column in its Up or Down
-          (each target-model snapshot carries it unchanged, for example
-          <code>20261130191802_InboxConsumerAndOutboxDeadLetters.Designer.cs</code>). Within MMCA.Common,
-          the only code that references it is the base file itself, the EF converters, the <code>AddAPI</code>
+          <code>20270101065838_AddInternalCommandUiCulture</code> (as of 2027-01-01), alters the status column in its
+          Up or Down (each target-model snapshot carries it unchanged, for example
+          <code>20270101065838_AddInternalCommandUiCulture.Designer.cs</code>).</p>
+          <p>The other two are in the Identity module, which a scaffold without sign-in leaves out
+          (<code>MMCA.Helpdesk/.template.config/template.json</code>, condition <code>!includeSignIn</code>). <code>UserRole</code>
+          (<code>MMCA.Helpdesk/Source/Modules/Identity/MMCA.Helpdesk.Identity.Domain/Users/UserRole.cs</code>) has
+          <code>Member</code> and <code>Administrator</code>, and <code>UserLifecycle</code> (<code>UserLifecycle.cs</code>, same folder) has
+          <code>Active</code> and <code>Deactivated</code>; neither adds data or behavior to the base&#39;s name and value. Neither
+          meets the rule in Decision point 11: no Helpdesk code switches over them or calls their lookups,
+          so a plain enum would serve, and they are not examples of when to choose the base. They
+          type <code>User.Role</code> and <code>User.Status</code> (<code>User.cs</code>), and the access token carries the role&#39;s <code>Name</code>
+          (<code>MMCA.Helpdesk/Source/Modules/Identity/MMCA.Helpdesk.Identity.Application/Users/Authentication/IdentityAuthenticationService.cs</code>).
+          Both columns are stored by name through the name converter, with the same 32-character limit
+          (<code>NameColumnMaxLength</code>,
+          <code>MMCA.Helpdesk/Source/Modules/Identity/MMCA.Helpdesk.Identity.Infrastructure/Persistence/EntityConfiguration/UserConfiguration.cs</code>).
+          All three Helpdesk types repeat <code>[JsonConverter(typeof(EnumerationJsonConverterFactory))]</code>, but
+          no Helpdesk contract exposes one of them.</p>
+          <p>Within MMCA.Common, the only code that references it is the base file itself, the EF converters, the <code>AddAPI</code>
           registration of its JSON converter factory (<code>DependencyInjection.cs</code>) and the three
           test files.
           Everywhere else it appears only as text, in comments and in one <code>SuppressMessage</code>
           justification string, as the precedent the strongly typed identifiers and the entity base cite
-          (for example <code>IStronglyTypedId.cs</code>, <code>BaseEntity.cs</code>). Besides Helpdesk&#39;s set, the only derivations are the five private
+          (for example <code>IStronglyTypedId.cs</code>, <code>BaseEntity.cs</code>). Besides Helpdesk&#39;s three sets, the only derivations are the five private
           fixtures in those tests (<code>EnumerationTests.cs</code>, <code>EnumerationSerializationTests.cs</code>, <code>EnumerationValueConverterTests.cs</code>).</p>
           </li>
           </ol>
@@ -506,14 +525,16 @@
           <h2 id="trade-offs">Trade-offs</h2>
           <ul>
           <li><strong>A capability adopted only by the reference app is lightly stress-tested.</strong> The framework
-          contract is pinned by 40 test methods against private fixtures, and its one production set is a
-          four-member status in a sample app that keeps the enum on the wire (Decision point 13), so the
-          JSON leg has no production user and no set has a long wire or migration history. Its ergonomics
-          are demonstrated once rather than at scale.</li>
+          contract is pinned by 40 test methods against private fixtures, and its three production sets are
+          small ones in a sample app (Decision point 13): a four-member ticket status that keeps the enum on
+          the wire, and a two-member role and a two-member account status that no contract exposes. The
+          JSON leg therefore has no production user and no set has a long wire or migration history. Its
+          ergonomics are demonstrated in one app rather than at scale.</li>
           <li><strong>Two answers to one question.</strong> A reader now has to choose between a plain enum and
           <code>Enumeration&lt;T&gt;</code>, and the rule in Decision point 11 is prose, not a fitness function. Nothing
           fails a build when a set that would benefit from behavior stays a <code>switch</code>, and nothing fails when
-          a trivial set is declared as a smart enumeration.</li>
+          a trivial set is declared as a smart enumeration: two of the three production sets, <code>UserRole</code> and
+          <code>UserLifecycle</code>, are names only (Decision point 13).</li>
           <li><strong>Public API surface with one consumer.</strong> Eighteen declarations across two packages, fourteen in
           Shared (<code>Shared/PublicAPI.Shipped.txt</code>) and four in
           Infrastructure (<code>Infrastructure/PublicAPI.Shipped.txt</code>), are frozen under ADR-015 and can only be removed
@@ -523,7 +544,7 @@
           falls back to the default object shape unless it repeats <code>[JsonConverter]</code> or registers the
           factory. That is a documented, tested limitation
           (<code>Enumeration.cs</code>, <code>EnumerationSerializationTests.cs</code>), not a defect, but it is a
-          trap for the first adopter.</li>
+          trap for a later adopter. The three Helpdesk sets avoid it by repeating the attribute.</li>
           <li><strong>The EF read leg fails loudly, at the read.</strong> A row carrying a non-empty value no member declares
           throws <code>InvalidOperationException</code> when it is materialized (<code>EnumerationValueConverter.cs</code>), so one bad row fails the query that reads it, not only its own property. The write
           leg cannot produce such a row, so this is reachable only through a manual script, a data fix, or a
@@ -690,6 +711,25 @@
           <ol>
           <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. No decision or rationale changed, and the shipped surface is still
+          eighteen declarations (fourteen in Shared, four in Infrastructure). Adoption grew from one Helpdesk set
+          to three; MMCA.Common, MMCA.Store and MMCA.ADC still have no production derivation.</p>
+          <ol>
+          <li><strong>Two more sets in MMCA.Helpdesk.</strong> Its Identity module declares <code>UserRole</code> and <code>UserLifecycle</code>
+          (<code>MMCA.Helpdesk/Source/Modules/Identity/MMCA.Helpdesk.Identity.Domain/Users/UserRole.cs</code>,
+          <code>UserLifecycle.cs</code>), the types of <code>User.Role</code> and <code>User.Status</code>, both stored by name through
+          <code>EnumerationNameValueConverter&lt;TEnumeration&gt;</code>
+          (<code>MMCA.Helpdesk/Source/Modules/Identity/MMCA.Helpdesk.Identity.Infrastructure/Persistence/EntityConfiguration/UserConfiguration.cs</code>).
+          The Context, Decision point 13 and the first Trade-offs entry now count three sets, and Decision
+          point 12 and the JSON attribute trade-off no longer read as if nothing had adopted the base.</li>
+          <li><strong>Decision point 13 names the current newest Tickets migration</strong>,
+          <code>20270101065838_AddInternalCommandUiCulture</code>. Its Up and Down only add and drop
+          <code>InternalCommands.UiCulture</code>, so the ticket status adoption still needed no migration.</li>
+          <li><strong>The two new sets do not meet the choosing rule.</strong> <code>UserRole</code> and <code>UserLifecycle</code> carry only a
+          name and a value, and no Helpdesk code switches over them or calls their lookups. Decision point 11
+          stands as written; Decision point 13 and the Trade-offs now state the departure.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="037-field-level-encryption-at-rest.html">ADR-037</a> (the precedent for recording a shipped, tested and
           unadopted framework capability as a decision rather than leaving it to read as unfinished adoption),
@@ -729,6 +769,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

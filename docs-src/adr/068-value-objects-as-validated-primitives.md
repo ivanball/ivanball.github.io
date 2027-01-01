@@ -35,10 +35,13 @@ and the validation gate's `Request.` strip, v1.330.0), and Store's `Order` adopt
 files; anchors refreshed.
 Revised 2026-12-18: the Decision and Rationale limit the validation guarantee to the factories, since the
 JSON round-trip constructors of `Email` and `Address` do not re-validate, and the Helpdesk trade-off is narrowed to the four value
-objects (Helpdesk does use a smart enumeration and a wrapper identifier); anchors refreshed after the
+objects (Helpdesk does use a smart enumeration and a wrapper identifier; superseded 2027-01-01:
+Helpdesk's `User.Email` is an `Email`); anchors refreshed after the
 v1.342.0 through v1.346.0 releases.
 Revised 2026-12-25 (v1.356.0): `Address.Create` also refuses a field over its maximum length and reports every
 violated rule; see Revision (2026-12-25) below.
+Revised 2027-01-01: MMCA.Helpdesk is recorded as a consumer of `Email` (its Identity module's `User.Email`), and the
+removal of `Money`'s internal `CreateUnsafe` in v1.357.0 is noted; see Revision (2027-01-01) below.
 
 ## Context
 A domain model has two kinds of small type: the **identity** of a thing, and a **value** the thing
@@ -242,7 +245,14 @@ Model a domain value that carries an invariant as an **immutable record value ob
   (`.../Conference.Application/Events/DTOs/EventDTOMapper.cs`), the twin of the speaker mapper's
   (`.../Speakers/DTOs/SpeakerDTOMapper.cs`). `Money`, `Email` and `Address` are
   adopted, with `Currency` riding along inside `Money`, so every value object the framework ships has
-  a production consumer; MMCA.Helpdesk adopts none of them at all.
+  a production consumer. The reference app MMCA.Helpdesk adopts `Email` only: its Identity module types
+  `User.Email` as `Email`
+  (`MMCA.Helpdesk/Source/Modules/Identity/MMCA.Helpdesk.Identity.Domain/Users/User.cs`), validates it
+  through `Email.Create` inside `UserInvariants.EnsureEmailIsValid` (`Users/UserInvariants.cs`) and maps
+  it with `EmailValueConverter`
+  (`.../Identity.Infrastructure/Persistence/EntityConfiguration/UserConfiguration.cs`). The column width
+  and the length check come from the module's own `UserInvariants.EmailMaxLength` (254), which is
+  tighter than `EmailInvariants.MaxLength` (256).
   **Documented exception (ADC, user decision 2026-10-06).** ADC's `Event.VenueAddress` and
   `Activity.VenueAddress`
   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Events/Event.cs`, `Activities/Activity.cs`) stay one free-text string on purpose: a display line that carries the
@@ -308,8 +318,9 @@ Model a domain value that carries an invariant as an **immutable record value ob
   fitness-enforced, but no rule says a new email field must be `Email` rather than `string`. Store's
   `Order.ContactEmail` (`Order.cs`) and ADC's `Ticket.OrderEmail` (`Ticket.cs`) are the visible
   consequence: each is validated through `Email.Create` (`OrderInvariants.cs`, `TicketInvariants.cs`) yet stored and carried as a `string`.
-  MMCA.Helpdesk is not evidence either way. It uses none of the four value objects, but its Tickets
-  module holds no email or money field that would call for one, and it is not all primitives:
+  MMCA.Helpdesk shows no such gap: its one domain email, `User.Email` in the Identity module, is an
+  `Email`. Its Tickets module holds no email or money field that would call for a value object, and it
+  is not all primitives:
   `Ticket.Status` is the smart enumeration `TicketLifecycle`
   (`MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Domain/Tickets/Ticket.cs`, `TicketLifecycle.cs`) and its comments are keyed by the ADR-115 wrapper `TicketCommentId`
   (`.../MMCA.Helpdesk.Tickets.Shared/Tickets/TicketCommentId.cs`).
@@ -597,6 +608,23 @@ Re-verified against MMCA.Common v1.356.0. The decision is unchanged; the `Addres
    over its maximum (200, 200, 100, 100, 20 and 100 characters) with codes such as `Address.City.MaxLength`, and
    `EnsureAddressIsValid` applies the same rules to an existing address. The limits are the constants the EF
    mapping already used.
+
+## Revision (2027-01-01)
+Re-verified against current source. No decision changed: the value-object set, the factory shape and the
+Store and ADC adoption sites stand as recorded. The Helpdesk adoption record moved, and one internal
+member named in an earlier revision is gone.
+
+1. **Helpdesk adopts `Email`.** Its Identity module types `User.Email` as the framework `Email`
+   (`MMCA.Helpdesk/Source/Modules/Identity/MMCA.Helpdesk.Identity.Domain/Users/User.cs`), validates it
+   through `Email.Create` in `UserInvariants.EnsureEmailIsValid` (`Users/UserInvariants.cs`) and maps it
+   with `EmailValueConverter`
+   (`MMCA.Helpdesk/Source/Modules/Identity/MMCA.Helpdesk.Identity.Infrastructure/Persistence/EntityConfiguration/UserConfiguration.cs`).
+   Helpdesk uses no `Money`, `Currency` or `Address`. The adoption bullet and the "Nothing gates"
+   trade-off now say so, which supersedes the "uses none of the four value objects" statement in
+   Revision (2026-12-18). The Tickets facts recorded there still hold.
+2. **`Money.CreateUnsafe` is removed.** The `internal` factory named in Revision (2026-12-06) no longer
+   exists in `MMCA.Common/Source/Core/MMCA.Common.Shared/ValueObjects/Financial/Money.cs` (removed in
+   v1.357.0). It was never reachable from outside MMCA.Common.Shared, so no consumer path changes.
 
 ## Related
 ADR-048 (the deliberate opposite call for identifiers: primitives behind aliases, wrapper structs

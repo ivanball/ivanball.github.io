@@ -48,6 +48,8 @@ Revised 2026-12-18: every final stage declares `HEALTHCHECK NONE`, now recorded 
 decision 4 also states that the four Gateway and web-host images expose 8080 alone and that Store
 Sales runs the same mixed port profile as ADC Notification; and ADC's Dockerfile `USER` and
 `main.bicep` sizing and port anchors are refreshed. See Revision (2026-12-18).
+Revised 2027-01-01: Context states that ADC keys its layer cache per image and framework line, not per framework
+line alone; no decision or posture changed. See Revision (2027-01-01).
 ## Context
 Eleven Dockerfiles produce every deployable container in the two Azure-hosted applications: six in
 MMCA.ADC (four services, the Gateway, the Blazor web host) and five in MMCA.Store (three services,
@@ -101,7 +103,8 @@ pushes `latest` beside it (`MMCA.Store/.github/workflows/deploy.yml`); ADC pushe
 is for the net11.0 production line, so a net10.0 rollback build pushes the sha tag alone
 (`MMCA.ADC/.github/workflows/deploy.yml`). ADC passes the line and the analyzer switch as build arguments
 (`MMCA_NET` and `RUN_ANALYZERS`). Both cache layers in that same registry with `mode=max`, ADC under one cache
-ref per framework line, Store under one ref per image (`MMCA.Store/.github/workflows/deploy.yml`). The build
+ref per image and framework line (`buildcache:<image>-<MMCA_NET>`, `MMCA.ADC/.github/workflows/deploy.yml`),
+Store under one ref per image (`buildcache:<image>`, `MMCA.Store/.github/workflows/deploy.yml`). The build
 step is gated per image on `matrix.changed` (ADC `MMCA.ADC/.github/workflows/deploy.yml`, Store
 `MMCA.Store/.github/workflows/deploy.yml`); a leg whose image is unchanged skips the build and instead re-tags
 the last `latest` to the commit sha with `az acr import` (ADC `MMCA.ADC/.github/workflows/deploy.yml`, Store
@@ -672,3 +675,15 @@ are updated in place.
    separate probe listener: its probes use 8080. Decision 4 now names both services,
    and gives the Store Identity and Catalog ports.
 5. The code references in this ADR were re-checked against the source.
+
+## Revision (2027-01-01)
+
+Re-verified against current source for the layer-cache statement in Context only. No decision, runtime posture
+or rationale changed: both consumers still cache layers in their own registry with `mode=max`. The wording of
+ADC's cache key was imprecise and is corrected in place.
+
+1. **ADC's cache ref is per image and per framework line.** Context said one ref per framework line, which
+   reads as one cache shared by all six images. The `cache-from` and `cache-to` inputs of the build step use
+   `buildcache:<image>-<MMCA_NET>` (`MMCA.ADC/.github/workflows/deploy.yml`), so each image keeps its own
+   cache on each line, and a net10.0 rollback build neither reads nor overwrites the production line's layers.
+   Store builds one line and uses `buildcache:<image>` (`MMCA.Store/.github/workflows/deploy.yml`).

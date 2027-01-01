@@ -308,6 +308,10 @@
           instead of refusing the account; see Revision (2026-12-24): outside sign-ins.
           Revised 2026-12-28 (MMCA.Common v1.359.0): item 15 records that staff can remove the second factor of a person who
           lost it, through a service the app registers.
+          Revised 2027-01-01: <code>AddApplication</code> registers the <code>AuthenticationValidators</code> bundle, redeeming a sign-in
+          link removes the password of an unconfirmed account, a role edit records each permission it removes and
+          refuses a blank name, MMCA.ADC re-issues an invitation whose email never went out, and the no-change
+          promise to a consumer that adopts nothing is scoped to run-time behaviour (see Revision below).
           Layers stored permission grants over
           <a href="020-permission-based-authorization.html">ADR-020</a>&#39;s compiled registry and extends the shared sign-in
           workflow of <a href="050-jwt-refresh-token-rotation.html">ADR-050</a> with optional collaborators.</p>
@@ -351,7 +355,7 @@
           Application, implementations in Infrastructure behind their own <code>Add*</code> calls, and OPTIONAL
           collaborators (an optional constructor argument, or the <code>AuthenticationValidators</code> parameter object)
           where the shared sign-in workflow has to learn a new step. A consumer that adopts none of them
-          observes no change at all. Pages stay in the consumers by default; the shared ones are opt-in, and
+          observes no change in behaviour at run time. Pages stay in the consumers by default; the shared ones are opt-in, and
           the two-factor page, adopted by one consumer so far, routes only behind its own registration
           (item 10).</strong></p>
           <ol>
@@ -371,14 +375,16 @@
           <code>ChangePasswordHandlerBase</code> uses for its <code>TimeProvider? timeProvider = null</code>
           (<code>.../Users/UseCases/ChangePassword/ChangePasswordHandlerBase.cs</code>). While that argument is null,
           <code>ChallengeSecondFactorAsync</code> (<code>.../Auth/AuthenticationServiceBase.SignInGates.cs</code>) takes the
-          authenticator from <code>AuthenticationValidators.TwoFactor</code>. MMCA.Common registers no <code>AuthenticationValidators</code>:
-          the consumer does, and when it registers the type for constructor discovery (MMCA.Store does, <code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/DependencyInjection.cs</code>)
-          the container fills <code>TwoFactor</code> only when an <code>ITwoFactorAuthenticator</code> is registered
-          (<code>.../Auth/AuthenticationValidators.cs</code>; constructor doc
-          <code>AuthenticationServiceBase.cs</code>). A host that builds the bundle itself leaves <code>TwoFactor</code>
-          null unless it passes the authenticator. With neither it answers <code>NotEnrolled</code>
-          outright (<code>AuthenticationServiceBase.SignInGates.cs</code>), so an unadopted consumer pays not even a query, and every existing subclass
-          keeps compiling because it simply passes fewer arguments.</p>
+          authenticator from <code>AuthenticationValidators.TwoFactor</code>. <code>AddApplication</code> registers <code>AuthenticationValidators</code> by
+          type with <code>TryAddScoped</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs</code>), so a consumer needs no
+          registration of its own, and the container fills <code>TwoFactor</code> only when an <code>ITwoFactorAuthenticator</code>
+          is registered (<code>.../Auth/AuthenticationValidators.cs</code>). A host that registers a bundle it builds
+          itself before <code>AddApplication</code> keeps that one, and its <code>TwoFactor</code> is null unless the host passes the
+          authenticator. With neither it answers <code>NotEnrolled</code>
+          outright (<code>AuthenticationServiceBase.SignInGates.cs</code>), so an unadopted consumer pays not even a query. Because both
+          constructor arguments are optional, a subclass that passes neither compiles; the abstract members of
+          the base are a separate matter (see the Trade-offs).</p>
           <p>The challenge covers both ways in that can carry a code. A password sign-in runs it in <code>LoginAsync</code>, an outside
           sign-in (<a href="036-external-oauth-login.html">ADR-036</a>) in <code>IssueTokensAsync</code>
           (<code>.../Auth/AuthenticationServiceBase.Sessions.cs</code>), and both check the same lockout first and count a
@@ -552,6 +558,8 @@
           surface from a row would make access to role administration a matter of data and deleting the row
           would lock every operator out of the screen that could restore it; and any permission outside the
           catalog, because a stored row no endpoint checks is a typo rather than a silently inert grant.
+          Before either check, a blank permission name is refused with
+          <code>SetRolePermissions.PermissionName.Required</code>.
           It also applies a privilege ceiling, the rule the users-admin surface already follows: no operator
           grants more than they hold. <code>SetStoredPermissionsAsync(role, permissions, callerHoldsPermission, changedBy, ct)</code> takes the ceiling as a predicate
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/IRoleAdministrationService.cs</code>, contract), and every permission the set ADDS, the submitted set minus the stored one
@@ -564,7 +572,11 @@
           <code>PermissionAuthorizationHandler.Holds</code> evaluates a permission check, and supplies none only on a
           host with no <code>IPermissionRegistry</code>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/RolesAdminControllerBase.cs</code>, documented). A <code>null</code> predicate applies no ceiling, which is for a trusted
-          caller with no principal such as a seeder.</p>
+          caller with no principal such as a seeder.
+          A removed row takes its own grant stamps with it, so each permission the edit REMOVES is logged, and
+          on a host with the audit trail on (<a href="075-audit-trail.html">ADR-075</a>) it is also recorded there, with the
+          signed-in operator, in the transaction of the edit (<code>PermissionRoleEditUnit.RecordRemovalAsync</code>,
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/Administration/PermissionRoleEditUnit.cs</code>).</p>
           </li>
           <li><p><strong>The token carries the permissions, so a service that never sees the grants still honours them.</strong>
           <code>TokenService</code> takes the host&#39;s <code>IPermissionRegistry</code>
@@ -629,9 +641,11 @@
           own lifetime: 15 minutes and 14 days (<code>SignInLinkSettings.cs</code>). Asking for a sign-in
           link therefore never voids an outstanding invitation. <code>HasOutstandingAsync</code>
           (<code>ISignInLinkTokenService.cs</code>) tells a caller whether a token of a purpose is still
-          redeemable, so it can avoid superseding a live link; MMCA.ADC checks it before re-issuing an
-          invitation
-          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/SendSignInLink/SendSignInLinkHandler.cs</code>).</li>
+          redeemable, so it can avoid superseding a live link. MMCA.ADC checks it before re-issuing an
+          invitation, and leaves the outstanding one alone only when the shared cache also marks its email
+          as delivered: an invitation whose email never went out is issued again, since nobody holds that
+          link (<code>TicketInvitationReissuer.ReissueAsync</code>,
+          <code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/SendSignInLink/TicketInvitationReissuer.cs</code>).</li>
           <li><strong>The token rides in the URL fragment.</strong> <code>SignInLinkSettings.ComposeLink</code> puts the
           address and the token after the <code>#</code>, for the reason <code>ForgotPasswordHandlerBase.ComposeResetLink</code>
           documents (<code>SignInLinkSettings.cs</code>). A fragment never reaches a server, so the token
@@ -668,6 +682,10 @@
           from how the request fails. When the address has no account, the handler creates one only if the grant
           carries a <code>SignInLinkProfile</code>, and only through the overridable <code>ProvisionUser</code> hook. The default hook
           refuses, and a plain sign-in link never carries a profile. Redeeming confirms an unconfirmed address.
+          When that existing account holds a password, its refresh sessions are revoked first, then one save
+          removes the password and confirms the address (<code>ConfirmExistingAccountAsync</code>), because whoever set
+          the password never proved the mailbox. A <code>User</code> that does not implement <code>IPasswordClearableUser</code>
+          gets the invalid-link refusal instead, and the account is left unchanged.
           <code>OnUserProvisionedAsync</code> and <code>OnEmailOwnershipProvedAsync</code> are the app&#39;s post-save hooks.</li>
           <li><strong>A link never bypasses a second factor.</strong> <code>IAuthenticationService.SignInVerifiedEmailOwnerAsync</code>
           (<code>.../Auth/IAuthenticationService.cs</code>) is a default member that rejects, so existing
@@ -734,10 +752,16 @@
           </ul>
           <h2 id="trade-offs">Trade-offs</h2>
           <ul>
-          <li>A consumer that adopts nothing sees no behaviour change and no new configuration. The only edit that
-          reaches an unadopted consumer is the widened <code>AuthenticationServiceBase</code> constructor, which is
-          source-compatible (the new parameters are optional) and lands in the same release as the packages
-          it ships with.</li>
+          <li>A consumer that adopts nothing sees no behaviour change and no new configuration, but it does not
+          escape every source change. The widened <code>AuthenticationServiceBase</code> constructor is source-compatible
+          (the new parameters are optional). The abstract members are not: every subclass implements
+          <code>EmailExistsAsync</code>, <code>CreateUser</code>, <code>GetDisplayNameAsync</code> and <code>CreateAccessToken</code>
+          (<code>.../Auth/AuthenticationServiceBase.cs</code>) and <code>ExternalLoginAsync</code>
+          (<code>.../Auth/AuthenticationServiceBase.AlternateSignIn.cs</code>), which MMCA.Store and MMCA.Helpdesk
+          implement as a refusal. A new abstract member, or a change to the signature of one, is a compile error
+          in every subclass with a mechanical fix (<code>MMCA.Common/UPGRADING.md</code>, 1.332.0 and 1.354.0 for
+          <code>ExternalLoginAsync</code>, 1.353.0 for <code>CreateAccessToken</code> and <code>GetDisplayNameAsync</code>). A change to
+          <code>IssueTokensAsync</code>, which is not abstract, is one only for a subclass that calls it, as MMCA.ADC&#39;s does.</li>
           <li>Each piece is adopted separately, and adopting one does not drag in another. Two-factor works
           without stored grants, stored grants work without the administration API, and the API works with
           the compiled registry alone.</li>
@@ -1080,6 +1104,31 @@
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Authentication/WaitingExternalSignIns.cs</code>). Item 2
           states the rule. An emailed sign-in link still refuses such an account (item 14). An app that registers no authenticator sees no
           change beyond the three new arguments.</p>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The opt-in posture is unchanged: every completion is still its own <code>Add*</code>
+          call, the sign-in collaborators are still optional, and stored grants still only widen a role. Five statements
+          are corrected or completed.</p>
+          <ol>
+          <li>Item 2 said MMCA.Common registers no <code>AuthenticationValidators</code> and the consumer does.
+          <code>AddApplication</code> registers it by type with <code>TryAddScoped</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs</code>). The same <code>TryAddScoped</code>
+          calls in MMCA.ADC, MMCA.Store and MMCA.Helpdesk are redundant and harmless.</li>
+          <li>Item 11 now records two behaviours of <code>SetStoredPermissionsAsync</code>: a blank permission name is refused
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/Administration/StoredPermissionRoleAdministrationService.cs</code>),
+          and each removed permission is logged and, where the audit trail is on, recorded with the operator
+          (<code>.../Auth/Administration/PermissionRoleEditUnit.cs</code>, <code>MMCA.Common/CHANGELOG.md</code>, 1.362.0).</li>
+          <li>Item 14 said only that redeeming a sign-in link confirms an unconfirmed address. It now also says that
+          the sessions and the password of such an account are removed, and that an account type that cannot
+          remove its password is refused
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/SignInLinks/RedeemSignInLinkHandlerBase.cs</code>).</li>
+          <li>Item 14 named the wrong file for MMCA.ADC&#39;s check before it re-issues an invitation, and the check has a
+          second condition: the outstanding invitation must also have been emailed
+          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/SendSignInLink/TicketInvitationReissuer.cs</code>).</li>
+          <li>The Decision summary, item 2 and the Trade-offs said that nothing but a source-compatible constructor
+          reaches a consumer that adopts nothing. That holds for run-time behaviour. At compile time the five
+          abstract members of <code>AuthenticationServiceBase</code> reach every subclass, and the signature of
+          <code>IssueTokensAsync</code> reaches a subclass that calls it. The Trade-offs name them.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="020-permission-based-authorization.html">ADR-020</a> (the compiled role-to-permission registry stored
           grants layer over),
@@ -1125,6 +1174,7 @@
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#revision-2026-12-24">Revision (2026-12-24)</a></li>
             <li><a href="#revision-2026-12-24-outside-sign-ins-mmcacommon-v13540">Revision (2026-12-24): outside sign-ins (MMCA.Common v1.354.0)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

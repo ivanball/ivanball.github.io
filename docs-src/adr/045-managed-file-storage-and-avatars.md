@@ -27,6 +27,7 @@ Revised 2026-12-05 (MMCA.Common v1.335.0): a storage credential that cannot prod
 Revised 2026-12-06: Store's product-image check reaches `ImageContentSniffer` through `ProductImageContent`, which also accepts GIF, and the anchors are refreshed after MMCA.Common v1.338.0; see Revision (2026-12-06).
 Revised 2026-12-08: the native photo pick on Android uploads the original bytes and re-encodes on the device only above the 2 MB avatar cap or for an EXIF rotation (MMCA.Common v1.339.0), and the anchors are refreshed after the CHANGELOG sections through v1.341.0; see Revision (2026-12-08).
 Revised 2026-12-18: the avatar processor decodes at the smallest size the codec supports natively that still covers the output square, instead of always expanding the full frame, and the anchors are refreshed after the CHANGELOG sections through MMCA.Common v1.346.0; see Revision (2026-12-18).
+Revised 2027-01-01: the production storage role is granted by an operator outside the bicep template, not by it, and ADC is the only consumer that wires managed file storage (Store keeps product images in its own database); the blob delete that follows an avatar replace or remove is scheduled regardless of request cancellation, and a scheduling fault is logged rather than thrown; see Revision (2027-01-01).
 
 ## Context
 The MAUI capability program (ADR-042) brought MediaPicker/camera within reach, and ADC amended
@@ -128,7 +129,22 @@ directly against the Azure SDK inside a module, unusable by the next consumer an
   internal-command processor, within its retry budget), and CDN/browser caches may serve the old URL briefly; the random suffix means the new upload never reuses the old URL, so staleness is
   bounded by cache TTLs.
 - `DefaultAzureCredential` in production means the storage account needs a data-plane role
-  (Storage Blob Data Contributor) for the app identity - a bicep-level grant, not a secret.
+  (Storage Blob Data Contributor) for the app identity. That is an operator-run role grant, neither
+  a secret nor declared in the template: the deploy identity cannot write role assignments
+  ([ADR-061](061-runtime-secret-management.md)), so `MMCA.ADC/infra/main.bicep` declares
+  the account and its containers but no grant. With per-app identities
+  `MMCA.ADC/scripts/security/bootstrap-identities.ps1` grants the role per container; with the
+  shared apps identity it is one account-scope grant. The template deploys without the grant, but
+  until it exists uploads fail with `FileStorage.UploadFailed` and deletes with
+  `FileStorage.DeleteFailed`. The DataProtection key ring that the Identity and UI hosts share
+  ([ADR-069](069-shared-data-protection-key-ring.md)) is on the same account and needs the same
+  role, so the grant is not for avatars alone.
+- Managed file storage is opt-in per consumer, and ADC is the one that wires it: its Identity host
+  (avatars) and its Conference host (session materials, ADR-123) each call
+  `AddAzureBlobFileStorage`. Store keeps product-image bytes in its own database through its own
+  `IProductImageStorageService`
+  (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Infrastructure/Services/ProductImageStorageService.cs`),
+  and Helpdesk stores no files through `IFileStorageService`.
 - Image decoding is an application dependency, not a framework one: `AddInfrastructure` registers
   no image processor and MMCA.Common.Infrastructure takes no image library
   (`MMCA.Common/CHANGELOG.md`), and the framework accepts no advisory risk: it carries no
@@ -508,3 +524,36 @@ Decision.
    `MaxDecodedDimension` and `JpegQuality` hold, the default of 5 attempts at
    `InternalCommandsSettings.cs` holds, and replace and remove schedule after `SaveChangesAsync` from the
    `OnMutatedAsync` hook.
+
+## Revision (2027-01-01)
+Re-verified against current source. The storage abstraction, the three adapters and the keys they read, the
+credential-failure and transport-failure Results, the image processor and the avatar contract are unchanged.
+Scheduling the blob delete after a replace or remove no longer depends on the request; the Consequences now
+say who grants the storage role and which consumer adopts managed file storage, and two file references in
+earlier revisions are completed.
+
+1. **The storage role is not a bicep grant.** `MMCA.ADC/infra/main.bicep` declares no role assignment
+   for the avatar storage account, because the deploy identity cannot write one. An operator
+   makes the grant: `MMCA.ADC/scripts/security/bootstrap-identities.ps1` assigns Storage Blob Data
+   Contributor per container when each app runs as its own identity (`usePerAppIdentities`), and
+   the shared identity takes one account-scope grant. The Consequences bullet is corrected in place.
+2. **ADC is the only adopter.** The Status sentence "each consumer provisions its own storage account
+   and wires the upload endpoints" assigns the responsibility to a consumer that adopts the
+   feature; it does not say that every consumer has. `AddAzureBlobFileStorage` is called from
+   `MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs` and
+   `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs`, and no Store or Helpdesk host
+   calls any of the three adapter registrations. A Consequences bullet now says so.
+3. **The replace and remove schedule cannot fail the request.** `SetUserAvatarHandler` and
+   `RemoveUserAvatarHandler` both call `AvatarBlobCleanup.ScheduleAsync`
+   (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/DeleteAvatarBlob/AvatarBlobCleanup.cs`),
+   which schedules with `CancellationToken.None` and logs the orphaned blob when the schedule fails
+   or throws. Each handler previously passed the request's token and logged only a failed Result, so a
+   cancelled request or a database fault surfaced as an error after the avatar change had committed,
+   with no orphan logged. The 2026-10-01 revision names the two handlers for that log and is left as recorded.
+   The cleanup of a new upload whose save failed stays in `SetUserAvatarHandler`
+   (`ScheduleUploadedBlobCleanupAsync`).
+4. **The transport-failure predicate is shared.** The adapters classify a transport failure through
+   `TransportFailure.IsTransient`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Diagnostics/TransportFailure.cs`), as the
+   Decision says; the per-service `IsTransportFailure` named in the 2026-10-28 revision no longer
+   exists.

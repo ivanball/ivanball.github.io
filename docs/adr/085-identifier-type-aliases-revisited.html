@@ -291,7 +291,10 @@
           Revised 2026-12-18: the migration-surface census was re-measured to 4,711 lines across 1,427 files,
           the statements on what it counts and how it grows were narrowed, and the <code>ConfigureConventions</code> and
           Helpdesk <code>AddStronglyTypedIds</code> call anchors were refreshed (see the Revision (2026-12-18) at the
-          end).
+          end). Revised 2027-01-01: the alias count rose to 52 in 11 files (50 <code>int</code>) with one alias each in
+          MMCA.Store Sales and MMCA.Helpdesk Identity, the migration-surface census was re-measured to 4,912
+          lines across 1,523 files, and trigger 2 gained the owner&#39;s ruling on what counts as a consumer (see
+          the Revision (2027-01-01) at the end).
           <strong>Revisits <a href="048-primitive-identifier-type-aliases.html">ADR-048</a></strong>, which stays
           Accepted and unchanged in substance: the aliases remain the identifier model. What changes is the
           shape of the deferral. ADR-048 left the wrapper-struct alternative &quot;considered and left unbuilt&quot; with
@@ -315,23 +318,25 @@
           <a href="055-repository-and-specification-contract.html">ADR-055</a>). If a wrapper-struct migration were ever
           going to ride along with unrelated churn, that was the wave to fold it into. It did not, and this
           record says why.</p>
-          <p>Three facts frame the decision, all counted in the four repositories&#39; <code>Source</code> trees on 2026-12-18:</p>
+          <p>Three facts frame the decision, all counted in the four repositories&#39; <code>Source</code> trees on 2027-01-01:</p>
           <ul>
-          <li><strong>50 aliases live in 10 files across the four repos.</strong> MMCA.Common declares 3 (<code>UserIdentifierType</code>
+          <li><strong>52 aliases live in 11 files across the four repos.</strong> MMCA.Common declares 3 (<code>UserIdentifierType</code>
           in <code>Source/Core/MMCA.Common.Domain/GlobalUsings.IdentifierType.cs</code> plus the two push-notification
           aliases in <code>Source/Core/MMCA.Common.Shared/GlobalUsings.NotificationIdentifierType.cs</code>);
           MMCA.ADC declares 35 across Conference (19), Engagement (13),
-          Identity (1) and Notification (2); MMCA.Store declares 11 across Catalog (6, <code>MMCA.Store.Catalog.GlobalUsings.IdentifierType.cs</code>), Sales (3) and Identity (2);
-          MMCA.Helpdesk declares 1 in Tickets, <code>TicketIdentifierType = int</code>
-          (<code>MMCA.Helpdesk.Tickets.GlobalUsings.IdentifierType.cs</code>), whose comment states that a
+          Identity (1) and Notification (2); MMCA.Store declares 12 across Catalog (6, <code>MMCA.Store.Catalog.GlobalUsings.IdentifierType.cs</code>),
+          Sales (4, <code>MMCA.Store.Sales.GlobalUsings.IdentifierType.cs</code>) and Identity (2);
+          MMCA.Helpdesk declares 2: <code>UserIdentifierType = int</code> in Identity
+          (<code>MMCA.Helpdesk.Identity.GlobalUsings.IdentifierType.cs</code>) and <code>TicketIdentifierType = int</code> in
+          Tickets (<code>MMCA.Helpdesk.Tickets.GlobalUsings.IdentifierType.cs</code>), whose comment states that a
           strongly typed identifier gets no alias.</li>
-          <li><strong>48 of the 50 resolve to <code>int</code>.</strong> Both exceptions are <code>System.Guid</code> and both sit in ADC&#39;s
+          <li><strong>50 of the 52 resolve to <code>int</code>.</strong> Both exceptions are <code>System.Guid</code> and both sit in ADC&#39;s
           Conference module
           (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs</code>):
           <code>SpeakerIdentifierType</code>, whose identifiers are client-assigned (BR-61): the Sessionize id
           for an imported speaker and a new one otherwise, and <code>SessionAssetIdentifierType</code>, whose identifier is a path segment of a public blob name and therefore has to be
           unguessable rather than sequential. So for every practical purpose the whole workspace has
-          <strong>one</strong> identifier CLR type, and the compiler sees 48 synonyms for it.</li>
+          <strong>one</strong> identifier CLR type, and the compiler sees 50 synonyms for it.</li>
           <li><strong>The wrapper struct exists as a framework capability and one reference-app identifier uses
           it.</strong> The generator packages are still absent (a sweep of the four repositories for <code>Vogen</code> finds no package reference, no
           project file entry, no using), but the wrapper primitives themselves ship in MMCA.Common:
@@ -397,19 +402,21 @@
           <code>IdentifierType</code> tuple element name in
           <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Identifiers/StronglyTypedIdRegistry.cs</code> does not count)
           other than the framework&#39;s own generic parameter <code>TIdentifierType</code>, counted in the <code>.cs</code> and <code>.razor</code> files of the four <code>Source</code> trees on
-          2026-12-18, with tests, <code>bin</code> and <code>obj</code> excluded, one hit per source line that carries at least one
-          such token. On that rule the aliases appear on <strong>4,711 lines across 1,427 files</strong>: 560 in 178 files in
-          MMCA.Common, 2,681 in 793 files in MMCA.ADC, 1,420 in 428 files in MMCA.Store, and 50 in 28 files in
+          2027-01-01, with tests, <code>bin</code> and <code>obj</code> excluded, one hit per source line that carries at least one
+          such token. On that rule the aliases appear on <strong>4,912 lines across 1,523 files</strong>: 591 in 194 files in
+          MMCA.Common, 2,703 in 812 files in MMCA.ADC, 1,564 in 486 files in MMCA.Store, and 54 in 31 files in
           MMCA.Helpdesk. (Counting every token rather than every line raises the total and leaves the file
-          count unchanged.) Excluding <code>TIdentifierType</code> is what makes the framework figure honest: 865 of
-          MMCA.Common&#39;s 1,435 <code>IdentifierType</code> lines carry that generic parameter, which a wrapper
+          count unchanged.) Excluding <code>TIdentifierType</code> is what makes the framework figure honest: 947 of
+          MMCA.Common&#39;s 1,548 <code>IdentifierType</code> lines carry that generic parameter, which a wrapper
           migration re-satisfies with a new type argument rather than rewrites call
           site by call site. The rule excludes only that one name, so other framework generic parameters of
-          the <code>T...IdentifierType</code> shape still count: 30 of MMCA.Common&#39;s 560 lines are such parameters
+          the <code>T...IdentifierType</code> shape still count: 30 of MMCA.Common&#39;s 591 lines are such parameters
           (<code>TChildIdentifierType</code>, <code>TParentIdentifierType</code>), all in
           <code>MMCA.Common/Source/Core/MMCA.Common.Application/Services/Navigation/NavigationLoader.cs</code>. The rule
-          also counts the 50 alias declarations themselves and 38 comment lines (for example
-          <code>MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.Crud.cs</code>). The rest are code
+          also counts the 52 alias declarations themselves and 42 comment lines, meaning lines that start with
+          <code>//</code>, doc comments included (for example
+          <code>MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.Crud.cs</code>); a few of those are
+          the <code>NavigationLoader.cs</code> doc comments already among the 30, so the subsets overlap. The rest are code
           lines (signatures, properties, generic arguments, DTO fields and the like) that a wrapper migration
           would have to either change or prove it can leave alone. Because
           MMCA.Common is a published package family released in lockstep
@@ -434,7 +441,9 @@
           <li><strong>A greenfield fifth consumer.</strong> A new application built on the framework pays none of the
           migration cost counted above, because it has no existing signatures. If one is started, it is the
           right place to build wrapper structs first and let the framework&#39;s generic parameters carry them,
-          which would also produce the compatibility evidence the four existing repos would need.</li>
+          which would also produce the compatibility evidence the four existing repos would need. The owner&#39;s
+          ruling (2027-01-01) is that an application built only to exercise the tooling, or a published
+          sample, is not a consumer and does not fire this trigger.</li>
           <li><strong>A cross-module identifier count that keeps climbing.</strong> The exposure scales with cross-module
           scalar references, not with the alias count. If the reference graph grows materially past what
           <code>CheckIn</code> and its peers represent today, the arithmetic changes even without an incident.</li>
@@ -445,7 +454,7 @@
           <li><strong>The cost is paid once and the benefit accrues per defect avoided, and the defect count is
           currently zero.</strong> No production incident in any of the four repos has been traced to a swapped
           identifier. That is not proof of safety, and this record does not claim it is; it is the only
-          evidence available, and it does not support a 1,427-file change.</li>
+          evidence available, and it does not support a 1,523-file change.</li>
           <li><strong>A partial migration is worse than either endpoint.</strong> Wrapping some identifiers and not others
           produces a codebase where the absence of a compiler error means nothing, because the reader cannot
           tell whether a given call site is protected or merely un-migrated. The change is therefore
@@ -490,7 +499,7 @@
           whose base calls the rule (<code>StronglyTypedIdTestsBase.cs</code>). Trigger 1 therefore depends on a
           production defect being <em>traced</em> to a transposition, and a wrong-user check-in is exactly the kind
           of defect that gets written off as a scanning mistake instead.</li>
-          <li><strong>The migration price rises with the codebase.</strong> The 4,711 lines counted here are a snapshot
+          <li><strong>The migration price rises with the codebase.</strong> The 4,912 lines counted here are a snapshot
           of a number that trends upward, though individual counts have held flat or dipped slightly.
           Deferring on cost grounds means the cost argument tends to get stronger over time, which is the
           classic shape of a decision that is never revisited on its merits.</li>
@@ -787,6 +796,34 @@
           trigger 3 stays unmeasured.</li>
           <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The decision, the priced alternative and the trade-offs are unchanged,
+          and <code>TicketCommentId</code> is still the only wrapper identifier declared in the four <code>Source</code> trees. The alias
+          count and the migration-surface census moved, and trigger 2 gained a ruling on its scope.</p>
+          <ol>
+          <li><strong>The alias count is 52 across 11 files, 50 of them <code>int</code></strong> (Common 3, ADC 35, Store 12, Helpdesk 2).
+          MMCA.Store&#39;s Sales module gained <code>StockMovementIdentifierType = int</code>
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Shared/MMCA.Store.Sales.GlobalUsings.IdentifierType.cs</code>),
+          taking Sales to four. MMCA.Helpdesk&#39;s Identity module declares <code>UserIdentifierType = int</code> in the
+          eleventh alias file
+          (<code>MMCA.Helpdesk/Source/Modules/Identity/MMCA.Helpdesk.Identity.Shared/MMCA.Helpdesk.Identity.GlobalUsings.IdentifierType.cs</code>).
+          Common and ADC are unmoved, and the two <code>Guid</code> aliases are still both in ADC Conference
+          (<code>SessionAssetIdentifierType</code> and <code>SpeakerIdentifierType</code>).</li>
+          <li><strong>The migration-surface census is re-measured on the stated rule and pattern</strong>: <strong>4,912 lines
+          across 1,523 files</strong> (Common 591/194, ADC 2,703/812, Store 1,564/486, Helpdesk 54/31), against
+          4,711 across 1,427 on 2026-12-18. All four repositories grew, Store the most. <code>MMCA.Common/Source</code>
+          now carries 1,548 <code>IdentifierType</code> lines, 947 of them carrying <code>TIdentifierType</code>, and 30 of
+          Common&#39;s 591 alias-token lines are still the <code>TChildIdentifierType</code> and <code>TParentIdentifierType</code>
+          generic parameters in
+          <code>MMCA.Common/Source/Core/MMCA.Common.Application/Services/Navigation/NavigationLoader.cs</code>. The token
+          total was not re-measured. The Decision, Rationale and Trade-offs figures follow it.</li>
+          <li><strong>The comment-line count now states its rule.</strong> It is 42, counting alias-token lines that start with
+          <code>//</code> (doc comments included): Common 26, ADC 4, Store 12, Helpdesk 0. It overlaps the
+          generic-parameter lines in <code>NavigationLoader.cs</code>, so the two are not added together.</li>
+          <li><strong>Triggers.</strong> None is recorded as fired. Trigger 2 has not fired by the owner&#39;s ruling of this date:
+          an application built only to exercise the tooling, or a published sample, is not a consumer. Trigger 1
+          stays unverified by design (see the Revision (2026-08-23)) and trigger 3 stays unmeasured.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -814,6 +851,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             </ul>
           </nav>
         </aside>

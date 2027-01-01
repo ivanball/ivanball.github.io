@@ -29,7 +29,10 @@ an audit line and a count, the global limiter meters anonymous callers too by de
 and the tools are described as reading through entity query services as well as query handlers. See the
 Revision (2026-12-18) at the end. Revised 2026-12-24 (MMCA.Common v1.353.0): ADC's tools and its REST
 controllers take their public rows from one class, and a tool's read through an entity query service is named
-and timed; see the Revision (2026-12-24).
+and timed; see the Revision (2026-12-24). Revised 2027-01-01: the SDK version follows the target
+framework (MMCA.Common v1.351.0), which ADC's lock files now show too, the OAuth 2.1 deferral is held by
+this record and ADR-140, not by the Common backlog, and ADC's `list_events` reports `unknown` for an event
+whose time zone cannot be resolved.
 
 ## Context
 AI clients (Claude Code, Claude Desktop, any Model Context Protocol client) can query an application
@@ -210,8 +213,9 @@ permission and callable with it, the per-tool limit, and 404 when disabled
 ## Alternatives rejected
 - **An OAuth 2.1 authorization server now** (2026-11-07). It is the MCP specification's answer for
   third-party clients, but it is a credential issuer, consent screens and a token store for a need no
-  consumer has yet. It stays deferred with API keys and client credentials in the
-  *Enterprise-scale register* of [the Common backlog](../governance/common-RemediationBacklog.md).
+  consumer has yet. It stays deferred here and in
+  [ADR-140](140-machine-clients-oauth-client-credentials.md), which ships client credentials for
+  programs and rejects API keys.
   **Revisit:** the first external integrator.
 - **A production diagnostics MCP server** (dropped 2026-11-07). Tools that read logs, traces or tables
   for an operator's AI client would be a permanent read path to all data, outside the module
@@ -507,6 +511,39 @@ around ADC's tools.
 
 A consumer whose tools publish rows its HTTP endpoints also publish should build that row rule in one class
 and give it to both.
+
+## Revision (2027-01-01)
+
+Re-verified against current source. The package boundary, the opt-in calls, the per-tool governance, the
+`mcp` policy, the startup refusals and ADC's adoption are unchanged. What moved: the SDK version, where the
+OAuth 2.1 deferral is recorded, and the statuses ADC's `list_events` can return.
+
+1. **The SDK version follows the target framework** (MMCA.Common v1.351.0, `MMCA.Common/CHANGELOG.md`).
+   `ModelContextProtocol.AspNetCore` is declared `Version="$(MmcaMcpVersion)"`, a property that is 2.5.0 on
+   `net11.0` and 2.4.1 on `net10.0` (`MMCA.Common/Directory.Packages.props`), because 2.5.0 needs the 11.x
+   `Microsoft.Extensions.*` packages. The comment above the entry now says "An exact version per target
+   framework", held by the committed lock files, and no longer "Pinned EXACTLY". This replaces the Revision
+   (2026-12-08) item 1 statement of a single 2.4.1; point 1 already says it.
+2. **ADC resolves the same pair.** In both the Conference.API project and the Conference service host,
+   `packages.lock.json` (the `net11.0` line) resolves 2.5.0 and `packages.net10.0.lock.json` resolves 2.4.1
+   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/`;
+   `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/`). This replaces the 2026-12-18 Status sentence and
+   the Revision (2026-12-18) item 4 statement that all four resolve 2.4.1.
+3. **The OAuth 2.1 deferral is recorded in the ADRs.** The *Enterprise-scale register* of
+   [the Common backlog](../governance/common-RemediationBacklog.md) has no row for an OAuth 2.1
+   authorization server: it lists client credentials as shipped and API keys as rejected. The deferral
+   itself stands here and in [ADR-140](140-machine-clients-oauth-client-credentials.md), and each record
+   states its own revisit trigger: the first external integrator here, a third-party MCP client that needs
+   delegated user consent there. The Alternatives entry is updated in place, and this replaces the register
+   reference in the Revision (2026-11-08).
+4. **An event with an unresolvable time zone has the status `unknown`.** `list_events` reports `live`,
+   `upcoming` or `past` only when the event's live window can be computed, and `unknown` when its time zone
+   cannot be resolved (`StatusOf`,
+   `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Mcp/ConferenceMcpReader.Reads.cs`;
+   `McpEventSummary`, `ConferenceMcpResults.cs`). Such an event is never picked as the current event when a
+   tool's `eventId` is omitted (`CurrentEventSelector.SelectCurrentOrNext`,
+   `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Events/CurrentEventSelector.cs`). This
+   replaces the three-status list in the Revision (2026-11-08).
 
 ## Related
 [ADR-014](014-cqrs-decorator-pipeline.md) (the decorator pipeline a tool's query-handler reads go through),

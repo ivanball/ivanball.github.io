@@ -46,7 +46,8 @@ v1.346.0. Revised 2026-12-22 (MMCA.Common v1.350.0): that limitation is removed.
 503 for a refresh the identity endpoint could not decide, so a transient failure ends no session on any
 head; see Revision (2026-12-22).
 Revised 2026-12-23 (MMCA.Common v1.352.0): a renewed token that carries other claims about the user updates the
-authentication state; see Revision (2026-12-23).
+authentication state; see Revision (2026-12-23). Revised 2027-01-01: the auth-state provider and
+all three storage services compare the token's expiry against an injectable `TimeProvider`.
 
 ## Context
 ADR-022 and ADR-050 describe the two server halves of authentication: the Blazor host's
@@ -299,10 +300,12 @@ match its safe-storage story; the UI code above them never branches on render mo
   `NotifyUserLogout`, `JwtAuthenticationStateProvider.cs`);
   the WebAPI still performs full token validation on every request. Its one constructor takes the
   storage, an optional `ListPageStateService`, the optional `IIdentityTransitionParticipant`
-  enumerable and an optional logger (`JwtAuthenticationStateProvider.cs`). Sign-in and
+  enumerable, an optional logger and an optional `TimeProvider` (`TimeProvider.System` when absent),
+  the clock the token's expiry is compared against (`JwtAuthenticationStateProvider.cs`). Sign-in and
   sign-out run the participants, then forget the per-tab list-page state, then push the new state
   (`JwtAuthenticationStateProvider.cs`); each
-  participant is bounded by a 5-second timeout (`JwtAuthenticationStateProvider.cs`, runner), and the framework registers `LocalCacheIdentityTransitionParticipant`
+  participant is bounded by a 5-second timeout (`ParticipantTimeout` in
+  `JwtAuthenticationStateProvider.cs`, applied by `IdentityTransitionRunner`), and the framework registers `LocalCacheIdentityTransitionParticipant`
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs`; ADR-144). The provider
   subscribes to `SessionEnded` when its storage is an `ISessionAwareTokenStorage` (it does not
   implement the interface), and on that event starts the participants without awaiting them,
@@ -801,3 +804,29 @@ decide is 503 `session_refresh_unavailable` with `Retry-After` (the upstream val
 script already threw on any status but 401, so the client keeps its session and asks again later. The
 session cookies are left in place, as before. The endpoint and the circuit's handoff endpoint now
 answer the same three outcomes.
+
+## Revision (2027-01-01)
+Re-verified against current source. No decision changed. What moved is the clock that the auth-state
+provider and the three storage services compare a token's expiry against, and the constructors of the
+two browser storage services; the Decision is corrected in place.
+
+1. **Token expiry is compared against an injectable clock.** The one constructor of
+   `JwtAuthenticationStateProvider` also takes an optional `TimeProvider`, falls back to
+   `TimeProvider.System`, and `GetAuthenticationStateAsync` compares the token's expiry against it
+   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/JwtAuthenticationStateProvider.cs`),
+   since MMCA.Common v1.354.0. The same release moves the 30-second freshness check of all three storage
+   services off the system clock: `JwtTokenInfo.IsFresh` requires a `TimeProvider` and has no overload
+   without one
+   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/Tokens/JwtTokenInfo.cs`).
+   `WasmTokenStorageService` and `ServerTokenStorageService` pass it the clock that already timed their
+   anonymous grace, and the MAUI `SecureStoreTokenStorageService` takes a new optional `TimeProvider`,
+   which means `TimeProvider.System` when null
+   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/Tokens/SecureStoreTokenStorageService.cs`).
+2. **Each browser storage service has one constructor.** The constructor without a `TimeProvider`, which
+   item 2 of the 2026-10-06 Revision records as kept, was removed in MMCA.Common v1.326.0. Both
+   `WasmTokenStorageService`
+   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/Tokens/WasmTokenStorageService.cs`) and
+   `ServerTokenStorageService`
+   (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/ServerTokenStorageService.cs`) now have
+   only the primary constructor, whose `TimeProvider` parameter is nullable, has no default, and means
+   `TimeProvider.System` when null.

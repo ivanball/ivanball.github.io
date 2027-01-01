@@ -276,7 +276,9 @@
           Revised 2026-12-06: graceful shutdown now also covers both consumer UI web hosts through an overridable default factory, the decorator base gains a <code>UsesQueryCaching</code> switch that Helpdesk and a second MMCA.Common subclass set, ADC and Store add the composed-pipeline fact and three hosts add a 409 problem-details test, Helpdesk subclasses the tenancy fitness base, <code>ServiceHostTestFactory</code> exposes the OpenAPI document, and the lockstep pin is 1.338.0; see the Revision (2026-12-06) below.
           Revised 2026-12-08: MMCA.ADC, MMCA.Store and MMCA.Helpdesk all pin <code>MMCA.Common.Shared</code> 1.341.0; see the Revision (2026-12-08) below.
           Revised 2026-12-18: MMCA.ADC, MMCA.Store and MMCA.Helpdesk all pin <code>MMCA.Common.Shared</code> 1.346.0, the graceful-shutdown inventory names the MMCA.Common UI gallery host as a fifth subclass, and the Trade-offs bullet on coarse assertions names the removed path, operation and response status code the baseline diff also reports; see the Revision (2026-12-18) below.
-          Revised 2026-12-28 (MMCA.Common v1.359.0): the SQL Server fixture points the databases of the tenants at its own; see the Revision (2026-12-28) below.</p>
+          Revised 2026-12-26: <code>GracefulShutdownTestsBase</code> also fails when a hosted service ignores the stop signal, and an opt-out from the consumer layer guard needs an entry with its reason; see the Revision (2026-12-26) below.
+          Revised 2026-12-28 (MMCA.Common v1.359.0): the SQL Server fixture points the databases of the tenants at its own; see the Revision (2026-12-28) below.
+          Revised 2027-01-01: MMCA.Helpdesk now has seven test projects, including an integration tier that boots its API on SQL Server in an advisory CI job, and its reasons for not adopting the remaining bases are corrected; the decorator bullet names the framework&#39;s own <code>TryDecorateWith</code> and every registration helper that checks the seal (<code>AddApplication</code> does not), the graceful-shutdown bullet states the drain assertion, and the gateway readiness gate is stated as it is asserted; see the Revision (2027-01-01) below.</p>
           <h2 id="context">Context</h2>
           <p>ADR-015 turned the architecture invariants into build-gating tests, and drew its own boundary
           explicitly: the fitness suite asserts &quot;<strong>structure / registration</strong>, not runtime behavior&quot;
@@ -315,10 +317,12 @@
           <code>Content-Security-Policy: frame-ancestors &#39;none&#39;</code> and an HSTS <code>max-age</code>
           (<code>SecurityHeadersTestsBase.cs</code>). <code>GracefulShutdownTestsBase&lt;TEntryPoint&gt;</code>
           (<code>GracefulShutdownTestsBase.cs</code>) calls a real <code>IHost.StopAsync</code> under a bounded token and asserts
-          <code>ApplicationStopping</code> then <code>ApplicationStopped</code> fired (<code>GracefulShutdownTestsBase.cs</code>). <code>MmcaGatewayHardeningTestsBase&lt;TEntryPoint&gt;</code> (<code>MmcaGatewayHardeningTestsBase.cs</code>) drives a
+          that every hosted service drained before the limit and that <code>ApplicationStopping</code> and
+          <code>ApplicationStopped</code> fired (<code>GracefulShutdownTestsBase.cs</code>). <code>MmcaGatewayHardeningTestsBase&lt;TEntryPoint&gt;</code> (<code>MmcaGatewayHardeningTestsBase.cs</code>) drives a
           booted gateway through eight edge gates: the per-client-IP rate limiter and its bypass list, the
           tighter named policy on the credential route, a correlation id generated when the caller supplies
-          none and echoed when it does, one readiness check per downstream service, the active health-probe
+          none and echoed when it does, one health check per downstream service that is reported on <code>/health</code>
+          but kept out of readiness and liveness (tagged <code>optional</code>, never <code>live</code>), the active health-probe
           state of every cluster, and partitioning by the forwarded client IP rather than the proxy IP
           (<code>MmcaGatewayHardeningTestsBase.cs</code>).
           The probe gate is switchable: by default every cluster must carry an enabled active probe on the
@@ -374,17 +378,22 @@
           walks outermost to innermost by reading each decorator&#39;s private inner-handler field
           (<code>DecoratorPipelineOrderTestsBase.cs</code>) and compares the names against the ADR-014 order
           (<code>DecoratorPipelineOrderTestsBase.cs</code>), in which the caching pair is expected only when
-          <code>UsesQueryCaching</code> is true. That is what makes it a runtime check: Scrutor
-          <code>TryDecorate</code> applies decorators in reverse registration order, so a regression in the decorator
-          registration order changes the constructed pipeline while every registration still exists. A
+          <code>UsesQueryCaching</code> is true. That is what makes it a runtime check: each
+          call to the framework&#39;s own <code>TryDecorateWith</code>
+          (<code>MMCA.Common/Source/Build/DependencyInjection/ServiceCollectionDecoration.cs</code>) wraps the
+          registration as it stands, so the last decorator applied is the outermost, and a regression in the
+          decorator registration order changes the constructed pipeline while every registration still exists. A
           module scan that runs after the decorators no longer does so silently: <code>AddApplicationDecorators()</code>
-          seals the collection, and every framework registration helper called after it throws
+          seals the collection, and a framework registration helper that checks the seal throws when called after it
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs</code>: the seal marker, <code>IsPipelineSealed</code>, <code>SealPipeline</code>, <code>ThrowIfPipelineSealed</code>; the seal
-          call), checked by <code>AddApplicationDecorators</code>, <code>AddQueryCaching</code> and
+          call). The helpers that check it are <code>AddApplicationDecorators</code>, <code>AddQueryCaching</code> and
           <code>AddMmcaApplicationPipeline</code>,
-          <code>ScanModuleApplicationServices</code> at <code>DependencyInjection.ModuleScanning.cs</code>, and <code>AddEntityCrud</code>,
-          <code>AddEntityUpdateVerb</code> and <code>AddEntityUpdate</code> at <code>DependencyInjection.Crud.cs</code>.
-          A raw handler registration made outside those helpers is not checked at registration; the
+          <code>ScanModuleApplicationServices</code> at <code>DependencyInjection.ModuleScanning.cs</code>, <code>AddEntityCrud</code>,
+          <code>AddEntityRestore</code>, <code>AddEntityUpdateVerb</code> and <code>AddEntityUpdate</code> at <code>DependencyInjection.Crud.cs</code>, and
+          <code>AddNotificationApplicationServices</code> at <code>Notifications/DependencyInjection.cs</code>.
+          <code>AddApplication()</code> does not check it, although it registers one command handler of its own (the
+          push-installation cleanup), so it has to run before the decorators, as <code>AddMmcaApplicationPipeline</code>
+          does. Like that call, a raw handler registration made outside those helpers is not checked at registration; the
           <code>VerifyDecoratorPipeline()</code> fitness check (<code>DependencyInjection.cs</code>) reports it instead. All
           three consumer subclasses compose the sequence through the sealing <code>AddMmcaApplicationPipeline(...)</code>
           (<code>DependencyInjection.cs</code>).</li>
@@ -451,7 +460,8 @@
           the probe gate asserts that no cluster carries an enabled active probe, and supplies a
           Production-pinned factory with a recording forwarder standing in for <code>IHttpForwarder</code>
           (<code>MMCA.ADC/Tests/Hosts/MMCA.ADC.Gateway.Tests/GatewayHardeningTests.cs</code>, <code>MMCA.Store/Tests/Hosts/MMCA.Store.Gateway.Tests/GatewayHardeningTests.cs</code>). The decorator suite is
-          subclassed once per consumer repo and is the one base all three of them run: ADC and Store both
+          subclassed once per consumer repo and is, with the security-headers suite, one of the two of the seven
+          that all three of them run: ADC and Store both
           against the Identity module&#39;s <code>ChangePreferencesCommand</code> / <code>GetUserPreferencesQuery</code> pair
           (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Cqrs/DecoratorPipelineOrderTests.cs</code>, <code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Cqrs/DecoratorPipelineOrderTests.cs</code>),
           each adding <code>ComposedPipeline_LeavesNoHandlerUndecorated</code> on top of the inherited facts (ADC, Store), and MMCA.Helpdesk against a real Tickets pair, described below.
@@ -467,13 +477,16 @@
           other conformance tests are self-tests of the bases, not adoption: the OpenAPI baseline gate runs
           through a private stub-fixture subclass
           (<code>Tests/Hosting/MMCA.Common.Testing.Tests/Conformance/OpenApiContractTestsBaseBaselineTests.cs</code>),
+          the graceful-shutdown base is run through a private <code>Gate</code> subclass over a host that drains and one whose
+          service ignores the stop signal
+          (<code>Tests/Hosting/MMCA.Common.Testing.Tests/Conformance/GracefulShutdownTestsBaseTests.cs</code>),
           and the gateway-hardening base is checked for shape over an abstract sample
           (<code>Tests/Hosting/MMCA.Common.Testing.Tests/Conformance/MmcaGatewayHardeningTestsBaseTests.cs</code>).
           The folder&#39;s remaining files are self-tests of the pieces outside the seven: the tenancy fitness base
           is exercised through its one private <code>Probe</code> subclass, instantiated with different settings
           (<code>Tests/Hosting/MMCA.Common.Testing.Tests/Conformance/TenantResolutionTestsBaseTests.cs</code>),
           and the breaking-change detector behind the OpenAPI baseline gate has its own unit tests
-          (<code>OpenApiBreakingChangeDetectorTests.cs</code>, <code>OpenApiBreakingChangeDetectorParameterTests.cs</code>, <code>OpenApiBreakingChangeDetectorCompositionTests.cs</code>).
+          (<code>OpenApiBreakingChangeDetectorTests.cs</code>, <code>OpenApiBreakingChangeDetectorParameterTests.cs</code>, <code>OpenApiBreakingChangeDetectorCompositionTests.cs</code>, <code>OpenApiBreakingChangeDetectorSharedResponseTests.cs</code>).
           The folder also holds the self-tests of the four consumer-host bases recorded below:
           <code>ConsumerHostConformanceBasesShapeTests.cs</code>, <code>UiHost/FallbackAuthorizationTestsBaseTests.cs</code>, and under <code>ServiceDiscovery/</code> the parity-base tests
           (<code>AppHostBicepParityTestsBaseTests.cs</code>, with private <code>Probe</code> and <code>LocatorProbe</code> subclasses), the edge-parser tests (<code>AppHostBicepEdgeParserTests.cs</code>) and their shared
@@ -500,9 +513,12 @@
           (<code>MMCA.ADC/Tests/Hosts/MMCA.ADC.Gateway.Tests/AppHostBicepParityTests.cs</code>, <code>MMCA.Store/Tests/Hosts/MMCA.Store.Gateway.Tests/AppHostBicepParityTests.cs</code>). MMCA.Helpdesk
           subclasses one of them, <code>UiHostHardeningTestsBase&lt;Program, BoundedCircuitHandler&gt;</code> over its UI host
           (<code>MMCA.Helpdesk/Tests/Hosts/UI/MMCA.Helpdesk.UI.Web.Tests/Hosting/UiHostHardeningTests.cs</code>), and records the other three as not applicable in its
-          architecture suite&#39;s not-adopted block: <code>AuthPreferencesTestsBase</code> and the parity base need the
-          Identity endpoints, a Gateway and <code>infra/</code> Bicep the monolith does not ship, and
-          <code>FallbackAuthorizationTestsBase</code> pins a fallback policy on a UI host that registers no authentication
+          architecture suite&#39;s not-adopted block: <code>AuthPreferencesTestsBase</code> needs the per-user preference
+          endpoints, which its Identity module does not have (its <code>AuthController</code> covers accounts and sessions);
+          the parity base needs a Gateway and <code>infra/</code> Bicep the monolith does not ship; and
+          <code>FallbackAuthorizationTestsBase</code> pins a fallback authorization policy, which its UI host does not
+          register although it does register session-cookie authentication
+          (<code>AddSignIn</code> in <code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Hosting/SignInHosting.cs</code>)
           (<code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs</code>).</p>
           <p><strong>MMCA.Helpdesk adopts two of them, the decorator suite and the security-headers suite</strong>, having
           adopted none of them when this record was written. The security-headers subclass sits with the UI
@@ -527,15 +543,21 @@
           (<code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Tenancy/TenantResolutionTests.cs</code>); neither is one of the seven contract bases above.
           The package reference the domain-test project
           carries (<code>MMCA.Helpdesk/Tests/Modules/Tickets/MMCA.Helpdesk.Tickets.Domain.Tests/MMCA.Helpdesk.Tickets.Domain.Tests.csproj</code>)
-          is still unused. The seed has four test projects: the Tickets domain and application suites, the
-          architecture suite, which carries both tiers (the ADR-015 structural bases from the separate
+          is still unused. The seed&#39;s test projects are the domain and application suites of its Tickets and
+          Identity modules, an integration tier described below, the architecture suite, which carries both tiers (the ADR-015 structural bases from the separate
           <code>MMCA.Common.Testing.Architecture</code> package, <code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/GlobalUsings.cs</code>, and from
           <code>MMCA.Common.Testing</code> the decorator suite plus the ADR-079 edge-pipeline and tenancy fitness bases), and
           <code>MMCA.Helpdesk.UI.Web.Tests</code>, a booted-host tier over the Production-pinned UI host that subclasses
           <code>SecurityHeadersTestsBase</code> and <code>UiHostHardeningTestsBase</code> (<code>MMCA.Helpdesk/Tests/Hosts/UI/MMCA.Helpdesk.UI.Web.Tests/Hosting/SecurityHeadersTests.cs</code>, <code>MMCA.Helpdesk/Tests/Hosts/UI/MMCA.Helpdesk.UI.Web.Tests/Hosting/UiHostHardeningTests.cs</code>). The other five booted-host bases (problem details, OpenAPI,
           versioning, graceful shutdown, gateway hardening) have no Helpdesk subclass: the first four boot the
-          API through a database the test run does not have, and the monolith ships no Gateway, each recorded in
-          the not-adopted block (<code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs</code>).</p>
+          API, which needs a database the required test run does not have, and the monolith ships no Gateway, each
+          recorded in the not-adopted block (<code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs</code>).
+          The integration tier does have one: <code>HelpdeskIntegrationTestFixture</code>
+          (<code>MMCA.Helpdesk/Tests/Integration/MMCA.Helpdesk.Integration.Tests/Infrastructure/HelpdeskIntegrationTestFixture.cs</code>)
+          boots the API through <code>SqlServerIntegrationTestFixtureBase&lt;Program&gt;</code>. It sits in its own solution,
+          <code>MMCA.Helpdesk.Integration.slnx</code>, and runs in the advisory <code>integration-tests</code> CI job against a SQL Server
+          service container (<code>MMCA.Helpdesk/.github/workflows/ci.yml</code>), and no class in it subclasses a conformance
+          base.</p>
           <h2 id="rationale">Rationale</h2>
           <ul>
           <li><strong>Runtime conformance is the half ADR-015 excluded.</strong> Structural rules answer &quot;is the code shaped
@@ -981,6 +1003,50 @@
           (<code>SqlServerIntegrationTestFixtureBase.Databases.cs</code>, <code>PushTenantDataSourceOverrides</code>), so a test run never opens the
           database the settings name. All tenants then share one set of tables, and only the tenant filter separates their rows,
           which is what a tenancy test has to prove. A value set in <code>ConfigureTestEnvironment</code> wins.</p>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The decision stands: the seven contract bases, the four
+          consumer-host bases and their consumer subclasses are unchanged. What changed is MMCA.Helpdesk&#39;s test
+          tiers and sign-in, and several statements in the Decision section are corrected or completed.</p>
+          <ol>
+          <li><strong>MMCA.Helpdesk has an integration tier and an Identity module.</strong> Its test projects now include the
+          Identity domain and application suites and <code>MMCA.Helpdesk.Integration.Tests</code>, whose
+          <code>HelpdeskIntegrationTestFixture</code> derives <code>SqlServerIntegrationTestFixtureBase&lt;Program&gt;</code>
+          (<code>MMCA.Helpdesk/Tests/Integration/MMCA.Helpdesk.Integration.Tests/Infrastructure/HelpdeskIntegrationTestFixture.cs</code>).
+          The tier runs in the advisory <code>integration-tests</code> job (<code>MMCA.Helpdesk/.github/workflows/ci.yml</code>), so
+          &quot;no database&quot; describes only the required test run. None of the bases Helpdesk records as not
+          adopted gained a subclass.</li>
+          <li><strong>Two of Helpdesk&#39;s not-applicable reasons are corrected.</strong> <code>AuthPreferencesTestsBase</code> waits on
+          per-user preference endpoints, not on an Identity module, and <code>FallbackAuthorizationTestsBase</code> waits on
+          a fallback authorization policy: the UI host registers authentication through <code>AddSignIn</code>
+          (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Hosting/SignInHosting.cs</code>).</li>
+          <li><strong>Two of the seven are run by all three consumers</strong>: the decorator suite and the security-headers
+          suite. MMCA.ADC and MMCA.Store subclass all seven; MMCA.Helpdesk subclasses only these two.</li>
+          <li><strong>The decorators are applied by the framework&#39;s own <code>TryDecorateWith</code></strong>
+          (<code>MMCA.Common/Source/Build/DependencyInjection/ServiceCollectionDecoration.cs</code>), not by Scrutor. The
+          order rule is the same: the last decorator applied is the outermost.</li>
+          <li><strong>The sealed-helper list is complete.</strong> <code>AddEntityRestore</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.Crud.cs</code>) and
+          <code>AddNotificationApplicationServices</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/DependencyInjection.cs</code>) also throw
+          once the pipeline is sealed. <code>AddApplication</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs</code>) registers a command handler
+          without checking the seal, so the Decision no longer says that every helper throws.</li>
+          <li><strong>The gateway&#39;s downstream checks are kept out of readiness.</strong>
+          <code>Health_ReportsADownstreamCheckPerService_OutsideReadiness</code> (<code>MmcaGatewayHardeningTestsBase.cs</code>)
+          requires one check per downstream service, tagged <code>optional</code> and never <code>live</code>, with an <code>Unhealthy</code>
+          failure status so <code>/health</code> still reports the outage.</li>
+          <li><strong>The MMCA.Common self-test inventory gains two files</strong>: <code>GracefulShutdownTestsBaseTests.cs</code>, which
+          proves the base fails on a service that ignores the stop signal, and
+          <code>OpenApiBreakingChangeDetectorSharedResponseTests.cs</code>, which covers responses referenced from
+          <code>components</code>.</li>
+          <li><strong>The pin and one path have moved.</strong> As of 2027-01-01 MMCA.ADC, MMCA.Store and MMCA.Helpdesk all pin
+          <code>MMCA.Common.Shared</code> 1.364.0 (each repo&#39;s <code>Directory.Packages.props</code>), and the ADC class the
+          2026-11-12 Revision records is at
+          <code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Cqrs/Caching/CacheInvalidationConventionTests.cs</code>.</li>
+          <li><strong>The graceful-shutdown bullet and the Status block catch up with the Revision (2026-12-26).</strong> The
+          Decision now states that <code>GracefulShutdownTestsBase</code> also asserts that every hosted service drained
+          before the limit, and the Status block has a line for that revision.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p>ADR-015 (the structural / registration fitness layer this complements; its stated non-goal, &quot;not
           runtime behavior&quot;, is exactly this ADR&#39;s scope, and the two tiers ship as two separate packages),
@@ -1025,6 +1091,7 @@
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#revision-2026-12-26">Revision (2026-12-26)</a></li>
             <li><a href="#revision-2026-12-28">Revision (2026-12-28)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

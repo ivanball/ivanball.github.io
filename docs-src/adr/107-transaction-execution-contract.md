@@ -45,6 +45,8 @@ Revision (2026-12-24): commit order.
 Revised 2026-12-26 (MMCA.Common v1.358.0): transactions start asynchronously, and a start that fails no longer leaves
 the scope marked as transactional; see Decision item 1.
 Revised 2026-12-28 (MMCA.Common v1.359.0): `IConflictRetry` refuses to start inside an open unit; see Related.
+Revised 2027-01-01: the direct-caller list gains the framework's `TwoFactorRemovalServiceBase` and Store's three
+inventory handlers; see Revision (2027-01-01).
 
 ## Context
 Explicit transactional writes in this workspace funnel through one method, with the two framework exceptions
@@ -251,17 +253,25 @@ work, the commit phase is deliberately outside the retry, and a commit whose out
     (`.../Infrastructure/Persistence/Auth/EFRefreshSessionStore.cs`), its permission-role edit unit
     (`.../Infrastructure/Auth/Administration/PermissionRoleEditUnit.cs`), its process-manager step base
     `ProcessDomainEventHandlerBase`
-    (`MMCA.Common/Source/Core/MMCA.Common.Application/ProcessManagers/ProcessDomainEventHandlerBase.cs`) and its
-    webhook fan-out (`.../Application/Webhooks/Delivery/WebhookFanOutHandler.cs`); ADC's `AuthenticationService`
+    (`MMCA.Common/Source/Core/MMCA.Common.Application/ProcessManagers/ProcessDomainEventHandlerBase.cs`), its
+    webhook fan-out (`.../Application/Webhooks/Delivery/WebhookFanOutHandler.cs`) and its second-factor removal base
+    `TwoFactorRemovalServiceBase` (`.../Application/Auth/Administration/TwoFactorRemovalServiceBase.cs`, whose
+    `RemoveAsync` runs the audit-trail record, the removal and the sign-out of every session as one unit; Store
+    derives it in `TwoFactorRemovalService.cs`); ADC's `AuthenticationService`
     for both registration and external login
-    (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.cs`), ADC's
+    (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.cs` and its partial
+    file `AuthenticationService.ExternalLogin.cs`), ADC's
     `RefreshFromSessionizeHandler` (`RefreshFromSessionizeHandler.cs`), `DeleteSessionHandler` and
     `DeleteEventHandler` (`DeleteSessionHandler.cs`, `DeleteEventHandler.cs`, which open the transaction
     themselves because the shared CRUD delete command is not `ITransactional`), ADC's `SessionScoringRunner`
     (`SessionScoringRunner.cs`, in a scope of its own), and Store's `OrderPlacement`
     (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Checkout/OrderPlacement.cs`), which writes
-    the order for both `CheckOutHandler` and `GuestCheckOutHandler`, and
-    `UserRegisteredHandler` (`UserRegisteredHandler.cs`). Store's `OrderCancelledSagaHandler` reaches the method
+    the order for both `CheckOutHandler` and `GuestCheckOutHandler`,
+    `UserRegisteredHandler` (`UserRegisteredHandler.cs`) and the three inventory handlers `SetInventoryHandler`,
+    `IncreaseInventoryHandler` and `DecreaseInventoryHandler` (`SetInventoryHandler.cs`,
+    `IncreaseInventoryHandler.cs`, `DecreaseInventoryHandler.cs`). Each of the three opens the transaction after the
+    remote product-variant check, so the stock, its history line and, when the item crosses in or out of stock, the
+    internal command that publishes its availability commit together. Store's `OrderCancelledSagaHandler` reaches the method
     through the framework base it derives (`OrderCancelledSagaHandler.cs`) rather than calling it itself, and
     MMCA.Helpdesk has no direct caller.
 
@@ -309,7 +319,7 @@ work, the commit phase is deliberately outside the retry, and a commit whose out
   on `BuildOrderAsync` explain why the order is built inside the unit, once per attempt
   (`CheckOutHandler.cs`), and those on `OrderPlacement` why a commit failure is not retried
   (`OrderPlacement.cs`, citing this record for the behavior MMCA.Common shipped in v1.135.0,
-  `MMCA.Common/CHANGELOG.md`, and that Store consumes at v1.353.0, `MMCA.Store/Directory.Packages.props`).
+  `MMCA.Common/CHANGELOG.md`).
   `OrderPlacement` takes a function that builds the order, not an order, which steers a checkout to build it
   inside the unit. That is discipline, not enforcement: nothing checks that a new handler keeps its commit
   dependencies inside the delegate.
@@ -516,6 +526,24 @@ Commits are still sequential and independent, and the ambiguity still names what
 rule now: a context that tracks an inbox row goes after every other one, in the save loop
 (`UnitOfWorkSaver.cs`) and in the commit (`TransactionRunner.cs`). The row tells a redelivery to skip
 the handler, so it must not be durable before the handler's other databases are. The rest keep their creation order.
+
+## Revision (2027-01-01)
+Re-verified against current source. The re-entrant, retriable, commit-once, ambiguity and deferred-dispatch
+rules and every `ITransactional` count are unchanged; the direct-caller list in Decision item 12 grew.
+
+1. The framework has a fifth direct caller. `TwoFactorRemovalServiceBase.RemoveAsync`
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/TwoFactorRemovalServiceBase.cs`, since
+   v1.359.0) records the removal on the audit trail, disables the second factor and signs the account out everywhere
+   inside one unit, so a removal that cannot be recorded does not happen. Store derives it
+   (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/Administration/TwoFactorRemovalService.cs`);
+   ADC does not.
+2. Store has five direct callers, adding `SetInventoryHandler`, `IncreaseInventoryHandler` and
+   `DecreaseInventoryHandler` (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Inventory/UseCases/`,
+   `Set` and `Adjust`). What commits with the stock is the scheduled internal-command row, not the announcement
+   itself. `StockAvailabilityAnnouncer` logs a failed schedule result and does not fail the stock change.
+3. ADC's external-login call is cited in its own partial file, `AuthenticationService.ExternalLogin.cs`.
+4. The retry-contract trade-off no longer states which MMCA.Common version Store consumes. The pin is in
+   `MMCA.Store/Directory.Packages.props`.
 
 ## Related
 [ADR-014](014-cqrs-decorator-pipeline.md) (the Transactional decorator that is the main caller, and whose

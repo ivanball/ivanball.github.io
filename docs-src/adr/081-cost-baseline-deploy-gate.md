@@ -54,6 +54,10 @@ CONTRIBUTING moved; no statement changed.
 Revised 2026-12-18: ADC's conference-mode S2 lift is recorded as covering all four per-service
 databases rather than only the attendee hot-path ones, and anchors are refreshed after both Bicep
 templates, both CONTRIBUTING files and ADR-064 moved.
+Revised 2027-01-01: the gate's limits are stated as source has them: a failed `az ... list` call passes
+unread while a failed login or `az ... show` fails the job, an empty SQL reading scores drift while an
+empty replica count passes, and ADC's `CONFERENCE_MODE_UNTIL` variable lets drift through the gate with no
+pull request.
 
 ## Context
 Both deployed apps run a deliberately small production footprint: every Container App is declared with
@@ -89,7 +93,9 @@ does.
 
 ## Decision
 The cost baseline is asserted by a **read-only reusable workflow** that both runs on a schedule and sits in
-`deploy.needs`, so an un-reverted scale-up blocks the next production deploy.
+`deploy.needs`, so an un-reverted scale-up that the check reads blocks the next production deploy. On ADC
+that holds only while no conference window is set: with `CONFERENCE_MODE_UNTIL` holding a current, future
+or past date, the deploy-path run passes on drift (see the output bullet below).
 
 - **One workflow, two triggers plus a call.** `cost-guard.yml` carries a 07:00 UTC cron,
   `workflow_dispatch`, and `workflow_call`
@@ -136,7 +142,10 @@ The cost baseline is asserted by a **read-only reusable workflow** that both run
 - **The output is a step-summary table, and drift is a non-zero exit.** The job writes a Container Apps
   table and a SQL table with a per-row `ok` or `DRIFT` status into `$GITHUB_STEP_SUMMARY`, then either
   prints the reset instruction and exits 1, or prints the all-clear
-  (`MMCA.Store/.github/workflows/cost-guard.yml`, `MMCA.ADC/.github/workflows/cost-guard.yml`). The whole step runs under `set -euo pipefail`
+  (`MMCA.Store/.github/workflows/cost-guard.yml`, `MMCA.ADC/.github/workflows/cost-guard.yml`). ADC has two
+  exceptions, both set by `CONFERENCE_MODE_UNTIL`: drift exits 0 while the window is on, and exits 0 on
+  the deploy path (`deploy_gate: true`) once the window has expired
+  (`MMCA.ADC/.github/workflows/cost-guard.yml`). The whole step runs under `set -euo pipefail`
   (`MMCA.Store/.github/workflows/cost-guard.yml`, `MMCA.ADC/.github/workflows/cost-guard.yml`).
 
 - **`deploy` waits on it by name.** `cost-guard` is listed in `deploy.needs`
@@ -223,9 +232,10 @@ and `load-tests.yml`, so neither has a rollout for this gate to block.
   `deploy.needs` attaches it to an event that has a human waiting on it, which is what converts a
   notification into a control.
 - **Read-only is what makes it safe on the critical path.** The gate performs a handful of `az`
-  queries and mutates nothing in the subscription, so its worst failure mode is a blocked deploy,
-  never an unintended production change. Auto-reverting a surge would be the opposite trade: a gate
-  that can itself take production down mid-incident, possibly while the surge is the thing keeping
+  queries and mutates nothing in the subscription, so it can block a deploy or miss drift, but it
+  cannot make an unintended production change. Its worst failure mode is a false all-clear, when a
+  failed list call leaves drift unread (see Trade-offs). Auto-reverting a surge would be the opposite
+  trade: a gate that can itself take production down mid-incident, possibly while the surge is the thing keeping
   the app up.
 - **One definition serves both cadences.** Making the check a reusable workflow (`workflow_call`)
   rather than duplicating a job into `deploy.yml` means the scheduled run and the deploy gate cannot
@@ -247,28 +257,45 @@ and `load-tests.yml`, so neither has a rollout for this gate to block.
   for a real event and then shipping a fix during it requires a pull request against
   `BASELINE_MAX_REPLICAS` first. That is the intended friction, but it is friction at exactly the
   moment (a live event) when nobody wants to be opening a PR against a CI threshold.
-- **The reset happens out of band.** With `cost-guard` in `deploy.needs`, any run of `deploy.yml`
-  re-runs a failing gate and leaves `deploy` unrun, so the Bicep never re-applies while drift persists.
-  Both drift messages say so rather than suggesting a re-run (Store resets by hand in Azure, `MMCA.Store/.github/workflows/cost-guard.yml`; ADC follows its runbook, `MMCA.ADC/.github/workflows/cost-guard.yml`); the one exception is ADC's expired conference window,
-  where the deploy IS the revert and the gate passes on the deploy path.
-- **There is no break-glass for this gate.** No `workflow_dispatch` input of `deploy.yml` bypasses
-  it: the break-glass inputs cover only the four freshness gates (`skip_freshness_gates` plus
+- **The reset happens out of band.** With `cost-guard` in `deploy.needs`, a run of `deploy.yml` on
+  Store, or on ADC with no conference window set, re-runs a failing gate and leaves `deploy` unrun, so
+  the Bicep does not re-apply while the gate reads drift.
+  Both drift messages say so rather than suggesting a re-run (Store resets by hand in Azure, `MMCA.Store/.github/workflows/cost-guard.yml`; ADC follows its runbook, `MMCA.ADC/.github/workflows/cost-guard.yml`). ADC's conference window is the
+  exception in both of its states: while it is on, the gate passes and the deploy keeps the declared
+  surge; once it has expired, the gate passes on the deploy path and the deploy IS the revert.
+- **No deploy input bypasses this gate, but on ADC a repository variable does.** No `workflow_dispatch`
+  input of `deploy.yml` bypasses it: the break-glass inputs cover only the four freshness gates (`skip_freshness_gates` plus
   `skip_justification`, `MMCA.Store/.github/workflows/deploy.yml`, `MMCA.ADC/.github/workflows/deploy.yml`), and ADC's one other input, the `runtime` framework
   choice (`MMCA.ADC/.github/workflows/deploy.yml`), selects what is built, not which gates run.
   Store's `cost-guard.yml` declares no inputs at all (ADC's declares only `deploy_gate`, a
   `workflow_call` input, `MMCA.ADC/.github/workflows/cost-guard.yml`, which selects the deploy-path exits rather than
   skipping the check), so
-  the ADR-064 escape hatch does not reach it. Getting past a red cost guard means fixing the footprint
-  or changing the baseline.
-- **It reads live Azure state, so it can block a deploy for a non-cost reason.** An Azure control-plane
-  outage, an OIDC login failure, a throttled `az` call or an expired federated credential fails the job
-  and therefore the deploy, and none of those mean the footprint is wrong. The job holds
+  the ADR-064 escape hatch does not reach it. On Store, getting past a gate that reads drift means fixing
+  the footprint or changing the baseline in a pull request. On ADC, setting `CONFERENCE_MODE_UNTIL` turns
+  the same drift green with no pull request: a current or future date passes every run of the gate, and a
+  past date passes it on the deploy path (`MMCA.ADC/.github/workflows/cost-guard.yml`). The past date is the
+  documented recovery move for an out-of-band surge (`MMCA.ADC/infra/OPERATIONS.md`, Recovery moves): the
+  deploy it lets through applies `main.bicep` at baseline, so the footprint is fixed after the gate, not
+  to pass it. A past date left in place lets a later out-of-band surge through the same way.
+- **It reads live Azure state, so it can block a deploy for a non-cost reason.** An OIDC login failure,
+  an expired federated credential or a failed `az ... show` call (an outage, a throttled request) fails
+  the job and therefore the deploy, and none of those mean the footprint is wrong. The job holds
   `id-token: write` and logs in before it can check anything
   (`MMCA.Store/.github/workflows/cost-guard.yml`, `MMCA.ADC/.github/workflows/cost-guard.yml`).
-- **An empty reading passes.** A replica count that comes back empty is defaulted to `0` by
-  `${max:-0}` and scores `ok` with a `?` in the table
-  (`MMCA.Store/.github/workflows/cost-guard.yml`, `MMCA.ADC/.github/workflows/cost-guard.yml`). The gate fails open on an unreadable value rather
-  than closed, the opposite of the fail-on-absence posture ADR-064 took for the recency gates.
+- **A failed list call passes.** The three `az ... list` calls (Container Apps, SQL servers, databases)
+  run as command substitutions in `for` loop headers, where `set -euo pipefail` does not stop the step on
+  a failure. A list call that fails yields no names, or only those it printed first, so the resources it
+  did not name are never checked and are missing from the summary table. If nothing else reads as drift,
+  the step prints the all-clear and the gate passes
+  (`MMCA.Store/.github/workflows/cost-guard.yml`, `MMCA.ADC/.github/workflows/cost-guard.yml`). A failed
+  `az ... show` differs because its output is assigned to a variable, and a failed assignment does stop
+  the step.
+- **An empty replica count passes; an empty SQL reading does not.** A replica count that comes back
+  empty is defaulted to `0` by `${max:-0}` and scores `ok` with a `?` in the table
+  (`MMCA.Store/.github/workflows/cost-guard.yml`, `MMCA.ADC/.github/workflows/cost-guard.yml`). On that value the gate fails open rather than
+  closed, the opposite of the fail-on-absence posture ADR-064 took for the recency gates. An empty SQL
+  reading scores `DRIFT`: on ADC an empty tier is not `Basic`, and on Store `sql_sku_ok` rejects it. On
+  ADC that drift is subject to the same conference-window exits as any other.
 - **Only two cost dimensions and one name prefix are covered.** Service Bus, Redis, Log Analytics
   retention and everything else in the resource group are invisible to the gate, as is any resource
   whose name does not start with the app prefix or that lives in another resource group. Store's
@@ -478,3 +505,26 @@ statement is corrected. Both `cost-guard.yml` files and `CostTagConventionTestsB
    in the rehearsals, and Notification was never loaded there. Outside the window the
    baseline is still `Basic` alone.
 2. The code references in this ADR were re-checked against the source.
+
+## Revision (2027-01-01)
+Re-verified against current source. The gate mechanism, the `2` replica ceiling, the per-repo SQL tier sets,
+ADC's conference-mode window and the deploy-path wiring are unchanged; four statements about what the gate
+lets through are corrected.
+
+1. **A failed list call passes the gate.** The Trade-offs said a control-plane outage or a throttled `az`
+   call fails the job. That holds for the login and for the `az ... show` calls, whose output is assigned
+   to a variable. The `az ... list` calls sit in `for` loop headers, where `set -euo pipefail` does not act
+   on a failure, so the step goes on with the names it has, or none, and can print the all-clear
+   (`MMCA.Store/.github/workflows/cost-guard.yml`, `MMCA.ADC/.github/workflows/cost-guard.yml`, the
+   `surge-drift` job). This is a current limitation in both repos. The Rationale now names a false
+   all-clear, not a blocked deploy, as the worst failure mode; the gate still mutates nothing.
+2. **Only the replica count fails open on an empty reading.** `${max:-0}` scores an empty count `ok`. An
+   empty SQL reading scores `DRIFT`, through the `Basic` comparison on ADC and `sql_sku_ok` on Store.
+3. **ADC's gate can be passed without a pull request.** `CONFERENCE_MODE_UNTIL` is a repository variable:
+   a current or future date passes any drift, and a past date passes it on the deploy path, which is the
+   runbook's recovery move (`MMCA.ADC/infra/OPERATIONS.md`, Recovery moves). The Trade-offs bullet that
+   said there is no break-glass now says that no `deploy.yml` input bypasses the gate, and limits "fix the
+   footprint or change the baseline" to Store.
+4. **The blocking claim is scoped.** The Decision lead, its output bullet and the out-of-band reset
+   trade-off now say that drift exits 1 on Store and on ADC with no window set, and name ADC's two
+   exit-0 states (window on, and window expired on the deploy path).

@@ -348,7 +348,12 @@
           Revised 2026-12-08: the freshness composite action pin is restated as v1.340.0 and the live anchors
           are refreshed against MMCA.Common <code>main</code> at 1.341.0.
           Revised 2026-12-18: the freshness composite action pin is restated as v1.343.0 and the live anchors
-          are refreshed against MMCA.Common <code>main</code> at 1.346.0.</p>
+          are refreshed against MMCA.Common <code>main</code> at 1.346.0.
+          Revised 2027-01-01: Decision 3 lists five semver-major dependabot ignores and three version-range ones
+          (<code>Xamarin.Firebase.Messaging</code> moved to a range, <code>ModelContextProtocol.AspNetCore</code> is new), <strong>Transport
+          exit options</strong> records that in ADC the two broker jobs are also required pull-request checks while in
+          Store only the recency gate enforces them, and <strong>Rationale</strong> says MassTransit v9 was pulled in twice,
+          while CI started no broker.</p>
           <h2 id="context">Context</h2>
           <p>MMCA.Common publishes its <code>MMCA.Common.*</code> NuGet package set (see <code>FACTS.md</code> for the authoritative
           list and count) consumed by three downstream repos: the two
@@ -405,11 +410,13 @@
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/DependencyVersionTestsBase.cs</code>, the test, the call, over <code>ArchitectureRules.NoPackageVersionWithPrefix</code>, <code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Governance/ArchitectureRules.Governance.cs</code>); the ban is owned by ADR-118, not by this record. The pin-a-major helper this pattern used,
           <code>ArchitectureRules.PinnedPackageMajorBelow</code>, was removed in 1.328.0 once it had no use
           (<code>MMCA.Common/CHANGELOG.md</code>), so a new license-boundary pin would bring its own rule. None of
-          the semver-major ignores under <code>ignore:</code> (<code>MMCA.Common/.github/dependabot.yml</code>) is
-          license-motivated: <code>Microsoft.VisualStudio.Threading.Analyzers</code>, <code>StackExchange.Redis</code>, <code>Xamarin.Firebase.Messaging</code>, <code>Microsoft.EntityFrameworkCore*</code>,
-          <code>Microsoft.Data.Sqlite</code> and <code>Npgsql*</code> hold back breaking, build-constrained, NU1608
-          or NU1202 majors and have no fitness test; <code>Xamarin.AndroidX.Biometric</code> is held by a version
-          range, not a semver-major ignore.</p>
+          the entries under <code>ignore:</code> (<code>MMCA.Common/.github/dependabot.yml</code>) is license-motivated, and none
+          has a fitness test. <code>Microsoft.VisualStudio.Threading.Analyzers</code>, <code>StackExchange.Redis</code>,
+          <code>Microsoft.EntityFrameworkCore*</code>, <code>Microsoft.Data.Sqlite</code> and <code>Npgsql*</code> are semver-major ignores
+          that hold back breaking, build-constrained or NU1202 majors. Three more are version ranges:
+          <code>Xamarin.Firebase.Messaging</code> and <code>Xamarin.AndroidX.Biometric</code>, whose newer versions fail the
+          <code>net10.0-android</code> restore with NU1608, and <code>ModelContextProtocol.AspNetCore</code>, whose newer versions
+          require <code>Microsoft.Extensions.*</code> 11.x on <code>net10.0</code> as well.</p>
           <p>All four repos subclass the base, so each runs the ban against its own
           <code>Directory.Packages.props</code>
           (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/DependencyVersionTests.cs</code>, <code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Layering/DependencyVersionTests.cs</code>, <code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Layering/DependencyVersionTests.cs</code>, <code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Governance/DependencyVersionTests.cs</code>).
@@ -425,8 +432,9 @@
           <li><strong>No skew.</strong> Sweeping all consumers at once keeps the framework and both apps converged rather than
           drifting across releases.</li>
           <li><strong>A license pin is a build gate, not a comment.</strong> A blanket &quot;update all packages&quot; sweep does not
-          read license terms. It once pulled MassTransit to v9 (while it was still a dependency), and because
-          CI never starts a broker the build stayed green while every host was primed to crash at startup. What
+          read license terms. MMCA.Common&#39;s pins moved to MassTransit v9 twice (while it was still a
+          dependency), and because CI started no broker at the time, nothing in the build exercised the
+          license check that would crash every broker-enabled host at startup. What
           the pattern relies on is the pair: a dependabot ignore keeps the proposal from being raised, and a
           fitness function catches a hand edit that raises the package to the gated major anyway (which is
           exactly the invariant-over-discipline posture of ADR-015). No such pair is live today (Decision 3);
@@ -477,11 +485,15 @@
           their real integration-event contracts, and the tier is authoritative rather than advisory
           (<code>MMCA.ADC/.github/workflows/cross-service-tests.yml</code> and the equivalent <code>servicebus-emulator-smoke</code> job in
           <code>MMCA.Store/.github/workflows/cross-service-tests.yml</code>; the deploy-side halves are recorded in ADR-066 and
-          ADR-064). The deploy gate is a recency gate, not a per-run one: <code>cross-service-freshness</code> requires the
+          ADR-064). In ADC the tier is a merge gate as well: the workflow also runs on every pull request to <code>main</code>,
+          and <code>cross-service</code> and <code>servicebus-emulator-smoke</code> are required checks (<code>MMCA.ADC/CONTRIBUTING.md</code>). In
+          Store the workflow runs only on its weeknight schedule and on dispatch, and neither job is a required
+          check, so there only the deploy gate enforces it. The deploy gate is a recency gate, not a per-run one:
+          <code>cross-service-freshness</code> requires the
           <code>cross-service</code> and <code>servicebus-emulator-smoke</code> jobs to have both succeeded in one completed run of
-          <code>cross-service-tests.yml</code> (whatever triggered it, so a dispatched green run counts too) within <code>window-days: &#39;5&#39;</code> (<code>MMCA.ADC/.github/workflows/deploy.yml</code>; <code>MMCA.Store/.github/workflows/deploy.yml</code>), through the shared
-          composite action pinned at v1.343.0 (<code>MMCA.ADC/.github/workflows/deploy.yml</code>,
-          <code>MMCA.Store/.github/workflows/deploy.yml</code>). The proof&#39;s age is floored to whole days and the gate fails only
+          <code>cross-service-tests.yml</code> (whatever triggered it, so a dispatched green run counts too, and in ADC a green
+          pull-request run) within <code>window-days: &#39;5&#39;</code> (<code>MMCA.ADC/.github/workflows/deploy.yml</code>; <code>MMCA.Store/.github/workflows/deploy.yml</code>), through the shared
+          composite action, which each <code>deploy.yml</code> pins by commit SHA. The proof&#39;s age is floored to whole days and the gate fails only
           when that age exceeds the window (<code>MMCA.Common/.github/actions/freshness-gate/action.yml</code>), so a red nightly
           blocks a deploy only once the last run green on both jobs is six or more whole days old.</p>
           <h2 id="alternatives-rejected">Alternatives rejected</h2>
@@ -744,6 +756,27 @@
           pinned at v1.343.0 in both consumers (<code>MMCA.ADC/.github/workflows/deploy.yml</code>, <code>MMCA.Store/.github/workflows/deploy.yml</code>), previously v1.340.0.</li>
           <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source (MMCA.Common, MMCA.ADC and MMCA.Store <code>main</code>). The lockstep rule, the
+          one-pass sweep, the ended MassTransit pin and the five-day <code>same-run</code> broker-proof gate are unchanged. What
+          moved is the dependabot ignore list, where ADC enforces the broker proof, and the wording of the v9 history.</p>
+          <ol>
+          <li>Decision 3 lists five semver-major ignores (<code>Microsoft.VisualStudio.Threading.Analyzers</code>,
+          <code>StackExchange.Redis</code>, <code>Microsoft.EntityFrameworkCore*</code>, <code>Microsoft.Data.Sqlite</code>, <code>Npgsql*</code>) and three
+          version-range ignores. <code>Xamarin.Firebase.Messaging</code> is now a range, like <code>Xamarin.AndroidX.Biometric</code>,
+          and <code>ModelContextProtocol.AspNetCore</code> is a new range (<code>MMCA.Common/.github/dependabot.yml</code>). NU1608 is
+          the reason for the two Android ranges only. None of the eight is license-motivated.</li>
+          <li><strong>Transport exit options</strong> says that in ADC <code>cross-service</code> and <code>servicebus-emulator-smoke</code> also run on
+          every pull request to <code>main</code> and are required checks
+          (<code>MMCA.ADC/.github/workflows/cross-service-tests.yml</code>, <code>MMCA.ADC/CONTRIBUTING.md</code>), so a green
+          pull-request run also refreshes the recency proof. Store runs the workflow on schedule and dispatch only
+          (<code>MMCA.Store/.github/workflows/cross-service-tests.yml</code>), so its enforcement is the recency gate alone.</li>
+          <li><strong>Transport exit options</strong> no longer names the release of the shared freshness composite action; each
+          consumer&#39;s <code>deploy.yml</code> owns that pin.</li>
+          <li><strong>Rationale</strong> says the MassTransit pins moved to v9 twice, not once, and that CI started no broker at
+          the time. CI does now: MMCA.Common runs a RabbitMQ Testcontainers job (<code>rabbitmq-integration</code> in
+          <code>MMCA.Common/.github/workflows/ci.yml</code>).</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p>ADR-015 (the fitness-function posture the license-pin pattern follows), ADR-003 / ADR-006 (the
           outbox and database-per-service flows the broker transports carry).
@@ -779,6 +812,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

@@ -61,7 +61,9 @@ policy, the Trade-offs say the eviction filter's successful-write unit tests als
 recording store from a provider, and anchors are refreshed (see the Revision (2026-12-18)). Revised
 2026-12-25 (MMCA.Common v1.356.0): the cache key leaves out the host name, the startup warm-up asks for each
 path under both schemes, and ADC's session materials list has a policy of its own with a speaker rule, so ADC
-has twelve public policies with eleven passing the bypass audience (see the Revision (2026-12-25)).
+has twelve public policies with eleven passing the bypass audience (see the Revision (2026-12-25)). Revised
+2027-01-01: the Trade-offs name a fourth test file that calls the Redis output-cache wrapper directly, and say that
+only one of the three eviction pipeline tests resolves a store (see the Revision (2027-01-01)).
 
 ## Context
 
@@ -84,7 +86,7 @@ attaches the stored Bearer token to every outgoing API request: the main authent
 fallback for any request still lacking one
 (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/AuthDelegatingHandler.cs`; a
 request that sets the `SkipBearer` option, which the token-refresh POST does, passes through
-untouched, checked, and so does a request that already carries an
+untouched, and so does a request that already carries an
 `Authorization` header, such as the forced-refresh replay). That covers reads of
 public endpoints whose payload is identical for every caller. ASP.NET Core's
 built-in default output-cache policy refuses both cache lookup and cache storage for any request
@@ -281,19 +283,24 @@ version makes the next save throw `DbUpdateConcurrencyException` (`Program.cs`).
   resolution:
   `MMCA.Common/Tests/Hosting/MMCA.Common.ServiceHost.Tests/ServiceHostBuilderExtensionsTests.cs`
   asserts a Redis `IOutputCacheStore` descriptor is registered when `UseRedisOutputCaching` is true
-  that none is when it is false; the tests that call the wrapper directly
-  (`MMCA.Common/Tests/Hosting/MMCA.Common.Aspire.Tests/Health/RedisReadinessSafetyTests.cs` and the health check and the no-op; `MMCA.Common/Tests/Hosting/MMCA.Common.Azure.Tests/Redis/RedisConfiguratorConnectionPathTests.cs`, the configurator connection path; `MMCA.Common/Tests/Hosting/MMCA.Common.Aspire.Tests/Caching/RedisOutputCachingTests.cs`, of which only the first builds a provider, resolving
+  and that none is when it is false; the tests that call the wrapper directly
+  (`MMCA.Common/Tests/Hosting/MMCA.Common.Aspire.Tests/Health/RedisReadinessSafetyTests.cs`, the health check and the no-op; `MMCA.Common/Tests/Hosting/MMCA.Common.Azure.Tests/Redis/RedisConfiguratorConnectionPathTests.cs`, the configurator connection path;
+  `MMCA.Common/Tests/Hosting/MMCA.Common.Azure.Tests/Redis/RedisConnectionTimeoutTests.cs`, the framework
+  timeouts on the client the wrapper registers when none exists;
+  `MMCA.Common/Tests/Hosting/MMCA.Common.Aspire.Tests/Caching/RedisOutputCachingTests.cs`, where only
+  `TheStore_ResolvesTheRegisteredMultiplexer_AndCarriesNoConnectionOfItsOwn` builds a provider, resolving
   `IOptions<RedisOutputCacheOptions>` to assert the shared multiplexer, while the other two
   count unkeyed `IConnectionMultiplexer` descriptors) do not resolve the store either. No
   test asserts which `IOutputCacheStore` a provider resolves, so which store wins over the `TryAdd`
   memory store is still unasserted. Several tests do resolve one from a real provider, and none of
-  them asserts which store wins over that memory store. Three pipeline tests share one test host
-  (`EvictOutputCacheAttributeTests.cs`, called) that
+  them asserts which store wins over that memory store. Three pipeline tests each build a test host
+  through one helper (`EvictOutputCacheAttributeTests.CreateHostAsync`) that
   registers a recording double and never calls `AddOutputCache`, so no memory store
-  competes there; the filter reads the store
+  competes there. One of them, `Put_204_ThroughPipeline_Evicts`, makes the filter read the store
   through `RequestServices`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Caching/EvictOutputCacheAttribute.cs`),
-  asserts the eviction landed on that double.
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Caching/EvictOutputCacheAttribute.cs`) and
+  asserts the eviction landed on that double; the other two assert that no eviction happened, and the
+  filter never reaches the store in them.
   `MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/Caching/OutputCacheEvictionHandlerTests.cs`
   registers a Moq store and resolves the eviction handler from a built provider, whose constructor takes the store
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Caching/OutputCacheEvictionHandler.cs`).
@@ -717,3 +724,22 @@ policy.
    `ConferencePermissions.SessionAssetsManage` bypass over from `SessionsCache` and adds the speaker rule of
    `SessionAssetsOutputCachePolicy`. It keeps the five-minute TTL and the Conference and Sessions tags. ADC
    therefore registers twelve public policies, and eleven pass the bypass audience. Decision updated.
+
+## Revision (2027-01-01)
+
+Re-verified against current source. The decision, the five departures, the twelve/eleven ADC bypass count and
+the replica ceilings are unchanged, and no test asserts which `IOutputCacheStore` wins over the `TryAdd`
+memory store. What changed: the Trade-offs description of the tests around the store.
+
+1. **A fourth test file calls `AddRedisOutputCaching()` directly.**
+   `RedisConnectionTimeoutTests.RedisClientOfTheOutputCacheAlone_GetsTheFrameworkTimeouts`
+   (`MMCA.Common/Tests/Hosting/MMCA.Common.Azure.Tests/Redis/RedisConnectionTimeoutTests.cs`) asserts that the
+   Redis client the wrapper registers when none exists gets the framework's two-second command timeouts. It
+   resolves the client options, not the store. Trade-offs updated.
+2. **One of the three eviction pipeline tests resolves a store, not all three.** In
+   `MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/Caching/EvictOutputCacheAttributeTests.cs` each test
+   builds its own host through `CreateHostAsync`. `Put_204_ThroughPipeline_Evicts` asserts the eviction;
+   `Put_409RewrittenTo412BySupportsIfMatch_DoesNotEvict` and `ActionThrows_DoesNotEvict` assert that none
+   happened, because a non-2xx result stops at the filter's gate and an unhandled exception skips result
+   filters. Trade-offs updated.
+3. Broken sentences in the Context and Trade-offs are repaired, with no change of meaning.

@@ -47,6 +47,10 @@ Revised 2026-12-24 (MMCA.Common v1.353.0): `OrderPlacement` applies the quoted c
 total the payment provider cannot charge, once for the customer and the guest checkout; see
 Revision (2026-12-24).
 
+Revised 2027-01-01: the order quote reads Catalog's prices itself and leaves out a variant Catalog no
+longer sells, and the three discount commands carry no query-cache marker because no Store host
+registers the query cache; the output-cache eviction on their controllers makes an admin edit visible.
+
 ## Context
 MMCA.Store sells product variants, and a variant's price is one `Money` on the variant row
 (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Domain/Products/ProductVariant.cs`).
@@ -61,9 +65,12 @@ extraction harder to reverse. Second, checkout already freezes a price: `CheckOu
 unit prices from Catalog through its `CheckOutPreflight` collaborator and `CheckOutDomainService`
 copies them onto order lines
 (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/ShoppingCarts/UseCases/CheckOut/CheckOutHandler.cs`, `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/ShoppingCarts/UseCases/CheckOut/CheckOutPreflight.cs`, `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/CheckOutDomainService.cs`).
-The guest checkout and the order quote use the same price fetch
-(`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UseCases/GuestCheckout/GuestCheckOutHandler.cs`, `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UseCases/Quote/GetOrderQuoteHandler.cs`),
-and a guest order is built through the same pricing step (`CheckOutDomainService.cs`).
+The guest checkout uses the same price fetch, `CheckOutPreflight.ResolvePricesAsync`
+(`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UseCases/GuestCheckout/GuestCheckOutHandler.cs`),
+and a guest order is built through the same pricing step (`CheckOutDomainService.cs`). The order quote
+asks the same Catalog method through its own `ReadPricesAsync`
+(`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UseCases/Quote/GetOrderQuoteHandler.cs`):
+checkout fails on a variant Catalog no longer sells, while the quote names it and leaves it out of the totals.
 The cart stores quantities, not money.
 
 The tempting shape is a Promotion aggregate with its own lifecycle, targets and precedence rules.
@@ -114,8 +121,9 @@ is on sale when any variant has a discount in force (`OnSaleAt`, used at
 price to charge, the list price it was struck from, and the active promotion's label
 (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Shared/Products/VariantUnitPrice.cs`, `IProductVariantService.cs`). The label is resolved only while its discount is in force at the
 instant asked, so an expired or not-yet-open window names nothing (`ProductVariantService.cs`).
-`CheckOutPreflight` translates the triple into Sales' own `OrderLinePricing` record at the module
-boundary (`CheckOutPreflight.cs`, `OrderLinePricing.cs`), which is what keeps `Sales.Domain` free
+`CheckOutPreflight`, and `GetOrderQuoteHandler` for a quote, translate the triple into Sales' own
+`OrderLinePricing` record at the module boundary (`CheckOutPreflight.cs`, `GetOrderQuoteHandler.cs`,
+`OrderLinePricing.cs`), which is what keeps `Sales.Domain` free
 of any reference to `Catalog.Shared`. The three values land on `OrderLine.UnitPrice`,
 `OrderLine.ListPrice` and `OrderLine.PromotionLabel` (`OrderLine.cs`), guarded by
 `OrderInvariants.EnsureListPriceIsValid` (non-negative, same currency, never below the unit price)
@@ -196,9 +204,9 @@ Checkout re-fetching rather than trusting a cart price is not new here, it is th
 a sale that ends between cart-add and checkout charges the list price, with no reconciliation job.
 
 ## Trade-offs
-- **Cached reads lag a window boundary by up to 60 seconds.** The three write commands implement
-  `ICacheInvalidating` and their controllers evict the `catalog:products` output-cache tag, so an
-  admin edit is visible at once. A window that opens or closes on the clock evicts nothing, so a
+- **Cached reads lag a window boundary by up to 60 seconds.** The controllers behind the three
+  write commands evict the `catalog:products` output-cache tag (`[EvictOutputCache]` on
+  `ProductsController` and `ProductVariantsController`), so an admin edit is visible at once. A window that opens or closes on the clock evicts nothing, so a
   cached storefront read can show the pre-boundary price until the products cache policy's 60-second TTL expires
   (`MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs`, comment).
   Checkout is never stale because it is a live cross-service call.
@@ -339,6 +347,24 @@ and wrote the order in their own copy of the transaction. `OrderPlacement`
 (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Checkout/OrderPlacement.cs`)
 does it once for both: it applies the quote, refuses a total the provider cannot charge, then adds the order. Each checkout still fetches the prices and the quote itself, and
 passes only the function that builds its order (`CheckOutHandler.cs`, `GuestCheckOutHandler.cs`). The Decision is corrected in place.
+
+## Revision (2027-01-01)
+Re-verified against current source. The decision, the effective-price rule, the frozen columns, the
+chargeable-total refusal, the 60-second products cache policy and the wire and event contracts are
+unchanged. Two statements no longer described the code and are corrected in place.
+
+1. The order quote no longer goes through `CheckOutPreflight.ResolvePricesAsync`. `GetOrderQuoteHandler`
+   (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UseCases/Quote/GetOrderQuoteHandler.cs`)
+   calls `IProductVariantService.GetUnitPricesAsync` from its own `ReadPricesAsync` and builds the
+   `OrderLinePricing` records there. The prices are the same, but a missing variant is handled
+   differently: `ResolvePricesAsync` fails the checkout, while the quote lists the variant and leaves
+   it out of the totals, so the shopper can fix the bag first. The customer and the guest checkout
+   still share `ResolvePricesAsync`.
+2. The three discount commands (`SetProductDiscountCommand`, `SetProductVariantDiscountCommand`,
+   `ClearProductVariantDiscountCommand`) do not implement `ICacheInvalidating`. No Store code
+   registers the query cache that marker serves. An admin edit is visible at once because
+   `ProductsController` and `ProductVariantsController` carry `[EvictOutputCache]` with the products
+   tag.
 
 ## Related
 - [ADR-006](006-database-per-service.md), [ADR-008](008-service-extraction-topology.md): each service

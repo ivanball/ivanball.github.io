@@ -315,7 +315,11 @@
           is tagged by scope; a password reset no longer lifts a lockout on a known network;
           ADR-019&#39;s global limiter meters anonymous callers per address by default; see Revision (2026-12-18).</p>
           <p>Revised 2026-12-24 (MMCA.Common v1.354.0): a wrong second-factor code of an outside sign-in counts like one of a
-          password sign-in, and a locked account is refused before the code is looked at; see Revision (2026-12-24).</p>
+          password sign-in, and a locked account is refused before the code is looked at; see Revision (2026-12-24).
+          Revised 2027-01-01: the Decision now names the outside sign-in&#39;s use of the lockout, and the <code>auth-ip</code>
+          window is described as one shared Redis window per client IP when <code>RateLimiting:Distributed</code> is on and
+          Redis is registered, which replaces the in-process-only statement of Revision (2026-10-03); see Revision
+          (2027-01-01).</p>
           <h2 id="context">Context</h2>
           <p>ADR-019&#39;s global rate limiter caps requests per authenticated principal and, by framework default,
           anonymous requests per client address: <code>RateLimiting:AnonymousPermitLimit</code>, 300 a minute, with null or 0
@@ -328,7 +332,10 @@
           (<code>&quot;auth-ip&quot;</code>) policy, a one-minute window keyed on the client IP (default 30 requests, <code>429</code> on
           overage), which <code>AuthControllerBase</code> applies to login and register by default. That window is
           fixed by default and sliding when <code>RateLimiting:Algorithm</code> selects it, so the counting shape is
-          configuration, not a constant. Both windows cap how fast <em>one source address</em> can hammer the auth
+          configuration, not a constant. With <code>RateLimiting:Distributed</code> on and Redis registered it is instead one
+          fixed window per client IP shared by every replica, counted per replica only during a Redis fault
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs</code>,
+          <code>AuthIpRateLimitPartition</code>). Both windows cap how fast <em>one source address</em> can hammer the auth
           surface; neither caps guesses against <em>one account</em>, since an attacker spreading a run across addresses
           gets a fresh bucket per address, and their response is a middleware <code>429</code> rather than an auth outcome.
           Two of those defences also cannot live in a per-principal limiter at all:
@@ -466,7 +473,18 @@
           the same two counters: <code>AuthenticationServiceBase.SignInGates.cs</code>, check, increment), <code>ResetFailedAttemptsAsync</code> on a successful login (<code>AuthenticationServiceBase.Login.cs</code>),
           every one of them with the client address,
           and <code>CheckRegistrationRateLimitAsync</code> / <code>IncrementRegistrationCountAsync</code> around sign-up
-          (<code>AuthenticationServiceBase.Registration.cs</code>). The password branch treats a machine
+          (<code>AuthenticationServiceBase.Registration.cs</code>). An outside sign-in that brings a second-factor code runs
+          under the same lockout: <code>IssueTokensAsync</code> (<code>AuthenticationServiceBase.Sessions.cs</code>) hands the code to
+          <code>ChallengeWithCodeAsync</code> (<code>AuthenticationServiceBase.SignInGates.cs</code>), which checks the lockout before
+          the code is looked at, increments on a wrong code and resets only when a factor verified. With no code
+          the lockout is not checked and nothing is counted, and an account with an enrolled factor is refused
+          (<code>ChallengeWithoutCodeAsync</code>). Neither app exercises the code path today. ADC&#39;s external login
+          issues through <code>IssueTokensAsync</code>
+          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.ExternalLogin.cs</code>),
+          but ADC has not adopted two-factor, so no account there has a factor and no sign-in is asked for a
+          code. Store has two-factor but refuses external sign-in (<code>ExternalLoginAsync</code> in
+          <code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/AuthenticationService.cs</code>). The
+          password branch treats a machine
           client&#39;s service account (ADR-140) like an account with no stored credential: burn, count, generic
           <code>401</code> (<code>AuthenticationServiceBase.Login.cs</code>, burn, increment, <code>CanSignInWithPassword</code>); a wrong password increments. Six further framework call sites
           sit outside that base. None of them has a client address to pass, so each passes
@@ -991,6 +1009,27 @@
           call that brought no code counts nothing. One outside sign-in also ends at its own fifth wrong code. The status and
           the <code>Retry-After</code> header are built in <code>ErrorHttpMapping.BuildFailure</code>, which the OAuth controller shares, so a
           lockout answers the same 429 there.</p>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The lockout scopes, the thresholds, the backoff formula, the
+          registration throttle and the <code>429</code> answers are unchanged. Two live statements were completed.</p>
+          <ol>
+          <li><strong>The Decision names the outside sign-in.</strong> The &quot;Centralized&quot; bullet described the password login and
+          registration sequence and the six call sites outside the base, but not the outside sign-in. It now
+          also covers the path Revision (2026-12-24) records, and says that neither ADC nor Store exercises
+          it today: <code>IssueTokensAsync</code> runs a supplied second-factor code through <code>ChallengeWithCodeAsync</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Sessions.cs</code>,
+          <code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.SignInGates.cs</code>).</li>
+          <li><strong>The <code>auth-ip</code> window can be shared through Redis.</strong> Revision (2026-10-03) says the window keeps its
+          own in-process state and is deliberately never Redis-backed. Since Common v1.325.0
+          (<code>MMCA.Common/CHANGELOG.md</code>), with <code>RateLimiting:Distributed</code> on and an <code>IConnectionMultiplexer</code>
+          registered, every replica counts one client IP against one Redis window, always a fixed one
+          (<code>AuthIpRateLimitPartition</code> and <code>CreateLimitedPartition</code> in
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs</code>).
+          During a Redis fault this policy counts in each replica rather than permitting every request, so the
+          reason that revision gives still holds: guessing stays bounded per address while Redis is down.
+          Without both conditions the window is in-process. ADC sets the flag on its service hosts
+          (<code>MMCA.ADC/infra/main.bicep</code>); Store does not set it. The Context was corrected to match.</li>
+          </ol>
           <h2 id="alternatives-rejected">Alternatives rejected</h2>
           <ul>
           <li><strong>Keeping the counters a non-atomic read-modify-write on <code>ICacheService</code>.</strong> The counters were a get,
@@ -1046,6 +1085,7 @@
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#revision-2026-12-24">Revision (2026-12-24)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             <li><a href="#alternatives-rejected">Alternatives rejected</a></li>
             <li><a href="#related">Related</a></li>
             </ul>

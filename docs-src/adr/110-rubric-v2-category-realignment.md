@@ -19,13 +19,18 @@ Revised 2026-12-08: evidence dates for MMCA.Common and MMCA.ADC moved to the 202
 at v1.338.0 with every cited value unchanged, and only MMCA.Store's headers still carry a facts
 re-verification line. Revised 2026-12-18: evidence dates for all three repos moved to the 2026-12-08
 re-scores at v1.341.0 with every cited value unchanged, and no scorecard or backlog header carries a
-facts re-verification line any more.
+facts re-verification line any more. Revised 2027-01-01: evidence dates for all three repos moved to
+the 2026-12-18 re-scores at v1.346.0, which raised MMCA.ADC's section 10 row from M3/I8 to M4/I8; the
+`/update-scorecard` workflow is described as taking its categories from the rubric and the prior
+scores from the scorecard; and the drift prompt's section 16 entry is no longer recorded as stale,
+while the version 1 category tags left in its ADR checklist are.
 
 ## Context
 The 34-category Architecture Evaluation Criteria
 (`Website/docs-src/governance/ArchitectureEvaluationCriteria.md`) is the only basis on which the
-three scorecards are scored, and the `/update-scorecard` workflow reads its category list from each
-repo's scorecard rows. A 2026-09-04 review mapped the rubric against a broader enterprise topic map
+three scorecards are scored: the `/update-scorecard` workflow takes the categories, their titles and
+default weights from it, and the prior scores, the weights in use and the N/A flags from each repo's
+scorecard (`loadPrompt` in `.claude/workflows/update-scorecard.js`). A 2026-09-04 review mapped the rubric against a broader enterprise topic map
 (distributed systems, integration, cloud-native, data, resilience, security, API, delivery,
 AI-native, and scale). Roughly four fifths of that map was already covered under a different
 heading. Four gaps were real: nothing scored broker topology, dead-letter handling, or sagas; nothing
@@ -67,7 +72,7 @@ two overlap-heavy categories in place and adding criteria to eleven others.**
    and stating the scope-out in the scorecard's N/A note (Sigma-weight 79). MMCA.Common was scoped
    out the same way at the rebase and is no longer: it scores the category from 2026-09-11, first at
    M2/I5 when `MMCA.Common.AI` shipped under [ADR-120](120-governed-chat-client-boundary.md), and at
-   M3/I6 from 2026-09-15 (M4/I8 as of 2026-12-08, `Website/docs-src/governance/common-ArchitectureScorecard.md`), so its weight-2 row rejoined both denominators (Sigma-weight 82).
+   M3/I6 from 2026-09-15 (M4/I8 as of 2026-12-18, `Website/docs-src/governance/common-ArchitectureScorecard.md`), so its weight-2 row rejoined both denominators (Sigma-weight 82).
    MMCA.ADC scores it: its AI
    session-scoring feature calls the Anthropic Messages API in production, so the weight-2 category
    is live in both of its denominators from the 2026-09-04 re-score
@@ -98,12 +103,13 @@ two overlap-heavy categories in place and adding criteria to eleven others.**
    its weight-2 row re-enters both denominators and its sum returns to 81. Since the rebase, every
    repo has re-scored section 10 against the v2 criteria, so no row carries a merged-prior figure:
    MMCA.Common re-scored it on 2026-09-04 and confirmed it, and its row reads M4/I8 after the
-   2026-12-08 re-score (`Website/docs-src/governance/common-ArchitectureScorecard.md`); MMCA.Store's row reads M3/I8
-   (`Website/docs-src/governance/store-ArchitectureScorecard.md`, evidence as of 2026-12-08); MMCA.ADC's
-   row scores it on the v2 criteria at M3/I8 (`Website/docs-src/governance/adc-ArchitectureScorecard.md`, evidence as of 2026-12-08). MMCA.Common's section 16 scope-out ended on 2026-09-11, taking its sum to 82.
+   2026-12-18 re-score (`Website/docs-src/governance/common-ArchitectureScorecard.md`); MMCA.Store's row reads M3/I8
+   (`Website/docs-src/governance/store-ArchitectureScorecard.md`, evidence as of 2026-12-18); MMCA.ADC's
+   row scores it on the v2 criteria at M4/I8 (`Website/docs-src/governance/adc-ArchitectureScorecard.md`, evidence as of 2026-12-18). MMCA.Common's section 16 scope-out ended on 2026-09-11, taking its sum to 82.
 
 6. **Landing order.** The rubric, the three scorecards, the three backlogs, and this record land in
-   one Website PR, because the workflow reads its category list from the scorecard rows and a rubric
+   one Website PR, because the workflow pairs the rubric's titles and criteria with the prior scores
+   and the weights in use that it reads from the scorecard rows, and a rubric
    that changes ahead of them would score the old §10 row against the new §10 text. A full re-score
    per repo follows, one PR each, since eleven categories gained criteria and §10 needs a first-time
    score. Onboarding chapters, articles, and the wiki that name the two old titles are refreshed by
@@ -133,7 +139,7 @@ scorecard rows for a decision three lines can record.
   re-score, which the row says explicitly. Store's §10 sits at implementation 8, so its
   implementation-band priority rises from 2 to 3 with the weight before any new evidence is read.
   That carried state has since cleared for all three repos: each scorecard's section 10 row is scored
-  against the v2 criteria (Common M4/I8, ADC M3/I8, Store M3/I8), so no row reads as carried and the
+  against the v2 criteria (Common M4/I8, ADC M4/I8, Store M3/I8), so no row reads as carried and the
   section 10 figures are comparable across repos again.
 - The former §16 evidence (lockstep pin, evolvability gate, tech-debt ledger) lives on as prose in
   the retired row and in §32/§33/§34, but nothing re-scores it as its own line.
@@ -145,10 +151,11 @@ scorecard rows for a decision three lines can record.
   `ArchitectureEvaluationCriteria.md`), and the build-skipped
   `_ledger.md` keeps them only in dated historical entries. Prose that names them as current
   still exists in the wiki sources, which the governance commands have not yet refreshed. The drift
-  prompt (`Docs/Planning/Drift/DriftAnalysis-prompt.md`, tracked in the workspace harness repo) was
-  edited in place for the v2 section 10 and section 16 entries, but its section 16 entry still says
-  N/A in both apps, which no longer holds for MMCA.ADC (item 2 of the Decision); treat that entry as
-  stale until the next drift-prompt refresh.
+  prompt (`Docs/Planning/Drift/DriftAnalysis-prompt.md`, tracked in the workspace harness repo)
+  is only partly on version 2. Its two category entries for section 10 and section 16 are current, and
+  the section 16 entry matches the scorecards: scored in MMCA.ADC and N/A in MMCA.Store (item 2 of the
+  Decision). Its ADR checklist still tags ADR-013, ADR-014, ADR-026 and ADR-031 with section 10, and
+  ADR-016 with section 16, in their version 1 meanings.
 - Every category that gained criteria may move at the next re-score without any code changing,
   which is the intended effect and must not be read as regression.
 
@@ -295,3 +302,32 @@ rows, the article Notes and the messaging evidence.
 3. No scorecard or backlog header in any of the three repos carries a "Facts re-verified" line. The
    first Trade-offs bullet no longer describes one.
 4. The code references in this ADR were re-checked against the source.
+
+## Revision (2027-01-01)
+Re-verified against current source. The decision, the 34-category numbering, the section 10 and
+section 16 replacements, the three weight sums and the MMCA.Common and MMCA.Store values this record
+cites are unchanged; what changed is the evidence date of all three scorecards and backlogs,
+MMCA.ADC's section 10 maturity score, the description of what the `/update-scorecard` workflow reads
+from which file, and the state of the drift prompt.
+
+1. All three repos were re-scored on 2026-12-18 at v1.346.0, still on rubric version 2
+   (`Website/docs-src/governance/common-ArchitectureScorecard.md`, `adc-ArchitectureScorecard.md`,
+   `store-ArchitectureScorecard.md`; backlogs `common-RemediationBacklog.md`,
+   `adc-RemediationBacklog.md`, `store-RemediationBacklog.md`). Items 2 and 5 of the Decision now
+   carry the 2026-12-18 date.
+2. MMCA.ADC's section 10 row now reads weight 3, M4/I8, 12/24 (`adc-ArchitectureScorecard.md`), up
+   from the M3/I8 the 2026-12-18 revision recorded. Decision item 5 and the second Trade-offs bullet
+   now read M4/I8. The other values are unchanged: MMCA.Common section 10 M4/I8 and section 16 M4/I8,
+   Sigma-weight 82 (328/4); MMCA.ADC section 16 M4/I9, Sigma-weight 81 (324/4); MMCA.Store section 10
+   M3/I8 and section 16 N/A, Sigma-weight 79 (316/4).
+3. The Context and item 6 of the Decision no longer say that the `/update-scorecard` workflow reads
+   its category list from the scorecard rows. Its load step (`loadPrompt` in
+   `.claude/workflows/update-scorecard.js`) names the rubric as the source of the categories, titles
+   and default weights, and the scorecard as the source of the prior scores, the weights in use and
+   the N/A flags; its `scorePrompt` reads the criteria from the rubric. The one-PR landing order is
+   unchanged.
+4. The drift prompt's section 16 entry (`Docs/Planning/Drift/DriftAnalysis-prompt.md`) now reads
+   scored in MMCA.ADC and N/A in MMCA.Store, so the Trade-offs bullet no longer flags it as stale. The
+   bullet now records what is still stale in that file: the ADR checklist tags ADR-013, ADR-014,
+   ADR-026 and ADR-031 with section 10 as Cross-Cutting Concerns, and ADR-016 with section 16 as
+   Maintainability & Evolvability, the two titles version 2 retired.

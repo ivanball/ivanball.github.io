@@ -48,6 +48,10 @@ Revised 2026-12-24 (MMCA.Common v1.354.0): the challenge also covers an outside 
 instead of refusing the account; see Revision (2026-12-24): outside sign-ins.
 Revised 2026-12-28 (MMCA.Common v1.359.0): item 15 records that staff can remove the second factor of a person who
 lost it, through a service the app registers.
+Revised 2027-01-01: `AddApplication` registers the `AuthenticationValidators` bundle, redeeming a sign-in
+link removes the password of an unconfirmed account, a role edit records each permission it removes and
+refuses a blank name, MMCA.ADC re-issues an invitation whose email never went out, and the no-change
+promise to a consumer that adopts nothing is scoped to run-time behaviour (see Revision below).
 Layers stored permission grants over
 [ADR-020](020-permission-based-authorization.md)'s compiled registry and extends the shared sign-in
 workflow of [ADR-050](050-jwt-refresh-token-rotation.md) with optional collaborators.
@@ -98,7 +102,7 @@ in a host that registers it.
 Application, implementations in Infrastructure behind their own `Add*` calls, and OPTIONAL
 collaborators (an optional constructor argument, or the `AuthenticationValidators` parameter object)
 where the shared sign-in workflow has to learn a new step. A consumer that adopts none of them
-observes no change at all. Pages stay in the consumers by default; the shared ones are opt-in, and
+observes no change in behaviour at run time. Pages stay in the consumers by default; the shared ones are opt-in, and
 the two-factor page, adopted by one consumer so far, routes only behind its own registration
 (item 10).**
 
@@ -118,14 +122,16 @@ the two-factor page, adopted by one consumer so far, routes only behind its own 
    `ChangePasswordHandlerBase` uses for its `TimeProvider? timeProvider = null`
    (`.../Users/UseCases/ChangePassword/ChangePasswordHandlerBase.cs`). While that argument is null,
    `ChallengeSecondFactorAsync` (`.../Auth/AuthenticationServiceBase.SignInGates.cs`) takes the
-   authenticator from `AuthenticationValidators.TwoFactor`. MMCA.Common registers no `AuthenticationValidators`:
-   the consumer does, and when it registers the type for constructor discovery (MMCA.Store does, `MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/DependencyInjection.cs`)
-   the container fills `TwoFactor` only when an `ITwoFactorAuthenticator` is registered
-   (`.../Auth/AuthenticationValidators.cs`; constructor doc
-   `AuthenticationServiceBase.cs`). A host that builds the bundle itself leaves `TwoFactor`
-   null unless it passes the authenticator. With neither it answers `NotEnrolled`
-   outright (`AuthenticationServiceBase.SignInGates.cs`), so an unadopted consumer pays not even a query, and every existing subclass
-   keeps compiling because it simply passes fewer arguments.
+   authenticator from `AuthenticationValidators.TwoFactor`. `AddApplication` registers `AuthenticationValidators` by
+   type with `TryAddScoped`
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs`), so a consumer needs no
+   registration of its own, and the container fills `TwoFactor` only when an `ITwoFactorAuthenticator`
+   is registered (`.../Auth/AuthenticationValidators.cs`). A host that registers a bundle it builds
+   itself before `AddApplication` keeps that one, and its `TwoFactor` is null unless the host passes the
+   authenticator. With neither it answers `NotEnrolled`
+   outright (`AuthenticationServiceBase.SignInGates.cs`), so an unadopted consumer pays not even a query. Because both
+   constructor arguments are optional, a subclass that passes neither compiles; the abstract members of
+   the base are a separate matter (see the Trade-offs).
 
    The challenge covers both ways in that can carry a code. A password sign-in runs it in `LoginAsync`, an outside
    sign-in ([ADR-036](036-external-oauth-login.md)) in `IssueTokensAsync`
@@ -300,6 +306,8 @@ the two-factor page, adopted by one consumer so far, routes only behind its own 
     surface from a row would make access to role administration a matter of data and deleting the row
     would lock every operator out of the screen that could restore it; and any permission outside the
     catalog, because a stored row no endpoint checks is a typo rather than a silently inert grant.
+    Before either check, a blank permission name is refused with
+    `SetRolePermissions.PermissionName.Required`.
     It also applies a privilege ceiling, the rule the users-admin surface already follows: no operator
     grants more than they hold. `SetStoredPermissionsAsync(role, permissions, callerHoldsPermission,
     changedBy, ct)` takes the ceiling as a predicate
@@ -314,6 +322,10 @@ the two-factor page, adopted by one consumer so far, routes only behind its own 
     host with no `IPermissionRegistry`
     (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/RolesAdminControllerBase.cs`, documented). A `null` predicate applies no ceiling, which is for a trusted
     caller with no principal such as a seeder.
+    A removed row takes its own grant stamps with it, so each permission the edit REMOVES is logged, and
+    on a host with the audit trail on ([ADR-075](075-audit-trail.md)) it is also recorded there, with the
+    signed-in operator, in the transaction of the edit (`PermissionRoleEditUnit.RecordRemovalAsync`,
+    `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/Administration/PermissionRoleEditUnit.cs`).
 
 12. **The token carries the permissions, so a service that never sees the grants still honours them.**
     `TokenService` takes the host's `IPermissionRegistry`
@@ -377,9 +389,11 @@ the two-factor page, adopted by one consumer so far, routes only behind its own 
       own lifetime: 15 minutes and 14 days (`SignInLinkSettings.cs`). Asking for a sign-in
       link therefore never voids an outstanding invitation. `HasOutstandingAsync`
       (`ISignInLinkTokenService.cs`) tells a caller whether a token of a purpose is still
-      redeemable, so it can avoid superseding a live link; MMCA.ADC checks it before re-issuing an
-      invitation
-      (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/SendSignInLink/SendSignInLinkHandler.cs`).
+      redeemable, so it can avoid superseding a live link. MMCA.ADC checks it before re-issuing an
+      invitation, and leaves the outstanding one alone only when the shared cache also marks its email
+      as delivered: an invitation whose email never went out is issued again, since nobody holds that
+      link (`TicketInvitationReissuer.ReissueAsync`,
+      `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/SendSignInLink/TicketInvitationReissuer.cs`).
     - **The token rides in the URL fragment.** `SignInLinkSettings.ComposeLink` puts the
       address and the token after the `#`, for the reason `ForgotPasswordHandlerBase.ComposeResetLink`
       documents (`SignInLinkSettings.cs`). A fragment never reaches a server, so the token
@@ -417,6 +431,10 @@ the two-factor page, adopted by one consumer so far, routes only behind its own 
       from how the request fails. When the address has no account, the handler creates one only if the grant
       carries a `SignInLinkProfile`, and only through the overridable `ProvisionUser` hook. The default hook
       refuses, and a plain sign-in link never carries a profile. Redeeming confirms an unconfirmed address.
+      When that existing account holds a password, its refresh sessions are revoked first, then one save
+      removes the password and confirms the address (`ConfirmExistingAccountAsync`), because whoever set
+      the password never proved the mailbox. A `User` that does not implement `IPasswordClearableUser`
+      gets the invalid-link refusal instead, and the account is left unchanged.
       `OnUserProvisionedAsync` and `OnEmailOwnershipProvedAsync` are the app's post-save hooks.
     - **A link never bypasses a second factor.** `IAuthenticationService.SignInVerifiedEmailOwnerAsync`
       (`.../Auth/IAuthenticationService.cs`) is a default member that rejects, so existing
@@ -480,10 +498,16 @@ opt-in posture above:
   itself into the app's URL space.
 
 ## Trade-offs
-- A consumer that adopts nothing sees no behaviour change and no new configuration. The only edit that
-  reaches an unadopted consumer is the widened `AuthenticationServiceBase` constructor, which is
-  source-compatible (the new parameters are optional) and lands in the same release as the packages
-  it ships with.
+- A consumer that adopts nothing sees no behaviour change and no new configuration, but it does not
+  escape every source change. The widened `AuthenticationServiceBase` constructor is source-compatible
+  (the new parameters are optional). The abstract members are not: every subclass implements
+  `EmailExistsAsync`, `CreateUser`, `GetDisplayNameAsync` and `CreateAccessToken`
+  (`.../Auth/AuthenticationServiceBase.cs`) and `ExternalLoginAsync`
+  (`.../Auth/AuthenticationServiceBase.AlternateSignIn.cs`), which MMCA.Store and MMCA.Helpdesk
+  implement as a refusal. A new abstract member, or a change to the signature of one, is a compile error
+  in every subclass with a mechanical fix (`MMCA.Common/UPGRADING.md`, 1.332.0 and 1.354.0 for
+  `ExternalLoginAsync`, 1.353.0 for `CreateAccessToken` and `GetDisplayNameAsync`). A change to
+  `IssueTokensAsync`, which is not abstract, is one only for a subclass that calls it, as MMCA.ADC's does.
 - Each piece is adopted separately, and adopting one does not drag in another. Two-factor works
   without stored grants, stored grants work without the administration API, and the API works with
   the compiled registry alone.
@@ -826,6 +850,31 @@ identity on the server and asks for the code, for 5 minutes and up to 5 wrong co
 (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authentication/WaitingExternalSignIns.cs`). Item 2
 states the rule. An emailed sign-in link still refuses such an account (item 14). An app that registers no authenticator sees no
 change beyond the three new arguments.
+
+## Revision (2027-01-01)
+Re-verified against current source. The opt-in posture is unchanged: every completion is still its own `Add*`
+call, the sign-in collaborators are still optional, and stored grants still only widen a role. Five statements
+are corrected or completed.
+
+1. Item 2 said MMCA.Common registers no `AuthenticationValidators` and the consumer does.
+   `AddApplication` registers it by type with `TryAddScoped`
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs`). The same `TryAddScoped`
+   calls in MMCA.ADC, MMCA.Store and MMCA.Helpdesk are redundant and harmless.
+2. Item 11 now records two behaviours of `SetStoredPermissionsAsync`: a blank permission name is refused
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/Administration/StoredPermissionRoleAdministrationService.cs`),
+   and each removed permission is logged and, where the audit trail is on, recorded with the operator
+   (`.../Auth/Administration/PermissionRoleEditUnit.cs`, `MMCA.Common/CHANGELOG.md`, 1.362.0).
+3. Item 14 said only that redeeming a sign-in link confirms an unconfirmed address. It now also says that
+   the sessions and the password of such an account are removed, and that an account type that cannot
+   remove its password is refused
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/SignInLinks/RedeemSignInLinkHandlerBase.cs`).
+4. Item 14 named the wrong file for MMCA.ADC's check before it re-issues an invitation, and the check has a
+   second condition: the outstanding invitation must also have been emailed
+   (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/SendSignInLink/TicketInvitationReissuer.cs`).
+5. The Decision summary, item 2 and the Trade-offs said that nothing but a source-compatible constructor
+   reaches a consumer that adopts nothing. That holds for run-time behaviour. At compile time the five
+   abstract members of `AuthenticationServiceBase` reach every subclass, and the signature of
+   `IssueTokensAsync` reaches a subclass that calls it. The Trade-offs name them.
 
 ## Related
 [ADR-020](020-permission-based-authorization.md) (the compiled role-to-permission registry stored

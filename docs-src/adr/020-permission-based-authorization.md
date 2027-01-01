@@ -44,6 +44,8 @@ per controller while no generic rule flags a new one, and the Decision names ADC
 grant registration and Store's three-map token composition.
 Revised 2026-12-23 (MMCA.Common v1.352.0): a changed role also reaches the menu and the page gates of an open
 app at its next token refresh (ADR-051, Revision 2026-12-23).
+Revised 2027-01-01: Store defines twelve permissions (`ReportsView` added in Sales), and the Decision
+names the non-`perm:` policies the framework registers itself.
 
 ## Context
 The default answer in ASP.NET Core is pure role-based access control (RBAC): an endpoint declares
@@ -82,7 +84,12 @@ one authorization model. Nothing is pre-registered per role name.
   (`RequireAuthenticatedUser()` + a `PermissionRequirement`) the first time it is requested, so there
   is no per-permission named-policy registration. Every non-`perm:` policy name falls through to
   `DefaultAuthorizationPolicyProvider` (`PermissionPolicyProvider.cs`), so a policy a host
-  registers itself still resolves the usual way; the framework registers none.
+  registers itself still resolves the usual way. The framework's own named policies resolve through the
+  same path, and none is keyed to a role name: `AddUIShared` registers the notification and two-factor
+  page policies and one `page-perm:{permission}` policy per permission a page declares
+  (`MMCA.Common.UI/DependencyInjection.cs`, `PagePermissionPolicyConfigurator`), and the opt-in
+  `AddServiceTokenAuthentication` registers `InternalCallerPolicy` and `ServiceCallerPolicy`
+  (`MMCA.Common.Grpc/Authentication/ServiceTokenServiceCollectionExtensions.cs`).
 - **Two grant sources.** `PermissionAuthorizationHandler` succeeds when the principal carries the
   permission directly (an explicit `AuthClaimTypes.Permission` claim, `"permission"`) **or** holds a
   role the registry grants it (roles gathered from `ClaimTypes.Role`, `"role"`, or `"roles"` so it
@@ -121,7 +128,7 @@ are aliased there (`UsersManage`, `RolesManage`, `UsersViewAs`, `ClientsManage`)
 because `All` lists only the capabilities ADC itself defines; the module's grant map hands `Organizer` the
 module set plus those four by name and the framework's `AdministrationPermissions.ViewAuditTrail`
 (`IdentityPermissionGrants.cs`, applied from `MMCA.ADC.Identity.API/DependencyInjection.cs`). MMCA.Store
-defines eleven of its own across three modules: six in Catalog (`CatalogPermissions.cs`), three in Sales
+defines twelve of its own across three modules: six in Catalog (`CatalogPermissions.cs`), four in Sales
 (`SalesPermissions.cs`) and two in Identity (`IdentityPermissions.cs`, listed in `All`; a third constant,
 `RolesManage`, aliases the framework's `ManageRoles` and stays out of `All`), each module granting its whole
 set plus the framework's `AdministrationPermissions.ViewAuditTrail` to its own `Admin` role constant from a
@@ -461,6 +468,31 @@ as written.
 ## Revision (2026-12-23)
 No authorization rule changed. The statement that a role change is visible at the next refresh was true for
 the API only; the user interface kept the old role until a restart. It now holds for both.
+
+## Revision (2027-01-01)
+Re-verified against current source. The decision, the grant model and the two grant sources are
+unchanged. Store's permission count grew by one, and the Decision no longer says the framework registers
+no named policy. The earlier dated revisions keep their text as written.
+
+1. MMCA.Store defines twelve permissions, not eleven: `ReportsView` (`sales:reports:view`,
+   `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Shared/Authorization/SalesPermissions.cs`) joins the
+   other three Sales permissions in `All`, so `SalesPermissionGrants.Apply` grants it to `Admin` with no
+   change to the grant map. It gates both layers: `[HasPermission]` on the actions of
+   `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/Controllers/Reports/SalesFiguresController.cs`, the
+   `Permission` of `GetSalesFiguresQuery`, `[HasPagePermission]` on the `SalesFigures.razor` page, and that
+   page's menu entry in `SalesUIModule`.
+2. The fall-through in `PermissionPolicyProvider.GetPolicyAsync` is unchanged, and
+   `AddAuthorizationPolicies` still registers no named policy, but other framework registrations do:
+   `AddUIShared` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs`) registers two
+   `NotificationPageRequirement` policies and the `TwoFactorPageRequirement` policy, and its
+   `PagePermissionPolicyConfigurator` adds the `page-perm:` policies recorded on 2026-11-04;
+   `AddServiceTokenAuthentication`
+   (`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Authentication/ServiceTokenServiceCollectionExtensions.cs`)
+   registers `InternalCallerPolicy` and `ServiceCallerPolicy`.
+3. `MultiFactorAuthorizationSettings`, which item 4 of the 2026-11-23 revision places in
+   `MMCA.Common.API`, is at
+   `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/TwoFactor/MultiFactorAuthorizationSettings.cs`, the
+   path the role-vocabulary paragraph cites.
 
 ## Related
 ADR-004 (the authenticated principal and claims this keys on, including the optional `permission`

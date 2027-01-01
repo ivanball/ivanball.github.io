@@ -272,7 +272,9 @@
           as a member every <code>ITokenService</code> must implement. Revised 2026-12-22: point 3 no longer says the framework has
           no audit-event API (<code>IAuditTrailWriter</code> exists; a grant does not use it). Revised 2026-12-23 (MMCA.Common
           v1.352.0): old grants are also deleted by the scheduled change-history cleanup, because a sweep that rides on
-          the next grant never runs when nobody starts one.</p>
+          the next grant never runs when nobody starts one. Revised 2027-01-01: the standard-claims trade-off names the
+          tenant claim, which a view-as token does not carry, so a host that resolves its tenant from the claim alone
+          refuses view-as requests by default.</p>
           <h2 id="context">Context</h2>
           <p>A support or operations user who is asked &quot;why does my screen look like this&quot; cannot see what one
           user sees without that user&#39;s password, and MMCA had no staff access path at all. Writing one raises
@@ -452,7 +454,15 @@
           but it means a page that writes on GET does not render for a staff viewer.</li>
           <li><strong>Standard claims only.</strong> The token is minted from <code>ViewAsSubject</code> (<code>sub</code>, email, role, display name, and the role&#39;s permissions; <code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/ViewAs/ViewAsSubject.cs</code>); claims an app
           adds through its own sign-in path are not reproduced, so a page that depends on one can render
-          differently for the viewer.</li>
+          differently for the viewer. The tenant claim is missing too: with tenancy enabled
+          (<a href="073-multi-tenancy-model.html">ADR-073</a>) and a tenant resolved on the request, the framework&#39;s
+          sign-in path stamps it
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/TenantStampingTokenService.cs</code>),
+          and a view-as mint does not go through that path. Tenant resolution runs before the view-as guard, so
+          on a host that resolves the tenant from the claim alone (the default order) every view-as request
+          outside the excluded path prefixes is refused with 400 while <code>Tenancy:RequireTenant</code> is true (the
+          default), and reads no tenant-owned rows when it is false. A host that also resolves the tenant from
+          a trusted header is not affected when the request carries that header.</li>
           <li><strong>A hand-written <code>ITokenService</code> must honor the 15-minute lifetime itself.</strong>
           <code>GenerateShortLivedAccessToken</code> has no default body, so every implementation supplies it, and its
           contract requires the requested lifetime
@@ -488,7 +498,7 @@
           the old constructors are removed from the public API, which lists only the new signatures
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/PublicAPI.Shipped.txt</code>), so an assembly
           compiled against them must be rebuilt.</li>
-          <li><strong>App-specific claims are not reproduced</strong> in the view-as token (see Trade-offs).</li>
+          <li><strong>App-specific claims and the tenant claim are not reproduced</strong> in the view-as token (see Trade-offs).</li>
           <li><strong>MAUI is excluded.</strong> The overlay lives in the web proxy; MAUI heads do not offer view-as
           (<code>MMCA.Common/UPGRADING.md</code>).</li>
           </ul>
@@ -741,10 +751,39 @@
           <p>Starting and ending a view also drops the list pages&#39; saved search and filters from the browser tab, so they
           do not cross between the staff member and the viewed account. The staff member&#39;s own saved filters are lost
           with them.</p>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against MMCA.Common v1.364.0. The decision is unchanged: the permission and reason gate, the
+          refusals, the 15-minute unrenewed token, the fail-closed guard, the outermost command decorator, the overlay
+          cookie and the user-visible grant row all hold. One trade-off was incomplete, and two remarks in earlier
+          revisions about source comments no longer describe the source.</p>
+          <ol>
+          <li><strong>A view-as token carries no tenant claim.</strong> <code>TenantStampingTokenService</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/TenantStampingTokenService.cs</code>)
+          adds the claim only to tokens the session issuer mints. <code>ViewAsService</code> mints through the raw
+          <code>ITokenService</code> and passes only <code>act_sub</code> and <code>vag</code> as extra claims
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/ViewAs/ViewAsService.cs</code>). The
+          <code>TenantResolution</code> step runs right after <code>Authentication</code>, ahead of <code>ViewAsGuard</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Pipeline/MiddlewarePipelineBuilder.cs</code>), so
+          with tenancy enabled and its default settings <code>TenantResolutionMiddleware</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/TenantResolutionMiddleware.cs</code>) answers
+          400 before the guard runs. The standard-claims trade-off and the matching consequence now say so. A
+          host without tenancy is unaffected.</li>
+          <li><strong>The remark on <code>ViewAsGrant</code> is corrected.</strong> Point 1 of the 2026-12-22 revision calls it stale. Since
+          v1.350.0 it says that a grant does not use the audit-event API, <code>IAuditTrailWriter</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/ViewAsGrant.cs</code>), which matches point 3.</li>
+          <li><strong>The comment inside the locked-account refusal is corrected; two XML docs are not.</strong> Point 1 of the
+          2026-11-23 revision says the comment&#39;s reason holds only while the marker lives. The comment in
+          <code>ViewAsService.Refuse</code> now states that the marker expires and that the account is refused however old
+          the lock. The class remarks on <code>ViewAsService</code> and the summary of <code>ViewAsSubject.IsLocked</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/ViewAs/ViewAsSubject.cs</code>) still say that every
+          host refuses a locked account&#39;s token, without that limit, and are stale source text. The behavior is
+          unchanged: the refusal, not the marker, keeps a locked account out.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="014-cqrs-decorator-pipeline.html">ADR-014</a> (the decorator pipeline the view-as decorator now heads),
           <a href="020-permission-based-authorization.html">ADR-020</a> (the <code>users:view-as</code> permission),
           <a href="047-soft-deleted-user-session-revocation.html">ADR-047</a> (the fail-open middleware this guard deliberately does not copy),
+          <a href="073-multi-tenancy-model.html">ADR-073</a> (the tenant claim a view-as token does not carry),
           <a href="075-audit-trail.html">ADR-075</a> (the field audit trail the grant row complements),
           <a href="079-shared-http-middleware-pipeline.html">ADR-079</a> (the named middleware steps <code>ViewAsGuard</code> joins),
           <a href="097-multi-device-refresh-sessions.html">ADR-097</a> (the sign-in history the grants appear in),
@@ -777,6 +816,7 @@
             <li><a href="#revision-2026-12-22">Revision (2026-12-22)</a></li>
             <li><a href="#revision-2026-12-23">Revision (2026-12-23)</a></li>
             <li><a href="#revision-2026-12-26">Revision (2026-12-26)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

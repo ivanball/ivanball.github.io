@@ -67,7 +67,11 @@ sites across forty-one files; see the Revision (2026-12-06) at the end. Revised 
 `asTracking`; and the query service takes its specification inside a request object; see Revision
 (2026-12-24).
 Revised 2026-12-25 (MMCA.Common v1.356.0): the container no longer registers `IRepository<,>`, so the unit of
-work is the only source of a repository; see the Revision (2026-12-25) at the end.
+work is the only source of a repository; see the Revision (2026-12-25) at the end. Revised 2027-01-01:
+MMCA.Store narrows a seventh holder, the stock-history read, and composes a specification in its open-order
+check; the live text names where consumers narrow and compose instead of counting them; and the guidance to
+prefer a narrow interface is stated as the interface documentation gives it; see the Revision (2027-01-01) at
+the end, which follows the Revision (2026-12-26) on reads with includes.
 
 ## Context
 Every read an application handler performs has to come from somewhere, and the shape of that contract
@@ -113,8 +117,8 @@ keeps the raw `IQueryable` surfaces out of Application code.
   client-side; and `FindIncludingDeletedAsync`, which returns the active and the
   soft-deleted matches as two collections from one read.
   `IReadRepository` composes exactly those two, and `IRepository` composes read plus
-  write. The interface documentation directs new handlers at the focused sub-interfaces and
-  leaves existing code on the composite.
+  write. The interface documentation says to prefer a focused sub-interface over the composite when a
+  handler needs only its members, and it draws no line between new and existing code.
 - **One raw queryable, on the composite only.** `TableNoTracking` is declared on `IReadRepository`
   (`IRepository.cs`) and implemented as an untracked EF `DbSet` expression
   (`EFReadRepository.cs`). The only other queryable there, `QueryFor` (`IRepository.cs`), is
@@ -162,22 +166,24 @@ keeps the raw `IQueryable` surfaces out of Application code.
   no hand-written class. Composition is used in production: ADC's paged session read ANDs the
   public-session specification with the speaker-scoped one rather than substituting, because dropping
   the public filter would leak non-accepted sessions to non-privileged callers
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Sessions/SessionsController.cs`, rationale). Every composing call site writes the fluent form. MMCA.ADC has
-  six call lines carrying seven operations, all `.And()`: for example
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Sessions/SessionsController.cs`, rationale). Every composing call site writes the fluent form. In MMCA.ADC
+  every one is an `.And()`: for example
   `publicSpecification.And(...)` (`SessionsController.cs`), the others in
   `SpeakersController.cs`, the MCP reader
   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Mcp/ConferenceMcpReader.cs`, which chains two), `PublicConferenceVisibility.cs` and
   `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UserListEntityQueryService.cs`.
   No consumer calls `.Not()`: the Identity user-list read builds its filter as an
   `InlineSpecification` (`UserListEntityQueryService.cs`), so `Not` has no production caller.
-  MMCA.Store has five: two review reads
-  (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.API/Controllers/ReviewsController.cs`, `MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Reviews/DomainEventHandlers/ProductReviewChangedHandler.cs`)
-  and three `.And()` calls that fold optional `InlineSpecification` filters into the criteria of
+  MMCA.Store composes in two review reads
+  (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.API/Controllers/ReviewsController.cs`, `MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Reviews/DomainEventHandlers/ProductReviewChangedHandler.cs`),
+  in the check for a customer's open orders, which passes the composed specification to `AnyAsync`
+  (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Erasure/CustomerOpenOrderService.cs`, `HasOpenOrderAsync`),
+  and in the `.And()` calls that fold optional `InlineSpecification` filters into the criteria of
   the storefront product specification, a `QuerySpecification` that composes them inside its own
   `BuildCriteria` and exposes the result as its `Criteria`
-  (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Products/UseCases/Storefront/StorefrontProductsSpecification.cs`, with the class and `BuildCriteria`). That is eleven consumer
-  composing call lines (twelve operations), none of them `.Or()` or `.Not()`, and the hand-built
-  `new AndSpecification<...>(a, b)` construction no longer appears in any consumer.
+  (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Products/UseCases/Storefront/StorefrontProductsSpecification.cs`, with the class and `BuildCriteria`). MMCA.Helpdesk
+  composes nowhere. No consumer calls `.Or()` or `.Not()`, and the hand-built
+  `new AndSpecification<...>(a, b)` construction appears in no consumer.
 - **The specification enters the same query pipeline, not a parallel one.** `IEntityQueryService`
   takes an optional `ISpecification<TEntity, TIdentifierType>` on four reads: `GetAllAsync` and
   `GetByIdAsync` carry it in their request object
@@ -242,9 +248,9 @@ the Engagement live layer, the bookmarks projection and the Notification GDPR ex
 ratchet only tightens: an entry that names no scanned file, or only files with no raw-queryable use
 left, fails the rule as stale (`RawQueryableConventionTestsBase.cs`, message).
 
-The interface split is shipped and, since 2026-08-21, consumed. In MMCA.ADC `IEntityReader<` /
-`IEntityQuerier<` appear seventy-five times across forty-two files, forty-one of them Application
-files plus one API controller local
+The interface split is shipped and, since 2026-08-21, consumed. In MMCA.ADC the
+locals and parameters typed to `IEntityReader` or `IEntityQuerier` sit in the Conference and Engagement
+Application projects, plus one API controller local
 (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Sessions/SessionSelectionController.cs`):
 helper parameters narrowed to
 `IEntityReader` where the helper only looks up or checks existence (for example
@@ -252,8 +258,9 @@ helper parameters narrowed to
 or to `IEntityQuerier` where it projects or counts (for example
 `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Users/IntegrationEventHandlers/UserRegisteredHandler.cs`),
 and locals typed to the querier where a visibility helper reads through the unit of work
-(`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Common/PublicConferenceVisibility.cs`). MMCA.Store ships the same narrowing at six read-only holders: two
-by-id/existence service fields
+(`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Common/PublicConferenceVisibility.cs`). MMCA.Store ships the same narrowing at some of its
+read-only holders, while others keep the composite `IReadRepository`. The narrowed ones are
+two by-id/existence service fields
 (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Customers/CustomerService.cs`, `MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/AuthenticationService.cs`, assigned from `GetReadRepository`),
 a handler parameter narrowed to `IEntityReader`
 (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Categories/UseCases/AssignParentCategory/CategoryAssignParentUpdateHandler.cs`),
@@ -262,13 +269,16 @@ a querier parameter on the customer-provisioning handler's `LogCollisionAsync` h
 a querier local in the storefront product read, which counts and lists through the same
 `QuerySpecification`
 (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Products/UseCases/Storefront/GetStorefrontProductsHandler.cs`, assigned from `GetReadRepository`),
+a querier local in the stock-history read, which passes one specification to `CountAsync` and to the
+projecting `ListAsync`
+(`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Inventory/UseCases/Movements/GetStockMovementsHandler.cs`),
 and a querier local in the account-deletion handler's last-active-admin check, which counts the other
 active admins by predicate
 (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/UseCases/DeleteUser/DeleteUserHandler.cs`, `CountAsync`);
 `ProductVariantService`
 (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Products/ProductVariantService.cs`)
 deliberately stays on `IReadRepository` because it calls members of both halves. MMCA.Helpdesk
-narrows one site, the reference app's by-id query handler, whose local is typed to
+narrows in the reference app's by-id query handler, whose local is typed to
 `IEntityReader<Ticket, TicketIdentifierType>` and assigned from `GetReadRepository`
 (`MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Application/Tickets/UseCases/GetById/GetTicketByIdHandler.cs`, with the reason written next to it), so the seed teaches the narrowing rather than only
 describing it in the comments its template staging script carries
@@ -286,8 +296,8 @@ also writes) and narrows by an implicit reference conversion at the assignment, 
 constructor-injects a repository or one of its narrow interfaces, and nothing can: the unit of work is
 where an entity's physical data source resolves to the right context and where the repository
 instance is cached for the scope, so a repository resolved straight from the container would
-bypass both. The ISP split is therefore the declared dependency shape at read-only call sites in all
-three consumer applications, with the unit of work as the only source of a repository
+bypass both. The ISP split is therefore a declared dependency shape in all three consumer applications, at
+the read-only call sites that are narrowed, with the unit of work as the only source of a repository
 (`IRepository.cs`).
 
 ## Rationale
@@ -875,3 +885,26 @@ includes is read by a statement of its own, so another writer can commit between
 result can be of different moments. A rule that must not see such a mix reads through `GetProjectedAsync` with the
 lists in the projection, which is one statement
 (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IRepository.cs`).
+
+## Revision (2027-01-01)
+Re-verified against current source. The ISP split, the raw-queryable rule, the specification types,
+`QueryFor` and the unit of work as the only source of a repository are unchanged. MMCA.Store's use of the
+contract grew, and one sentence on the interface documentation is corrected.
+
+1. **MMCA.Store narrows a seventh holder.** `GetStockMovementsHandler` types its local to
+   `IEntityQuerier<StockMovement, StockMovementIdentifierType>`, assigned from `GetReadRepository`, and
+   passes one specification to `CountAsync` and to the projecting `ListAsync`
+   (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Inventory/UseCases/Movements/GetStockMovementsHandler.cs`).
+   The six holders counted in the Revision (2026-12-18) all remain.
+2. **MMCA.Store composes in the Sales module too.** `CustomerOpenOrderService.HasOpenOrderAsync` joins
+   `OrdersByCustomerSpecification` and `DeliveryDetailsNeededSpecification` with `.And()` and passes the
+   result to `AnyAsync`
+   (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Erasure/CustomerOpenOrderService.cs`).
+   Consumer Source still has no `.Or()` or `.Not()` call and no hand-built combinator.
+3. **The live text no longer totals the consumer call sites.** The Decision names where each application narrows
+   and composes, and says that MMCA.Store narrows some of its read-only holders while others keep
+   `IReadRepository`. The counts in the dated Revisions stay as the record of their dates.
+4. **The guidance on the narrow interfaces is stated as written.** The documentation of `IEntityReader`
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IEntityReader.cs`),
+   `IEntityQuerier` and `IReadRepository` (`IRepository.cs` in the same folder) points a handler that needs
+   only one half at that half. The Decision no longer says that existing code is left on the composite.

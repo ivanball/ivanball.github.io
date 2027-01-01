@@ -20,7 +20,9 @@ class and registry line, plus the enum value, context, configuration types, thre
 properties and a design-time `Create` method, plus the branching gate's member list and allow-list). Revised
 2026-12-08: code references re-checked after the v1.341.0 release (the row-version mapping read now sits in
 the `ApplicationDbContext.QueryFilters.cs` partial). Revised 2026-12-18: code references re-checked after the
-v1.346.0 release.
+v1.346.0 release. Revised 2027-01-01: the explicit-key rounds live in `UnitOfWorkSaver`, a requested
+explicit-key save first marks never-stored entities as Added on every engine, and the branching gate's
+context-type name stems are a separate list that no test requires a new engine to join.
 
 ## Context
 MMCA.Common persists through four engines named by one shipped public enum, `DataSource`
@@ -110,9 +112,15 @@ registry keyed by the shipped enum. Call sites read engine facts; they no longer
   The engine-specific half is `IExplicitKeyInsertDialect`
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/Engines/IExplicitKeyInsertDialect.cs`),
   which finds the per-table groups (grouped as `ExplicitKeyInsertGroup`, `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/Engines/ExplicitKeyInsertGroup.cs`)
-  and builds the toggle statement; the factory keeps the engine-neutral rounds and
-  uses the dialect only when the engine has one (`DbContextFactory.cs`). SQL Server is its own
-  dialect (`SQLServerDataSourceEngine.cs`) and emits `SET IDENTITY_INSERT [schema].[table] ON` or `OFF`; the other three return `null`, so the save runs unchanged.
+  and builds the toggle statement. `DbContextFactory` delegates the save to `UnitOfWorkSaver`
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/UnitOfWorkSaver.cs`),
+  which keeps the engine-neutral rounds and uses the dialect only when the engine has one. SQL Server is its own
+  dialect (`SQLServerDataSourceEngine.cs`) and emits `SET IDENTITY_INSERT [schema].[table] ON` or `OFF`; the
+  other three return `null`, so their save runs without the per-table rounds. One step of a requested
+  explicit-key save runs before the dialect check on every engine:
+  `UnitOfWorkSaver.MarkNeverStoredChildrenAsAdded` marks as Added each entity tracked as Modified or
+  Unchanged that has a single-column store-generated key but an empty row version, because EF otherwise
+  reads the set key as an existing row and updates nothing. Cosmos has no row version and generates no key, so the step finds nothing there.
 - **Raw SQL is registered only where it can run.** `AddRawSqlQueryExecutor`
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs`, called)
   resolves the host's framework default engine and registers `IRawSqlQueryExecutor` only when that
@@ -142,13 +150,15 @@ allow-list keyed by each file's path under `Source/` with forward slashes, so an
 exactly one file, of the reviewed remaining references (engine classes, sealed contexts naming themselves,
 settings defaults, the design-time helper, the configuration shim bases, `IndexBuilderExtensions`'
 default parameter, framework-default engine requests and `FrameworkDefaultEngine`), each entry
-carrying its reason fails on an allow-list entry that no longer has a hit, so the list
-cannot go stale. The branching test's failure message names this record; the
+carrying its reason. A second test, `AllowList_HasNoStaleEntries`, fails on an allow-list entry that
+no longer has a hit, so the list cannot go stale. The branching test's failure message names this record; the
 stale-entry message tells the reader to remove the entry and does not name it. The
-detector's engine names are a constant regex alternation, `DataSourceMembers`, because a
-generated regex needs a constant pattern, and `Detector_NamesEveryDataSourceMember` pins
-that list to `Enum.GetNames<DataSource>()`, so a new engine fails the gate until the detector names it
-(MMCA.Common v1.335.0, `MMCA.Common/CHANGELOG.md`).
+detector has two lists of engine names. The `DataSource.<Engine>` names are a constant regex
+alternation, `DataSourceMembers`, because a generated regex needs a constant pattern, and
+`Detector_NamesEveryDataSourceMember` pins that list to `Enum.GetNames<DataSource>()`, so a new engine
+fails the gate until its member is there (MMCA.Common v1.335.0, `MMCA.Common/CHANGELOG.md`). The
+context-type name stems are a second alternation inside the `EngineReference` pattern, not pinned to
+the enum, so the gate passes even when a new engine's context type is missing from it.
 
 ## Rationale
 - **One place per engine.** An engine's behavior is now one class, and routing a fifth engine is one
@@ -235,9 +245,11 @@ that list to `Enum.GetNames<DataSource>()`, so a new engine fails the gate until
   no per-engine case
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/ConnectionStringSettingsValidator.cs`). A migrated engine also needs its migrations-assembly properties (see the settings
   bullet) and a `DesignTimeDbContextHelper` `Create` method; Cosmos, which never migrates, has none
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Design/DesignTimeDbContextHelper.cs`). Then add the member (and its context-type name) to `DataSourceMembers` in
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Design/DesignTimeDbContextHelper.cs`). Then add the member to `DataSourceMembers` in
   `DataSourceBranchingFitnessTests`, which `Detector_NamesEveryDataSourceMember`
-  fails until it is there, and allow-list the new engine's strategy class, sealed
+  fails until it is there; add the stem of the engine's context-type name (the part before
+  `DbContext`, which the pattern supplies itself) to the separate alternation in the
+  `EngineReference` pattern, which no test enforces; and allow-list the new engine's strategy class, sealed
   context and configuration shim base as the existing four are, or the branching test
   fails on the new engine's own `DataSource` reference.
 - **What to watch.** Allow-list growth in `DataSourceBranchingFitnessTests` beyond the three
@@ -348,6 +360,25 @@ Re-verified against current source. The engine contract, the registry, the capab
 that read engine facts, the outbox routing, the raw-SQL registration and the branching gate are unchanged.
 
 1. The code references in this ADR were re-checked against the source.
+
+## Revision (2027-01-01)
+Re-verified against current source. The engine contract and its explicit-key dialect are unchanged; the
+explicit-key save and the branching gate's engine lists are now described as the code has them.
+
+1. **Explicit-key save.** The dialect check and the per-table rounds are in
+   `UnitOfWorkSaver.SaveChangesAsync`, `SaveWithExplicitKeyInsertAsync` and `SaveExplicitKeyGroupsAsync`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/UnitOfWorkSaver.cs`);
+   `DbContextFactory` only delegates to it.
+2. **Never-stored entities.** Before the dialect check, `UnitOfWorkSaver.MarkNeverStoredChildrenAsAdded`
+   runs on every context of a requested explicit-key save, so a new child with an explicit key, added
+   to an already stored parent, is inserted on SQLite and PostgreSQL as well as SQL Server. The Decision no
+   longer says the save runs unchanged on an engine without a dialect.
+3. **Branching gate.** The context-type name stems (the part before `DbContext`) are a literal
+   alternation in the `EngineReference` pattern
+   (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/DataSourceBranchingFitnessTests.cs`),
+   apart from `DataSourceMembers`, and `Detector_NamesEveryDataSourceMember` checks only the enum
+   members. The Consequences checklist now lists the two edits separately, and the fitness-test
+   paragraph describes both lists and names `AllowList_HasNoStaleEntries` as the stale-entry test.
 
 ## Related
 [ADR-006](006-database-per-service.md) (one sealed context per engine),

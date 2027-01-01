@@ -280,7 +280,8 @@
           Revised 2026-12-08: anchors refreshed after <code>OutboxProcessor</code> was split into partial files (<code>Dispatch</code>, <code>Retry</code>, <code>Log</code>) and the MMCA.Common <code>DependencyInjection.cs</code>, Aspire <code>Extensions.cs</code> and MMCA.ADC <code>infra/main.bicep</code> lines moved.
           Revised 2026-12-18: the Trade-off on the duplicated meter name now records the architecture test that holds the two copies equal, the Decision states that messages refused before any handler runs (unknown event, poison body, unverified origin, past the inbox horizon) are dead-lettered without incrementing <code>broker.fault.count</code>, <a href="150-authenticated-origin-on-background-hops.html">ADR-150</a> is linked for the unverified-origin case, a new Trade-off records that a refused origin matches both the outbox and the broker dead-letter alerts, and anchors are refreshed.
           Revised 2026-12-19: <code>broker.fault.count</code> counts every message the framework dead-letters, tagged with its <code>reason</code> (v1.347.0), so the Decision no longer says that a message refused before any handler runs is missing from it, and anchors are refreshed.
-          Revised 2026-12-25 (v1.356.0): the signer&#39;s Error line for a refused origin no longer says &quot;dead-lettered&quot;, so it no longer matches the outbox dead-letter alerts, and both applications alert on it with a rule of its own; the Trade-off is rewritten.</p>
+          Revised 2026-12-25 (v1.356.0): the signer&#39;s Error line for a refused origin no longer says &quot;dead-lettered&quot;, so it no longer matches the outbox dead-letter alerts, and both applications alert on it with a rule of its own; the Trade-off is rewritten.
+          Revised 2027-01-01: the duplicate-window Trade-off states the summed redelivery span (at least 71 minutes on the default intervals, 26 on Amazon SQS) instead of one hour, the counter is scoped to the dead letters the framework decides (Service Bus dead-letters a message past its max delivery count with no count and no log), the Trade-off on unattended dead letters records that a replay past the inbox horizon is refused on every transport and that PostgreSQL and Amazon SQS delete them after a retention period, and the breaker search names <code>UnavailableDependencyExceptionHandler</code>.</p>
           <h2 id="context">Context</h2>
           <p>Delivery in this workspace has always been at-least-once with retries on both legs: the outbox
           retries a failed publish with jittered exponential backoff and eventually dead-letters
@@ -368,7 +369,10 @@
           delivery limit, a row claimed too many times without a decision, which never reaches the pipeline on
           that claim
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerMetrics.cs</code>, <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlReceiver.cs</code>).</p>
-          <p>The counter covers every dead letter, not only handler exhaustion. The pipeline also dead-letters a
+          <p>The counter covers every dead letter the framework decides, not only handler exhaustion. It does not
+          see one the broker decides by itself: Azure Service Bus dead-letters a message that exceeds the queue&#39;s
+          max delivery count with no count and no log line from the host, and the applications&#39; dead-letter metric
+          alert is what catches it. The pipeline also dead-letters a
           message it refuses before any handler runs, with no retry: an event the host does not consume
           (<code>unknown-event</code>, <code>BrokerReceivePipeline.cs</code>), a body that does not deserialize (<code>poison</code>) and an event older than the host&#39;s inbox horizon (<code>past-inbox-horizon</code>), each
           with one Warning. A message whose origin does not verify while origin signing is enforced
@@ -449,8 +453,10 @@
           <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs</code> (which also has other
           comments), and <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs</code>), plus one doc comment that
           names <code>BrokenCircuitException</code> as a client-side transport fault the UI result executor classifies
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/HttpResultExecutor.cs</code>), which is
-          not a breaker. There is no breaker in any persistence path and none is added here.</p>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/HttpResultExecutor.cs</code>) and one exception
+          handler that matches <code>BrokenCircuitException</code> to answer 503 for an unavailable dependency
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Middleware/UnavailableDependencyExceptionHandler.cs</code>).
+          Neither is a breaker. There is no breaker in any persistence path and none is added here.</p>
           <p>The reason is that EF Core&#39;s connection resiliency and a Polly breaker do not compose: the
           <code>EnableRetryOnFailure</code> execution strategy
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/SQLServerDbContext.cs</code>, 5 retries, 10-second maximum delay) owns retrying at the EF layer, and it constrains how a
@@ -505,12 +511,24 @@
           ADR-070 fail-fast chain, so a typo becomes a filtered-out entry at <code>BrokerTransportPolicies.cs</code>
           rather than a refusal to boot. An operator who writes <code>[0, 0, 0]</code> silently gets no delayed
           redelivery at all, and on Amazon SQS an interval over 900 seconds is silently shortened to 900 rather than reported.</li>
-          <li><strong>An hour-long redelivery window widens the duplicate window with it.</strong> A message redelivered at
-          <code>+3600s</code> runs its handlers an hour after the original attempt, so ADR-021&#39;s inbox and every
-          idempotent handler must stay correct across that span, not across a retry burst. Anything that was
+          <li><strong>The redelivery window widens the duplicate window with it.</strong> The intervals run one after another,
+          one per failed delivery, so they add up: on the default <code>[60, 600, 3600]</code> the last delivery runs its
+          handlers at least 4260 seconds (71 minutes) after the first, and on Amazon SQS, where the last interval
+          is shortened to 900 seconds, at least 1560 seconds (26 minutes). In-process retry delays and broker
+          latency come on top. ADR-021&#39;s inbox and every idempotent handler must stay correct across that span, not across a retry burst. Anything that was
           implicitly time-bounded by &quot;retries finish in seconds&quot; no longer is.</li>
           <li><strong>The dead-letter step observes and stops there.</strong> <code>broker.fault.count</code> incrementing means a message
-          is in the dead-letter location and will stay there until someone acts. Both applications alert on
+          is in the dead-letter location and nothing replays it until someone acts. A useful wait has a limit on
+          every transport: once the event is older than the consuming host&#39;s inbox horizon (<code>Inbox:RetentionDays</code>,
+          default 30, <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Inbox/InboxSettings.cs</code>),
+          the receive pipeline dead-letters a replay again as <code>past-inbox-horizon</code> without running a handler.
+          That check is off in a host with no inbox or with a retention of 0. Two transports also delete
+          the message: the built-in PostgreSQL transport deletes a dead letter after
+          <code>MessageBus:PostgreSql:DeadLetterRetentionDays</code> (default 30, zero or less keeps it forever;
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlDeadLetterCleanupService.cs</code>),
+          and the Amazon SQS error queue the framework creates keeps a message for 14 days, the longest SQS allows
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Messaging/AmazonSqsTopologyProvisioner.cs</code>,
+          <code>QueueRetentionSeconds</code>). Both applications alert on
           the Service Bus dead-letter sub-queue with a metric alert rather than on the counter (MMCA.ADC
           <code>infra/main.bicep</code>, MMCA.Store <code>infra/main.bicep</code>), their outbox dead-letter log queries
           exclude the receive pipeline&#39;s &quot;Integration event ... was dead-lettered&quot; line so one message whose
@@ -818,6 +836,33 @@
           Both applications gained an <code>origin-refused</code> rule in the same release (MMCA.ADC <code>infra/main.bicep</code>, MMCA.Store
           <code>infra/main.bicep</code>). This supersedes item 3 of the 2026-12-18 Revision.</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. No decision changed: retry, redelivery and dead-lettering run in the
+          same order in one receive pipeline, an exhausted message is never replayed, and there is still no breaker
+          in any persistence path. Four statements were incomplete or too short and are corrected in place.</p>
+          <ol>
+          <li><strong>The redelivery intervals add up.</strong> <code>BrokerReceivePipeline.AfterRetriesExhausted</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/BrokerReceivePipeline.cs</code>)
+          picks the next interval by the redelivery count, so the delays are consecutive. The Trade-off on the
+          duplicate window now gives the sum (at least 71 minutes on the default intervals, 26 minutes on Amazon
+          SQS) rather than the longest interval.</li>
+          <li><strong>The counter covers the dead letters the framework decides.</strong> Service Bus dead-letters a message that
+          exceeds the queue&#39;s max delivery count on its own, which reaches neither <code>broker.fault.count</code> nor a
+          log. The dead-letter metric alert of both applications (MMCA.ADC <code>infra/main.bicep</code>, MMCA.Store
+          <code>infra/main.bicep</code>) counts what sits in the sub-queue, so it covers that case. This narrows item 1 of
+          the 2026-12-19 Revision.</li>
+          <li><strong>A dead letter cannot wait without limit.</strong> On every transport
+          <code>BrokerReceivePipeline.IsPastInboxHorizon</code> refuses a replay of an event older than
+          <code>Inbox:RetentionDays</code> (default 30), so it returns to the dead-letter location with no handler run.
+          Two transports also delete the message: <code>PostgreSqlDeadLetterCleanupService</code>
+          deletes rows older than <code>DeadLetterRetentionDays</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlTransportSettings.cs</code>),
+          and the Amazon SQS error queue has a 14-day retention
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Messaging/AmazonSqsTopologyProvisioner.cs</code>).</li>
+          <li><strong>One more non-breaker search hit.</strong> <code>UnavailableDependencyExceptionHandler</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Middleware/UnavailableDependencyExceptionHandler.cs</code>)
+          matches <code>BrokenCircuitException</code> to answer 503.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="003-outbox-dual-dispatch.html">ADR-003</a> (the outbox publish leg this breaker wraps, and the retry,
           jittered backoff and dead-lettering that real publish failures and failed half-open probes still use; an open circuit re-leases the row without spending a retry),
@@ -825,8 +870,8 @@
           <code>IBrokerTransport</code> declares how it delays a redelivery and any cap through <code>MaxRedeliveryDelay</code>),
           <a href="118-message-transport-library-policy.html">ADR-118</a> (the native transports and the framework receive
           pipeline that own retry, redelivery and dead-lettering since the MassTransit exit),
-          <a href="021-consumer-inbox-idempotency.html">ADR-021</a> (the consume-edge dedup that must now hold across an
-          hour-long redelivery gap, not only across a retry burst),
+          <a href="021-consumer-inbox-idempotency.html">ADR-021</a> (the consume-edge dedup that must now hold across the
+          whole redelivery span, the sum of the intervals, not only across a retry burst),
           <a href="009-resilience-and-recovery-objectives.html">ADR-009</a> (the resilience contract this extends from
           outbound HTTP and gRPC clients to the broker publish, and whose database posture is explicitly
           unchanged), <a href="041-observability-and-telemetry.html">ADR-041</a> (the meter family
@@ -867,6 +912,7 @@
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#revision-2026-12-19">Revision (2026-12-19)</a></li>
             <li><a href="#revision-2026-12-25">Revision (2026-12-25)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

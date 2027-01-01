@@ -295,7 +295,11 @@
           Revised 2026-12-23 (MMCA.Common v1.352.0): while Redis is disconnected a lock attempt fails at once instead
           of after the client timeout, and the filter fails open as before; see Revision (2026-12-23).
           Revised 2026-12-24 (MMCA.Common v1.353.0): the 409 for a request still running names itself with an error
-          code and a header, so a client can tell it from a real conflict; see Revision (2026-12-24).</p>
+          code and a header, so a client can tell it from a real conflict; see Revision (2026-12-24).
+          Revised 2027-01-01: the gate also covers every PUT with <code>[SupportsIfMatch]</code>, and a successful keyed
+          <code>ObjectResult</code> answer with a value is JSON (both since MMCA.Common v1.357.0, see Revision
+          (2026-12-26)); the shared <code>[Idempotent]</code> inventory adds the removed-entity restore POST and the shared
+          <code>[NonIdempotent]</code> inventory adds the admin two-factor removal POST; see Revision (2027-01-01).</p>
           <h2 id="context">Context</h2>
           <p>Write endpoints (POST / PUT / PATCH) are exposed to <strong>client retries and double-submits</strong>: a flaky
           network, an impatient user double-clicking, or a resilience pipeline re-issuing a request can cause the
@@ -686,6 +690,32 @@
           <li><strong>A keyed request is answered in JSON.</strong> The stored answer is JSON, so the first answer and its replay now
           have the same format whatever the <code>Accept</code> header asks for. A request without a key still negotiates.</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The Decision, Rationale and Trade-offs are unchanged. What the
+          earlier Revisions record about the gate, the JSON answer and the shared declaration inventory is
+          incomplete. Those sections are left as written.</p>
+          <ol>
+          <li><strong>The gate has two facts, not one.</strong> The Revision (2026-08-18) calls
+          <code>PostActions_ShouldDeclare_IdempotencyIntent</code> the whole body of <code>IdempotencyConventionTestsBase</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Cqrs/IdempotencyConventionTestsBase.cs</code>).
+          <code>ConditionalPutActions_ShouldDeclare_IdempotencyIntent</code> stands beside it, and its rule
+          <code>ArchitectureRules.ConditionalPutActionsDeclareIdempotencyIntent</code>
+          (<code>.../Rules/Cqrs/ArchitectureRules.Idempotency.cs</code>) takes <code>[SupportsIfMatch]</code> from the action or from
+          its controller. <code>[NonIdempotent]</code> is therefore read on those PUT actions as well as on POSTs.</li>
+          <li><strong>Only a successful keyed answer is held to JSON.</strong> The Revision (2026-12-26) says a keyed request is
+          answered in JSON. <code>AnswerInJson</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyFilter.JsonAnswer.cs</code>) sets
+          that format on a 2xx <code>ObjectResult</code> with a value. An error answer keeps its own content type, because
+          it is never stored.</li>
+          <li><strong>The shared <code>[Idempotent]</code> inventory adds restore.</strong> <code>RemovedEntityControllerBase</code>
+          (<code>.../Controllers/Restore/RemovedEntityControllerBase.cs</code>) declares it on the <code>{id}/restore</code> POST,
+          <code>RestoreAsync</code>, which brings a soft-deleted row back (<a href="005-soft-delete-vs-erasure.html">ADR-005</a>).</li>
+          <li><strong><code>UsersAdminControllerBase</code> declares four POSTs, not three.</strong> Besides view-as, lock and unlock, the
+          <code>{userId}/two-factor/remove</code> POST
+          (<code>.../Controllers/Administration/UsersAdminControllerBase.cs</code>) is <code>[NonIdempotent]</code>: a second removal
+          finds no second factor and answers 409, and a replayed response would report a removal that the
+          person may have undone by enrolling again. Every POST on that base is still <code>[NonIdempotent]</code>.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p>ADR-003 (handler idempotency for outbox/event consumers, a distinct concern), ADR-013 (Result is the
           response the filter caches/replays), ADR-014 (the filter keeps the handler thin), ADR-009 (the resilience
@@ -724,6 +754,7 @@
             <li><a href="#revision-2026-12-23">Revision (2026-12-23)</a></li>
             <li><a href="#revision-2026-12-24">Revision (2026-12-24)</a></li>
             <li><a href="#revision-2026-12-26">Revision (2026-12-26)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

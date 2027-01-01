@@ -1,7 +1,7 @@
 # ADR-125: Parameterized SQL Only, Enforced by a Fitness Gate
 
 ## Status
-Accepted (2026-09-19). Revised 2026-10-01: citations refreshed and MMCA.Helpdesk counted as the fourth subclassing repo. Revised 2026-10-06: the relational limit is now a conditional registration that fails at container validation, not a `NotSupportedException` on the first statement. Revised 2026-10-07: the Cosmos-default failure is an unresolved-service error raised at startup only where the container is validated on build (Development under the default builder) and otherwise on first resolution, and the CHANGELOG anchors are refreshed after the v1.233.0 release. Revised 2026-10-21: the source comments now state the same Development-build versus first-resolution timing the ADR does, the `SET IDENTITY_INSERT` exemption is described as the SQL Server explicit-key insert dialect with a best-effort toggle-off on the failure path, and anchors are refreshed after v1.250.0. Revised 2026-10-26: anchors refreshed after v1.261.0. Revised 2026-10-28: anchors refreshed after v1.265.1. Revised 2026-11-23: the `SET IDENTITY_INSERT` call site states its reasoning in a plain comment with no `S2077` suppression, MMCA.ADC takes the base scan unchanged (Notification is now a mapped module), and anchors are refreshed after v1.315.0. Revised 2026-12-06: the Common allow-list reason now names the `CA2100` suppression on `SaveChangesAsync`, so the ADR no longer calls it stale, and anchors are refreshed after v1.338.0. Revised 2026-12-08: anchors refreshed after v1.341.0. Revised 2026-12-18: the trade-off on the textual scan now says the testing package ships its own IL reader, which this rule does not use, and the CHANGELOG anchors are refreshed after v1.346.0.
+Accepted (2026-09-19). Revised 2026-10-01: citations refreshed and MMCA.Helpdesk counted as the fourth subclassing repo. Revised 2026-10-06: the relational limit is now a conditional registration that fails at container validation, not a `NotSupportedException` on the first statement. Revised 2026-10-07: the Cosmos-default failure is an unresolved-service error raised at startup only where the container is validated on build (Development under the default builder) and otherwise on first resolution, and the CHANGELOG anchors are refreshed after the v1.233.0 release. Revised 2026-10-21: the source comments now state the same Development-build versus first-resolution timing the ADR does, the `SET IDENTITY_INSERT` exemption is described as the SQL Server explicit-key insert dialect with a best-effort toggle-off on the failure path, and anchors are refreshed after v1.250.0. Revised 2026-10-26: anchors refreshed after v1.261.0. Revised 2026-10-28: anchors refreshed after v1.265.1. Revised 2026-11-23: the `SET IDENTITY_INSERT` call site states its reasoning in a plain comment with no `S2077` suppression, MMCA.ADC takes the base scan unchanged (Notification is now a mapped module), and anchors are refreshed after v1.315.0. Revised 2026-12-06: the Common allow-list reason now names the `CA2100` suppression on `SaveChangesAsync`, so the ADR no longer calls it stale, and anchors are refreshed after v1.338.0. Revised 2026-12-08: anchors refreshed after v1.341.0. Revised 2026-12-18: the trade-off on the textual scan now says the testing package ships its own IL reader, which this rule does not use, and the CHANGELOG anchors are refreshed after v1.346.0. Revised 2027-01-01: the one allow-listed file is now `UnitOfWorkSaver.cs`, which took over the `SET IDENTITY_INSERT` statements from `DbContextFactory.cs`; the raw-overload trap is described as an interpolated string literal rather than a `FormattableString` argument; the vacuous-scan guard is limited to a scan that finds no directory at all; and the scan covers more projects, because the MMCA.ADC and MMCA.Store maps now attribute every module's Contracts project and the MMCA.Helpdesk map adds the Identity module.
 
 ## Context
 The supported way to read data is the repository plus specification contract
@@ -16,9 +16,9 @@ word: `FromSqlRaw` beside `FromSql`, `SqlQueryRaw` beside `SqlQuery`, `ExecuteSq
 `string`, so a statement built by concatenating a caller-supplied value into a `WHERE` clause compiles
 and runs, which makes injection a code-review question rather than a build failure, and every distinct
 value produces its own statement text, so the server cannot reuse a plan. The interpolated half takes
-a `FormattableString` and turns every hole into a command parameter. Worse, handing a
-`FormattableString` to a raw overload compiles too and silently loses the parameters, which is exactly
-the mistake a reviewer skims past
+a `FormattableString` and turns every hole into a command parameter. Worse, an interpolated string
+literal passed to a raw overload binds to its `string` parameter with the values already inlined, so
+the parameters are silently lost, which is exactly the mistake a reviewer skims past
 (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Cqrs/RawSqlConventionTestsBase.cs`).
 Two call sites that look identical, opposite safety, and the difference is three letters.
 
@@ -65,27 +65,29 @@ EF members in module code with a fitness test rather than a guideline.
   access to `FromSqlRaw`, `SqlQueryRaw`, `ExecuteSqlRaw` or `ExecuteSqlRawAsync`, skipping
   whole-line comment lines. The failure message names the four members, says why they are
   unsafe, and names the replacements, so the test output is the instruction.
-- **A vacuous scan is a failure, not a pass.** If the map declares no modules or the project folders
-  moved, the run finds no directories and the test fails with an explanation and a pointer to the
-  override, so the gate cannot quietly stop checking anything.
+- **A fully vacuous scan is a failure, not a pass.** If the scan finds no directory at all (the map
+  declares no modules, or no project folder matches a mapped name), the test fails with an explanation
+  and a pointer to the override. The guard checks the directory list as a whole and nothing below it: in
+  the default scan, one mapped project whose folder no longer carries the expected name drops out without
+  a failure while the others are still found, and directories that hold no `.cs` file to read pass.
 - **Scope is every project a module owns, not just its Application layer.** The default scan walks the
   repo's `Source/` tree for each project name the map attributes to a business module,
   because a raw statement is as dangerous in a module's Infrastructure as in its Application.
 - **`AllowedFiles` is an adoption ratchet, and today it holds one entry across four repos.** The base declares
-  it empty and skips a file whose name is listed. MMCA.Common lists exactly one file, `DbContextFactory.cs`,
+  it empty and skips a file whose name is listed. MMCA.Common lists exactly one file, `UnitOfWorkSaver.cs`,
   with the reason inline
   (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Cqrs/RawSqlConventionTests.cs`): the `SET
   IDENTITY_INSERT` statement has no parameterized form, because a T-SQL identifier cannot be a command
   parameter, and the schema and table names are read off EF model metadata rather than caller input
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/DbContextFactory.cs`,
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/UnitOfWorkSaver.cs`,
   the OFF statement built and run, or run best-effort through `TryToggleOffAsync` when the save fails, both
   built from the identity group's schema and table). The statement comes from the engine's explicit-key insert
-  dialect (selected in `DbContextFactory.cs`, passed in and received by the call site's method), and SQL
-  Server is the one engine that implements it
+  dialect (selected in `UnitOfWorkSaver.SaveChangesAsync` and passed down to
+  `SaveExplicitKeyGroupsAsync`, which runs the statement), and SQL Server is the one engine that implements it
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/Engines/SQLServerDataSourceEngine.cs`).
-  The call site restates the same reasoning in a plain comment above the ON statement (`DbContextFactory.cs`),
+  The call site restates the same reasoning in a plain comment above the ON statement (`UnitOfWorkSaver.cs`),
   with no analyzer suppression on the method that issues it. The same reasoning appears a third time as a
-  `CA2100` suppression on `SaveChangesAsync` (`DbContextFactory.cs`), the method that selects the dialect,
+  `CA2100` suppression on `SaveChangesAsync` (`UnitOfWorkSaver.cs`), the method that selects the dialect,
   rather than on the method that runs the statement, and the allow-list reason names that `CA2100` suppression
   on `SaveChangesAsync` as the matching one (`RawSqlConventionTests.cs`). MMCA.ADC declares no override, so it
   inherits the empty list
@@ -102,7 +104,8 @@ EF members in module code with a fitness test rather than a guideline.
   (`RawSqlConventionTests.cs`), on the grounds that the one place shipping a raw-SQL surface is
   the one place that must not leave a concatenated statement lying around as the example. MMCA.ADC
   takes the base scan unchanged (`RawSqlConventionTests.cs`); its map attributes the thin
-  Notification module's three layers to a module, so the default scan already covers it
+  Notification module's Application, Shared, API and Contracts projects to a module, so the default
+  scan already covers it
   (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/AdcArchitectureMap.cs`). MMCA.Store
   takes the base scan unchanged too
   (`RawSqlConventionTests.cs`), and so does MMCA.Helpdesk
@@ -149,10 +152,11 @@ EF members in module code with a fitness test rather than a guideline.
   (`RawSqlConventionTestsBase.cs`). A match inside a string literal or a trailing comment is
   a false positive that has to be parked in `AllowedFiles`, and the regex names exactly four EF members, so concatenated SQL reaching the database some other way (raw ADO.NET, a micro-ORM, a
   stored procedure body) is not matched at all.
-- **`AllowedFiles` matches on file name, not path**. Exempting `DbContextFactory.cs` exempts
+- **`AllowedFiles` matches on file name, not path**. Exempting `UnitOfWorkSaver.cs` exempts
   every file with that name inside the scanned directories, which is a wider hole than the entry reads.
-- **The default scan covers module code only**. Host and service projects, migrations
-  projects and test projects are outside it unless a subclass widens it. MMCA.Common's subclass
+- **The default scan covers module code only**. A project the map does not attribute to a module (the
+  service hosts, gateways, AppHosts and migrations projects) and every test project are outside it
+  unless a subclass widens it. MMCA.Common's subclass
   replaces the scan with exactly two framework projects, `MMCA.Common.Application` and
   `MMCA.Common.Infrastructure`
   (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Cqrs/RawSqlConventionTests.cs`),
@@ -291,6 +295,36 @@ every consumer subclass are unchanged. One trade-off statement was inaccurate an
    does not use that reader (`RawSqlConventionTestsBase.cs`) and is still a textual scan with
    the same limits; the bullet now says so.
 2. The code references in this ADR were re-checked against the source.
+
+## Revision (2027-01-01)
+Re-verified against current source. The decision, the `FormattableString`-only contract, the conditional
+relational registration and its timing, the fitness base's scan, the one-entry size of the `AllowedFiles`
+ratchet and every consumer subclass are unchanged. The exempted file changed, the three application maps
+grew, and two statements were inaccurate and are corrected in place.
+
+1. The one allow-listed file is `UnitOfWorkSaver.cs`
+   (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Cqrs/RawSqlConventionTests.cs`). The
+   `SET IDENTITY_INSERT` statements, the dialect selection, the best-effort `TryToggleOffAsync`, the plain
+   comment above the ON statement and the `CA2100` suppression on `SaveChangesAsync` all live in
+   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/UnitOfWorkSaver.cs`;
+   `DbContextFactory` delegates its save to that class and issues no raw SQL. The reason for the exemption
+   is unchanged.
+2. The Context section said that a `FormattableString` passed to a raw overload compiles and loses its
+   parameters. Every raw overload takes a `string`, so a `FormattableString` argument does not bind. The
+   trap is an interpolated string literal, which binds as a `string` with its values already inlined. The
+   failure message in `RawSqlConventionTestsBase.cs` describes that trap; the class documentation in the
+   same file still states the `FormattableString` version and is left for a source change.
+3. The vacuous-scan guard is one check that the whole directory list is not empty
+   (`ModuleCode_UsesParameterizedSqlOnly` in `RawSqlConventionTestsBase.cs`). It does not notice a single
+   mapped project that matches no folder, or directories with no `.cs` file to read, so the Decision
+   bullet no longer says the gate cannot quietly stop checking anything.
+4. The default scan reads more projects, because the maps attribute more of them to a module. MMCA.ADC
+   (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/AdcArchitectureMap.cs`) and MMCA.Store
+   (`MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/StoreArchitectureMap.cs`) declare every
+   module's Contracts project, and MMCA.Helpdesk
+   (`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/HelpdeskArchitectureMap.cs`)
+   declares the five layers of its Identity module. Those Contracts projects sit beside the service hosts
+   under `Source/Services/`, so the Trade-offs bullet on scope now names the projects that stay outside.
 
 ## Related
 [ADR-055](055-repository-and-specification-contract.md) (the repository plus specification path this

@@ -2,6 +2,8 @@
 
 ## Status
 Accepted (2026-12-28). Released in MMCA.Common v1.359.0 (`MMCA.Common/CHANGELOG.md`, `MMCA.Common/UPGRADING.md`).
+Revised 2027-01-01: the Store uses gain the cart cleanup after a variant can no longer be bought, and the log line and
+`OnRetry` are stated as covering a lost attempt only while attempts remain.
 
 ## Context
 Two writers can meet on one row or on one unique value, and the database lets one of them through. Who should hear
@@ -44,8 +46,9 @@ A handler asks for the retry where it is right, and the framework runs it.
    over the scopes a handler test hands it.
 
 MMCA.ADC uses it where a hand-made session, question or room takes the next id of its range (`CreateSessionHandler`,
-`CreateQuestionHandler`, `AddRoomHandler`). MMCA.Store uses it to add an item to a cart (`AddItemHandler`) and to
-recompute a product's rating (`ProductReviewChangedHandler`). MMCA.Helpdesk has no such case.
+`CreateQuestionHandler`, `AddRoomHandler`). MMCA.Store uses it to add an item to a cart (`AddItemHandler`), to
+recompute a product's rating (`ProductReviewChangedHandler`), and to take variants that can no longer be bought out of
+the active carts, one call per batch of carts (`UnsellableCartLines`). MMCA.Helpdesk has no such case.
 
 ## Rationale
 The handler knows whether a lost save is a question for a person or not; the pipeline cannot know. So the choice is a
@@ -63,13 +66,30 @@ identity it carries, what counts as a conflict, when to stop) are the same every
   so a background caller that opened a transaction has to know the rule.
 - **A run that wins on the second attempt is not counted as a conflict.** The `persistence.concurrency.conflict`
   counter ([ADR-035](035-optimistic-concurrency.md)) counts answers over HTTP. The retry writes one Information line
-  per lost attempt, and `OnRetry` is there for a count or a log line of the application's own.
+  per lost attempt while attempts remain, and calls `OnRetry` for the same attempts, for a count or a log line of the
+  application's own. A conflict on the last allowed attempt gets neither: its exception comes out. A caller that
+  cancels still gets both for the attempt just lost, and then `OperationCanceledException` instead of another attempt.
 
 ## Alternatives rejected
 - **Each application keeps its own loop** (weighed 2026-12-28). MMCA.ADC and MMCA.Store each had one, with different
   rules for the scope and the number of attempts.
 - **An option for a pause between attempts** (weighed 2026-12-28). One application needs it, for one row that many
   write at once, and has it inside its attempt. Revisit when a second application has such a row.
+
+## Revision (2027-01-01)
+Re-verified against current source. The decision, the defaults and what counts as a conflict are unchanged. The list of
+uses in MMCA.Store and the trade-off about counting are corrected.
+
+1. **A third use in MMCA.Store.** `UnsellableCartLines.RemoveAsync`
+   (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/ShoppingCarts/IntegrationEventHandlers/UnsellableCartLines.cs`)
+   takes variants that can no longer be bought out of the active carts. Each batch of carts is one `RunAsync` call with
+   the default options. Two integration event handlers call it: `ProductWithdrawnHandler` and
+   `RemovedVariantCartHandler`.
+2. **A conflict on the last allowed attempt is not logged.** `ConflictRetry.RunAsync`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Concurrency/ConflictRetry.cs`) writes its Information line and
+   calls `ConflictRetryOptions.OnRetry` only while attempts remain. Three lost attempts under the default give two lines,
+   and `MaxAttempts` of 1 gives none. Cancellation is checked after both, so a cancelled run still reports the attempt it
+   lost.
 
 ## Related
 [ADR-035](035-optimistic-concurrency.md) (the row version a save is checked against),

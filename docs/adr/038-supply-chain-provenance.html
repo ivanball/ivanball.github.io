@@ -283,7 +283,8 @@
           Revised 2026-12-02: two more first-party composite actions, <code>aspire-cli</code> and <code>gitleaks-install</code>, each install one exact tool release verified against a pinned digest; the <code>freshness-gate</code> input <code>failure-key-job-prefix</code> is recorded in ADR-064 (see the Revision below).
           Revised 2026-12-06: the SBOM is now attested together with the packages and attached to the GitHub release by a <code>github-release</code> job, the accept-list is described as empty throughout (Rationale and Trade-offs still named the retired Pkcs pair), the comment-proofing of the audit accept-list is stated at its actual line-based scope, and <code>lint-workflows</code> is recorded as the eighth first-party action (see the Revision below).
           Revised 2026-12-08: <code>license-scan</code> (added in 1.339.0) is recorded as the ninth first-party action, a fail-closed licence allow-list gate that CI runs beside the audit, the local-path <code>uses:</code> lines number ten, and the CHANGELOG anchors are refreshed after the v1.339.0 to v1.341.0 releases (see the Revision below).
-          Revised 2026-12-18: anchors refreshed after the v1.342.0 to v1.346.0 releases. Revised 2026-12-24: the Rationale and Related name the MassTransit ban of ADR-118 instead of the retired v8 pin.</p>
+          Revised 2026-12-18: anchors refreshed after the v1.342.0 to v1.346.0 releases. Revised 2026-12-24: the Rationale and Related name the MassTransit ban of ADR-118 instead of the retired v8 pin.
+          Revised 2027-01-01: the SBOM action checks the CycloneDX package against a pinned SHA-512 before it installs it, the lock-file decision names the three development tools that carry no lock file and limits locked mode to the four restores that use it, both apps also run the shared audit weekly as detection, Context no longer describes the retired MassTransit v8 pin as current, and the way first-party action pins move in the consumers is corrected (see the Revision below).</p>
           <h2 id="context">Context</h2>
           <p>MMCA.Common is a published framework: on every <code>v*</code> tag (release.yml) it packs its NuGet packages
           and pushes them to both GitHub Packages (release.yml) and nuget.org through OIDC trusted
@@ -294,8 +295,10 @@
           a published framework such as MMCA.Common (ArchitectureEvaluationCriteria.md), and it asks for
           provenance and integrity (SBOM, lock files, trusted sources only) on top of the versioning hygiene
           §15 covers (ArchitectureEvaluationCriteria.md).</p>
-          <p>ADR-016 answers two dependency-governance questions (how the packages version and roll out, and the
-          MassTransit-v8 license pin), but it deliberately stops there. The four controls that actually
+          <p>ADR-016 answers two dependency-governance questions (how the packages version and roll out, and how to
+          hold a dependency below a major that changes its license), and
+          <a href="118-message-transport-library-policy.html">ADR-118</a> owns the MassTransit ban, but both deliberately stop
+          there. The four controls that actually
           establish provenance and integrity, an SBOM release gate, committed lock files, a CI vulnerability
           audit, and package source mapping, already live in the release and CI workflows,
           <code>Directory.Build.props</code>, and <code>nuget.config</code>, and are summarized for consumers in SECURITY.md
@@ -309,7 +312,10 @@
           <li><p><strong>A CycloneDX SBOM is a hard release gate.</strong> The release workflow&#39;s <code>pack</code> job calls the shared
           <code>cyclonedx-sbom</code> composite action with output directory <code>./sbom</code> (release.yml), which
           installs the CycloneDX tool (.github/actions/cyclonedx-sbom/action.yml) and generates a JSON
-          software bill of materials for the whole solution (action.yml). It then fails the release
+          software bill of materials for the whole solution (action.yml). The action downloads the exact
+          tool package from nuget.org, checks it against the SHA-512 in its <code>tool-sha512</code> input, and
+          installs from that checked file alone, so a <code>tool-version</code> override without its matching hash
+          fails before anything installs (action.yml). It then fails the release
           (<code>exit 1</code>) when the BOM file is missing or empty (<code>test -s &quot;$bom&quot;</code>, action.yml) or lists zero
           components (action.yml), and the upload step sets <code>if-no-files-found: error</code>
           (release.yml). <code>pack-maui</code> runs the same action over <code>./sbom-maui</code> (release.yml)
@@ -321,9 +327,14 @@
           <li><p><strong>NuGet lock files are committed for reproducible restores.</strong> <code>RestorePackagesWithLockFile</code> is set
           repo-wide (Directory.Build.props), so each project records its full resolved transitive graph in
           a committed <code>packages.lock.json</code> (for example Source/Core/MMCA.Common.Domain/packages.lock.json).
-          Restore in CI and in the release pack jobs runs against that committed graph in locked mode
-          (ci.yml, release.yml), so the versions CI vets and the release packs are the
-          ones on record.</p>
+          Three development tools outside <code>MMCA.Common.slnx</code> turn off both the lock file and <code>NuGetAudit</code>:
+          <code>build/facts</code> and <code>build/perfgate</code>, which reference no package, and
+          <code>Tests/Performance/MMCA.Common.Benchmarks</code>, which references BenchmarkDotNet. None of them ships.
+          The <code>MMCA.Common.slnx</code> restores in CI&#39;s <code>build-and-test-tfm</code> and <code>build-and-test-checks</code> jobs
+          (ci.yml) and the restores in the release&#39;s <code>pack</code> and <code>pack-maui</code> jobs (release.yml) run against
+          that committed graph in locked mode, so the versions those CI jobs vet and the release packs are
+          the ones on record. The other CI jobs that compile, and the runs of the three tools, restore
+          implicitly without <code>--locked-mode</code>.</p>
           </li>
           <li><p><strong>CI fails on any non-suppressed vulnerable package.</strong> The audit step calls the shared
           <code>nuget-vulnerability-audit</code> composite action in CI&#39;s <code>build-and-test-checks</code> job (ci.yml; skipped with the rest of the code steps on a docs-only change), and the release <code>pack</code>
@@ -364,7 +375,9 @@
           <code>NuGetAudit</code> with <code>NuGetAuditMode=all</code> (Directory.Build.props)
           under repo-wide <code>TreatWarningsAsErrors</code> (Directory.Build.props) already promotes an advisory to a
           build failure, and the CI step adds a solution-wide, transitive check carrying an auditable
-          accept-list.</p>
+          accept-list. ADC and Store run the same action in their <code>deploy.yml</code>, and once a week against
+          <code>main</code> in <code>nuget-audit.yml</code>, so an advisory published after the last merge still turns a run red.
+          That weekly run is detection only: it is neither a deploy gate nor a required check.</p>
           </li>
           <li><p><strong>Package source mapping pins every dependency to an explicit feed.</strong> <code>nuget.config</code> clears
           inherited sources and declares nuget.org only (nuget.config), then a <code>packageSourceMapping</code>
@@ -771,6 +784,46 @@
           </ul>
           </li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The four controls are unchanged: the CycloneDX SBOM hard gate in both pack
+          jobs, committed lock files restored in locked mode, the fail-closed audit that re-applies the single
+          <code>NuGetAuditSuppress</code> accept-list (still empty, <code>MMCA.Common/Directory.Build.props</code>), and nuget.org-only source
+          mapping. The roster of nine first-party actions and the ten local-path <code>uses:</code> lines hold too. What changed is
+          how the SBOM tool is installed, a scheduled audit in both apps, and three statements that were too broad or
+          out of date.</p>
+          <ol>
+          <li><strong>The SBOM tool is verified before it installs.</strong> Since 1.350.0 (<code>MMCA.Common/CHANGELOG.md</code>) the
+          <code>cyclonedx-sbom</code> action downloads the exact CycloneDX package, compares it with the <code>tool-sha512</code>
+          input, and installs from that file only, with its own feed, tool path and package cache
+          (<code>MMCA.Common/.github/actions/cyclonedx-sbom/action.yml</code>). The tool runs in the jobs that produce the
+          release record, so a version pin alone was not enough. This is the same digest check that the
+          2026-12-02 Revision records for <code>aspire-cli</code> and <code>gitleaks-install</code>. Decision 1 now says so.</li>
+          <li><strong>Three development tools have no lock file.</strong> <code>build/facts/facts.csproj</code>,
+          <code>build/perfgate/perfgate.csproj</code> and
+          <code>Tests/Performance/MMCA.Common.Benchmarks/MMCA.Common.Benchmarks.csproj</code> set
+          <code>RestorePackagesWithLockFile</code> and <code>NuGetAudit</code> to <code>false</code>. The first two reference no package, so
+          Benchmarks is the only project whose package graph is neither locked nor audited. It is outside
+          <code>MMCA.Common.slnx</code> and is not packed. Decision 2 now names the three, and it limits the
+          locked-mode statement to the four restores that pass <code>--locked-mode</code>: <code>build-and-test-tfm</code> and
+          <code>build-and-test-checks</code> in <code>MMCA.Common/.github/workflows/ci.yml</code>, <code>pack</code> and <code>pack-maui</code> in
+          <code>MMCA.Common/.github/workflows/release.yml</code>.</li>
+          <li><strong>Both apps audit weekly as well as on change.</strong> <code>MMCA.ADC/.github/workflows/nuget-audit.yml</code> and
+          <code>MMCA.Store/.github/workflows/nuget-audit.yml</code> restore the app&#39;s <code>CI.slnf</code> in locked mode and run the
+          shared <code>nuget-vulnerability-audit</code> action on a weekly schedule. The run reports and blocks nothing.
+          Decision 3 now says so.</li>
+          <li><strong>Consumer pins move by hand; Dependabot proposes the move monthly.</strong> The
+          2026-11-23 item 7 says the Dependabot group opens its PR when Common tags a release. The group runs on
+          a monthly schedule instead (<code>MMCA.ADC/.github/dependabot.yml</code>, <code>MMCA.Store/.github/dependabot.yml</code>),
+          and as of 2027-01-01 none of its PRs has landed a first-party pin move: every move since the pins
+          became commit SHAs came by hand, in a consumer PR. MMCA.Helpdesk has no Dependabot
+          configuration, so its pins move by hand only. The rest of item 7 holds: each pin is the commit SHA of a
+          Common release tag, and a change merged to Common <code>main</code> reaches a consumer only through a PR there.
+          A pin can therefore name an older release than the packages do. The current pins are in each
+          consumer&#39;s workflow files, and they have moved past the v1.343.0 that the 2026-12-18 Revision records.</li>
+          <li><strong>Context no longer describes the MassTransit v8 pin as current.</strong> ADR-016 keeps the license-pin
+          pattern with no live instance, and <a href="118-message-transport-library-policy.html">ADR-118</a> owns the
+          MassTransit ban.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p>ADR-016 (lockstep versioning) and <a href="118-message-transport-library-policy.html">ADR-118</a> (the MassTransit ban, a licensing-driven dependency rule; this record extends dependency
           governance from versioning and licensing into supply-chain provenance and integrity), ADR-015
@@ -808,6 +861,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

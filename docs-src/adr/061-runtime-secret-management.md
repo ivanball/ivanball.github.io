@@ -24,6 +24,7 @@ Revised 2026-12-06: both templates now write the previous RSA public key for JWK
 Revised 2026-12-08: ADR-045's avatar-storage grant is recorded as absent from the ADC template (the operator bootstrap script creates it) rather than behind a default-false flag. See Revision (2026-12-08) at the end.
 Revised 2026-12-18: the production state of two staged flags is recorded (managed-identity SQL on in ADC and Store, per-app identities on in ADC only), each vault also holds a generated origin-signing key ([ADR-150](150-authenticated-origin-on-background-hops.md)) that no template parameter or GitHub secret carries. See Revision (2026-12-18) at the end.
 Revised 2026-12-22: per-app identities are on in Store production too, so neither production uses the shared identity or the host-side vault read. See Revision (2026-12-22) at the end.
+Revised 2027-01-01: both productions deploy with Redis access keys off, Store production also with Entra-only SQL sign-in on, the Store Entra-only rollback needs a CLI step before the redeploy, and the ADC SMTP password is read by Identity only (five shared secrets in each repo). See Revision (2027-01-01) at the end.
 ## Context
 A Container App can hold a credential two ways: as a literal value in the app's own `secrets`
 collection, or as a reference to a Key Vault secret that the platform resolves at runtime through an
@@ -178,9 +179,7 @@ model: off in both template defaults, on in production in both apps.
   `MMCA.ADC/infra/main.bicep`). It is the same
   least-privilege posture that leaves ADR-045's avatar-storage data-plane grant (Storage Blob Data
   Contributor) out of the ADC template entirely: `scripts/security/bootstrap-identities.ps1` creates
-  it per identity and per container (`MMCA.ADC/infra/main.bicep`, `MMCA.ADC/scripts/security/bootstrap-identities.ps1`). The Conference app's session-material
-  comment still calls the grant account-scoped (`MMCA.ADC/infra/main.bicep`); the script
-  scopes it to the container.
+  it per identity and per container (`MMCA.ADC/infra/main.bicep`, `MMCA.ADC/scripts/security/bootstrap-identities.ps1`).
   The bootstrap commands are written out in the framework's reference runbook
   (`MMCA.Common/samples/deployment/DEPLOYMENT.md`).
 - **SQL authentication is staged behind `useManagedIdentitySql`, and the stage is additive.** The
@@ -196,9 +195,11 @@ model: off in both template defaults, on in production in both apps.
   the administrator password (`MMCA.ADC/infra/main.bicep`) and is declared only while effective
   (`MMCA.ADC/infra/main.bicep`); setting it back to `false` does not turn Entra-only off,
   and recovery is a runbook CLI step (`MMCA.ADC/infra/main.bicep`). Store declares the
-  setting whenever an Entra admin is supplied and writes the flag's value, so `false` writes `false`
+  setting whenever an Entra admin is supplied and writes the flag's value
   (`MMCA.Store/infra/main.bicep`), and it too stops re-sending the
-  administrator password while the flag is on. The pipeline exposes the three SQL
+  administrator password while the flag is on. Going back from `true` to `false` still needs
+  `az sql server ad-only-auth disable` before the redeploy, because the server update sends the
+  password again and runs before the Entra-only resource. The pipeline exposes the three SQL
   stages (supply the Entra admin, run the per-database external-provider grants by hand, then set the
   flag) plus the per-app-identity and Entra-only switches (`MMCA.ADC/.github/workflows/deploy.yml`; `MMCA.Store/.github/workflows/deploy.yml`, where a guard refuses Entra-only before
   managed-identity SQL and an Entra admin), driven by repository variables that are
@@ -210,7 +211,13 @@ the Gateway difference recorded here is closed) and active under the default sha
 The per-app-identity and Entra-only stages are opt-in and off by default in both templates. Both
 productions have opted in to per-app identities: `USE_PER_APP_IDENTITIES` is `true` for MMCA.ADC (set
 2026-12-08) and MMCA.Store (set 2026-12-22), so both deploy with `KeyVault__Uri` empty and the
-host-side vault read off. The SQL half is staged in both and off in both template defaults, so with the default
+host-side vault read off. The stages that switch the older credentials off differ (repository
+variables read 2027-01-01): both apps deploy with Redis access keys off
+(`REDIS_ACCESS_KEYS_DISABLED`, on top of `USE_ENTRA_REDIS`; set and deployed for MMCA.ADC on
+2027-01-01). MMCA.Store also has Entra-only SQL sign-in on (`SQL_ENTRA_ONLY_AUTH`) and uses identity
+sign-in for Service Bus (`USE_ENTRA_SERVICE_BUS`) with the Service Bus local-auth switch not set.
+MMCA.ADC sets none of those three.
+The SQL half is staged in both and off in both template defaults, so with the default
 parameters every app-to-database connection string still carries `User ID` and `Password`
 (`MMCA.ADC/infra/main.bicep`, `MMCA.Store/infra/main.bicep`). That password is itself a vault
 secret and never app configuration, so what remains is a shared SQL login, not an exposed one.
@@ -231,11 +238,11 @@ there is nothing for it to adopt. This mirrors how ADR-018 and ADR-020 record pa
 consumer-by-consumer state is named.
 
 ## Rationale
-- **A reference has one home; a literal has as many homes as it has consumers.** Six vault secrets
-  in ADC and five in Store are referenced by more than one app: Redis by all four ADC services
+- **A reference has one home; a literal has as many homes as it has consumers.** Five vault secrets
+  in each repo are referenced by more than one app: Redis by all four ADC services
   (`MMCA.ADC/infra/main.bicep`) and all three Store services
-  (`MMCA.Store/infra/main.bicep`), the SMTP password by two apps in each
-  (`MMCA.ADC/infra/main.bicep`; Store Identity and Sales, `MMCA.Store/infra/main.bicep`), the trusted-caller key by the Gateway that checks it
+  (`MMCA.Store/infra/main.bicep`), in Store the SMTP password by Identity and Sales
+  (`MMCA.Store/infra/main.bicep`; in ADC only Identity reads it), the trusted-caller key by the Gateway that checks it
   and the UI that presents it (`MMCA.ADC/infra/main.bicep`; `MMCA.Store/infra/main.bicep`), the gRPC service-token key by three ADC apps and two
   Store apps (`MMCA.ADC/infra/main.bicep`; `MMCA.Store/infra/main.bicep`), the origin-signing key by all four ADC services (`MMCA.ADC/infra/main.bicep`) and all three Store services (`MMCA.Store/infra/main.bicep`),
   and in ADC the conditional notification-hub string by Identity and Notification
@@ -257,8 +264,11 @@ consumer-by-consumer state is named.
   have no way back if the per-database grants were wrong, which is why Entra-only is its own last,
   guarded stage. In ADC that stage is not reversed by its parameter: setting
   `sqlEntraOnlyAuthentication` back to `false` leaves Entra-only on, and recovery is a runbook CLI
-  step (`MMCA.ADC/infra/main.bicep`). Store writes the flag's value, so `false` reverts it
-  (`MMCA.Store/infra/main.bicep`).
+  step (`MMCA.ADC/infra/main.bicep`). Store writes the flag's value, but the parameter alone is not a
+  safe way back either: with the flag off the server update sends the administrator password again and
+  runs before the Entra-only resource, so an operator runs `az sql server ad-only-auth disable` before
+  the redeploy (`sqlEntraOnlyAuth` in `MMCA.Store/infra/main.bicep`,
+  `MMCA.Store/infra/SQL-MANAGED-IDENTITY.md`).
 
 ## Trade-offs
 - **One identity means vault-wide read for every app that carries it.** A Key Vault Secrets User grant
@@ -280,7 +290,9 @@ consumer-by-consumer state is named.
   the CI copy; rotating a secret that arrives this way still means rotating a GitHub secret and
   redeploying. Two kinds of secret do not arrive this way. The broker, Redis and (ADC only)
   notification-hub strings embed keys the template reads from the Azure resource with `listKeys()`
-  (`MMCA.ADC/infra/main.bicep`; `MMCA.Store/infra/main.bicep`), so no GitHub secret or template parameter carries them. The origin-signing key is the
+  (`MMCA.ADC/infra/main.bicep`; `MMCA.Store/infra/main.bicep`), except that the Redis string carries no
+  key under `useEntraRedis` (on in both productions) and the ADC broker strings are `unused` when Service
+  Bus local auth is off, so no GitHub secret or template parameter carries them. The origin-signing key is the
   only one whose value never passes through the template at all: it is created directly in the vault,
   by the deploy step or an operator (`MMCA.ADC/infra/main.bicep`, `MMCA.Store/infra/main.bicep`), and rotating it means moving the template to a new vault
   secret rather than replacing a GitHub secret.
@@ -307,7 +319,12 @@ consumer-by-consumer state is named.
   `CREATE USER ... FROM EXTERNAL PROVIDER` grants are run and the flag is set. Both production
   deployments have taken that step, so their services no longer authenticate with the password, but
   the stage is additive: the server goes on accepting the administrator login until Entra-only
-  sign-in is turned on (`MMCA.ADC/infra/main.bicep`, `MMCA.Store/infra/main.bicep`), so that password still has to be protected and rotated.
+  sign-in is turned on (`MMCA.ADC/infra/main.bicep`, `MMCA.Store/infra/main.bicep`). That is the state
+  of ADC production and of the template defaults, where the password still has to be protected and
+  rotated. Store production deploys with Entra-only sign-in on and its template no longer sends the
+  password, but the login is not removed: turning Entra-only off brings password sign-in back, and the
+  bacpac import procedure does so for the length of the import
+  (`MMCA.Store/infra/DISASTER-RECOVERY.md`).
   Same audit-the-inventory caveat as ADR-018 and ADR-020.
 
 ## Revision (2026-09-07)
@@ -632,6 +649,37 @@ production therefore deploys with `KeyVault__Uri` empty, as ADC production does,
 and hard-startup-dependency trade-offs that Revision (2026-12-18) item 2 recorded for Store now apply to
 the template defaults only. The Adoption boundary is corrected in place. The one-way stages (Redis access
 keys off, Service Bus local authentication off, Entra-only SQL) are not set in Store.
+
+## Revision (2027-01-01)
+Re-verified against current source. Unchanged: the `existing` vault, the `keyVaultUrl`-only secret lists,
+the per-app identities in both productions, the host-side vault read under the shared identity only, the
+three cloud configuration sources and the staged SQL design. What moved: of the three stages that switch older
+credentials off, Store production has taken two and ADC production one, and one ADC secret has fewer readers.
+
+1. **Both productions have Redis access keys off, and Store has Entra-only SQL sign-in on.**
+   `REDIS_ACCESS_KEYS_DISABLED` and `SQL_ENTRA_ONLY_AUTH` are `true` for MMCA.Store (read 2027-01-01), and
+   `MMCA.Store/.github/workflows/deploy.yml` maps them to `disableRedisAccessKeys` and
+   `sqlEntraOnlyAuthentication`. The Service Bus local-auth stage is not set. This supersedes the last
+   sentence of the Revision (2026-12-22). MMCA.ADC sets `USE_ENTRA_REDIS` and
+   `REDIS_ACCESS_KEYS_DISABLED` (both set and deployed 2027-01-01) and no Service Bus or Entra-only SQL
+   variable.
+   The Adoption boundary and the last trade-off are corrected in place.
+2. **Store's Entra-only stage is not reverted by its parameter alone.** The template writes the flag's
+   value, but `az sql server ad-only-auth disable` has to run before the redeploy (the `sqlEntraOnlyAuth`
+   comment in `MMCA.Store/infra/main.bicep`, and "Recovering administration" in
+   `MMCA.Store/infra/SQL-MANAGED-IDENTITY.md`). The Decision and the Rationale are corrected in place; this narrows "so it is
+   reversible" in the Revision (2026-11-23) item 3.
+3. **The ADC SMTP password has one reader.** Only Identity references `smtp-password`
+   (`MMCA.ADC/infra/main.bicep`), so the Rationale's shared-secret count is five in each repo.
+4. **The `listKeys()` trade-off is qualified.** Under `useEntraRedis`, on in both productions, the Redis string carries no key, and
+   the ADC broker strings are `unused` when Service Bus local auth is off (`redisConnectionString` in both
+   templates, `serviceBusLocalAuthOff` in `MMCA.ADC/infra/main.bicep`).
+5. **The Conference comment matches the script.** It now says the session-material grant covers the
+   `session-assets` container only, so the Decision's sentence about the mismatch is removed.
+6. **Two ADC parameters in earlier revisions have changed.** `storageAllowSharedKeyAccess` defaults to
+   `false` (the Revision (2026-10-06) recorded `true`), and `createDataProtectionKeyVaultKey`, listed in
+   the Revision (2026-09-07), no longer exists: an operator creates the `dataprotection-kek` key
+   (`MMCA.ADC/infra/main.bicep`). Store keeps that parameter (`MMCA.Store/infra/main.bicep`).
 
 ## Related
 ADR-037 (`037-field-level-encryption-at-rest.md` directs a consumer to keep the

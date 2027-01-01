@@ -287,7 +287,10 @@
           deadline and the message-size limits.
           Revised 2026-12-22 (MMCA.Common v1.350.0): the marker is mandatory. A third fitness rule fails
           an interface a <code>*.Contracts</code> adapter serves without it, and ADC and Store register their Contracts
-          assemblies in the architecture map; see Revision (2026-12-22).</p>
+          assemblies in the architecture map; see Revision (2026-12-22).
+          Revised 2027-01-01: Store marks a fifth <code>[ServiceContract]</code> interface (<code>ICustomerOpenOrderService</code>,
+          which account deletion calls fail-closed), the auth bullet records the three anonymous gRPC
+          services, and the transport rule is scoped to the Domain, Application and Shared layers it scans.</p>
           <h2 id="context">Context</h2>
           <p>Once modules became separate service processes, the in-process interface calls between them (e.g.
           Conference → Engagement&#39;s <code>IBookmarkCountService</code>, Engagement → Conference&#39;s
@@ -308,7 +311,8 @@
           module&#39;s own C# interface contract ... and delegates to this typed gRPC client. That adapter IS the
           consuming module&#39;s Anti-Corruption Layer&quot;, <code>MMCA.Common/Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs</code>, with the package&#39;s
           own class remarks naming both this pattern and the Strangler Fig route) and enforced by the
-          transport fitness rule below, which forbids gRPC and protobuf types outside the adapter&#39;s layer.</li>
+          transport fitness rule below, which forbids gRPC and protobuf types in the Domain, Application and
+          Shared layers (it does not scan API, Infrastructure, UI or the service hosts).</li>
           <li><strong>Typed clients</strong> via <code>AddTypedGrpcClient&lt;T&gt;(serviceName)</code> resolve <code>http://&lt;service&gt;</code> through
           Aspire service discovery, wrapped in the standard Polly resilience pipeline and a
           <code>JwtForwardingClientInterceptor</code> (the inbound bearer token is forwarded downstream). The same
@@ -373,7 +377,25 @@
           the three ADC services that take part (Identity, Engagement, Notification) one generated key
           (<code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs</code>), and production supplies it as the
           <code>Grpc__ServiceToken__SigningKey</code> environment variable (<code>MMCA.ADC/infra/main.bicep</code>), bound to the container-app secret <code>grpc-service-token-signing-key</code>, which references the Key Vault secret <code>Grpc--ServiceToken--SigningKey</code>
-          (<code>MMCA.ADC/infra/main.bicep</code>).</li>
+          (<code>MMCA.ADC/infra/main.bicep</code>).
+          Three more gRPC services are mapped <code>AllowAnonymous</code>, so a call reaches them without a valid user
+          token and without a service token. Store Catalog&#39;s <code>ProductVariantsGrpcService</code>
+          (<code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs</code>) answers Sales&#39; variant lookups:
+          ids, product name and SKU for every live variant, whether or not its product is on sale, and prices
+          with the promotion label only for products on sale
+          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Products/ProductVariantService.cs</code>).
+          ADC Engagement&#39;s <code>BookmarkCountsGrpcService</code>
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs</code>) returns aggregate counts to a
+          public Conference endpoint whose visitors may have no token. ADC Conference&#39;s
+          <code>EventLiveValidationGrpcService</code>
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/ConferenceGrpcEndpoints.cs</code>) returns
+          conference state, nothing per user, and its current-room lookup also checks the room check-in code
+          that the caller sends. One of its callers has no user token to forward: Engagement&#39;s
+          <code>AttendeeCheckedInPointsHandler</code> asks which sessions overlap while it handles a broker message,
+          outside any HTTP request
+          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/Points/IntegrationEventHandlers/AttendeeCheckedInPointsHandler.cs</code>).
+          For all three services the boundary is the internal-only container-app ingress
+          (<code>external: false</code>, <code>MMCA.Store/infra/main.bicep</code>; <code>MMCA.ADC/infra/main.bicep</code>).</li>
           <li><strong>Disabled-module contracts are the host&#39;s to register</strong> (amended 2026-12-05): a module switched
           off in a multi-module host registers nothing
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Modules/ModuleLoader.cs</code>; <code>IModule.RegisterDisabledStubs</code>
@@ -410,7 +432,7 @@
           the map registers no Contracts assembly, because the rule would then check nothing. The first two
           rules are <strong>triggered in ADC and Store</strong>, whose architecture maps register the
           module Shared assemblies (<code>AdcArchitectureMap.cs</code>; <code>StoreArchitectureMap.cs</code>). ADC marks ten interfaces
-          (<code>ISessionBookmarkValidationService.cs</code>, <code>IEventLiveValidationService.cs</code>, <code>IBookmarkCountService.cs</code>, <code>IUserEngagementExportService.cs</code>, <code>IAttendeeQueryService.cs</code>, <code>IUserNotificationExportService.cs</code>, <code>IUserConferenceExportService.cs</code>, <code>IPendingTicketInvitationService.cs</code>, <code>IVerifiedUserLookupService.cs</code>, <code>IVerifiedParticipantService.cs</code>) and Store four (<code>IProductVariantService.cs</code>, <code>IUserCatalogExportService.cs</code>, <code>IUserSalesExportService.cs</code>, <code>ICustomerService.cs</code>).
+          (<code>ISessionBookmarkValidationService.cs</code>, <code>IEventLiveValidationService.cs</code>, <code>IBookmarkCountService.cs</code>, <code>IUserEngagementExportService.cs</code>, <code>IAttendeeQueryService.cs</code>, <code>IUserNotificationExportService.cs</code>, <code>IUserConferenceExportService.cs</code>, <code>IPendingTicketInvitationService.cs</code>, <code>IVerifiedUserLookupService.cs</code>, <code>IVerifiedParticipantService.cs</code>) and Store five (<code>IProductVariantService.cs</code>, <code>IUserCatalogExportService.cs</code>, <code>IUserSalesExportService.cs</code>, <code>ICustomerService.cs</code>, <code>ICustomerOpenOrderService.cs</code>).
           MMCA.Common and Helpdesk ship no marked type
           (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/ServiceContractAttribute.cs</code>), so
           there the inherited runs stay a ratchet that passes without asserting anything. MMCA.Common proves
@@ -427,8 +449,12 @@
           REST services, and carries a second, <code>Http2</code>-only <code>grpc</code> endpoint for its gRPC ingress (ADR-012)
           (<code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs</code>; <code>appsettings.json</code>). Store&#39;s Sales service runs the same mixed profile: its default endpoints stay <code>Http1AndHttp2</code>
           because REST and the Stripe webhook arrive over HTTP/1.1, and a dedicated <code>Http2</code>-only <code>grpc</code>
-          endpoint serves <code>IUserSalesExportService</code>
+          endpoint serves <code>IUserSalesExportService</code> and <code>ICustomerOpenOrderService</code>
           (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs</code>; <code>appsettings.json</code>).</li>
+          <li><strong>A synchronous answer can block the caller.</strong> Store Identity asks Sales whether a customer has an
+          open order before it deletes the account. <code>DeleteUserHandler</code> fails closed: when Sales gives no
+          answer, nothing is deleted and the user can try again later
+          (<code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/UseCases/DeleteUser/DeleteUserHandler.cs</code>).</li>
           <li><strong>Operational surface.</strong> gRPC adds proto tooling, service discovery, and resilience tuning to the
           deployment.</li>
           </ul>
@@ -597,6 +623,30 @@
           and Store register every <code>*.Contracts</code> assembly in their architecture maps for it. An interface no
           adapter implements needs no marker, and Common and Helpdesk, which ship no Contracts assembly and mark
           no module interface, pass unchanged.</p>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The decision, the five service-token edges with their policies, the
+          Store Sales mixed endpoint profile and ADC&#39;s ten <code>[ServiceContract]</code> interfaces are unchanged. Store&#39;s
+          count, the contracts on its Sales <code>grpc</code> endpoint, and the description of the anonymous gRPC services
+          and of the transport rule moved.</p>
+          <ol>
+          <li>Store marks five <code>[ServiceContract]</code> interfaces, not four: the addition is
+          <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Shared/Orders/Erasure/ICustomerOpenOrderService.cs</code>,
+          served to peers by <code>CustomerOpenOrderServiceGrpcAdapter</code>
+          (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Contracts/CustomerOpenOrderServiceGrpcAdapter.cs</code>).</li>
+          <li>Store Sales maps <code>CustomerOpenOrderGrpcService</code> with <code>RequireAuthorization</code> beside the export
+          service (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs</code>). Identity registers
+          <code>AddSalesOpenOrderClient</code> (<code>MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs</code>),
+          which resolves the named endpoint <code>_grpc.sales</code> by default
+          (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Contracts/DependencyInjection.cs</code>). The Trade-offs
+          record that account deletion fails closed on this call.</li>
+          <li>The Decision records the three gRPC services mapped <code>AllowAnonymous</code>, which it omitted:
+          <code>ProductVariantsGrpcService</code> in Store Catalog, <code>BookmarkCountsGrpcService</code> in ADC Engagement and
+          <code>EventLiveValidationGrpcService</code> in ADC Conference.</li>
+          <li>The transport rule <code>ArchitectureRules.TransportDoesNotLeakIntoCoreLayers</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Layering/ArchitectureRules.Transport.cs</code>)
+          scans Domain, Application and Shared only, so the Decision no longer says that it covers every
+          layer outside the adapter&#39;s.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -623,6 +673,7 @@
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#revision-2026-12-22">Revision (2026-12-22)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             </ul>
           </nav>
         </aside>

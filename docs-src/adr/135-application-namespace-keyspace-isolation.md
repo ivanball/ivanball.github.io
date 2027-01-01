@@ -14,13 +14,15 @@ ADC and Store share one namespace across their services, and the Redis counter s
 a namespaced keyspace; anchors refreshed. Revised 2026-12-08: anchors refreshed after the
 Common CHANGELOG and `DependencyInjection.cs` lines moved. Revised 2026-12-18: anchors
 refreshed after Common v1.343.0 moved the broker-messaging and rate-limiting lines and new
-release entries moved the CHANGELOG lines.
+release entries moved the CHANGELOG lines. Revised 2027-01-01: the AI response cache is recorded as a
+namespaced keyspace that derives its prefix outside the shared resolver, Store Sales also adopts the
+output-cache store, and the Helpdesk AppHost and deploy recipe set `Application:Namespace`.
 
 ## Context
 Several framework subsystems write into infrastructure that more than one deployed application can
 point at: Redis (distributed cache entries, distributed-lock keys, fixed-window counters,
-distributed rate-limit counters, output-cache entries and tag sets, the SignalR backplane) and the message broker (topic names). A
-keyspace that is shared by accident is a correctness and a security
+distributed rate-limit counters, output-cache entries and tag sets, cached AI responses, the SignalR
+backplane) and the message broker (topic names). A keyspace that is shared by accident is a correctness and a security
 problem, not a tidiness one, and nothing in the infrastructure itself warns when two applications
 collide in it.
 
@@ -44,7 +46,8 @@ One resolver, `ApplicationNamespace`, names the shared-infrastructure keyspaces 
 SignalR backplane, broker topic names). For the Redis keyspaces and the backplane, isolation is the
 default rather than an opt-in. There are two exceptions: the cross-service cache keys follow the
 token audience when one is configured, and a broker host must set the namespace explicitly (see the
-bullets below).
+bullets below). One further Redis keyspace, the opt-in AI response cache, reads the same setting
+without going through the resolver (see its bullet).
 
 - **One resolver, one precedence.** `ApplicationNamespace.Resolve`
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/ApplicationNamespace.cs`)
@@ -52,7 +55,7 @@ bullets below).
   application name from `IHostEnvironment.ApplicationName` or, when no environment is passed or its
   name is blank, the `applicationName` configuration key, otherwise the constant
   `app`.
-- **The value is sanitized for every consumer at once.** `Sanitize` replaces each run of characters
+- **The resolver sanitizes the value for all its consumers at once.** `Sanitize` replaces each run of characters
   outside `[a-zA-Z0-9_-]` with `-`, trims leading and trailing dashes, and returns `app` when nothing
   survives (`ApplicationNamespace.cs`), so one value is legal as a Redis key part, a
   SignalR channel prefix and a broker topic name.
@@ -100,8 +103,9 @@ bullets below).
   `OutputCacheNamespaceTests` pins the namespace default, the `Cache:KeyPrefix` override and the
   kept explicit value
   (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Caching/OutputCacheNamespaceTests.cs`). The store is adopted through the composed service host: `UseRedisOutputCaching = true`
-  in `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs` and
-  `MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs` makes
+  in `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs`,
+  `MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs` and
+  `MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs` makes
   `MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs` call
   `AddRedisOutputCaching`; neither consumer calls it directly.
 - **Distributed rate-limit counters.** `RateLimitKeyNamespace` uses `Cache:KeyPrefix` without its
@@ -112,6 +116,18 @@ bullets below).
   `ChannelPrefix` is the resolved namespace
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Notifications.cs`).
   There is no subsystem-specific override here: `Application:Namespace` is the only knob.
+- **AI response cache (outside the resolver).** When `Ai:Enabled` and `Ai:EnableCache` are both on
+  and the host registered an `IDistributedCache` before the call, `AddMmcaChatClient`
+  (`MMCA.Common/Source/Core/MMCA.Common.AI/DependencyInjection.cs`) wraps that cache in `NamespacedDistributedCache`, which prefixes every cached response with
+  `{namespace}:ai:`
+  (`MMCA.Common/Source/Core/MMCA.Common.AI/Chat/NamespacedDistributedCache.cs`). The AI package
+  references no MMCA project (ADR-120), so its `ResolvePrefix` applies its own precedence
+  (`Application:Namespace`, otherwise `IHostEnvironment.ApplicationName`, otherwise `app`) instead of
+  calling `ApplicationNamespace.Resolve`. Unlike the resolver, it does not read the `applicationName`
+  configuration key, and it trims the value without sanitizing it. `Cache:KeyPrefix` does not apply
+  either, so services that share one `Application:Namespace`
+  on one Redis share this keyspace even when their cache prefixes differ. The switch is off by
+  default (`AiSettings.EnableCache`), and no consumer turns it on.
 - **Broker topic names (the broker exception).** Every topic is `{namespace}-{event name}` in kebab
   case (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Broker/BrokerNaming.cs`),
   built from the namespace `AddBrokerMessaging` resolves and passes to `BrokerTopology`
@@ -149,8 +165,18 @@ Identity and Catalog), so the three services keep separate Redis keyspaces and a
 cannot move one (`MMCA.Store/Source/Services/MMCA.Store.Sales.Service/appsettings.json`). The
 Store backplane reads only `Application:Namespace`, so its channel prefix is shared across the three
 services. Both consumers pin one queue per service with `MessageBus:QueueName`
-(`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/appsettings.json`, `MMCA.Store/Source/Services/MMCA.Store.Sales.Service/appsettings.json`). MMCA.Helpdesk sets none
-of these keys, so it takes the default resolution.
+(`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/appsettings.json`, `MMCA.Store/Source/Services/MMCA.Store.Sales.Service/appsettings.json`). In MMCA.Helpdesk
+`Application:Namespace` arrives with the broker, not from the API host's settings files: the AppHost
+sets it to `helpdesk` for the local stack
+(`MMCA.Helpdesk/Source/Hosting/MMCA.Helpdesk.AppHost/Program.cs`), and the template's deploy recipe
+sets it to the lowercased `appName` beside the Azure Service Bus provider
+(`MMCA.Helpdesk/build/templates/overlay/mmca-app/infra/main.bicep`). `BrokerNamespaceTests` requires
+both, or a value in the base `appsettings.json`. `Cache:KeyPrefix` and `MessageBus:QueueName` are set
+nowhere, so the queue name keeps its default and the host's own Redis keys follow the namespace; the
+cross-service cache keys follow the `Jwt:Audience` in
+`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/appsettings.json`. A host started with neither the
+AppHost nor the recipe (a bare `dotnet run`, the headless tests) uses the in-process bus and takes
+the default namespace resolution.
 
 ## Rationale
 - **One name, not one default per subsystem.** Each subsystem already had, or needed, its own
@@ -318,6 +344,30 @@ behave as recorded in the Revision (2026-12-06).
 
 1. The code references in this ADR were re-checked against the source.
 
+## Revision (2027-01-01)
+Re-verified against current source. The resolver, its precedence and sanitization, and the keyspaces
+recorded so far behave as described. What changed is one keyspace the earlier passes did not record
+and two adoption facts.
+
+1. The AI response cache is a namespaced Redis keyspace. `NamespacedDistributedCache.ResolvePrefix`
+   (`MMCA.Common/Source/Core/MMCA.Common.AI/Chat/NamespacedDistributedCache.cs`) reads
+   `Application:Namespace` itself and appends `:ai:`, without `ApplicationNamespace.Sanitize`, the
+   `applicationName` key or `Cache:KeyPrefix`, because the AI package references no MMCA project. A
+   Decision bullet records it, the Decision intro points to it, Context lists it among the Redis
+   users, the sanitizing bullet is scoped to the resolver's consumers, and Related lists ADR-120.
+2. Store Sales adopts the Redis output-cache store as well: `UseRedisOutputCaching = true` in
+   `MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs`. The output-cache bullet names all
+   three adopting services.
+3. MMCA.Helpdesk no longer runs on the default resolution alone. Its AppHost sets
+   `Application:Namespace` to `helpdesk` on the API host
+   (`MMCA.Helpdesk/Source/Hosting/MMCA.Helpdesk.AppHost/Program.cs`), and the template's deploy recipe
+   sets it on the API app (`MMCA.Helpdesk/build/templates/overlay/mmca-app/infra/main.bicep`), because
+   a broker host requires it. The adoption paragraph says so.
+4. The `CrossServiceFrom` remark in
+   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/CacheKeyPrefix.cs` now says that a
+   service's `Cache:KeyPrefix`, or without a broker its `Application:Namespace`, may differ per
+   service, so the closing note of item 5 in the Revision (2026-12-06) no longer applies.
+
 ## Related
 - [ADR-019](019-rate-limiting.md) (Layered Rate Limiting): owns the distributed rate-limit counter
   keyspace qualified by the namespace.
@@ -334,3 +384,5 @@ behave as recorded in the Revision (2026-12-06).
   internal-command code calls the resolver directly.
 - [ADR-118](118-message-transport-library-policy.md) (Message Transport Library Policy): owns the
   native broker transports whose topic names the namespace prefixes.
+- [ADR-120](120-governed-chat-client-boundary.md) (Governed Language-Model Boundary): owns the AI
+  response cache and the package isolation that keeps its prefix outside the shared resolver.

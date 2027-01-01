@@ -3,7 +3,7 @@
 ## Status
 Accepted
 
-Revised 2026-10-06: four engines including PostgreSQL; Include support is classified by source identity on relational engines, with every Cosmos DB navigation unsupported. Revised 2026-12-06: an open-generic `NullNavigationPopulator<>` default replaces per-entity no-op populators, and a host-start validator fails on any unsupported navigation no populator covers. Revised 2026-12-08: anchors refreshed after the startup-validator registration moved in `MMCA.Common.Infrastructure/DependencyInjection.cs`; the decision is unchanged.
+Revised 2026-10-06: four engines including PostgreSQL; Include support is classified by source identity on relational engines, with every Cosmos DB navigation unsupported. Revised 2026-12-06: an open-generic `NullNavigationPopulator<>` default replaces per-entity no-op populators, and a host-start validator fails on any unsupported navigation no populator covers. Revised 2026-12-08: anchors refreshed after the startup-validator registration moved in `MMCA.Common.Infrastructure/DependencyInjection.cs`; the decision is unchanged. Revised 2027-01-01: the `fields=` list trims the response after mapping or projection and is never passed to the query pipeline, so child loads still read whole entities; the 2026-12-03 revision, which capped child loads and reshaped `FKNavigationDescriptor`, is now named here.
 
 ## Context
 The application supports multiple database backends (SQL Server, PostgreSQL, SQLite, Cosmos DB: the `DataSource` enum at `MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IDataSourceService.cs`). EF Core's `.Include()` works on a relational engine (SQL Server, PostgreSQL, SQLite) when both ends live in the same physical database, and never on Cosmos DB, which is non-relational (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/Engines/CosmosDataSourceEngine.cs`). Navigation properties are tagged with `[Navigation]` (the attribute's `IsCollection` flag distinguishes a child collection from an FK reference). Whether a given navigation can actually be loaded via `Include` is *not* a static attribute value: it is classified at runtime by `NavigationMetadataProvider`, which asks `IDataSourceService.HaveIncludeSupport(declaringEntityType.FullName, targetEntityType.FullName)` with the two entity full names (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Navigation/NavigationMetadataProvider.cs`, against the string overload at `MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IDataSourceService.cs`, which also returns false when either entity has no registered `DataSourceKey`: `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/DataSourceService.cs`). Include is used only when both ends resolve to the same `DataSourceKey` and that engine is relational (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/DataSourceService.cs`); any other navigation (every Cosmos DB navigation, same container or not, and any cross-database navigation under database-per-service) is classified **unsupported** and routed to manual population instead.
@@ -55,3 +55,22 @@ is unchanged.
 1. The code references in this ADR were re-checked against the source. `NavigationPopulatorStartupValidator`
    is registered through `services.TryAddEnumerable(...)` in
    `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs`.
+
+## Revision (2027-01-01)
+Re-verified against current source. The populator, descriptor, bounded-loader and startup-validator decision
+is unchanged. One statement in the 2026-12-03 revision no longer holds.
+
+1. A `fields=` projection is no longer a step of the query pipeline: `EntityQueryParameters` carries no
+   field list. `EntityQueryService` obtains the DTOs, by mapping the loaded entities or, on a list read
+   that a registered projector can serve, straight from the query, and then shapes them to the requested
+   fields through `QueryFieldService.ShapeCollectionData` (lists) or `QueryFieldService.ShapeData`
+   (single reads). A read that needs a populator always takes the mapping path, because an unsupported
+   navigation rules projection out
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.cs`). The
+   conclusion drawn in that revision stands: `NavigationLoader` always reads whole child entities
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Navigation/NavigationLoader.cs`).
+2. Status: the 2026-12-03 revision was missing from the list of revisions and is now named there. It capped
+   child loads at `NavigationLoader.MaxChildRowsPerLoad` and reshaped `FKNavigationDescriptor`:
+   `ParentKeySelector` is typed `Func<TEntity, object?>` and `TChildId` is constrained to `notnull`, so
+   value-type and reference-type keys read the same way; the related entity's key is selected by
+   `ChildKeySelector`; and `AssignAction` receives the one match or `null` instead of a list.

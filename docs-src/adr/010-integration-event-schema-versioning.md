@@ -9,6 +9,9 @@ no-entity rules for integration events and internal commands joined it), the bro
 framework's own System.Text.Json transport rather than MassTransit (ADR-118), and anchors moved.
 Revised 2026-12-08: re-verified with no decision change; the `SchemaVersion` release (1.69.0) and
 all three consumers resolving the current rule set are now confirmed from source.
+Revised 2027-01-01: Store now ships six integration events, not four (`ProductWithdrawn` and
+`StockAvailabilityChanged` joined), and the `IEventBus` guarantee the amendment relies on is recorded as
+covering four publish members, including the owner-routed `PublishForAsync<TOwner>`.
 
 ## Context
 Integration events cross service boundaries (Identity → Conference, Conference ↔ Engagement, …) and
@@ -91,12 +94,16 @@ a shape may evolve. Rubric §6 flags this as the one substantive CQRS/event gap.
   Identity, Conference and Engagement Shared assemblies the map registers) and
   `MMCA.Store.Architecture.Tests`
   (`Tests/Architecture/MMCA.Store.Architecture.Tests/Contracts/EventConventionTests.cs`, Store's
-  four events across three modules: `ProductVariantChanged`
-  (`Source/Modules/Catalog/MMCA.Store.Catalog.Shared/Products/IntegrationEvents/ProductVariantChanged.cs`) and `ProductInfoChanged`
+  six events across three modules: `ProductVariantChanged`
+  (`Source/Modules/Catalog/MMCA.Store.Catalog.Shared/Products/IntegrationEvents/ProductVariantChanged.cs`), `ProductInfoChanged`
   (`Source/Modules/Catalog/MMCA.Store.Catalog.Shared/Products/IntegrationEvents/ProductInfoChanged.cs`)
+  and `ProductWithdrawn`
+  (`Source/Modules/Catalog/MMCA.Store.Catalog.Shared/Products/IntegrationEvents/ProductWithdrawn.cs`)
   in Catalog Shared, `OrderFulfilled`
-  (`Source/Modules/Sales/MMCA.Store.Sales.Shared/Orders/IntegrationEvents/OrderFulfilled.cs`) in
-  Sales Shared, `CustomerErased`
+  (`Source/Modules/Sales/MMCA.Store.Sales.Shared/Orders/IntegrationEvents/OrderFulfilled.cs`) and
+  `StockAvailabilityChanged`
+  (`Source/Modules/Sales/MMCA.Store.Sales.Shared/Inventory/IntegrationEvents/StockAvailabilityChanged.cs`)
+  in Sales Shared, and `CustomerErased`
   (`Source/Modules/Identity/MMCA.Store.Identity.Shared/Customers/IntegrationEvents/CustomerErased.cs`)
   in Identity Shared), and a matching `EventConventionTests` in
   `MMCA.Helpdesk.Architecture.Tests` (`ArchitectureTests.cs`) that gates the seed's
@@ -298,3 +305,25 @@ are unchanged; two statements about adoption are now confirmed from source rathe
 3. The Rationale's build-gated MassTransit ban still holds: `DependencyVersionTests` fails on any
    `MassTransit*` PackageVersion
    (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/DependencyVersionTests.cs`).
+
+## Revision (2027-01-01)
+
+Re-verified against current source. The versioning policy, the upcaster rule and the payload-purity amendment
+are unchanged; Store's event count grew and `IEventBus` has more publish members than the amendment named.
+
+1. Store ships six integration events, not four, across the same three modules. `ProductWithdrawn`
+   (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Shared/Products/IntegrationEvents/ProductWithdrawn.cs`)
+   joins Catalog Shared and `StockAvailabilityChanged`
+   (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Shared/Inventory/IntegrationEvents/StockAvailabilityChanged.cs`)
+   joins Sales Shared. Both inherit `BaseIntegrationEvent`, declare `[EventName]` and appear in the
+   frozen `ExpectedContract`
+   (`MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Contracts/IntegrationEventContractTests.cs`).
+   The Trade-offs entry now says six; the 2026-09-19 Status sentence keeps "four" as recorded on that
+   date.
+2. `IEventBus`
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Events/IEventBus.cs`) has four publish
+   members, not two: `PublishAsync` and the owner-routed `PublishForAsync<TOwner>`, each with a single
+   and a batch overload. All four take only `IIntegrationEvent` or `IEnumerable<IIntegrationEvent>`,
+   so the amendment's conclusion holds: a domain event cannot be published outward. The 2026-09-11
+   Amendment ("both of its overloads") and the 2026-11-23 Revision keep their wording as recorded on
+   those dates.

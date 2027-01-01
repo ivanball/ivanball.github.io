@@ -13,7 +13,9 @@ framework's static CSP, which forbids inline script in every environment, and ru
 so the no-inline-script constraint and the limiter reasoning cover all three hosts; anchors
 refreshed. Revised 2026-12-18: the rejected native Windows head names its target without a .NET
 version (the ADC and Store heads follow `MmcaNet`), and the shared-pipeline and Helpdesk anchors are
-refreshed.
+refreshed. Revised 2027-01-01: Helpdesk now signs people in under the HttpOnly session cookie too, so
+the cached-page risk applies to all three hosts, and the offline page is described as English and
+Spanish.
 
 ## Context
 The Blazor Web hosts (ADC, Store and Helpdesk) can be added to a phone home screen or installed as a
@@ -31,7 +33,11 @@ Three properties of the hosts constrain how a service worker may behave:
   the cookie-backed token storage by the shared `AddMmcaBlazorWebHost`
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs`, `BlazorWebHostExtensions.cs`) that both hosts call (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs`, `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs`). Helpdesk renders
   `InteractiveServer` (`MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Components/App.razor`)
-  and registers no session cookie, but a generated app that adds sign-in inherits the same risk. A
+  and prerenders under the same session cookie, which its own `AddSignIn` registers with the
+  cookie-backed token storage
+  (`MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Hosting/SignInHosting.cs`). An app generated
+  from the Helpdesk template has that cookie only when it is scaffolded with sign-in or
+  notifications (`includeSignIn` in `MMCA.Helpdesk/.template.config/template.json`). A
   worker that cached navigations would hand one user's prerendered page to whoever opens the app
   next on that device, and would keep showing a signed-out user their old pages.
 - **The CSP forbids inline script on every host outside Development (Helpdesk in every
@@ -136,8 +142,9 @@ device.
   (`MauiLocalCacheStore`) for the conference floor.
 - **One extra request per update check**, and every GET navigation passes through the worker
   (mitigated by navigation preload).
-- **The offline page is English-only** and generic: it cannot load the app's localized resources
-  while offline.
+- **The offline page is generic and shows every visitor both framework languages**, English and then
+  Spanish (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/wwwroot/offline.html`): it cannot know
+  the visitor's culture or load the app's localized resources while offline.
 - **iOS keeps a home-screen web app's storage separate from Safari**, so a visitor signs in once
   more after adding it to the home screen.
 - **The Gallery references MMCA.Common.UI.Web**
@@ -272,3 +279,25 @@ one framework version in a rejected alternative.
    (`MMCA.Store/Directory.Build.props`). The first Alternatives bullet now names the Windows
    target without a .NET version; the reasons for rejecting it are unaffected.
 2. The code references in this ADR were re-checked against the source.
+
+## Revision (2027-01-01)
+Re-verified against current source. The mechanism is unchanged: the endpoint, the worker (GET navigations
+only, only the offline page cached), the register script, the kill switch, the host-owned identity, the CSP
+and rate-limiter reasoning and the shared-pipeline adoption on ADC and Store read as written. What moved is
+the Helpdesk session-cookie statement and the language of the offline page.
+
+1. **Helpdesk prerenders under the session cookie.** Its `Program.cs` calls `AddSignIn` and `UseSignIn`
+   (`MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs`), and `AddSignIn` registers
+   `AddServerAuthSessionCookie`, `AddSessionCookieAuthentication` and `AddCommonServerTokenStorage`
+   (`MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Hosting/SignInHosting.cs`). It still renders
+   `InteractiveServer` and still wires these itself rather than through `AddMmcaBlazorWebHost`. The
+   never-cache rule therefore protects signed-in pages on all three hosts. A generated app gets the
+   sign-in parts when it is scaffolded with `--sign-in` or `--notifications`, on SQL Server with the
+   Aspire AppHost (`includeSignIn` in `MMCA.Helpdesk/.template.config/template.json`). The first
+   Context bullet now says so. The 2026-10-28 and 2026-11-23 statements that Helpdesk registers no
+   session cookie stay as written.
+2. **The offline page is in English and Spanish.** `offline.html` carries an English section and then a
+   `lang="es"` section, both shown to every visitor, because a page with no script and no request cannot
+   know the visitor's culture
+   (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/wwwroot/offline.html`). The Trade-offs bullet no
+   longer calls it English-only.

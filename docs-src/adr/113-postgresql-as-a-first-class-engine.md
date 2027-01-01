@@ -27,7 +27,10 @@ case and a design-time method), and anchors refreshed after the v1.337.0 release
 2026-12-08: decision 9 lists the whole PostgreSQL tier (outbox partial indexes, batched delete,
 internal-command lane, broker transport and lease renewal), the namespace-cycle note describes the
 scheduler's model contributor, and anchors refreshed after the v1.341.0 release. Revised 2026-12-18:
-anchors refreshed after the v1.346.0 release.
+anchors refreshed after the v1.346.0 release. Revised 2027-01-01: decision 9 lists the enumeration
+filter cases, leaves the job's test floor to the workflow file, and says what each tier proves about
+the three Context failures (the unit tier pins the predicates and the UTC converter, the server tier
+runs the emitted SQL, and only the unit tier covers a non-UTC `DateTime`).
 
 ## Context
 The framework has shipped three database engines since its first release: SQL Server, Azure Cosmos DB
@@ -68,7 +71,9 @@ one produces a runtime failure rather than a compile error:
    from JSON, or a value read from a legacy row can arrive `Unspecified`, and that single value
    throws at save time.
 
-Every one of those builds a perfectly valid EF model. A model-level test cannot see any of them.
+Every one of those builds a perfectly valid EF model. A model-level test can pin the expected
+predicate or converter once the difference is known, but it cannot show that the server rejects the
+alternative.
 
 ## Decision
 **PostgreSQL is added as a fourth first-class engine, mirroring the SQL Server footprint one for one,
@@ -182,19 +187,28 @@ and differing from it only where the server forces a difference.**
    `Tests/Core/MMCA.Common.Infrastructure.PostgreSQL.Tests` is a Testcontainers project outside
    `MMCA.Common.slnx` (the posture `Tests/Core/MMCA.Common.Infrastructure.Redis.Tests` established:
    Docker-gated, own CI job, kept out of the fast solution-wide unit loop), run by the
-   `postgresql-integration` CI job (`MMCA.Common/.github/workflows/ci.yml`, run step, `--minimum-expected-tests 20`), which is not a required check. It creates the whole
+   `postgresql-integration` CI job (`MMCA.Common/.github/workflows/ci.yml`, run step, whose
+   `--minimum-expected-tests` value is the floor), which is not a required check. It creates the whole
    schema and its three outbox partial indexes (`PostgreSQLPersistenceTests.cs`), round-trips an auditable entity's UTC audit stamps (`PostgreSQLPersistenceTests.cs`),
    proves a soft-deleted row is hidden AND frees its unique slot, writes and
    drains the outbox row of a local domain event, and writes the outbox row of an integration event
    and asserts it stays pending for `OutboxProcessor`
    (`Tests/Core/MMCA.Common.Infrastructure.PostgreSQL.Tests/PostgreSQLPersistenceTests.cs`).
-   The three failures listed in the Context section are each caught by one of those, and by nothing
-   in the unit tier. A further test authenticates through a periodic password provider on the
+   The two tiers divide the three failures listed in the Context section. The unit tier pins the
+   fixes in the model: the double-quoted outbox filters, the `"IsDeleted" = false` predicate, and
+   `UtcDateTimeConverter` with its mapping
+   (`Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/DbContexts/PostgreSQLDbContextModelTests.cs`).
+   Only the server tier runs the emitted SQL, so only it shows that PostgreSQL accepts the two
+   predicates at `CREATE INDEX`. It writes UTC stamps only: an `Unspecified` or `Local` value is covered
+   by the unit tier's converter tests alone. A further test authenticates through a periodic password provider on the
    configured data source (`PostgreSQLPersistenceTests.cs`, decision 10), and another
    translates and runs a batched delete. The same project also holds
    `InternalCommandLanePostgreSqlTests.cs` (2 tests), `PostgreSqlBrokerTransportTests.cs` (7: the
-   shared broker conformance scenarios plus the schema migration) and `PostgreSqlLeaseRenewalTests.cs`
-   (2), which the job's test floor counts (`ci.yml`).
+   shared broker conformance scenarios plus the schema migration), `PostgreSqlLeaseRenewalTests.cs`
+   (2) and `Filtering/EnumerationFilterPostgreSqlTests.cs`, all counted by the job's test floor
+   (`ci.yml`). The last one runs the cases of `Tests/Shared/Persistence/EnumerationFilterTestsBase.cs`:
+   `EQUALS`, `IN` and `IS EMPTY` filters by member name, on enumeration columns stored as an integer
+   and as text, through both the paged and the cursor read.
 
 10. **Connection customization is one extension point, and cloud token authentication is its three users.**
     `INpgsqlDataSourceConfigurator`
@@ -484,6 +498,24 @@ Re-verified against current source. The engine decision, its mapping, its timest
 check and its rationale are unchanged.
 
 1. The code references in this ADR were re-checked against the source.
+
+## Revision (2027-01-01)
+Re-verified against current source. The engine decision, its mapping, its timestamp handling, its readiness
+check and its rationale are unchanged. Decision 9 now describes the whole PostgreSQL tier and what each
+test tier proves.
+
+1. **Decision 9 extended.** The PostgreSQL project also holds `EnumerationFilterPostgreSqlTests`
+   (`Tests/Core/MMCA.Common.Infrastructure.PostgreSQL.Tests/Filtering/EnumerationFilterPostgreSqlTests.cs`),
+   which runs the shared `EnumerationFilterTestsBase` cases on a real server. The job's test floor is no
+   longer restated here: it is the `--minimum-expected-tests` value of the `postgresql-integration` job
+   (`MMCA.Common/.github/workflows/ci.yml`).
+2. **Context and Decision 9 corrected on what the unit tier sees.** `PostgreSQLDbContextModelTests` asserts
+   the quoted outbox filters (`PostgreSQLModel_QuotesTheOutboxIndexPredicatesForPostgreSQL`), the boolean
+   soft-delete predicate (`PostgreSQLModel_FiltersAUniqueIndexOnTheBooleanSoftDeleteFlag`) and the
+   converter (`PostgreSQLModel_MapsEveryTimestampAsUtcTimestampWithTimeZone`,
+   `UtcDateTimeConverter_WritesUtc`). The server tier proves that PostgreSQL accepts the emitted
+   predicates. Its `AuditStamps_RoundTripAsUtcTimestamps` writes framework UTC stamps only, so no
+   server-tier test writes an `Unspecified` value.
 
 ## Related
 [ADR-006](006-database-per-service.md) (one sealed context per engine, one instance per database),

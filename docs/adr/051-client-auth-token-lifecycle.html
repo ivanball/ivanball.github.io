@@ -306,7 +306,8 @@
           503 for a refresh the identity endpoint could not decide, so a transient failure ends no session on any
           head; see Revision (2026-12-22).
           Revised 2026-12-23 (MMCA.Common v1.352.0): a renewed token that carries other claims about the user updates the
-          authentication state; see Revision (2026-12-23).</p>
+          authentication state; see Revision (2026-12-23). Revised 2027-01-01: the auth-state provider and
+          all three storage services compare the token&#39;s expiry against an injectable <code>TimeProvider</code>.</p>
           <h2 id="context">Context</h2>
           <p>ADR-022 and ADR-050 describe the two server halves of authentication: the Blazor host&#39;s
           HttpOnly session cookie that survives SSR prerender (ADR-022), and the Identity service&#39;s single
@@ -556,10 +557,12 @@
           <code>NotifyUserLogout</code>, <code>JwtAuthenticationStateProvider.cs</code>);
           the WebAPI still performs full token validation on every request. Its one constructor takes the
           storage, an optional <code>ListPageStateService</code>, the optional <code>IIdentityTransitionParticipant</code>
-          enumerable and an optional logger (<code>JwtAuthenticationStateProvider.cs</code>). Sign-in and
+          enumerable, an optional logger and an optional <code>TimeProvider</code> (<code>TimeProvider.System</code> when absent),
+          the clock the token&#39;s expiry is compared against (<code>JwtAuthenticationStateProvider.cs</code>). Sign-in and
           sign-out run the participants, then forget the per-tab list-page state, then push the new state
           (<code>JwtAuthenticationStateProvider.cs</code>); each
-          participant is bounded by a 5-second timeout (<code>JwtAuthenticationStateProvider.cs</code>, runner), and the framework registers <code>LocalCacheIdentityTransitionParticipant</code>
+          participant is bounded by a 5-second timeout (<code>ParticipantTimeout</code> in
+          <code>JwtAuthenticationStateProvider.cs</code>, applied by <code>IdentityTransitionRunner</code>), and the framework registers <code>LocalCacheIdentityTransitionParticipant</code>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs</code>; ADR-144). The provider
           subscribes to <code>SessionEnded</code> when its storage is an <code>ISessionAwareTokenStorage</code> (it does not
           implement the interface), and on that event starts the participants without awaiting them,
@@ -1055,6 +1058,32 @@
           script already threw on any status but 401, so the client keeps its session and asks again later. The
           session cookies are left in place, as before. The endpoint and the circuit&#39;s handoff endpoint now
           answer the same three outcomes.</p>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. No decision changed. What moved is the clock that the auth-state
+          provider and the three storage services compare a token&#39;s expiry against, and the constructors of the
+          two browser storage services; the Decision is corrected in place.</p>
+          <ol>
+          <li><strong>Token expiry is compared against an injectable clock.</strong> The one constructor of
+          <code>JwtAuthenticationStateProvider</code> also takes an optional <code>TimeProvider</code>, falls back to
+          <code>TimeProvider.System</code>, and <code>GetAuthenticationStateAsync</code> compares the token&#39;s expiry against it
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/JwtAuthenticationStateProvider.cs</code>),
+          since MMCA.Common v1.354.0. The same release moves the 30-second freshness check of all three storage
+          services off the system clock: <code>JwtTokenInfo.IsFresh</code> requires a <code>TimeProvider</code> and has no overload
+          without one
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/Tokens/JwtTokenInfo.cs</code>).
+          <code>WasmTokenStorageService</code> and <code>ServerTokenStorageService</code> pass it the clock that already timed their
+          anonymous grace, and the MAUI <code>SecureStoreTokenStorageService</code> takes a new optional <code>TimeProvider</code>,
+          which means <code>TimeProvider.System</code> when null
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/Tokens/SecureStoreTokenStorageService.cs</code>).</li>
+          <li><strong>Each browser storage service has one constructor.</strong> The constructor without a <code>TimeProvider</code>, which
+          item 2 of the 2026-10-06 Revision records as kept, was removed in MMCA.Common v1.326.0. Both
+          <code>WasmTokenStorageService</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/Tokens/WasmTokenStorageService.cs</code>) and
+          <code>ServerTokenStorageService</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/ServerTokenStorageService.cs</code>) now have
+          only the primary constructor, whose <code>TimeProvider</code> parameter is nullable, has no default, and means
+          <code>TimeProvider.System</code> when null.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -1087,6 +1116,7 @@
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#revision-2026-12-22">Revision (2026-12-22)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             </ul>
           </nav>
         </aside>

@@ -35,9 +35,12 @@ ADC Bicep line shifts.
 
 Revised 2026-12-24 (MMCA.Common v1.354.0): the OAuth exchange-code lock has a 30 second TTL, because the section it
 guards can now hold a whole sign-in; see Revision (2026-12-24).
+Revised 2027-01-01: adoption is ten direct call sites, the tenth being ADC's sample-data seeder, a
+non-production exception to the rule in points 2 and 11; Redis lock commands go through an outage
+guard, and a cycle lock that lapses on schedule is no longer reported as an overrun.
 
 ## Context
-Both deployed apps run more than one replica of every service. ADC's Conference container app
+Both deployed apps can run more than one replica of every service. ADC's Conference container app
 (`MMCA.ADC/infra/main.bicep`) scales with `minReplicas: 1` and `maxReplicas: conferenceScaledMaxReplicas`,
 which is 2 by default and 4 in conference mode; Identity and Engagement scale the same way and Notification at
 a fixed `maxReplicas: 2`. Anything in the framework that relies on "only one of these runs at a time"
@@ -96,7 +99,7 @@ persistence can enforce.**
 
 5. **Release is owner-scoped and idempotent.** A handle releases only the acquisition it represents;
    disposing a handle whose TTL already expired is a no-op rather than a release of the new holder's
-   lock, and disposal is idempotent. Callers dispose inside an `await using`, so release
+   lock, and disposal is idempotent. Callers dispose inside an `await using` or a `finally`, so release
    happens even when the guarded work throws.
 
 6. **Redis implementation: conditional SET plus a compare-and-delete script.** `RedisDistributedLock`
@@ -104,14 +107,25 @@ persistence can enforce.**
    `StringSetAsync(..., ttl, keepTtl: false, When.NotExists, ...)` carrying a
    per-acquisition random token. Release evaluates a Lua script that deletes the key only when
    its stored value still equals that token, which is what makes the
-   release owner-scoped. A result of 0 means the holder's TTL had already lapsed, and it is logged as
-   a warning that the section was not exclusive for all of it. A fault during
+   release owner-scoped. A result of 0 means the holder's TTL had already lapsed, and `DisposeAsync`
+   logs it as a warning that the section was not exclusive for all of it. The one holder that lets its
+   lock lapse on purpose, the cycle lock of point 12, releases through the internal
+   `ILapsingLockHandle.ReleaseAfterExpectedExpiryAsync`
+   (`Infrastructure/Concurrency/ILapsingLockHandle.cs`), which skips that warning. A fault during
    release (a Redis exception or timeout) is caught and logged as a warning rather than thrown: the release runs after the guarded work has already committed, and the
    key expires on its own TTL, so a failed release never turns completed work into a failure. Keys carry a
    `lock:` prefix so locks cannot collide with cache entries in a shared instance, qualified
    by the same cache key namespace the cache uses (`CacheKeyNamespace.Qualify` at
    `Infrastructure/Caching/CacheKeyPrefix.cs`). Waiting polls every 50ms. Single-instance
    semantics are deliberate: "this is the one-Redis lock, not Redlock".
+   Acquire and release both go through `RedisOutageGuard`
+   (`Infrastructure/Redis/RedisOutageGuard.cs`), which shares one circuit per connection with the
+   cache. A lost connection or a timeout opens the circuit for 10 seconds
+   (`RedisOutageCircuit.OpenDuration`, `MMCA.Common/Source/Build/Redis/RedisOutageCircuit.cs`). While
+   it is open and the client reports that it is disconnected, a command is not sent and fails at once
+   with a `RedisConnectionException`; after each window one caller probes Redis again. The first command
+   of an outage can still wait for the client timeout. A faulted acquire therefore throws rather than
+   returning `null`, and each caller decides what that means.
 
 7. **The fallback is process-local and says so once.** With no Redis client registered,
    `InProcessDistributedLock` (`Infrastructure/Concurrency/InProcessDistributedLock.cs`) serializes
@@ -160,7 +174,7 @@ persistence can enforce.**
     over rows it does not own. Inventing a row purely to hold a lease is not the answer for those, and
     neither is holding a database transaction open across the work.
 
-12. **Adoption is these nine direct call sites plus the periodic-sweep cycle lock.** The third is ADC's question submit cap:
+12. **Adoption is these ten direct call sites plus the periodic-sweep cycle lock.** The third is ADC's question submit cap:
     `SubmitQuestionHandler` takes the lock as a constructor dependency
     (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/SessionQuestions/UseCases/Submit/SubmitQuestionHandler.cs`)
     and serializes the per-(session, user) open-question cap, whose count-then-insert is not one
@@ -231,10 +245,23 @@ persistence can enforce.**
     (`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs`), and so does Store's
     (`MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs`); no host in
     MMCA.Helpdesk does.
+    The tenth is ADC's sample-data seeder: `ConferenceModuleSeeder` resolves the lock with
+    `GetRequiredService`
+    (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/ConferenceModuleSeeder.cs`) and runs
+    the Conference seed under `conference:sample-seed` with a 5 minute TTL and a 2 minute wait, so
+    replicas that start together on an empty database do not each add the sample rows. It takes the lock
+    only when `Seeding:IncludeSampleConferenceData` is true, which the ADC AppHost sets
+    (`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs`) and the production deployment does not;
+    `SeedAsync_WithoutSampleData_TakesNoLock` pins that no lock is taken otherwise. A replica whose wait
+    runs out seeds anyway, because a host must not start without its data, while a Redis fault during
+    the acquire is not caught and fails the seeding.
     Beyond the direct sites, `PeriodicBackgroundService` exposes an opt-in `CycleLock`
     (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Hosting/Background/PeriodicBackgroundService.cs`, `null` by default): a sweep that returns one takes it at the start of each cycle on a key naming
-    the entry assembly and the service type, with a TTL of one interval and a zero wait, so other replicas that wake inside that interval skip the cycle, and a
-    lock store that faults runs the cycle anyway (fail open), which is why it is for
+    the entry assembly and the service type, with a TTL of one interval and a zero wait, so other replicas that wake inside that interval skip the cycle. The turn is meant to lapse while the
+    service waits for its next cycle, so its release skips the expired-lock warning of point 6 unless a
+    finished cycle ran longer than the interval. A cycle that a host shutdown cancels is released
+    without that warning, however long it ran. A lock store
+    that faults runs the cycle anyway (fail open), which is why it is for
     idempotent work only. Five framework sweeps take an optional (nullable) lock and
     return it as their `CycleLock`: `OutboxCleanupService`
     (`Infrastructure/Persistence/Outbox/Administration/OutboxCleanupService.cs`),
@@ -252,9 +279,16 @@ persistence can enforce.**
     is duplicate work to collapse that persistence cannot guard (point 2), and work that owns a durable
     row takes the claim-lease instead (point 11). Store's two locks fit that rule: the Stripe
     registration is the one section whose state lives outside a row, and the reconciliation sweep's
-    cycle lock only collapses duplicate Stripe calls that persistence already makes harmless. An
-    adoption difference between the two apps is therefore sanctioned by points 2 and 11, and this
-    point only records where the rule currently lands.
+    cycle lock only collapses duplicate Stripe calls that persistence already makes harmless. An adoption
+    difference between the two apps is therefore sanctioned by points 2 and 11, and this point only
+    records where the rule currently lands. ADC's
+    sample-data seeder is the one exception. Events, questions and sample sessions are protected by a
+    unique `SessionizeCode` index or fixed ids, but the sample speakers, sponsors, partners and
+    activities are created without a fixed id or a unique key
+    (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Infrastructure/Persistence/DbContexts/Seeding/ConferenceModuleDbSeeder.cs`),
+    so for those four the lock is the only guard against concurrent duplicates, although a unique key
+    could enforce it. A wait that runs out, or a process-local lock, can therefore leave duplicate sample rows.
+    The effect is confined to non-production sample data, and the site is not a pattern to copy.
 
 ## Rationale
 - **The degraded mode had to be visible, not silent.** Registering nothing when Redis is absent would
@@ -284,12 +318,12 @@ persistence can enforce.**
   working.
 - **The fallback is correct only at one replica.** A multi-replica host with no Redis connection gets
   per-replica exclusion from `InProcessDistributedLock`, and after the first warning nothing repeats
-  it. ADC's scoring handler names the condition that defeats it: Conference runs more than one replica and the
+  it. ADC's scoring handler names the condition that defeats it: Conference can scale to several replicas and the
   framework's processor polls on each of them
   (`ScoreEventSessionsInternalCommandHandler.cs`).
 - **No renewal.** Nothing extends a TTL mid-section. A section that outlives its TTL silently loses
-  exclusion; Redis notices only after the fact, when the release script returns 0 and logs
-  (`RedisDistributedLock.cs`), and the in-process fallback cannot notice at all because it ignores
+  exclusion; Redis notices only after the fact, when the release script returns 0 and the handle logs it
+  (`RedisDistributedLock.cs`; a cycle lock that lapsed on schedule is not logged, point 6), and the in-process fallback cannot notice at all because it ignores
   `ttl`.
 - **Waiting is polling, not notification.** Both implementations sleep and retry (50ms and 25ms, `RedisDistributedLock.cs`, `InProcessDistributedLock.cs`), so wake-up is granular and a long
   wait costs round trips: a 5s idempotency wait is up to about 100 conditional SET attempts.
@@ -307,14 +341,14 @@ persistence can enforce.**
   still in flight with a conflict rather than a longer wait (`IdempotencyFilter.cs`), so the
   client has to retry. That is deliberate, but it is behavior the TTL and wait pairing tunes rather
   than removes.
-- **Production evidence is thin at the edges.** Nine direct call sites and six cycle-lock sweeps
+- **Production evidence is thin at the edges.** Ten direct call sites and six cycle-lock sweeps
   are wired, though not all of them run in a deployed host: the passkey site is inert in ADC
-  (point 12), and `PostgreSqlDeadLetterCleanupService` runs only under the PostgreSql broker
+  and the sample-data seeder takes no lock in production (point 12), and `PostgreSqlDeadLetterCleanupService` runs only under the PostgreSql broker
   transport (`Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlBrokerTransport.cs`),
   which no ADC or Store service host configures. The sites that do run exercise the happy path, but
   the contract's edges (TTL loss, wait expiry, idempotent
   disposal) are exercised by unit tests against a mocked `IDatabase`
-  (`Infrastructure.Tests/Concurrency/RedisDistributedLockTests.cs`, seven cases) and by the
+  (`Infrastructure.Tests/Concurrency/RedisDistributedLockTests.cs`) and by the
   in-process tests, not against a live Redis under failover. The behavior most likely to matter in
   production is the behavior least covered.
 
@@ -463,6 +497,28 @@ redemption holds its lock for up to 30 seconds instead of 10
 (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/OAuthControllerBase.cs`): for an account with a
 second factor the section also checks the code, counts a wrong one and opens the session
 ([ADR-036](036-external-oauth-login.md)), and a lease that ended early would let two calls spend one sign-in.
+
+## Revision (2027-01-01)
+Re-verified against current source. The contract, the in-process implementation, the registration, the nine
+previously recorded direct call sites and the choose-between rule are unchanged; adoption grew by one ADC
+call site, and the Redis implementation gained an outage guard and a silent release for a planned lapse.
+1. Point 12 and the Trade-offs consumer count now name ten direct call sites, not nine. The tenth is
+   `ConferenceModuleSeeder`
+   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/ConferenceModuleSeeder.cs`), which takes
+   `conference:sample-seed` (5 minute TTL, 2 minute wait) only when sample data is on. Point 12 records it
+   as the one exception to points 2 and 11: for sample speakers, sponsors, partners and activities the
+   lock is the only guard against duplicates. Production takes no lock there.
+2. Point 6 now records that acquire and release go through `RedisOutageGuard`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Redis/RedisOutageGuard.cs`, MMCA.Common v1.352.0),
+   so during an outage most commands fail at once instead of each waiting for the client timeout.
+3. Points 6 and 12 and the no-renewal trade-off now say that the expired-lock warning is skipped when a
+   `CycleLock` turn lapses on schedule (`ILapsingLockHandle`, MMCA.Common v1.362.0). On
+   Redis, a finished cycle that outlasted its interval is still reported, and so is a direct call site
+   that outlives its TTL; a cycle cancelled by a host shutdown is not.
+4. Context and the fallback trade-off now say that the services can scale to more than one replica, since
+   each declares `minReplicas: 1` (`MMCA.ADC/infra/main.bicep`, `MMCA.Store/infra/main.bicep`).
+5. Trade-offs no longer restates the number of cases in `RedisDistributedLockTests`; the Redis
+   edge cases are still tested only against a mocked `IDatabase`.
 
 ## Related
 [ADR-017](017-request-idempotency.md) (the HTTP idempotency filter, the first consumer, whose

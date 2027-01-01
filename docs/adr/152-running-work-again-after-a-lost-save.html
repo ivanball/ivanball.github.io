@@ -261,7 +261,9 @@
           <p class="eyebrow doc-kicker">Architecture Decision Record</p>
           <h1 id="adr-152-running-work-again-after-a-lost-save">ADR-152: Running Work Again After a Lost Save</h1>
           <h2 id="status">Status</h2>
-          <p>Accepted (2026-12-28). Released in MMCA.Common v1.359.0 (<code>MMCA.Common/CHANGELOG.md</code>, <code>MMCA.Common/UPGRADING.md</code>).</p>
+          <p>Accepted (2026-12-28). Released in MMCA.Common v1.359.0 (<code>MMCA.Common/CHANGELOG.md</code>, <code>MMCA.Common/UPGRADING.md</code>).
+          Revised 2027-01-01: the Store uses gain the cart cleanup after a variant can no longer be bought, and the log line and
+          <code>OnRetry</code> are stated as covering a lost attempt only while attempts remain.</p>
           <h2 id="context">Context</h2>
           <p>Two writers can meet on one row or on one unique value, and the database lets one of them through. Who should hear
           about it depends on what the loser was doing.</p>
@@ -302,8 +304,9 @@
           over the scopes a handler test hands it.</li>
           </ol>
           <p>MMCA.ADC uses it where a hand-made session, question or room takes the next id of its range (<code>CreateSessionHandler</code>,
-          <code>CreateQuestionHandler</code>, <code>AddRoomHandler</code>). MMCA.Store uses it to add an item to a cart (<code>AddItemHandler</code>) and to
-          recompute a product&#39;s rating (<code>ProductReviewChangedHandler</code>). MMCA.Helpdesk has no such case.</p>
+          <code>CreateQuestionHandler</code>, <code>AddRoomHandler</code>). MMCA.Store uses it to add an item to a cart (<code>AddItemHandler</code>), to
+          recompute a product&#39;s rating (<code>ProductReviewChangedHandler</code>), and to take variants that can no longer be bought out of
+          the active carts, one call per batch of carts (<code>UnsellableCartLines</code>). MMCA.Helpdesk has no such case.</p>
           <h2 id="rationale">Rationale</h2>
           <p>The handler knows whether a lost save is a question for a person or not; the pipeline cannot know. So the choice is a
           call in the handler and not a decorator or a setting. The parts that are easy to get wrong (the fresh scope, the
@@ -320,7 +323,9 @@
           so a background caller that opened a transaction has to know the rule.</li>
           <li><strong>A run that wins on the second attempt is not counted as a conflict.</strong> The <code>persistence.concurrency.conflict</code>
           counter (<a href="035-optimistic-concurrency.html">ADR-035</a>) counts answers over HTTP. The retry writes one Information line
-          per lost attempt, and <code>OnRetry</code> is there for a count or a log line of the application&#39;s own.</li>
+          per lost attempt while attempts remain, and calls <code>OnRetry</code> for the same attempts, for a count or a log line of the
+          application&#39;s own. A conflict on the last allowed attempt gets neither: its exception comes out. A caller that
+          cancels still gets both for the attempt just lost, and then <code>OperationCanceledException</code> instead of another attempt.</li>
           </ul>
           <h2 id="alternatives-rejected">Alternatives rejected</h2>
           <ul>
@@ -329,6 +334,21 @@
           <li><strong>An option for a pause between attempts</strong> (weighed 2026-12-28). One application needs it, for one row that many
           write at once, and has it inside its attempt. Revisit when a second application has such a row.</li>
           </ul>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The decision, the defaults and what counts as a conflict are unchanged. The list of
+          uses in MMCA.Store and the trade-off about counting are corrected.</p>
+          <ol>
+          <li><strong>A third use in MMCA.Store.</strong> <code>UnsellableCartLines.RemoveAsync</code>
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/ShoppingCarts/IntegrationEventHandlers/UnsellableCartLines.cs</code>)
+          takes variants that can no longer be bought out of the active carts. Each batch of carts is one <code>RunAsync</code> call with
+          the default options. Two integration event handlers call it: <code>ProductWithdrawnHandler</code> and
+          <code>RemovedVariantCartHandler</code>.</li>
+          <li><strong>A conflict on the last allowed attempt is not logged.</strong> <code>ConflictRetry.RunAsync</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Concurrency/ConflictRetry.cs</code>) writes its Information line and
+          calls <code>ConflictRetryOptions.OnRetry</code> only while attempts remain. Three lost attempts under the default give two lines,
+          and <code>MaxAttempts</code> of 1 gives none. Cancellation is checked after both, so a cancelled run still reports the attempt it
+          lost.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="035-optimistic-concurrency.html">ADR-035</a> (the row version a save is checked against),
           <a href="107-transaction-execution-contract.html">ADR-107</a> (the retry of a broken connection, and why a commit is never
@@ -351,6 +371,7 @@
             <li><a href="#rationale">Rationale</a></li>
             <li><a href="#trade-offs">Trade-offs</a></li>
             <li><a href="#alternatives-rejected">Alternatives rejected</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

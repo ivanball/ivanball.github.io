@@ -27,6 +27,7 @@ transports are kept and the cutover is a single release. Decisions 1, 4 and 6 ar
 Revised 2026-12-06: the title, Context, Decision, Rationale, Trade-offs and Related now describe the native transports that replaced MassTransit in MMCA.Common 1.316.0 (no MassTransit entry in any repo, a build-gated ban that all four repos run, and `IBrokerConsumerBuilder` registration in every consumer host), Decisions 1, 4 and 6 are marked superseded in place, Decision 2 now bars any messaging library's outbox or inbox feature rather than MassTransit's outbox alone, Decision 3 records the acted-on trigger, and anchors are refreshed.
 Revised 2026-12-08: anchors refreshed after later MMCA.Common releases (the props, CHANGELOG and ADC workflow lines moved and the `OutboxProcessor` delivery code moved into `OutboxProcessor.Dispatch.cs`).
 Revised 2026-12-18: Decision 6 states the Service Bus emulator deploy gate as a recency gate, with a pull-request run of both broker jobs ahead of it; `RabbitMQ.Client` is at 7.3.1, Context names the publisher-only hosts and points at [ADR-150](150-authenticated-origin-on-background-hops.md) for origin authentication on the transport-neutral path, Related records ADR-016's exit-options section as closed, and anchors are refreshed.
+Revised 2027-01-01: Context records that the Helpdesk web host now declares its broker consumer through `BrokerConsumers.Register` and runs over a broker when a provider is configured, staying in-process otherwise.
 
 ## Context
 The publish and consume leg is framework code: MMCA.Common references no message-broker library, and its
@@ -121,8 +122,11 @@ Identity (`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs`, `Iden
 publisher-only hosts call `AddBrokerMessaging` with no callback: ADC Notification
 (`MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs`) and Store Identity
 (`MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs`). Helpdesk's web host
-(`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs`) passes none either: that in-process monolith
-handles its own event, and the call registers nothing until a provider is configured
+(`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs`) is a monolith that handles its own event, and it
+passes `BrokerConsumers.Register` (`Hosting/BrokerConsumers.cs` in the same project, one class for the whole
+host rather than one per module). Its AppHost attaches a broker
+(`MMCA.Helpdesk/Source/Hosting/MMCA.Helpdesk.AppHost/Program.cs`), so that event crosses the broker there; with no
+`MessageBus:Provider` the call registers nothing and the event stays in-process
 (`DependencyInjection.Messaging.cs`). None of those files, and neither consumer emulator fixture
 (`MMCA.ADC/Tests/Integration/MMCA.ADC.ServiceBusEmulator.IntegrationTests/Infrastructure/ServiceBusEmulatorFixture.cs`,
 `MMCA.Store/Tests/Integration/MMCA.Store.ServiceBusEmulator.IntegrationTests/Infrastructure/ServiceBusEmulatorFixture.cs`),
@@ -551,6 +555,24 @@ no consumer callback, the pointer to origin authentication, and the description 
 5. **ADR-016's Transport exit options section is closed.** It no longer keeps a surface inventory or a
    competing candidate list, so Related no longer says which of two lists governs.
 6. The code references in this ADR were re-checked against the source.
+
+## Revision (2027-01-01)
+Re-verified against current source. No decision or rationale changed: the MassTransit ban still names its
+gate, and the transports still sit behind `IMessageBus`. What moved: the Helpdesk web host, which the
+2026-12-18 revision describes as passing no consumer callback, now declares its consumer.
+
+1. **Helpdesk's web host registers a broker consumer.** It passes `BrokerConsumers.Register` to
+   `AddBrokerMessaging` (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs`), which declares
+   `RegisterIntegrationEventConsumer<TicketOpenedIntegrationEvent>`
+   (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Hosting/BrokerConsumers.cs`), and it registers the
+   Service Bus adapter first with `AddAzureServiceBusTransport`. The AppHost attaches the selected broker,
+   RabbitMQ by default or the Service Bus emulator
+   (`MMCA.Helpdesk/Source/Hosting/MMCA.Helpdesk.AppHost/Program.cs`). With the template's `--broker`
+   option (off by default, `MMCA.Helpdesk/.template.config/template.json`), the deploy recipe sets
+   `MessageBus__Provider` to `AzureServiceBus`
+   (`MMCA.Helpdesk/build/templates/overlay/mmca-app/infra/main.bicep`). With no provider the call still
+   returns before it registers anything (`DependencyInjection.Messaging.cs`) and the event stays
+   in-process. Context is corrected in place.
 
 ## Related
 [ADR-016](016-lockstep-versioning-masstransit-pin.md) (the lockstep release policy the transport SDK

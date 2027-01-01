@@ -25,6 +25,9 @@ app-switcher snapshot protection, so a head with no lifecycle notifier is no lon
 non-capability service, outside the 27 contracts). Revised 2026-12-18: the package-reference bullet names
 every MAUI package reference, not only two. Revised 2026-12-25 (MMCA.Common v1.356.0): `ExternalLink` opens a
 page once on a phone and has a button form, and the bullet on it now states the allowed address schemes.
+Revised 2027-01-01: the on-device diagnostics log (`AddInAppDiagnostics`) is recorded, and four statements
+are corrected: the connectivity fallback, the registration `DeepLinkListener` needs, the native permission
+flows and the sign-in fallback without a mobile redirect scheme.
 
 ## Context
 The consumer apps ship the same Blazor component set through three heads: MAUI Blazor Hybrid
@@ -101,8 +104,12 @@ Add a per-capability contract layer to `MMCA.Common.UI` and a dedicated package,
   sub-folder (for example `Services/Capabilities/Interop/NullShareService.cs`), so shared components
   resolve every capability on every head with zero host changes. Three fallback flavors:
   browser-equivalent (JS interop), null-object exposing `IsSupported == false` (components hide the
-  affordance), and constant stubs (Blazor Server connectivity is always online: a dead circuit
-  already means the whole UI is down).
+  affordance), and constant stubs (`AlwaysOnlineConnectivityStatusService` reports online on a head that
+  registers neither the browser nor the MAUI overrides). The Blazor Server web heads are not such a
+  head: each one registers `AddBrowserDeviceCapabilities`, so it watches the browser's own online and
+  offline state. ADC and Store get the call from `AddMmcaBlazorWebHost`
+  (`Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs`); Helpdesk makes it
+  directly (`MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs`).
 
 - **Heads override AFTER `AddUIShared` with plain Add registrations.** Last registration wins for
   single-service resolution, so `AddBrowserDeviceCapabilities()` (browser implementations over
@@ -136,7 +143,12 @@ Add a per-capability contract layer to `MMCA.Common.UI` and a dedicated package,
 - **Deep links funnel through one boundary.** Native navigation sources (notification taps, app
   actions, app links, QR scans) publish app-relative routes into the singleton
   `IDeepLinkDispatcher` (buffered, capacity one, for cold starts); the `DeepLinkListener`
-  component in the shared layout drains the buffer after first render and navigates live requests.
+  component drains the buffer after first render and navigates live requests. The shared layout
+  (`Source/Presentation/MMCA.Common.UI/Layout/MainLayout.razor`) renders it only when a registered
+  `IUIModule` lists it in `LayoutComponentTypes`. Both MAUI heads do
+  (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/DeviceUIModule.cs`,
+  `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/MauiUIModule.cs`); on a head that does not, a published
+  route is never navigated.
   The payoff of Blazor Hybrid: web URLs and app routes are identical, so no translation table
   exists anywhere.
 
@@ -152,6 +164,22 @@ Add a per-capability contract layer to `MMCA.Common.UI` and a dedicated package,
   callback; the two events are process-wide statics behind a static once-guard, so a head that calls
   the extension twice still reports each crash once.
 
+- **An app head can keep a diagnostics log on the device, and nothing sends it.**
+  `AddInAppDiagnostics(configure?)`
+  (`Source/Presentation/MMCA.Common.UI/Services/Diagnostics/DependencyInjection.cs`) is opt-in: without
+  the call nothing is registered. It adds an `ILoggerProvider` (`InAppLoggerProvider`) that writes to
+  `InAppLogBuffer`, an in-memory ring buffer of 500 entries at `Information` and above by default. An
+  exception is kept as its type and message, without the stack trace. The buffer is empty after a
+  restart unless the head sets `InAppDiagnosticsOptions.CrashFilePath`: then the last 20 `Critical`
+  entries, the level the last-chance handlers above log at, are also kept in a small local file and
+  read back at the next start. The `InAppDiagnosticsLog` component
+  (`Source/Presentation/MMCA.Common.UI/Components/Diagnostics/InAppDiagnosticsLog.razor`) shows the
+  entries and lets the user copy, share or clear them; clearing also deletes the crash file. The log
+  leaves the device only when the user copies or shares it. Both MAUI heads, ADC and Store, register
+  it in `MauiProgram.cs` with a crash file in the app's cache folder and show it on their
+  `Pages/DeviceSettings.razor`; no web head registers it. How its options are set and validated
+  belongs to [ADR-070](070-fail-fast-configuration-contract.md).
+
 - **Shared components adapt, never branch on platform.** `ExternalLink` renders a real new-tab
   anchor on web heads and opens the system browser where
   `IExternalLinkService.InterceptsLinks` is true
@@ -165,8 +193,18 @@ Add a per-capability contract layer to `MMCA.Common.UI` and a dedicated package,
   `Source/Presentation/MMCA.Common.UI/Services/Capabilities/Interop/ExternalLinkScheme.cs`); any other
   scheme, such as a stored `javascript:` value, renders the content as plain text. Shared components use
   it instead of a raw `MudLink` or `MudButton` with `Target="_blank"`. `OfflineBanner` renders only when `IConnectivityStatusService` reports
-  offline. Permission flows live INSIDE each MAUI implementation (check, rationale, request,
-  degrade, never throw); components never see permission state.
+  offline. Permission flows live INSIDE each MAUI implementation, and a refusal never throws: it
+  degrades to an empty or negative result, except in the push token providers, which ignore it. The
+  camera scanner and local notifications check the permission and request it when it is missing.
+  Location does the same, but after one refusal it does not ask again while the app runs
+  (`LocationReader`). Speech-to-text requests it directly, and `MauiMediaPickerService` leaves the
+  prompts to the platform's `MediaPicker`. Of the push token providers, `FcmPushDeviceTokenProvider`
+  asks through the local-notification service and `ApnsPushDeviceTokenProvider` asks iOS directly
+  until it holds a token; a denial does not block push registration in either. None of them shows a
+  rationale step of its own. Components never call the platform's permission API. The most they get is
+  a yes or no: `IBarcodeScannerService.EnsureCameraAccessAsync` and
+  `ILocalNotificationService.RequestPermissionAsync` return whether access was granted, so the caller
+  can explain why nothing started.
 
 ## Rationale
 - A god `IDeviceCapabilities` interface would force every head to implement everything and turn
@@ -208,8 +246,11 @@ Add a per-capability contract layer to `MMCA.Common.UI` and a dedicated package,
   trade-off is configuration, not code: `MauiExternalAuthBroker` registers unconditionally but reports
   `IsAvailable == false`
   (`Source/Presentation/MMCA.Common.UI.Maui/Capabilities/Auth/MauiExternalAuthBroker.cs`) until the head
-  supplies `OAuth:MobileRedirectScheme`, so a misconfigured head quietly keeps the web anchor flow rather than
-  failing fast.
+  supplies `OAuth:MobileRedirectScheme`, so a misconfigured head quietly falls back to the web redirect
+  rather than failing fast: the same buttons on the login page call `SignInWithRedirectAsync`
+  (`Source/Presentation/MMCA.Common.UI/Pages/Auth/Login.razor.cs`), which stores a per-attempt OAuth state and
+  then leaves the page for the provider. When the device does not keep that state, the page shows an error
+  and disables those buttons.
 
 ## Revision (2026-10-01)
 No decision or rationale changed. The Decision bullet on safe defaults no longer points at a
@@ -345,3 +386,28 @@ Re-verified against MMCA.Common v1.356.0. The decision and the contract counts a
    (`MMCA.Common/UPGRADING.md`). Both apps declare it
    (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/Platforms/Android/AndroidManifest.xml`,
    `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/Platforms/Android/AndroidManifest.xml`).
+
+## Revision (2027-01-01)
+Re-verified against current source. The decision is unchanged: one contract per capability, safe
+TryAdd defaults in `AddUIShared`, per-head plain-Add overrides, and one MAUI-TFM package built and
+packed on windows. What changed is one addition and four corrected statements.
+1. **The on-device diagnostics log is recorded.** `AddInAppDiagnostics`
+   (`Source/Presentation/MMCA.Common.UI/Services/Diagnostics/DependencyInjection.cs`) is an opt-in
+   in-memory log with an optional crash file (`InAppDiagnosticsOptions.CrashFilePath`), and the log leaves
+   the device only when the user copies or shares it. The ADC and Store MAUI heads register it. It is a
+   logger, not a capability contract, so the contract counts stand.
+2. **Blazor Server connectivity is not a constant.** `AlwaysOnlineConnectivityStatusService` is still the
+   default, but every Blazor Server head registers `BrowserConnectivityStatusService` over it with
+   `AddBrowserDeviceCapabilities`: ADC and Store through `AddMmcaBlazorWebHost`
+   (`Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs`), Helpdesk directly. The
+   fallback bullet gave Blazor Server as its example.
+3. **`DeepLinkListener` needs a registration.** The layout renders it only when an `IUIModule` lists it in
+   `LayoutComponentTypes`. The deep-link bullet now says so and names the two heads that do.
+4. **The permission flows differ per implementation.** The bullet gave every implementation a check and a
+   rationale step. No implementation has a rationale step, and not every one checks first. The bullet
+   also said that components never see permission state; two contracts return a yes or no to the
+   caller, and the bullet now names them. It now covers the push token providers, where a denial does
+   not block registration.
+5. **The sign-in fallback is a redirect, not an anchor.** Without `OAuth:MobileRedirectScheme` the login
+   page uses `SignInWithRedirectAsync`
+   (`Source/Presentation/MMCA.Common.UI/Pages/Auth/Login.razor.cs`), and the trade-off now describes it.

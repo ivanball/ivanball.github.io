@@ -7,6 +7,9 @@ Revised 2026-12-24 (MMCA.Common v1.353.0): the AppHost side of signing is framew
 local copy is gone; see Revision (2026-12-24).
 Revised 2026-12-24 (MMCA.Common v1.354.0): an event handled in the process that raised it hands its origin on in
 memory, unsigned; see Revision (2026-12-24): in-process dispatch.
+Revised 2027-01-01: work run in a fresh scope by the conflict retry also gets its origin in memory, unsigned; the
+list of unsigned row fields adds the UI culture, trace ids and ordering key; and an app scaffolded for SQL Server
+gets a deploy recipe that generates its signing key.
 
 ## Context
 Work that leaves the request that caused it still has to run as that request's caller. Three hops do
@@ -16,6 +19,9 @@ permission claims, tenant and correlation id
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/AmbientOrigin.cs`), and the receiving
 side rebuilds a principal and a tenant from them before any handler runs. An event handled in the process
 that raised it is not a hop and is not signed (see the Revision (2026-12-24) on in-process dispatch).
+Neither is work that the conflict retry runs in a fresh scope
+([ADR-152](152-running-work-again-after-a-lost-save.md)): its origin is also handed on in memory
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Concurrency/ConflictRetry.cs`).
 
 - **The carried identity was trusted as written.** Anyone able to publish to the broker or write to one
   of those tables could run a handler as any user, permission set and tenant (STRIDE-S-001/T-001, `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/OriginSigning/OriginSigner.cs`).
@@ -127,8 +133,11 @@ What the signature does not protect:
   ([ADR-021](021-consumer-inbox-idempotency.md)).
 - **A holder of the key.** The key is symmetric and shared by every service on the broker or database
   (`MMCA.Common/UPGRADING.md`), so one compromised service can sign an origin for any of them.
-- **Fields outside the envelope.** The trace and redelivery-count headers and a row's schedule and retry
-  state are not inputs (`OriginEnvelope.cs`).
+- **Fields outside the envelope.** The trace and redelivery-count headers are not inputs, and neither are a
+  row's schedule, retry state and trace ids, an outbox row's `OrderingKey` or an internal command's
+  `UiCulture` (`OriginEnvelope.cs`). The processor applies `UiCulture` even when the origin is refused
+  (`InternalCommandProcessor.cs`), so a party with write access to the table can choose the UI culture a
+  command runs in. None of these fields carries a user, a permission or a tenant.
 - **The grace window.** Until the cutoff a forged origin runs with a Warning, and the pass in step 8 signs
   any unsigned internal command already queued for after it: the window trusts unsigned rows by design
   (`InternalCommandProcessor.OriginSigning.cs`).
@@ -173,8 +182,14 @@ Each of these is named and refused in source, which gives the reason but no date
   the same literal cutoff (`MMCA.Helpdesk/Source/Hosting/MMCA.Helpdesk.AppHost/Program.cs`). Tests pin
   the generated key, its id and the mode, not the cutoff
   (`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Hosting/AppHostOriginSigningTests.cs`); the template drops them when scaffolded without Aspire
-  (`MMCA.Helpdesk/.template.config/template.json`). An app built from it supplies its own key
-  (`MMCA.Helpdesk/README.md`).
+  (`MMCA.Helpdesk/.template.config/template.json`).
+- **An app scaffolded from the `mmca-app` template** for SQL Server gets an Azure deploy recipe. Its manually
+  started workflow generates a key when it does not find one in the vault
+  (`MMCA.Helpdesk/build/templates/overlay/mmca-app/.github/workflows/deploy.yml`), and its template writes
+  that value to the vault and sets `Enforce` with the same literal cutoff
+  (`MMCA.Helpdesk/build/templates/overlay/mmca-app/infra/main.bicep`). The cutoff is in the past, so a new
+  deployment enforces at once. A SQLite or PostgreSQL scaffold gets no recipe (`template.json`), so that
+  app supplies its own key (`MMCA.Helpdesk/README.md`).
 - **Watch** `mmca.origin.verifications`: after the cutoff a non-zero `unsigned` or `mismatch` rate is the
   signal to look at (`OriginSigning/OriginSigningMetrics.cs`).
 
@@ -212,6 +227,25 @@ MMCA.Common v1.354.0. The signing decision and its three hops are unchanged.
    row in a per-tenant database hands on that database's tenant, as Decision 6 describes.
 4. Anchors into `AmbientOrigin.cs` and `TenantDataSourceTargets.cs` are refreshed.
 
+## Revision (2027-01-01)
+Re-verified against current source. The signing decision, its three hops and the three modes are unchanged. Three
+descriptions are brought up to date:
+
+1. **The conflict retry hands an origin on too.** `ConflictRetry.RunInFreshScopeAsync`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Concurrency/ConflictRetry.cs`) calls
+   `AmbientOrigin.PublishSaver` with the origin of the scope the caller named, or of the web request when no origin
+   is current. Inside a hop or an in-process dispatch with no named scope, the current origin flows on as it is.
+   The values stay in memory, so there is nothing to sign. The user is handed on only inside a hop; in a web request
+   the fresh scope reads the request's own principal. [ADR-152](152-running-work-again-after-a-lost-save.md) owns
+   the retry.
+2. **More row fields are outside the signature than the Trade-offs listed.** An internal command's `UiCulture`, an
+   outbox row's `OrderingKey` and the trace ids of both rows are not inputs to `OriginEnvelope.ForRow`
+   (`OriginSigning/OriginEnvelope.cs`).
+3. **The `mmca-app` template ships a deploy recipe for SQL Server.** Its workflow generates the signing key
+   (`MMCA.Helpdesk/build/templates/overlay/mmca-app/.github/workflows/deploy.yml`), and its Bicep template stores
+   the key and sets `Enforce` (`MMCA.Helpdesk/build/templates/overlay/mmca-app/infra/main.bicep`). MMCA.Helpdesk
+   itself still ships no deployment.
+
 ## Related
 [ADR-003](003-outbox-dual-dispatch.md) (the outbox rows whose captured context is verified before dispatch),
 [ADR-021](021-consumer-inbox-idempotency.md) (the inbox, consulted only after the origin verifies),
@@ -222,4 +256,6 @@ target keeps its own),
 before any handler runs),
 [ADR-114](114-internal-commands-durable-job-queue.md) (the job queue whose rows restore the caller's context),
 [ADR-118](118-message-transport-library-policy.md) (the one receive pipeline every transport delivers through),
-[ADR-149](149-crypto-agility-for-token-signing.md) (rotation by key id for token signing, with separate keys).
+[ADR-149](149-crypto-agility-for-token-signing.md) (rotation by key id for token signing, with separate keys),
+[ADR-152](152-running-work-again-after-a-lost-save.md) (the conflict retry, whose fresh scopes get the caller's
+origin in memory).

@@ -284,7 +284,14 @@
           stays on <code>10.37.0.15768</code>), and the props and workflow anchors are re-pointed.
           Revised 2026-12-18: Meziantou, Threading and Roslynator move and Helpdesk&#39;s SonarAnalyzer catches
           up, so all five shared analyzer pins match in the four repos, and the CRAP-score ratchet is recorded
-          as a required check in Common, ADC and Store.</p>
+          as a required check in Common, ADC and Store.
+          Revised 2026-12-26: Common&#39;s unit coverage floor and ADC&#39;s unit line floor rise to about two points
+          under what CI measures.
+          Revised 2027-01-01: Common&#39;s container-backed jobs set their floor to the exact test count over both
+          frameworks (two of the seven lag it), a third run without a count floor is recorded, the builds that
+          skip the analyzers are named, both consumer coverage filters drop the migrations assemblies, and the
+          two ways Common packages share internal helpers (linked source files and <code>InternalsVisibleTo</code> grants)
+          are recorded.</p>
           <h2 id="context">Context</h2>
           <p>Four repos (<code>MMCA.Common</code>, <code>MMCA.ADC</code>, <code>MMCA.Store</code>, <code>MMCA.Helpdesk</code>) share one framework, one set of
           conventions, and a large share of their code is written or edited by agents. A convention that lives
@@ -321,8 +328,9 @@
           (<code>MMCA.Common/build/facts/facts.csproj</code>) and turn off <code>TreatWarningsAsErrors</code>,
           <code>EnforceCodeStyleInBuild</code> and <code>RunAnalyzers</code> (<code>MMCA.Common/build/facts/facts.csproj</code>, <code>MMCA.Common/build/perfgate/perfgate.csproj</code>). The packages are pinned
           through Central Package Management (<code>MMCA.Common/Directory.Packages.props</code>, PublicApiAnalyzers; <code>MMCA.ADC/Directory.Packages.props</code>; <code>MMCA.Store/Directory.Packages.props</code>; <code>MMCA.Helpdesk/Directory.Packages.props</code>). The pins are per repo and are not required to
-          match; today all four carry the same five: Meziantou <code>3.0.357</code>, Threading <code>18.13.4</code>, Roslynator
-          <code>5.1.0</code>, SonarAnalyzer <code>10.38.0.16364</code> and StyleCop <code>1.3.180</code> (a stable release).</li>
+          match; as of 2027-01-01 all four carry the same version of each of the five shared packages.
+          Some CI builds of code that another job already analyzed turn the analyzers off
+          (<code>RunAnalyzers=false</code>); the Build time trade-off names them.</li>
           <li><strong>Every analyzer diagnostic defaults to error severity.</strong> The shared <code>.editorconfig</code> block sets
           <code>dotnet_analyzer_diagnostic.severity = error</code> (<code>MMCA.Common/.editorconfig</code>, the same line in
           <code>MMCA.ADC/.editorconfig</code>, <code>MMCA.Store/.editorconfig</code> and <code>MMCA.Helpdesk/.editorconfig</code>);
@@ -356,31 +364,42 @@
           <code>net10.0</code>/<code>net11.0</code>, <code>MMCA.Common/.github/workflows/ci.yml</code>) with a per-leg floor of <code>11250</code>, and its
           release run covers both frameworks in one pass with <code>22500</code> (<code>MMCA.Common/.github/workflows/release.yml</code>).
           ADC carries <code>6800</code> on its <code>net11.0</code> unit run (<code>MMCA.ADC/.github/workflows/deploy.yml</code>) and again on its
-          <code>net10.0</code> leg, Store <code>3800</code> (<code>MMCA.Store/.github/workflows/deploy.yml</code>), Helpdesk <code>235</code>
+          <code>net10.0</code> leg, Store <code>4450</code> (<code>MMCA.Store/.github/workflows/deploy.yml</code>), Helpdesk <code>235</code>
           (<code>MMCA.Helpdesk/.github/workflows/ci.yml</code>). The integration tiers carry their own (ADC <code>650</code> at
-          <code>MMCA.ADC/.github/workflows/deploy.yml</code>, Store <code>350</code> at <code>MMCA.Store/.github/workflows/deploy.yml</code>), as do
-          Common&#39;s gallery E2E (<code>ci.yml</code>, <code>145</code>), Redis (<code>14</code>), per-engine PostgreSQL and SQL Server (<code>20</code>; <code>5</code>),
-          RabbitMQ (<code>8</code>), AWS LocalStack (<code>18</code>), Google Cloud emulator (<code>14</code>), Azure Service Bus emulator (<code>6</code>) and
-          AppHost (<code>1</code>) jobs, Common&#39;s Helpdesk canary (<code>ci.yml</code>, <code>40</code>), ADC&#39;s AppHost tests
+          <code>MMCA.ADC/.github/workflows/deploy.yml</code>, Store <code>350</code> at <code>MMCA.Store/.github/workflows/deploy.yml</code>, and
+          Helpdesk <code>1</code> in the <code>integration-tests</code> job of <code>MMCA.Helpdesk/.github/workflows/ci.yml</code>, which is advisory
+          because it sets <code>continue-on-error</code>), as do Common&#39;s gallery E2E (<code>ci.yml</code>, <code>145</code>) and AppHost (<code>1</code>) jobs,
+          Common&#39;s Helpdesk canary (<code>ci.yml</code>, <code>40</code>), ADC&#39;s AppHost tests
           (<code>MMCA.ADC/.github/workflows/apphost-tests.yml</code>, <code>1</code>), both consumers&#39; cross-service jobs (ADC <code>11</code> and
           <code>3</code>, <code>MMCA.ADC/.github/workflows/cross-service-tests.yml</code>; Store <code>6</code> and <code>2</code>,
           <code>MMCA.Store/.github/workflows/cross-service-tests.yml</code>) and both consumers&#39; browser E2E runs (ADC <code>223</code>,
-          <code>MMCA.ADC/.github/workflows/e2e.yml</code>; Store <code>165</code>, <code>MMCA.Store/.github/workflows/e2e.yml</code>). Two runs
-          deliberately carry no count floor. ADC&#39;s live AI judge has none because without its API key every case
+          <code>MMCA.ADC/.github/workflows/e2e.yml</code>; Store <code>165</code>, <code>MMCA.Store/.github/workflows/e2e.yml</code>). These
+          values are as of 2027-01-01. Common&#39;s seven container-backed jobs (Redis, PostgreSQL, SQL Server, RabbitMQ,
+          AWS LocalStack, Google Cloud emulator and Azure Service Bus emulator, all in
+          <code>MMCA.Common/.github/workflows/ci.yml</code>) follow a stricter rule: the floor is meant to be the exact test case
+          count of the project over both target frameworks, because one run covers both, so losing one test or one
+          framework fails the job, and adding a test means raising the floor by two in the same PR. Nothing enforces
+          that last step, and as of 2027-01-01 two of the seven lag: SQL Server floors at <code>74</code> and runs 88 tests, and
+          Redis floors at <code>36</code> and runs 38. Losing a whole framework still fails both. Three runs carry no count floor,
+          the first two deliberately. ADC&#39;s live AI judge has none because without its API key every case
           skips (<code>MMCA.ADC/.github/workflows/deploy.yml</code>), while the gating golden-replay and prompt-contract step in
           the same job keeps a floor of <code>1</code> (<code>MMCA.ADC/.github/workflows/deploy.yml</code>). Common&#39;s weekly load tier runs
           its test executable with no <code>--minimum-expected-tests</code> (<code>MMCA.Common/.github/workflows/load-tests.yml</code>) and
-          instead checks that all three scenario summaries were written; it is not a merge gate.</li>
+          instead checks that all three scenario summaries were written; it is not a merge gate. Common&#39;s
+          <code>documented-commands-es</code> job (<code>MMCA.Common/.github/workflows/ci.yml</code>) runs the build and test commands of
+          <code>CONTRIBUTING.md</code> as written, on a Spanish system and over both frameworks; it is not a required check, and
+          the floored framework legs stay the gate.</li>
           <li><strong>CI enforces line-coverage floors per tier, not on the merged report.</strong> Common gates the unit,
           architecture and bUnit tier with generated code excluded at <code>88.5</code> percent
           (<code>MMCA.Common/.github/workflows/ci.yml</code>, the floor and comparison on one line), merging the two
           per-framework unit reports first, and says why the merged all-tier report is not used: the gallery E2E tier
-          dilutes it. ADC gates its own code (filtered to <code>MMCA.ADC.*</code> minus the test, <code>*.Service</code> host and
-          <code>*.Contracts</code> assemblies, <code>MMCA.ADC/.github/workflows/deploy.yml</code>) at <code>79.5</code> percent line coverage and adds
+          dilutes it. ADC gates its own code (filtered to <code>MMCA.ADC.*</code> minus the test, <code>*.Service</code> host,
+          <code>*.Contracts</code> and <code>MMCA.ADC.Migrations.*</code> assemblies, the last being EF-generated code apart from a
+          design-time context factory in each, <code>MMCA.ADC/.github/workflows/deploy.yml</code>) at <code>79.5</code> percent line coverage and adds
           an Application-layer branch floor of <code>77.5</code> percent, which also fails when the report covers fewer than
           four Application assemblies; both run on the <code>net11.0</code> unit leg only. Store does the same over
-          <code>MMCA.Store.*</code> minus tests, the <code>*.Service</code> hosts and <code>*.Contracts</code>
-          (<code>MMCA.Store/.github/workflows/deploy.yml</code>, the host exclusion explained) at <code>51.6</code> percent line and <code>72.8</code>
+          <code>MMCA.Store.*</code> minus tests, the <code>*.Service</code> hosts, <code>*.Contracts</code> and <code>MMCA.Store.Migrations.*</code>
+          (<code>MMCA.Store/.github/workflows/deploy.yml</code>, each exclusion explained) at <code>51.6</code> percent line and <code>72.8</code>
           percent Application-layer branch, which also fails when the report covers fewer than three Application
           assemblies. Both consumers also gate the integration tier on an Infrastructure+API line floor (ADR-147):
           ADC <code>42.5</code> percent (<code>MMCA.ADC/.github/workflows/deploy.yml</code>, at least six assemblies), Store <code>33.0</code> percent
@@ -393,6 +412,23 @@
           it is outside this floor policy and belongs to <a href="147-test-gaps-risk-ratchets-and-traceability.html">ADR-147</a>.
           Helpdesk has no coverage floor in its CI. The values are configuration and change by ratchet; current test
           counts and measured coverage belong to <code>MMCA.Common/FACTS.md</code> and are not restated here.</li>
+          <li><strong>An internal helper that several Common packages need has one source and stays internal.</strong> It is shared in
+          one of two ways: a linked source file, or an <code>InternalsVisibleTo</code> grant from the package that owns it. A
+          linked file lives under <code>MMCA.Common/Source/Build</code>, declares an <code>internal</code> type, and is compiled into each package
+          that uses it by a <code>Compile Include</code> with a <code>Link</code> in that package&#39;s project file. No package is published for
+          it and it adds nothing to the public API baseline. <code>MMCA.Common.Infrastructure.csproj</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure</code>) shows most of the set: the scan and decorate helpers
+          (<code>DependencyInjection/ServiceCollectionDecoration.cs</code>), the Redis helpers (<code>Redis/RedisCounterScript.cs</code>,
+          <code>Redis/RedisOutageCircuit.cs</code>, <code>Redis/RedisTimeoutDefaults.cs</code>), the JWT algorithm lists and key loader
+          (<code>Auth/JwtAlgorithms.cs</code>, <code>Auth/JwtKeyMaterial.cs</code>), the client address key
+          (<code>RateLimiting/ClientAddressKey.cs</code>) and the four <code>Logging</code> files that keep database values out of logs. The
+          other files are two more rate-limit types (<code>RateLimiting/RemainingWindowFixedWindowRateLimiter.cs</code>,
+          <code>RateLimiting/RetryAfterRejection.cs</code>), <code>Text/InvisibleText.cs</code> and <code>MailDev/MailDevDefaults.cs</code>.
+          <a href="019-rate-limiting.html">ADR-019</a> and <a href="088-gateway-edge-responsibilities.html">ADR-088</a> describe what the
+          rate-limit files do. The grant serves a package that already references the owner:
+          <code>MMCA.Common.Infrastructure</code> grants <code>MMCA.Common.Aws</code>, <code>MMCA.Common.Azure</code> and <code>MMCA.Common.Gcp</code> its
+          <code>TransportFailure</code> classification, and <code>MMCA.Common.Domain</code> grants <code>MMCA.Common.Application</code> its
+          <code>ParameterReplacer</code> visitor, each with the reason in the owner&#39;s project file.</li>
           </ol>
           <h2 id="rationale">Rationale</h2>
           <ul>
@@ -415,11 +451,36 @@
           <li><strong>Per-tier coverage is the stable number to gate.</strong> A unit or integration floor moves with code
           that tier tests, not with how much of the UI an E2E gallery happened to exercise, so a drop is a
           real regression.</li>
+          <li><strong>A linked file shares code without adding a dependency.</strong> It keeps <code>MMCA.Common.Gateway</code> and
+          <code>MMCA.Common.AI</code> free of any MMCA reference (the remarks in
+          <code>MMCA.Common/Source/Build/RateLimiting/RemainingWindowFixedWindowRateLimiter.cs</code> and the comment in
+          <code>MMCA.Common/Source/Core/MMCA.Common.AI/MMCA.Common.AI.csproj</code>), and it serves packages in different
+          layers without making a small helper a public type of a shared package
+          (<code>MMCA.Common/Source/Build/Redis/RedisCounterScript.cs</code>).</li>
+          <li><strong>A grant keeps one type where the reference already exists.</strong> The consuming package uses the owner&#39;s
+          compiled type instead of its own copy, and the public surface does not grow. It is safe between packages
+          that ship in lockstep (<a href="016-lockstep-versioning-masstransit-pin.html">ADR-016</a>), the reason
+          <code>MMCA.Common.Infrastructure.csproj</code> gives.</li>
           </ul>
           <h2 id="trade-offs">Trade-offs</h2>
           <ul>
-          <li><strong>Build time.</strong> Five analyzer packages plus code-style enforcement on every project in the strict build lengthen every
-          build, locally and in CI.</li>
+          <li><strong>Build time.</strong> Five analyzer packages plus code-style enforcement lengthen every local build and every CI
+          build that runs them. Several CI builds turn the analyzers off, on the ground that a required job already
+          ran them on the same code: Common&#39;s release build (<code>MMCA.Common/.github/workflows/release.yml</code>), the
+          <code>wasm-payload-budget</code> pull request job in ADC and Store (each repo&#39;s <code>deploy.yml</code>), and, on <code>main</code> only, the
+          ADC and Store image publishes (<code>deploy.yml</code>, through the <code>RUN_ANALYZERS</code> build argument of the Dockerfiles),
+          the ADC and Store browser E2E builds (<code>e2e.yml</code>) and Store&#39;s cross-service and Service Bus emulator builds
+          (<code>MMCA.Store/.github/workflows/cross-service-tests.yml</code>). An analyzer finding therefore surfaces in the
+          job that ran them, not in those. Store&#39;s AppHost is the gap: no required job compiles
+          <code>MMCA.Store/Source/Hosting/MMCA.Store.AppHost</code> (it is in neither CI solution filter, and no project the
+          required jobs build references it), so on <code>main</code> an analyzer finding there surfaces in no job, only in a
+          local build or an <code>e2e.yml</code> run dispatched from another branch. ADC&#39;s required job covers its AppHost by
+          building <code>MMCA.ADC.AppHost.OutageTests</code>, which references it.</li>
+          <li><strong>A linked file is a separate type in every assembly.</strong> Each package holds its own copy of the type and of its
+          static state: <code>RedisOutageCircuit</code> opens independently in <code>MMCA.Common.Infrastructure</code> and in
+          <code>MMCA.Common.API</code>. Code that must recognize the other assembly&#39;s copy cannot use a type check, so
+          <code>ValueWithholdingLogging.IsWrapper</code> (<code>MMCA.Common/Source/Build/Logging/ValueWithholdingLogging.cs</code>) compares
+          the type&#39;s full name.</li>
           <li><strong>Suppression pressure.</strong> Error severity makes suppressing a rule the fastest way to green, and a
           suppression added to make something pass looks the same in a diff as a deliberate relaxation. The
           defense is review of <code>.editorconfig</code> and <code>NoWarn</code> changes, not this policy.</li>
@@ -438,15 +499,16 @@
           runs it on demand (<code>.claude/commands/nuget-audit.md</code>): no CI gate or schedule compares the pins.
           Common&#39;s Dependabot <code>analyzers</code> group (<code>MMCA.Common/.github/dependabot.yml</code>) can move
           Common&#39;s pins ahead of the consumers between audits.</li>
-          <li><strong>Floors lag and can be gamed.</strong> A count floor set below the real count lets a large deletion pass,
+          <li><strong>Floors lag and can be gamed.</strong> A count floor set below the real count lets a large deletion pass
+          (Common&#39;s container-backed jobs aim to avoid this with an exact count, at the cost of an edit for every added
+          test; where that edit was missed, in the SQL Server and Redis jobs, the slack is back),
           a coverage floor kept two points under the measured value absorbs small regressions, and both rise
           only when someone ratchets them. A count floor can also be lowered on purpose, in the PR that
           deletes tests (<code>MMCA.Common/.github/workflows/ci.yml</code>, and the same wording for ADC&#39;s browser
-          E2E at <code>MMCA.ADC/.github/workflows/e2e.yml</code>); Common&#39;s Redis floor sits one lower than in
-          the 2026-10-28 revision. Coverage measures lines executed, not behavior asserted, so a test
-          that runs code without checking it raises the number. Floors are also uneven: ADC&#39;s live AI judge
-          and Common&#39;s weekly load tier carry no count floor (the load tier counts scenario summaries
-          instead), and Helpdesk&#39;s coverage is not gated.</li>
+          E2E at <code>MMCA.ADC/.github/workflows/e2e.yml</code>). Coverage measures lines executed, not behavior asserted, so a test
+          that runs code without checking it raises the number. Floors are also uneven: ADC&#39;s live AI judge,
+          Common&#39;s weekly load tier and Common&#39;s non-required <code>documented-commands-es</code> job carry no count floor (the
+          load tier counts scenario summaries instead), and Helpdesk&#39;s coverage is not gated.</li>
           </ul>
           <h2 id="revision-2026-10-21">Revision (2026-10-21)</h2>
           <p>Re-verified against current source. The policy is unchanged: warnings as errors, five analyzer packages on
@@ -600,10 +662,38 @@
           <p>Two floors rise to about two points under what CI measures: Common&#39;s unit floor from <code>68.3</code> to <code>88.5</code> percent
           (measured 90.6) and ADC&#39;s unit line floor from <code>55.5</code> to <code>79.5</code> percent (measured 81.8). Decision 7 carries
           the new values; the policy is unchanged.</p>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The policy shape and every coverage floor value are unchanged: warnings as
+          errors, five analyzer packages on every non-<code>.dcproj</code> project except Common&#39;s <code>build/</code> tools, Common&#39;s
+          source-only PublicApiAnalyzers group, error-by-default severity and the shared <code>.editorconfig</code> block above the
+          marker. What moved is two analyzer pins, several count floors, both consumer coverage filters and the
+          description of where the analyzers run. One existing practice is recorded for the first time.</p>
+          <ol>
+          <li>Meziantou.Analyzer and Roslynator.Analyzers move in all four repos, and all five shared pins still match.
+          Decision 2 no longer repeats the versions: each repo&#39;s <code>Directory.Packages.props</code> holds them.</li>
+          <li>Store&#39;s unit count floor is <code>4450</code> (<code>MMCA.Store/.github/workflows/deploy.yml</code>). The rule for
+          Common&#39;s seven container-backed jobs is now a floor at the exact test case count over both frameworks
+          (<code>MMCA.Common/.github/workflows/ci.yml</code>). Five jobs match it; SQL Server and Redis floor below the tests
+          they run. Decision 6 states the rule and those two values instead of all seven, and the Trade-offs bullet
+          on floors says the same.</li>
+          <li>Decision 6 adds Helpdesk&#39;s advisory <code>integration-tests</code> job
+          (<code>MMCA.Helpdesk/.github/workflows/ci.yml</code>, floor <code>1</code>) and a third run with no count floor, Common&#39;s
+          non-required <code>documented-commands-es</code> job (<code>MMCA.Common/.github/workflows/ci.yml</code>).</li>
+          <li>The ADC and Store unit coverage filters also exclude the migrations assemblies, which are mostly EF-generated
+          (<code>MMCA.ADC/.github/workflows/deploy.yml</code>, <code>MMCA.Store/.github/workflows/deploy.yml</code>). Decision 7 says so.</li>
+          <li>The Build time trade-off no longer says every CI build runs the analyzers; it names the builds that set
+          <code>RunAnalyzers=false</code> and why, and the one project that leaves unanalyzed on <code>main</code>, Store&#39;s AppHost.</li>
+          <li>Decision 8 records how Common packages share an internal helper: linked source files under
+          <code>MMCA.Common/Source/Build</code>, with the trade-off of one type identity per assembly, or an
+          <code>InternalsVisibleTo</code> grant to a package that references the owner.</li>
+          <li>Status gains the missing 2026-12-26 entry.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="015-architecture-fitness-functions.html">ADR-015</a> (fitness tests, the other executable-convention
           layer), <a href="016-lockstep-versioning-masstransit-pin.html">ADR-016</a> (lockstep package versioning, which
           governs the <code>MMCA.Common.*</code> pins but not the analyzer pins here),
+          <a href="019-rate-limiting.html">ADR-019</a> and <a href="088-gateway-edge-responsibilities.html">ADR-088</a> (the rate-limit
+          helpers shared as linked source files),
           <a href="049-library-configureawait-policy.html">ADR-049</a> (CA2007, enforced only because it errors),
           <a href="060-performance-regression-gate.html">ADR-060</a>, <a href="063-accessibility-conformance-gate.html">ADR-063</a> and
           <a href="092-web-vitals-budget-gate.html">ADR-092</a> (the other CI gates),
@@ -631,6 +721,7 @@
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#revision-2026-12-26">Revision (2026-12-26)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

@@ -302,7 +302,9 @@
           scope provider&#39;s scope in their own load, in which case the PUT skips its check, and the adoption
           paragraph names Store Sales&#39; three inventory update handlers among the eight kept.
           Revised 2026-12-24 (MMCA.Common v1.353.0): each mutate hook has one version, the one that takes the
-          mutation context, and <code>MutateAsync</code> is abstract; see Revision (2026-12-24).</p>
+          mutation context, and <code>MutateAsync</code> is abstract; see Revision (2026-12-24).
+          Revised 2027-01-01: the adoption paragraph names Store Sales&#39; low-stock level update, an
+          <code>AddEntityUpdateVerb</code> verb that the framework handler serves with no module subclass.</p>
           <h2 id="context">Context</h2>
           <p>ADR-034 records the read side of the generic resource layer and stops one verb short. Its
           <code>AggregateRootEntityControllerBase</code> ships <code>[HttpPost]</code> create and <code>[HttpDelete(&quot;{id}&quot;)]</code>
@@ -565,7 +567,10 @@
           (<code>.../Inventory/UseCases/Adjust/IncreaseInventoryHandler.cs</code>, base),
           <code>DecreaseInventoryHandler</code> (<code>.../Adjust/DecreaseInventoryHandler.cs</code>, base) and
           <code>SetInventoryHandler</code> (<code>.../Inventory/UseCases/Set/SetInventoryHandler.cs</code>, base). That
-          makes eight kept update handlers in all. An
+          makes eight kept update handlers in all. Sales&#39; fourth <code>AddEntityUpdateVerb</code> verb over
+          <code>InventoryItem</code>, the low-stock level (<code>InventoryItemLowStockLevelRequest</code> with <code>SetLowStockLevelApplier</code>,
+          <code>.../Inventory/UseCases/LowStock/SetLowStockLevelApplier.cs</code>), has no module subclass: it moves no
+          stock, so the framework&#39;s verb-discriminated <code>UpdateEntityHandler</code> serves it as it is. An
           aggregate whose lifecycle is guarded rather than plain CRUD keeps its own handlers, and no
           migration is asked of anyone.</li>
           <li><strong>A gated read cannot live on a <code>[PublicCachedReads]</code> controller.</strong> The attribute matches an
@@ -938,6 +943,21 @@
           <code>LogMutated</code>) in every override. <code>UpdateEntityHandler</code> and its siblings take the same parameter, so
           a subclass that overrides <code>MutateAsync</code> and calls the base passes it on.</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. No decision changed: the generic commands, the mutate workflow and
+          the registration helpers behave as recorded. What moved is the adoption record.</p>
+          <ol>
+          <li><strong>Store Sales registers a low-stock level verb that no module handler keeps.</strong> Beside the
+          increase, decrease and absolute-set verbs, <code>AddEntityUpdateVerb</code> closes the command over
+          <code>InventoryItemLowStockLevelRequest</code> with <code>SetLowStockLevelApplier</code>
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/DependencyInjection.cs</code>). The
+          module declares no <code>UpdateEntityHandler</code> subclass for it, so the framework handler runs the verb.
+          <code>InventoryItemsController.SetLowStockLevelAsync</code> exposes it at <code>PUT {id}/lowstocklevel</code> as a
+          conditional write through <code>HandleConditionalCommandAsync</code>
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/Controllers/InventoryItemsController.cs</code>).
+          The count of kept update handlers stays at eight. The Trade-offs adoption paragraph now names the
+          verb.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -964,6 +984,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#revision-2026-12-24">Revision (2026-12-24)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             </ul>
           </nav>
         </aside>

@@ -3,7 +3,8 @@
 ## Status
 Accepted (2026-07-20; measurements re-anchored 2026-08-07, 2026-08-14, 2026-08-18, 2026-08-23,
 2026-08-31, 2026-09-01, 2026-09-03, 2026-09-11, 2026-09-19, 2026-10-01, 2026-10-06, 2026-10-07, 2026-10-21,
-2026-10-26, 2026-10-28, 2026-11-23, 2026-12-06, 2026-12-08 and 2026-12-18).
+2026-10-26, 2026-10-28, 2026-11-23, 2026-12-06, 2026-12-08, 2026-12-18 and
+2027-01-01).
 Revised 2026-09-19: the framework site counts and the consumer-scale upper bound are re-measured, and
 the occurrence-versus-line delta still turns on the same two ADC handler lines. The policy, the gate
 and the exemption are unchanged.
@@ -35,6 +36,11 @@ Revised 2026-12-18: the gate is described as requiring an explicit `ConfigureAwa
 awaits in `MMCA.Common.Testing.UI` make with `ConfigureAwait(true)`, and the framework site counts
 (2,313, 239 exempt, 2,074 gated) and the consumer-scale upper bound (2,437 combined, Store 871, ADC
 1,566) are re-measured.
+Revised 2027-01-01: the Rationale no longer says a MAUI head consumes the Infrastructure, Application
+and API packages (only the gated `MMCA.Common.Shared` and `MMCA.Common.Domain` reach it), five awaits
+instead of four use `ConfigureAwait(true)` in gated code, the drift script's "only before the marker"
+limit is scoped to its `.editorconfig` check, and the framework site counts (2,446, 257 exempt, 2,189
+gated) and the consumer-scale upper bound (2,480 combined, Store 983, ADC 1,497) are re-measured.
 
 ## Context
 MMCA.Common ships as NuGet packages consumed by host applications, not as an application itself.
@@ -60,7 +66,7 @@ by default; UI component packages and application code are not held to this.
   build error under `TreatWarningsAsErrors`), scoped back to `none` for
   `[Source/Presentation/MMCA.Common.UI*/**.cs]`. CA2007 rejects an await that omits `ConfigureAwait`
   and accepts either argument, so a `ConfigureAwait(true)` is left to review (Trade-offs names the
-  four that exist). Tests keep the baseline (xUnit has no synchronization context worth preserving,
+  one gated file that uses it). Tests keep the baseline (xUnit has no synchronization context worth preserving,
   and test code is not shipped).
 - **UI component packages are excluded deliberately.** The exemption glob covers the whole
   `MMCA.Common.UI*` family, which is three packaged projects, not two: `MMCA.Common.UI` (the Blazor
@@ -78,15 +84,19 @@ by default; UI component packages and application code are not held to this.
   `RCS1090` and `VSTHRD111` stay disabled so a violation reports once, not four times.
 
 ## Rationale
-- **Correctness for the one consumer that already has a context.** The MAUI head consumes
-  Infrastructure/Application/API packages through DI; a sync-over-async call anywhere in that stack
-  (or a consumer's `.GetAwaiter().GetResult()` bridge) deadlocks only when the library captured the
-  context. `ConfigureAwait(false)` removes the failure mode at the source.
+- **Correctness for any consumer that has a context.** When a caller on a UI context blocks on
+  library code (a `.GetAwaiter().GetResult()` bridge), it deadlocks only when the library captured
+  that context. `ConfigureAwait(false)` removes the failure mode at the source. The MAUI heads in
+  Store and ADC have such a context today, but little gated code reaches them: they reference
+  `MMCA.Common.UI`, `MMCA.Common.UI.Maui` and the module UI projects, which bring in only
+  `MMCA.Common.Shared` and `MMCA.Common.Domain` from the gated packages, not Infrastructure,
+  Application or API. For those other packages the rule protects consumers the framework does not
+  choose, such as the desktop or console hosts the Context names.
 - **Standard .NET library guidance, applied at the boundary where it holds.** The rule is scoped to
   exactly the code that ships in packages; it is not blanket-applied to the apps, where it would be
   360+ sites of pure noise (measured across Store/ADC before this decision, and the current scale is
-  far past that: a raw `\bawait\b` scan of `*.cs` on 2026-12-18 counts 871 occurrences in
-  `MMCA.Store/Source` and 1,566 in `MMCA.ADC/Source`, 2,437 combined, which is the upper bound on the
+  far past that: a raw `\bawait\b` scan of `*.cs` on 2027-01-01 counts 983 occurrences in
+  `MMCA.Store/Source` and 1,497 in `MMCA.ADC/Source`, 2,480 combined, which is the upper bound on the
   CA2007 sites the rule would open there).
 - **Mechanical, with the enforcement and the remediation at different levels.** The build gate is the
   enforced half: a new await in packaged non-UI code that omits `ConfigureAwait` fails the build, so
@@ -99,21 +109,24 @@ by default; UI component packages and application code are not held to this.
 ## Trade-offs
 - **Visual noise in framework source.** Every await CA2007 covers in `Source/` (except UI packages)
   states its choice with an explicit `ConfigureAwait` call, and that call is `.ConfigureAwait(false)`
-  everywhere but four awaits in the bUnit test base `DetailPageLoadStateTestsBase`, which use
+  everywhere but in the bUnit test base `DetailPageLoadStateTestsBase`, where every await uses
   `ConfigureAwait(true)`
-  (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.UI/Pages/DetailPageLoadStateTestsBase.cs`). The adoption commit added 324 `ConfigureAwait(false)` calls, bringing
-  the gated total to 537; the 2026-12-18 snapshot has 2,074 gated occurrences, out of 2,313 across
-  `Source/` once the 239 occurrences in the exempt UI packages are counted back in. Three of those
-  occurrences are comments rather than calls, one gated and two exempt, so the call counts are 2,073
-  gated and 237 exempt. The gate makes an explicit call uniform, so the noise is consistent rather
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.UI/Pages/DetailPageLoadStateTestsBase.cs`). The
+  adoption commit added 324 `ConfigureAwait(false)` calls, bringing
+  the gated total to 537; the 2027-01-01 snapshot has 2,189 gated occurrences, out of 2,446 across
+  `Source/` once the 257 occurrences in the exempt UI packages are counted back in. Three of those
+  occurrences are comments rather than calls, one gated and two exempt, so the call counts are 2,188
+  gated and 255 exempt. The gate makes an explicit call uniform, so the noise is consistent rather
   than sporadic.
 - **A per-repo delta in an otherwise shared analyzer baseline.** The workspace keeps one
   byte-identical `.editorconfig` baseline across the four repos; this policy lives in the marked
   repo-delta section of MMCA.Common's file (`MMCA.Common/.editorconfig`), so the divergence
-  is documented. It is not mechanically guarded: the workspace drift script
-  (`Tools\Scripts\compare-analyzer-config.ps1`) compares only the lines before the
-  `# REPO-SPECIFIC DELTAS` marker (`Tools/Scripts/compare-analyzer-config.ps1`), and compares
-  them as a case-insensitive, order-insensitive line comparison rather than byte for byte, so it guards the shared baseline (including `CA2007` at `none`, `MMCA.Common/.editorconfig`) and would not notice the gate or the exemption being changed or deleted.
+  is documented. It is not mechanically guarded: in its `.editorconfig` check, the workspace drift
+  script (`Tools/Scripts/compare-analyzer-config.ps1`) compares only the lines before the
+  `# REPO-SPECIFIC DELTAS` marker, as a case-insensitive, order-insensitive line comparison rather
+  than byte for byte. It therefore guards the shared baseline (including `CA2007` at `none`) and
+  would not notice the gate or the exemption being changed or deleted. Its other checks cover other
+  shared build files, not this policy.
 - **UI exclusion relies on project naming.** The `MMCA.Common.UI*` path glob is what exempts the
   component packages; a renamed or relocated UI project would silently fall under the gate (the
   build would fail loudly on the first missing `ConfigureAwait`, so the failure is visible, just
@@ -812,3 +825,44 @@ with `git grep` over tracked files at MMCA.Common `origin/main` `e742c166`; cons
    lines) combined. The Rationale now carries the occurrence figures. Raw `await` still overcounts
    CA2007 sites, so this remains an upper bound.
 4. The code references in this ADR were re-checked against the source.
+
+## Revision (2027-01-01)
+Re-verified against current source. The policy, the `[Source/**.cs]` gate and the
+`[Source/Presentation/MMCA.Common.UI*/**.cs]` exemption are unchanged, with the same globs and severities.
+What moved is one Rationale argument, the `ConfigureAwait(true)` count, the description of the drift script
+and both counted figures. Framework counts are taken with `git grep` over tracked files at MMCA.Common
+`origin/main` `a871f226`; consumer counts at Store `origin/main` `f7ac5dd9f` and ADC `origin/main`
+`f42200172`.
+
+1. **The MAUI heads do not consume Infrastructure, Application or API.**
+   `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MMCA.ADC.UI.csproj` and
+   `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/MMCA.Store.UI.csproj` reference `MMCA.Common.UI`,
+   `MMCA.Common.UI.Maui` and the module UI projects; those and the module Shared projects add only
+   `MMCA.Common.Shared` and `MMCA.Common.Domain` from the gated packages. `MMCA.Common.Shared` holds
+   6 `ConfigureAwait(false)` calls (`Http/ProblemDetailsResultReader.cs` 3, and one each in
+   `Abstractions/Result.cs`, `Concurrency/KeyedSemaphoreStripe.cs` and `Serialization/CsvReader.cs`)
+   and `MMCA.Common.Domain` holds none. The Rationale now rests on any consumer that has a context,
+   and says how little gated code the MAUI heads reach.
+2. **Five gated awaits use `ConfigureAwait(true)`, previously four.** All are still in
+   `MMCA.Common/Source/Hosting/MMCA.Common.Testing.UI/Pages/DetailPageLoadStateTestsBase.cs`; every
+   other `ConfigureAwait(true)` in `Source/` is in the exempt `MMCA.Common.UI.Maui`. The Decision and
+   the Trade-offs entry now name the file instead of a count.
+3. **The drift script has more than one check.** `Tools/Scripts/compare-analyzer-config.ps1` stops at
+   the `# REPO-SPECIFIC DELTAS` marker only in its `.editorconfig` check. It also compares the shared
+   consumer block of `Directory.Build.props` in ADC and Store, and root files that must be identical.
+   None of these covers the gate or the exemption. The Trade-offs entry now says so.
+4. **Framework site counts.** `MMCA.Common/Source/**/*.cs` holds 2,446 `ConfigureAwait(false)`
+   occurrences across 430 files (2,445 matching lines: one line in
+   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlReceiver.cs`
+   carries two), of which 257 sit inside the exempt UI packages across 61 files (`MMCA.Common.UI` 121
+   across 30 files, `MMCA.Common.UI.Maui` 100 across 25, `MMCA.Common.UI.Web` 36 across 6), leaving
+   2,189 under the gate across 369 files. The `MMCA.Common.UI.Web` growth is in
+   `ApiPassThrough/ApiPassThroughTransformer.cs` (2) and `ApiPassThrough/ApiPassThroughEndpoint.cs`
+   (1); its other four files are unchanged. The same three comment lines are included, one gated and
+   two exempt, so the call counts are 2,188 gated and 255 exempt. The Trade-offs entry now carries
+   these figures.
+5. **Consumer-scale upper bound.** A raw `\bawait\b` scan of `*.cs` gives 983 occurrences (980
+   matching lines) across 213 files in `MMCA.Store/Source` (previously 871) and 1,497 occurrences
+   (1,494 lines) across 359 files in `MMCA.ADC/Source` (previously 1,566), 2,480 occurrences (2,474
+   lines) combined. The Rationale now carries the occurrence figures. Raw `await` still overcounts
+   CA2007 sites, so this remains an upper bound.

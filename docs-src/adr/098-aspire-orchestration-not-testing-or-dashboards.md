@@ -28,6 +28,11 @@ merge check whose sample AppHost also runs a container outage scenario, the ADC 
 as a required pull-request check as well as a weeknight run. Revised 2026-12-18: the alert windows behind the
 300-second metric export interval are recorded as fifteen minutes or longer rather than five, the note that
 the `apphost-testing` job's comment is stale is removed because that comment now states the required check.
+Revised 2027-01-01: the ADC outage tier is recorded as also
+asserting that Identity's outbox fills during a broker outage and drains after it, the ADC cross-service tier
+as four services on five host instances with a Redis backplane, and the first Trade-off names the static
+source-text checks that gate parts of each AppHost's wiring and the required ADC check that compiles its
+AppHost and the outage tier without running them.
 
 ## Context
 Aspire is used on exactly two surfaces here.
@@ -111,13 +116,16 @@ stays out of them (the AppHost tiers that do reach it are the bounded exception 
   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing/Fixtures/SqlServerIntegrationTestFixtureBase.cs`): four
   in ADC (`Tests/Integration/MMCA.ADC.Identity.IntegrationTests/Infrastructure/IdentityIntegrationTestFixture.cs`, and the Conference / Engagement / Notification siblings) and three in Store
   (Catalog, Identity, Sales).
-- **Cross-service tier: three real hosts, a real broker, real containers.** ADC's `CrossServiceFixture`
+- **Cross-service tier: several real hosts, a real broker, real containers.** ADC's `CrossServiceFixture`
   (`MMCA.ADC/Tests/Integration/MMCA.ADC.CrossService.IntegrationTests/Infrastructure/CrossServiceFixture.cs`)
   extends the shared `CrossServiceFixtureBase`
-  (`MMCA.Common/Source/Hosting/MMCA.Common.Testing/Fixtures/CrossServiceFixtureBase.cs`) and runs against
-  Testcontainers SQL Server and RabbitMQ
-  (`MMCA.ADC.CrossService.IntegrationTests.csproj`), exercising the outbox to broker to
-  consumer round-trip and a genuine Conference to Engagement gRPC read; Store has the equivalent
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Testing/Fixtures/CrossServiceFixtureBase.cs`). Its
+  `BootHostsAsync` boots four services as five host instances (Identity, Engagement, Conference and
+  two Notification replicas), each service on its own database, against Testcontainers SQL Server and
+  RabbitMQ plus a Redis container that is the replicas' SignalR backplane
+  (`MMCA.ADC.CrossService.IntegrationTests.csproj`). It exercises the outbox to broker to
+  consumer round-trip, a genuine Conference to Engagement gRPC read and the hub fan-out between the
+  two replicas. Store has the same kind of tier over two hosts, Catalog and Sales
   (`MMCA.Store/Tests/Integration/MMCA.Store.CrossService.IntegrationTests/Infrastructure/CrossServiceFixture.cs`).
 - **The deferral is already on the record and stays.** The rework plan that produced these tiers
   states it in one line: Aspire's testing builder is deferred to the Playwright E2E lane, as too
@@ -173,16 +181,23 @@ The exception also covers one consumer tier, kept on the same terms. MMCA.ADC's 
 subclasses the shared base over the real ADC AppHost
 (`MMCA.ADC/Tests/Integration/MMCA.ADC.AppHost.OutageTests/AdcOutageAppHostFixture.cs`, its
 `IDistributedApplicationTestingBuilder` configuration), runs on throwaway session-lifetime
-containers, stops Redis and then RabbitMQ, and asserts what Notification's `/health`,
-`/health/ready` and `/alive` answer while each is down and after it returns, through ADR-117's
-`DependencyOutageTestBase`
-(`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Aspire/Outages/DependencyOutageTestBase.cs`). It
+containers, stops Redis and RabbitMQ in two separate tests
+(`MMCA.ADC/Tests/Integration/MMCA.ADC.AppHost.OutageTests/AdcDependencyOutageTests.cs`), and asserts
+what Notification's `/health`, `/health/ready` and `/alive` answer while each is down, and that
+`/health` and `/health/ready` answer 200 again after it returns, through ADR-117's `DependencyOutageTestBase`
+(`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Aspire/Outages/DependencyOutageTestBase.cs`). The
+broker test also registers one attendee through the Gateway during the outage, expects a 201, and has
+the base assert that Identity's outbox holds a pending row and then drains after the broker returns. It
 runs from `MMCA.ADC/.github/workflows/apphost-tests.yml` (dispatch, a weekly Tuesday
 schedule, path-filtered pull requests) and is not a required check, not in
 `deploy.needs` and not a freshness input; `MMCA.ADC/AGENTS.md` states the same. This
-record reads it as an extension, not a reversal: it asserts only probe answers under a dependency
-outage, which neither the per-service tier (one host, no orchestrator) nor the E2E lane (a healthy
-stack) owns, and it stays out of every gating path. Store has no such tier.
+record reads it as an extension, not a reversal: it asserts only how the composed stack behaves under a
+dependency outage (probe answers and the outbox holding, then draining, one event), which neither the
+per-service tier (one host, no orchestrator) nor the E2E lane (a healthy stack) owns. The registration
+is the means of parking an event, not coverage of the registration feature, and no gating path runs the
+tier. The required `integration-tests` check does compile it, and the ADC AppHost it references, on every
+code pull request (`MMCA.ADC/.github/workflows/deploy.yml`, the "Compile out-of-filter test projects"
+step), so a compile break in either blocks the merge. Store has no such tier.
 
 What stays out is the scope, not the assertion count: an app-model tier that starts carrying
 behavioural coverage the per-service and E2E tiers already own is a reversal of this record, not an
@@ -247,13 +262,20 @@ extension of it.
   that would make those measurements moot.
 
 ## Trade-offs
-- **Nothing in a gating path below the E2E lane tests a consumer AppHost's own wiring.** A bad
-  reference or a missing environment injection in `Program.cs` is caught by the E2E gate or by a
-  developer, and the E2E gate is ui-scoped and can legitimately skip (ADR-092 records the same
+- **Nothing in a gating path below the E2E lane boots a consumer AppHost.** Static tests in each app's
+  `CI.slnf` read its `Program.cs` as text and cover parts of the wiring: `AppHostBicepParityTestsBase`
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Testing/Conformance/ServiceDiscovery/AppHostBicepParityTestsBase.cs`,
+  subclassed in both Gateway test projects) keeps the service references in step with the Bicep
+  template, and a few assertions pin named calls (`BackgroundHopDeploymentTests` in both apps,
+  `HostCompositionTests` in Store). ADC's required `integration-tests` check also compiles its AppHost,
+  through the outage-tier project, so wiring that does not compile fails there; Store's required checks
+  do not build its AppHost. Any other bad reference or missing environment injection is caught
+  by the E2E gate or by a developer, and the E2E gate is ui-scoped and can legitimately skip (ADR-092 records the same
   property for the vitals budget). The framework tier proves the shared base against a sample
   AppHost, not an app's composition. ADC's opt-in outage tier does boot the real ADC AppHost, so a
   composition that cannot start turns that workflow red, but it is not required and gates no deploy;
-  Store has no equivalent. The gap is therefore closed for gating purposes only by the E2E runs
+  Store has no equivalent. Whether a consumer's AppHost starts is therefore
+  proven for gating purposes only by the E2E runs
   (scheduled, dispatched and on UI deploys) that boot each consumer's AppHost.
 - **The environment-variable channel is global and order-sensitive.** Hosts must boot strictly
   sequentially and every pushed variable has to be restored on disposal
@@ -424,6 +446,40 @@ Two statements moved.
    with `MMCA.Common/AGENTS.md`; this supersedes that remark in item 1 of the
    2026-12-08 revision.
 3. The code references in this ADR were re-checked against the source.
+
+## Revision (2027-01-01)
+Re-verified against current source. The orchestration and observability decisions are unchanged, and the
+bounded exception keeps its scope. Four descriptions were incomplete and are corrected in place.
+1. Decision 1 said MMCA.ADC's AppHost outage tier asserts only probe answers. Its broker test also
+   registers an attendee through the Gateway while RabbitMQ is down (`RegisterOneAttendeeAsync` in
+   `MMCA.ADC/Tests/Integration/MMCA.ADC.AppHost.OutageTests/AdcDependencyOutageTests.cs`), and the shared
+   base asserts a pending row in Identity's outbox during the outage and a drained outbox after recovery
+   (`RunOutageAsync` in
+   `MMCA.Common/Source/Hosting/MMCA.Common.Testing.Aspire/Outages/DependencyOutageTestBase.cs`). The tier
+   stays an extension of the exception because every assertion concerns outage behavior and no gate
+   runs it; this supersedes the "only probe answers" reason in item 1 of the 2026-11-23 revision. The
+   Redis and RabbitMQ outages are separate tests with no fixed order. `/alive` is asserted before and
+   during an outage; recovery asserts `/health` and `/health/ready` only.
+2. Decision 1 described the cross-service tier as three hosts on SQL Server and RabbitMQ. ADC's
+   `CrossServiceFixture.BootHostsAsync` boots Identity, Engagement, Conference and two Notification
+   replicas over four databases, with a Redis container as the SignalR backplane
+   (`MMCA.ADC/Tests/Integration/MMCA.ADC.CrossService.IntegrationTests/Infrastructure/CrossServiceFixture.cs`).
+   Store's fixture boots two hosts, Catalog and Sales
+   (`MMCA.Store/Tests/Integration/MMCA.Store.CrossService.IntegrationTests/Infrastructure/CrossServiceFixture.cs`).
+3. The first Trade-off said nothing in a gating path below the E2E lane tests a consumer AppHost's own
+   wiring. Nothing there boots one, but static tests in each app's `CI.slnf` read its `Program.cs`:
+   `AppHostBicepParityTests` (`MMCA.ADC/Tests/Hosts/MMCA.ADC.Gateway.Tests/AppHostBicepParityTests.cs`,
+   `MMCA.Store/Tests/Hosts/MMCA.Store.Gateway.Tests/AppHostBicepParityTests.cs`),
+   `BackgroundHopDeploymentTests`
+   (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Governance/Deployment/BackgroundHopDeploymentTests.cs`,
+   `MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Governance/Deployment/BackgroundHopDeploymentTests.cs`)
+   and `HostCompositionTests`
+   (`MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Hosting/HostCompositionTests.cs`).
+4. Decision 1 and the first Trade-off did not say that a required ADC check compiles the outage tier.
+   The "Compile out-of-filter test projects" step of `integration-tests`
+   (`MMCA.ADC/.github/workflows/deploy.yml`) builds `MMCA.ADC.AppHost.OutageTests.csproj`, which
+   references the ADC AppHost, on every code pull request and runs nothing. The same step in
+   `MMCA.Store/.github/workflows/deploy.yml` builds no project that references Store's AppHost.
 
 ## Related
 [ADR-041](041-observability-and-telemetry.md) (the shared Aspire OpenTelemetry baseline and the

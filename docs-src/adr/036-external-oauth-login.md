@@ -47,6 +47,10 @@ into `User.LinkExternalProvider`, which returns the refusal; see Revision (2026-
 
 Revised 2026-12-24 (MMCA.Common v1.354.0): an account with an enrolled second factor is asked for the code on
 the completion page and signs in there, instead of being refused; see Revision (2026-12-24): second factor.
+Revised 2027-01-01: linking by email also confirms the account's address and announces it, a refused completion
+leaves the external cookie to its 10-minute expiry, the UI shows a provider's button on an `OAuth:<Provider>Enabled`
+flag as well as on a `ClientId`, Helpdesk implements the sign-in contract with an explicit refusal, and the ADC
+workflow is cited in its partial file `AuthenticationService.ExternalLogin.cs`.
 
 ## Context
 The framework's Identity story so far is entirely first-party: a user registers with an email and
@@ -81,8 +85,12 @@ a local `User`.
   static client secret: the handler mints a short-lived ES256 JWT from the developer's private key
   (`GenerateClientSecret`, `ExternalAuthExtensions.cs`), so its fail-fast set is `OAuth:Apple:TeamId`,
   `OAuth:Apple:KeyId` and `OAuth:Apple:PrivateKeyPem` instead, and its callback path is
-  `/auth/callback/apple`. The same per-provider signal is what the UI's `ConfigurationOAuthUISettings` uses to
-  light up the Google/GitHub/Apple buttons (`GoogleEnabled` / `GitHubEnabled` / `AppleEnabled`).
+  `/auth/callback/apple`. The UI decides its Google/GitHub/Apple buttons (`GoogleEnabled` / `GitHubEnabled` /
+  `AppleEnabled`) from its own configuration: `ConfigurationOAuthUISettings`
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/OAuth/ConfigurationOAuthUISettings.cs`) shows
+  one when the host has that provider's `ClientId` or when a boolean `OAuth:<Provider>Enabled` flag is true. The
+  flag serves heads that never hold a client id (WebAssembly and native), so a button can show for a provider
+  whose scheme the API has not registered, and its challenge then answers 404.
 - **A short-lived cookie carries the external principal, nothing more.** The provider callback signs
   into a dedicated `ExternalLogin` cookie scheme (`mmca_external_login`, HttpOnly, SameSite=Lax, a
   10-minute lifetime). It exists only to hand the external claims from the provider callback to the
@@ -94,7 +102,8 @@ a local `User`.
   (`ExternalIdentity.FromClaims`, `MMCA.Common/Source/Presentation/MMCA.Common.API/Authentication/ExternalIdentity.cs`; `emailVerified` fails closed, so an absent or unparseable `email_verified` reads as unverified), and calls `IAuthenticationService.ExternalLoginAsync` with all six, the second-factor code (none
   yet) and the caller's address and user agent
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/OAuthControllerBase.cs`, `SignInAsync`). On success, or when the only thing missing is a second-factor code, it signs the external cookie
-  out, so the external principal lives no longer than the completion.
+  out. A refused completion (a refused `code_challenge`, missing claims or a sign-in failure) redirects
+  before that sign-out, so the cookie then lasts until its 10-minute expiry.
 - **Tokens never ride the redirect URL.** `CompleteAsync` mints a single-use opaque code, stashes the
   minted token pair server-side in the cache under a short TTL, and redirects carrying that code and
   never a token: the web redirect adds the `returnUrl`, and both targets echo the client's opaque
@@ -134,20 +143,20 @@ a local `User`.
   code, and a wrong code never renews the wait
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authentication/WaitingExternalSignIns.cs`). A lockout or a server fault leaves it waiting, and any other refusal ends it.
 - **The exchange resolves to a local `User`, three ways, and guards the by-email link.**
-  `ExternalLoginAsync` (app-level, `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.cs`)
+  `ExternalLoginAsync` (app-level, `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.ExternalLogin.cs`)
   receives the provider's assertion as its `bool emailVerified` parameter, the contract's only proof
   of the address
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/IAuthenticationService.cs`, parameter doc), opens the transaction (`AuthenticationService.cs`) and runs the
-  workflow body in `ExternalLoginCoreAsync` (`AuthenticationService.cs`), which
-  first looks the user up by `LoginProvider` + `ProviderKey` (`AuthenticationService.cs`). Missing,
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/IAuthenticationService.cs`, parameter doc), opens the transaction (`AuthenticationService.ExternalLogin.cs`) and runs the
+  workflow body in `ExternalLoginCoreAsync` (`AuthenticationService.ExternalLogin.cs`), which
+  first looks the user up by `LoginProvider` + `ProviderKey` (`AuthenticationService.ExternalLogin.cs`). Missing,
   it **validates the provider-supplied email before it searches on it**: `Email.Create(email)`
-  (`AuthenticationService.cs`) is checked as a `Result`, and an unparseable claim value **rejects**
+  (`AuthenticationService.ExternalLogin.cs`) is checked as a `Result`, and an unparseable claim value **rejects**
   the sign-in with an `Error.Validation` carrying code `Auth.ExternalEmailInvalid`
-  (`AuthenticationService.cs`). This address is the one email in the system no request-level
+  (`AuthenticationService.ExternalLogin.cs`). This address is the one email in the system no request-level
   validator has already gated (it arrives in an OAuth claim, not in a validated request), and the
-  by-email lookup that follows (`AuthenticationService.cs`) compares against the validated `Email`
+  by-email lookup that follows (`AuthenticationService.ExternalLogin.cs`) compares against the validated `Email`
   value object rather than the raw claim string. When an account already owns that email, the service asks
-  the account itself for the link (`AuthenticationService.cs`). `User.LinkExternalProvider`
+  the account itself for the link (`AuthenticationService.ExternalLogin.cs`). `User.LinkExternalProvider`
   (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.ExternalLogin.cs`) returns a
   `Result` and runs three guards
   before anything is linked. First, **one provider link per user**: an account that is already
@@ -170,30 +179,33 @@ a local `User`.
   password and that the provider's sign-in is not available for this account: there is no
   flow that links a provider from a signed-in profile. Only
   when all three guards pass does it **link** the external provider to that account
-  (`User.ExternalLogin.cs`). When no account owns the email it
-  **creates** a new `Attendee` via `User.CreateExternal` (`AuthenticationService.cs`; an external
+  (`User.ExternalLogin.cs`). The link also marks the account's address confirmed and raises
+  `UserEmailVerified`, even when it was confirmed before, because every link is a fresh proof of the
+  address (BR-272). When no account owns the email it
+  **creates** a new `Attendee` via `User.CreateExternal` (`AuthenticationService.ExternalLogin.cs`; an external
   user has empty password hash/salt and carries `LoginProvider` / `ProviderKey`). The same
   `emailVerified` value reaches both branches: the provider's assertion does not gate the create
   (GitHub asserts nothing, and refusing would close GitHub sign-up), but it is passed to
   `User.CreateExternal` as a sixth `emailVerified` argument and rides the `UserRegistered` event,
   which `RecordNewAccountAsync` has the new account raise through `User.AnnounceRegistration`
-  (`AuthenticationService.cs`, defined, event). It also settles the account's confirmation state
+  (`AuthenticationService.ExternalLogin.cs`, `User.Announcements.cs`). It also settles the account's confirmation state
   (ADR-116): a verified assertion starts the account confirmed
   (`IsEmailConfirmed = emailVerified`, `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs`), while a provider
   that asserts nothing starts it unconfirmed and `RecordNewAccountAsync` schedules a confirmation
-  link like a local registration's (`AuthenticationService.cs`). An existing account
+  link like a local registration's (`AuthenticationService.ExternalLogin.cs`). An existing account
   (matched by provider key, or linked by email) then passes
-  `CheckExistingExternalAccount` before anything is saved (`AuthenticationService.cs`, called under `!isNewUser`). Its first gate is the administrator lock: `CheckNotLocked`
+  `CheckExistingExternalAccount` before anything is saved (`AuthenticationService.ExternalLogin.cs`, called under `!isNewUser`). Its first gate is the administrator lock: `CheckNotLocked`
   refuses a locked account with an `Error.Unauthorized` carrying code
   `Auth.AccountLocked`, the same check the password and refresh hooks apply. Its second gate is the privileged-account email rule: a confirmed account passes
-  untouched; an unconfirmed one is marked confirmed through `user.ConfirmEmail()` when this sign-in's
+  untouched, which includes one just linked by email, so the rule only ever decides for an account matched by
+  provider key; an unconfirmed one is marked confirmed through `user.ConfirmEmail()` when this sign-in's
   provider asserted the account's own address as verified, and otherwise
   `CheckPrivilegedAccountConfirmed` refuses an Organizer,
   ContentEditor or speaker-linked account with `Authentication.EmailNotConfirmed` while an attendee
   signs in unconfirmed, the same rule password sign-in and refresh apply. A brand-new
   account cannot be locked and is an attendee, so the create case skips both. On every success path
   (provider-key match, link, or create) the exchange then calls
-  `IssueTokensAsync` (`AuthenticationService.cs`), which opens a refresh **session** for the device through the
+  `IssueTokensAsync` (`AuthenticationService.ExternalLogin.cs`), which opens a refresh **session** for the device through the
   shared workflow (hash at rest, per-user cap, rotation chain) instead of stamping a plaintext
   refresh token on the aggregate, so the caller receives the same `AuthenticationResponse` shape as a
   local login.
@@ -245,7 +257,11 @@ to the Identity service as `OAuth__UIBaseUrl` so the post-exchange redirect land
 **MMCA.Store does not adopt external login:** it registers no OAuth schemes, defines no `OAuthController`,
 adds no provider fields to its `User`, and implements `ExternalLoginAsync` as an explicit refusal, an
 `Error.Validation` carrying code `Auth.ExternalLoginNotSupported`
-(`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/AuthenticationService.cs`, code). Its Identity story stays local-credential + RS256 only.
+(`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/AuthenticationService.cs`). Its Identity story stays local-credential + RS256 only.
+**MMCA.Helpdesk does not adopt it either:** it has no `OAuthController` and no `AddExternalAuthProviders` call, and
+its `IdentityAuthenticationService`
+(`MMCA.Helpdesk/Source/Modules/Identity/MMCA.Helpdesk.Identity.Application/Users/Authentication/IdentityAuthenticationService.cs`)
+refuses with an `Error.Unauthorized` carrying code `User.ExternalLoginUnavailable`.
 
 ## Rationale
 - **Terminate federation at the edge, keep one internal identity.** Exchanging the external principal
@@ -260,7 +276,7 @@ adds no provider fields to its `User`, and implements `ExternalLoginAsync` as an
   notifications, and speaker link on one identity regardless of how they signed in.
 - **Inert until configured mirrors the framework's other opt-ins.** Gating each provider on its
   `ClientId`, and an app with no external sign-in answering `ExternalLoginAsync` with an explicit
-  refusal, means a host with no OAuth secrets (most tests, local dev, and Store) behaves exactly as
+  refusal, means a host with no OAuth secrets (most tests, local dev, Store and Helpdesk) behaves exactly as
   before, the same posture as ADR-020.
 - **The app owns account creation, the framework owns the handshake.** The OAuth handshake, cookie,
   and code exchange are generic and live in the framework; the `User` factory surface, default role,
@@ -288,9 +304,9 @@ adds no provider fields to its `User`, and implements `ExternalLoginAsync` as an
   2026-11-08); GitHub's OAuth flow asserts nothing, so a GitHub sign-in
   whose email matches an existing account is rejected with `Auth.ExternalEmailNotVerified`, not linked.
   The enforcement itself is app code: `Auth.ExternalEmailNotVerified` is defined in ADC's `User`
-  aggregate (`User.ExternalLogin.cs`), and Store, which offers no external sign-in, refuses
-  every call (`Auth.ExternalLoginNotSupported`), so the guard is ADC's own edge, not a framework
-  guarantee. (Helpdesk implements no `IAuthenticationService` at all.)
+  aggregate (`User.ExternalLogin.cs`), and Store and Helpdesk, which offer no external sign-in,
+  refuse every call (`Auth.ExternalLoginNotSupported` and `User.ExternalLoginUnavailable`), so the guard is
+  ADC's own edge, not a framework guarantee.
 - **Not exactly-once account creation across the redirect.** The exchange commits the `User` before
   the UI redeems the code; an abandoned redemption still creates (or links) the account. That is the
   intended tradeoff (the identity is real once the provider vouched for it), but it means a completed
@@ -655,6 +671,35 @@ account could not sign in through a provider at all. It now signs in with the co
 
 From `OAuthControllerBase.cs`, the claims reading moved to `ExternalIdentity`, the proof key to
 `OAuthProofKey` and the wait is `WaitingExternalSignIns`.
+
+## Revision (2027-01-01)
+Re-verified against current source. The exchange to a local JWT pair, the three by-email link guards with their
+order and codes, the existing-account gates, the second-factor step and ADC as the only adopter behave as
+recorded. Four statements in the live sections were incomplete or out of date and are corrected in place, and
+the ADC workflow is cited in the file that holds it.
+
+1. **Linking by email confirms the address.** `User.LinkExternalProvider`
+   (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.ExternalLogin.cs`) sets
+   `IsEmailConfirmed` and calls `RaiseEmailVerified`, which raises `UserEmailVerified` for a saved account even
+   when its address was already confirmed. `CheckExistingExternalAccount` therefore applies only the
+   administrator lock to an account just linked; `ConfirmEmail()` and the privileged-account refusal concern
+   accounts matched by provider key.
+2. **A refused completion keeps the external cookie.** `CompleteAsync`
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/OAuthControllerBase.cs`) signs the
+   `ExternalLogin` scheme out only on a success or a second-factor wait. The refusal redirects return first, so
+   `mmca_external_login` then ends at its 10-minute expiry (`ExternalAuthExtensions.cs`).
+3. **The buttons have their own signal.** `ConfigurationOAuthUISettings.IsProviderEnabled` accepts the
+   `OAuth:<Provider>Enabled` flag or the `ClientId`. ADC's native head sets all three flags
+   (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/appsettings.json`), so its buttons do not depend on which schemes the
+   API registered.
+4. **Helpdesk implements the contract and refuses.** `IdentityAuthenticationService` derives from
+   `AuthenticationServiceBase` and answers `User.ExternalLoginUnavailable`. This supersedes the Helpdesk
+   statement in the 2026-12-06 revision, item 2.
+5. **The ADC workflow has its own partial file.** `ExternalLoginAsync`, `ExternalLoginCoreAsync`,
+   `CheckExistingExternalAccount` and `RecordNewAccountAsync` are in
+   `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.ExternalLogin.cs`;
+   `CheckNotLocked`, `CheckPrivilegedAccountConfirmed` and `HasExternalLoginAsync` stay in
+   `AuthenticationService.cs`.
 
 ## Related
 ADR-004 (the RS256/JWKS token this flow exchanges the external identity *for*, and validates

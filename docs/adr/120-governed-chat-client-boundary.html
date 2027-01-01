@@ -336,7 +336,9 @@
           logging client writes whole prompts and responses (v1.343.0); the Anthropic SDK pin is 13.21.0 and
           <code>Microsoft.Extensions.AI</code> is 11.1.0 on net11.0 (v1.346.0), and anchors are refreshed.
           Revised 2026-12-22 (MMCA.Common v1.350.0): an enabled host must register a redactor marked <code>IPiiRedactor</code>, or opt out with
-          <code>Ai:RequirePiiRedaction</code>; see Revision (2026-12-22).</p>
+          <code>Ai:RequirePiiRedaction</code>; see Revision (2026-12-22).
+          Revised 2027-01-01: the Context states that the PII policy is the framework&#39;s and not the scoring module&#39;s, and
+          the settings list and the startup refusals include <code>Ai:RequirePiiRedaction</code> and the value checks they left out.</p>
           <h2 id="context">Context</h2>
           <p>Rubric section 16, AI-Native Application Architecture, asks one question of a product feature that
           calls a language model: is that dependency governed like any other external system, meaning
@@ -351,7 +353,11 @@
           Application, a pinned model, a dated prompt version, a golden-replay evaluation gate that hashes the
           rendered prompt per version, delimited and redacted input, a schema-constrained response, and a
           budgeted spend alert. What the module owns is what only session scoring knows: the prompt text, the
-          redaction rules and the response schema. What it does not own is the call. The model id is
+          response schema and the response guardrail that blocks a model refusal, an empty answer or an
+          incomplete score object (<code>SessionScoreResponseGuardrail</code>). The request redaction rules are the
+          framework&#39;s, in <code>PiiRedactionGuardrail</code> (contact details) and <code>ContentPolicyGuardrail</code>
+          (prompt-injection markers), which the module only registers.
+          What the module does not own is the call. The model id is
           folded into the prompt contract, the 256-token output ceiling is one named constant set on the request and clamped again by <code>Ai:MaxOutputTokens</code> at the framework
           boundary, <code>ModelId</code> and <code>PromptVersion</code> read through the injected contract rather
           than standing as independent literals, nothing in the module constructs an <code>HttpClient</code> for Anthropic
@@ -401,7 +407,7 @@
           an ungoverned <code>IChatClient</code>. Two adapters ship, each one factory and one registration
           call: <code>MMCA.Common.AI.Anthropic</code> (<code>AnthropicAiProviderFactory.cs</code>, name, the SDK&#39;s own
           <code>AsIChatClient</code>, <code>AddAnthropicAiProvider()</code> at <code>DependencyInjection.cs</code>) over the
-          official Anthropic SDK (<code>MMCA.Common.AI.Anthropic.csproj</code>, pinned at 13.21.0, <code>Directory.Packages.props</code>), and <code>MMCA.Common.AI.OpenAI</code> (<code>OpenAiProviderFactory.cs</code>, name, <code>GetChatClient(model).AsIChatClient()</code>, <code>AddOpenAiProvider()</code> at
+          official Anthropic SDK (<code>MMCA.Common.AI.Anthropic.csproj</code>, pinned in <code>Directory.Packages.props</code>), and <code>MMCA.Common.AI.OpenAI</code> (<code>OpenAiProviderFactory.cs</code>, name, <code>GetChatClient(model).AsIChatClient()</code>, <code>AddOpenAiProvider()</code> at
           <code>DependencyInjection.cs</code>) over <code>Microsoft.Extensions.AI.OpenAI</code> and the official OpenAI SDK
           (<code>MMCA.Common.AI.OpenAI.csproj</code>; <code>Microsoft.Extensions.AI.OpenAI</code> on
           <code>$(MmcaExtensionsVersion)</code> and <code>OpenAI</code> at 2.15.0, <code>Directory.Packages.props</code>).
@@ -534,7 +540,7 @@
           accepts any run of whitespace, and every marker, the configured ones included, is matched on the
           text with its invisible characters removed (zero-width and other format characters, tag
           characters, smuggling variation selectors), so neither a doubled space nor a zero-width character
-          hides one (<code>InvisibleText.Strip</code> and since v1.328.0, <code>MMCA.Common/CHANGELOG.md</code>). <code>AdditionalRequestPatterns</code>
+          hides one (<code>InvisibleText.Strip</code>, since v1.328.0, <code>MMCA.Common/CHANGELOG.md</code>). <code>AdditionalRequestPatterns</code>
           (<code>ContentPolicySettings.cs</code>) merges an application&#39;s own regular expressions into that list, and
           <code>BlockedResponsePatterns</code> is the other half: inspected on the buffered response
           (<code>ContentPolicyGuardrail.cs</code>) and on each streamed update, refusing by pattern index
@@ -563,14 +569,14 @@
           </li>
           <li><p><strong>The configuration surface is one section, validated, and the switch is the registration.</strong>
           <code>AiSettings</code> (<code>MMCA.Common/Source/Core/MMCA.Common.AI/AiSettings.cs</code>) binds <code>Ai</code> and
-          carries <code>Enabled</code>, <code>Provider</code>, <code>Model</code>, <code>ApiKey</code>, <code>Endpoint</code>, <code>MaxOutputTokens</code> (default 1024), <code>Timeout</code> (default 30 seconds), <code>AllowTools</code>, <code>RequireGuardrail</code>, <code>EnableCache</code>, <code>CacheTtl</code>
+          carries <code>Enabled</code>, <code>Provider</code>, <code>Model</code>, <code>ApiKey</code>, <code>Endpoint</code>, <code>MaxOutputTokens</code> (default 1024), <code>Timeout</code> (default 30 seconds), <code>AllowTools</code>, <code>RequireGuardrail</code>, <code>RequirePiiRedaction</code> (both default true), <code>EnableCache</code>, <code>CacheTtl</code>
           (the lifetime of a cached response, default one hour, applied by the namespaced
           cache wrapper because the caching client writes no expiry of its own, <code>DependencyInjection.cs</code>)
           and <code>PerCallInputTokenBudget</code> (<code>AiSettings.cs</code>). <code>Provider</code>, <code>Model</code> and <code>ApiKey</code> are required, and the
           <code>Endpoint</code> rules checked, only once <code>Enabled</code> is true (early exit), so
           the section ships in every appsettings file; <code>CacheTtl</code> must be positive. When <code>Ai:Enabled</code> is false the host still gets the
           bound <code>AiSettings</code> (<code>DependencyInjection.cs</code>, and the provider validator on the
-          configuration overload, which passes a disabled host at once, <code>Providers/AiProviderValidator.cs</code>, so only the <code>[Range]</code> annotations at <code>AiSettings.cs</code> and still apply) but <strong>no <code>IChatClient</code> is registered</strong> (<code>DependencyInjection.cs</code>): a consumer gates on
+          configuration overload, which passes a disabled host at once, <code>Providers/AiProviderValidator.cs</code>, so only the <code>[Range]</code> annotations on <code>MaxOutputTokens</code> and <code>PerCallInputTokenBudget</code> still apply) but <strong>no <code>IChatClient</code> is registered</strong> (<code>DependencyInjection.cs</code>): a consumer gates on
           <code>GetService&lt;IChatClient&gt;()</code> being present, not on a flag it has to read, so a feature with no key
           in a given environment is off by construction.</p>
           </li>
@@ -690,11 +696,15 @@
           has to follow in the same release (<code>MMCA.Common/UPGRADING.md</code>).</li>
           <li><strong>An enabled host is refused at startup, not on a first request.</strong> Options validation fails a blank
           <code>Ai:Provider</code>, <code>Ai:Model</code> or <code>Ai:ApiKey</code> (<code>AiSettings.cs</code>), a <code>Timeout</code> at or below zero or above the
-          one-hour cap, a provider name no factory matches (<code>Providers/AiProviderValidator.cs</code>), and an <code>Ai:Endpoint</code>
+          one-hour cap, a <code>CacheTtl</code> at or below zero, a <code>MaxOutputTokens</code> or <code>PerCallInputTokenBudget</code> outside its
+          <code>[Range]</code>, a provider name no factory matches (<code>Providers/AiProviderValidator.cs</code>), and an <code>Ai:Endpoint</code>
           that is relative (since v1.207.0) or, outside Development, not https (<code>AiSettings.cs</code>; the https rule is a
-          breaking change of v1.313.0, <code>MMCA.Common/CHANGELOG.md</code>, <code>MMCA.Common/UPGRADING.md</code>). <code>Ai:RequireGuardrail</code>
-          true and <code>Ai:AllowTools</code> with no <code>IChatToolPolicy</code> are both registration failures, and a content-policy
-          pattern that does not compile fails the host too (Decision item 7). Pinning the model refuses per call
+          breaking change of v1.313.0, <code>MMCA.Common/CHANGELOG.md</code>, <code>MMCA.Common/UPGRADING.md</code>). Three more are
+          registration failures (<code>RefuseAnUngovernedHost</code>, <code>DependencyInjection.cs</code>): <code>Ai:RequireGuardrail</code> true with
+          no <code>IPromptInjectionGuardrail</code>, <code>Ai:RequirePiiRedaction</code> true with no <code>IPiiRedactor</code>, and <code>Ai:AllowTools</code>
+          with no <code>IChatToolPolicy</code>. A host that registers the content policy is also refused for a pattern that
+          is blank or does not compile, an empty <code>RedactionPlaceholder</code> or a <code>StreamedHoldBackCharacters</code> outside its range
+          (<code>Guardrails/ContentPolicySettings.cs</code>). Pinning the model refuses per call
           instead: a <code>PromptContract</code> that disagrees with <code>Ai:Model</code> becomes a refused call
           (<code>MMCA.Common/UPGRADING.md</code>). That is the intended direction, and each default that can refuse was a
           breaking one.</li>
@@ -964,6 +974,29 @@
           process with no refusal. <code>Ai:RequirePiiRedaction</code> (default true) refuses that at registration.
           <code>PiiRedactionGuardrail</code> carries the new <code>IPiiRedactor</code> marker, and an application&#39;s own redactor takes
           it to count. ADC registers the redactor already, so its host starts unchanged.</p>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. No decision changed in direction; the pipeline, the refusals, the
+          guardrails and ADC&#39;s registrations are unchanged. The live sections credited the scoring module with redaction
+          rules it does not hold and listed the settings and the startup refusals incompletely.</p>
+          <ol>
+          <li>The Context states that the scoring module owns the prompt text, the response schema and the response
+          guardrail, and that the request redaction rules are the framework&#39;s <code>PiiRedactionGuardrail</code> and
+          <code>ContentPolicyGuardrail</code>. <code>SessionScoringService</code> removes no contact details itself
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Infrastructure/Sessions/Scoring/SessionScoringService.cs</code>);
+          <code>AddConferenceAiGuardrails</code> registers both framework policies
+          (<code>MMCA.ADC.Conference.Infrastructure/DependencyInjection.cs</code>). The Context also states what
+          <code>SessionScoreResponseGuardrail</code> blocks: a model refusal, an empty answer or an incomplete score object.</li>
+          <li>Decision item 8 lists <code>RequirePiiRedaction</code> among the settings <code>AiSettings</code> carries, and names the two
+          <code>[Range]</code> properties still validated on a disabled host
+          (<code>MMCA.Common/Source/Core/MMCA.Common.AI/AiSettings.cs</code>).</li>
+          <li>The Trade-offs name three registration refusals, adding <code>Ai:RequirePiiRedaction</code> with no <code>IPiiRedactor</code>
+          (<code>RefuseAnUngovernedHost</code> in <code>MMCA.Common/Source/Core/MMCA.Common.AI/DependencyInjection.cs</code>), and add the
+          <code>CacheTtl</code>, <code>MaxOutputTokens</code> and <code>PerCallInputTokenBudget</code> checks (<code>AiSettings.cs</code>) and the content
+          policy&#39;s blank-pattern, <code>RedactionPlaceholder</code> and <code>StreamedHoldBackCharacters</code> checks
+          (<code>Guardrails/ContentPolicySettings.cs</code>).</li>
+          <li>Decision item 2 no longer restates the Anthropic SDK version, which moves with dependency releases; the pin
+          lives in <code>MMCA.Common/Directory.Packages.props</code>.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="111-ai-session-scoring-governance.html">ADR-111</a> (the record this one extends: every scoring-specific
           rule, the prompt-change protocol, the golden and live evaluation tiers, the input and output
@@ -1009,6 +1042,7 @@
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#revision-2026-12-22">Revision (2026-12-22)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

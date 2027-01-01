@@ -286,7 +286,8 @@
           2, 3 and 5 stand. See <strong>Amendment (2026-11-23): native transports</strong> at the end.
           Revised 2026-12-06: the title, Context, Decision, Rationale, Trade-offs and Related now describe the native transports that replaced MassTransit in MMCA.Common 1.316.0 (no MassTransit entry in any repo, a build-gated ban that all four repos run, and <code>IBrokerConsumerBuilder</code> registration in every consumer host), Decisions 1, 4 and 6 are marked superseded in place, Decision 2 now bars any messaging library&#39;s outbox or inbox feature rather than MassTransit&#39;s outbox alone, Decision 3 records the acted-on trigger, and anchors are refreshed.
           Revised 2026-12-08: anchors refreshed after later MMCA.Common releases (the props, CHANGELOG and ADC workflow lines moved and the <code>OutboxProcessor</code> delivery code moved into <code>OutboxProcessor.Dispatch.cs</code>).
-          Revised 2026-12-18: Decision 6 states the Service Bus emulator deploy gate as a recency gate, with a pull-request run of both broker jobs ahead of it; <code>RabbitMQ.Client</code> is at 7.3.1, Context names the publisher-only hosts and points at <a href="150-authenticated-origin-on-background-hops.html">ADR-150</a> for origin authentication on the transport-neutral path, Related records ADR-016&#39;s exit-options section as closed, and anchors are refreshed.</p>
+          Revised 2026-12-18: Decision 6 states the Service Bus emulator deploy gate as a recency gate, with a pull-request run of both broker jobs ahead of it; <code>RabbitMQ.Client</code> is at 7.3.1, Context names the publisher-only hosts and points at <a href="150-authenticated-origin-on-background-hops.html">ADR-150</a> for origin authentication on the transport-neutral path, Related records ADR-016&#39;s exit-options section as closed, and anchors are refreshed.
+          Revised 2027-01-01: Context records that the Helpdesk web host now declares its broker consumer through <code>BrokerConsumers.Register</code> and runs over a broker when a provider is configured, staying in-process otherwise.</p>
           <h2 id="context">Context</h2>
           <p>The publish and consume leg is framework code: MMCA.Common references no message-broker library, and its
           broker transports are written over the vendor SDKs. The props file says so and names the gate
@@ -377,8 +378,11 @@
           publisher-only hosts call <code>AddBrokerMessaging</code> with no callback: ADC Notification
           (<code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs</code>) and Store Identity
           (<code>MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs</code>). Helpdesk&#39;s web host
-          (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs</code>) passes none either: that in-process monolith
-          handles its own event, and the call registers nothing until a provider is configured
+          (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs</code>) is a monolith that handles its own event, and it
+          passes <code>BrokerConsumers.Register</code> (<code>Hosting/BrokerConsumers.cs</code> in the same project, one class for the whole
+          host rather than one per module). Its AppHost attaches a broker
+          (<code>MMCA.Helpdesk/Source/Hosting/MMCA.Helpdesk.AppHost/Program.cs</code>), so that event crosses the broker there; with no
+          <code>MessageBus:Provider</code> the call registers nothing and the event stays in-process
           (<code>DependencyInjection.Messaging.cs</code>). None of those files, and neither consumer emulator fixture
           (<code>MMCA.ADC/Tests/Integration/MMCA.ADC.ServiceBusEmulator.IntegrationTests/Infrastructure/ServiceBusEmulatorFixture.cs</code>,
           <code>MMCA.Store/Tests/Integration/MMCA.Store.ServiceBusEmulator.IntegrationTests/Infrastructure/ServiceBusEmulatorFixture.cs</code>),
@@ -806,6 +810,24 @@
           competing candidate list, so Related no longer says which of two lists governs.</li>
           <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. No decision or rationale changed: the MassTransit ban still names its
+          gate, and the transports still sit behind <code>IMessageBus</code>. What moved: the Helpdesk web host, which the
+          2026-12-18 revision describes as passing no consumer callback, now declares its consumer.</p>
+          <ol>
+          <li><strong>Helpdesk&#39;s web host registers a broker consumer.</strong> It passes <code>BrokerConsumers.Register</code> to
+          <code>AddBrokerMessaging</code> (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs</code>), which declares
+          <code>RegisterIntegrationEventConsumer&lt;TicketOpenedIntegrationEvent&gt;</code>
+          (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Hosting/BrokerConsumers.cs</code>), and it registers the
+          Service Bus adapter first with <code>AddAzureServiceBusTransport</code>. The AppHost attaches the selected broker,
+          RabbitMQ by default or the Service Bus emulator
+          (<code>MMCA.Helpdesk/Source/Hosting/MMCA.Helpdesk.AppHost/Program.cs</code>). With the template&#39;s <code>--broker</code>
+          option (off by default, <code>MMCA.Helpdesk/.template.config/template.json</code>), the deploy recipe sets
+          <code>MessageBus__Provider</code> to <code>AzureServiceBus</code>
+          (<code>MMCA.Helpdesk/build/templates/overlay/mmca-app/infra/main.bicep</code>). With no provider the call still
+          returns before it registers anything (<code>DependencyInjection.Messaging.cs</code>) and the event stays
+          in-process. Context is corrected in place.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="016-lockstep-versioning-masstransit-pin.html">ADR-016</a> (the lockstep release policy the transport SDK
           pins are swept under; its 2026-08-28 amendment first sketched exit options, and its <strong>Transport exit
@@ -853,6 +875,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

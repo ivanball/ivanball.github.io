@@ -262,7 +262,9 @@
           <h1 id="adr-151-holding-background-work-back-after-a-restore">ADR-151: Holding Background Work Back After a Restore</h1>
           <h2 id="status">Status</h2>
           <p>Accepted (2026-12-26). Released in MMCA.Common v1.358.0 (<code>MMCA.Common/CHANGELOG.md</code>; what to look at when
-          adopting it is in <code>MMCA.Common/UPGRADING.md</code>).</p>
+          adopting it is in <code>MMCA.Common/UPGRADING.md</code>).
+          Revised 2027-01-01: a feature that is switched off does not run, though the scheduler stays registered, and each switch
+          logs that it is off without saying whether work is waiting; the decision is unchanged.</p>
           <h2 id="context">Context</h2>
           <p>A restore puts a database back to an earlier moment, and the hosts that start on it take up work at once. That
           work was right when it was written and can be wrong now.</p>
@@ -277,8 +279,8 @@
           </ul>
           <p>An application that has to compare its rows with an outside system first (a payment provider, for example) needs all
           of this to wait, needs some of its own commands to run meanwhile, and still has to serve its administrators. Turning
-          each feature off in configuration does not do that: a feature that is off is not registered, turning it on again
-          takes a restart, and nothing says that work is waiting. The recovery objectives of
+          each feature off in configuration does not do that: a feature that is off does not run, turning it on again takes a
+          restart, and nothing says that work is waiting. The recovery objectives of
           <a href="009-resilience-and-recovery-objectives.html">ADR-009</a> cover how the data comes back, not what runs on it.</p>
           <h2 id="decision">Decision</h2>
           <ol>
@@ -331,7 +333,8 @@
           <h2 id="alternatives-rejected">Alternatives rejected</h2>
           <ul>
           <li><strong>A switch per feature</strong> (weighed 2026-12-26). The outbox, the scheduler and the queue each have an enabled setting
-          already. It needs a restart to lift, does not cover the receivers or single commands, and gives no notice.</li>
+          already. It needs a restart to lift, does not cover the receivers or single commands, and its one log line at start
+          does not say whether work is waiting.</li>
           <li><strong>Stop the program and check with a script</strong> (weighed 2026-12-26). The check needs the application&#39;s own rules and
           its own commands, so it would be written twice. Right for an application whose check is a query.</li>
           <li><strong>The framework runs the check itself</strong> (weighed 2026-12-26). What &quot;right&quot; means depends on the outside systems of
@@ -343,6 +346,22 @@
           <li>After a restore: set <code>BackgroundWork:Held</code> to <code>All</code>, name the commands of the check in
           <code>BackgroundWork:AllowedCommands</code>, start the hosts, check, then set <code>Held</code> to <code>None</code>.</li>
           </ul>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The decision, the held kinds and the gate are unchanged. Two statements about the
+          per-feature switches are corrected.</p>
+          <ol>
+          <li><strong>Off means it does not run, not always that it is not registered</strong> (Context). <code>AddScheduledJobs</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Jobs.cs</code>) registers <code>ScheduledJobRunner</code>
+          whatever <code>Scheduler:Enabled</code> says, and the runner returns at start when it is false. A
+          <code>PeriodicBackgroundService</code> (<code>Hosting/Background/</code>, same project) that is registered also returns at start when
+          its <code>IsEnabled</code> is false; whether it is registered is up to the code that adds it. The framework does not register
+          these when their switch is off: the outbox processor and its cleanup sweep, the internal-command processor, its
+          lanes and its cleanup sweep, <code>RefreshSessionCleanupService</code> (<code>RefreshSessions:Enabled</code>) and
+          <code>NotificationCleanupService</code> (<code>Notifications:RetentionEnabled</code>).</li>
+          <li><strong>Each switch does log that it is off</strong> (Alternatives rejected). <code>OutboxDisabledNoticeService</code>,
+          <code>InternalCommandsDisabledNoticeService</code> and <code>ScheduledJobRunner</code> write one information line when the host starts.
+          None of them says whether work is waiting, so the reason for rejecting a switch per feature stands.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="003-outbox-dual-dispatch.html">ADR-003</a>, <a href="009-resilience-and-recovery-objectives.html">ADR-009</a>,
           <a href="066-broker-transport-selection.html">ADR-066</a>, <a href="070-fail-fast-configuration-contract.html">ADR-070</a> (settings that fail
@@ -364,6 +383,7 @@
             <li><a href="#trade-offs">Trade-offs</a></li>
             <li><a href="#alternatives-rejected">Alternatives rejected</a></li>
             <li><a href="#consequences">Consequences</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

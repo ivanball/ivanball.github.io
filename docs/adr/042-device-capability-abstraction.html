@@ -284,7 +284,10 @@
           2026-12-08: <code>AddMauiDeviceCapabilities</code> also registers the MAUI-only <code>IStagedFileViewer</code> (a further
           non-capability service, outside the 27 contracts). Revised 2026-12-18: the package-reference bullet names
           every MAUI package reference, not only two. Revised 2026-12-25 (MMCA.Common v1.356.0): <code>ExternalLink</code> opens a
-          page once on a phone and has a button form, and the bullet on it now states the allowed address schemes.</p>
+          page once on a phone and has a button form, and the bullet on it now states the allowed address schemes.
+          Revised 2027-01-01: the on-device diagnostics log (<code>AddInAppDiagnostics</code>) is recorded, and four statements
+          are corrected: the connectivity fallback, the registration <code>DeepLinkListener</code> needs, the native permission
+          flows and the sign-in fallback without a mobile redirect scheme.</p>
           <h2 id="context">Context</h2>
           <p>The consumer apps ship the same Blazor component set through three heads: MAUI Blazor Hybrid
           (Android/iOS/MacCatalyst/Windows), Blazor Server SSR, and WebAssembly. Native device capabilities
@@ -358,8 +361,12 @@
           sub-folder (for example <code>Services/Capabilities/Interop/NullShareService.cs</code>), so shared components
           resolve every capability on every head with zero host changes. Three fallback flavors:
           browser-equivalent (JS interop), null-object exposing <code>IsSupported == false</code> (components hide the
-          affordance), and constant stubs (Blazor Server connectivity is always online: a dead circuit
-          already means the whole UI is down).</p>
+          affordance), and constant stubs (<code>AlwaysOnlineConnectivityStatusService</code> reports online on a head that
+          registers neither the browser nor the MAUI overrides). The Blazor Server web heads are not such a
+          head: each one registers <code>AddBrowserDeviceCapabilities</code>, so it watches the browser&#39;s own online and
+          offline state. ADC and Store get the call from <code>AddMmcaBlazorWebHost</code>
+          (<code>Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs</code>); Helpdesk makes it
+          directly (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs</code>).</p>
           </li>
           <li><p><strong>Heads override AFTER <code>AddUIShared</code> with plain Add registrations.</strong> Last registration wins for
           single-service resolution, so <code>AddBrowserDeviceCapabilities()</code> (browser implementations over
@@ -393,7 +400,12 @@
           <li><p><strong>Deep links funnel through one boundary.</strong> Native navigation sources (notification taps, app
           actions, app links, QR scans) publish app-relative routes into the singleton
           <code>IDeepLinkDispatcher</code> (buffered, capacity one, for cold starts); the <code>DeepLinkListener</code>
-          component in the shared layout drains the buffer after first render and navigates live requests.
+          component drains the buffer after first render and navigates live requests. The shared layout
+          (<code>Source/Presentation/MMCA.Common.UI/Layout/MainLayout.razor</code>) renders it only when a registered
+          <code>IUIModule</code> lists it in <code>LayoutComponentTypes</code>. Both MAUI heads do
+          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/DeviceUIModule.cs</code>,
+          <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/MauiUIModule.cs</code>); on a head that does not, a published
+          route is never navigated.
           The payoff of Blazor Hybrid: web URLs and app routes are identical, so no translation table
           exists anywhere.</p>
           </li>
@@ -409,6 +421,22 @@
           callback; the two events are process-wide statics behind a static once-guard, so a head that calls
           the extension twice still reports each crash once.</p>
           </li>
+          <li><p><strong>An app head can keep a diagnostics log on the device, and nothing sends it.</strong>
+          <code>AddInAppDiagnostics(configure?)</code>
+          (<code>Source/Presentation/MMCA.Common.UI/Services/Diagnostics/DependencyInjection.cs</code>) is opt-in: without
+          the call nothing is registered. It adds an <code>ILoggerProvider</code> (<code>InAppLoggerProvider</code>) that writes to
+          <code>InAppLogBuffer</code>, an in-memory ring buffer of 500 entries at <code>Information</code> and above by default. An
+          exception is kept as its type and message, without the stack trace. The buffer is empty after a
+          restart unless the head sets <code>InAppDiagnosticsOptions.CrashFilePath</code>: then the last 20 <code>Critical</code>
+          entries, the level the last-chance handlers above log at, are also kept in a small local file and
+          read back at the next start. The <code>InAppDiagnosticsLog</code> component
+          (<code>Source/Presentation/MMCA.Common.UI/Components/Diagnostics/InAppDiagnosticsLog.razor</code>) shows the
+          entries and lets the user copy, share or clear them; clearing also deletes the crash file. The log
+          leaves the device only when the user copies or shares it. Both MAUI heads, ADC and Store, register
+          it in <code>MauiProgram.cs</code> with a crash file in the app&#39;s cache folder and show it on their
+          <code>Pages/DeviceSettings.razor</code>; no web head registers it. How its options are set and validated
+          belongs to <a href="070-fail-fast-configuration-contract.html">ADR-070</a>.</p>
+          </li>
           <li><p><strong>Shared components adapt, never branch on platform.</strong> <code>ExternalLink</code> renders a real new-tab
           anchor on web heads and opens the system browser where
           <code>IExternalLinkService.InterceptsLinks</code> is true
@@ -422,8 +450,18 @@
           <code>Source/Presentation/MMCA.Common.UI/Services/Capabilities/Interop/ExternalLinkScheme.cs</code>); any other
           scheme, such as a stored <code>javascript:</code> value, renders the content as plain text. Shared components use
           it instead of a raw <code>MudLink</code> or <code>MudButton</code> with <code>Target=&quot;_blank&quot;</code>. <code>OfflineBanner</code> renders only when <code>IConnectivityStatusService</code> reports
-          offline. Permission flows live INSIDE each MAUI implementation (check, rationale, request,
-          degrade, never throw); components never see permission state.</p>
+          offline. Permission flows live INSIDE each MAUI implementation, and a refusal never throws: it
+          degrades to an empty or negative result, except in the push token providers, which ignore it. The
+          camera scanner and local notifications check the permission and request it when it is missing.
+          Location does the same, but after one refusal it does not ask again while the app runs
+          (<code>LocationReader</code>). Speech-to-text requests it directly, and <code>MauiMediaPickerService</code> leaves the
+          prompts to the platform&#39;s <code>MediaPicker</code>. Of the push token providers, <code>FcmPushDeviceTokenProvider</code>
+          asks through the local-notification service and <code>ApnsPushDeviceTokenProvider</code> asks iOS directly
+          until it holds a token; a denial does not block push registration in either. None of them shows a
+          rationale step of its own. Components never call the platform&#39;s permission API. The most they get is
+          a yes or no: <code>IBarcodeScannerService.EnsureCameraAccessAsync</code> and
+          <code>ILocalNotificationService.RequestPermissionAsync</code> return whether access was granted, so the caller
+          can explain why nothing started.</p>
           </li>
           </ul>
           <h2 id="rationale">Rationale</h2>
@@ -468,8 +506,11 @@
           trade-off is configuration, not code: <code>MauiExternalAuthBroker</code> registers unconditionally but reports
           <code>IsAvailable == false</code>
           (<code>Source/Presentation/MMCA.Common.UI.Maui/Capabilities/Auth/MauiExternalAuthBroker.cs</code>) until the head
-          supplies <code>OAuth:MobileRedirectScheme</code>, so a misconfigured head quietly keeps the web anchor flow rather than
-          failing fast.</li>
+          supplies <code>OAuth:MobileRedirectScheme</code>, so a misconfigured head quietly falls back to the web redirect
+          rather than failing fast: the same buttons on the login page call <code>SignInWithRedirectAsync</code>
+          (<code>Source/Presentation/MMCA.Common.UI/Pages/Auth/Login.razor.cs</code>), which stores a per-attempt OAuth state and
+          then leaves the page for the provider. When the device does not keep that state, the page shows an error
+          and disables those buttons.</li>
           </ul>
           <h2 id="revision-2026-10-01">Revision (2026-10-01)</h2>
           <p>No decision or rationale changed. The Decision bullet on safe defaults no longer points at a
@@ -610,6 +651,32 @@
           (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/Platforms/Android/AndroidManifest.xml</code>,
           <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/Platforms/Android/AndroidManifest.xml</code>).</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The decision is unchanged: one contract per capability, safe
+          TryAdd defaults in <code>AddUIShared</code>, per-head plain-Add overrides, and one MAUI-TFM package built and
+          packed on windows. What changed is one addition and four corrected statements.</p>
+          <ol>
+          <li><strong>The on-device diagnostics log is recorded.</strong> <code>AddInAppDiagnostics</code>
+          (<code>Source/Presentation/MMCA.Common.UI/Services/Diagnostics/DependencyInjection.cs</code>) is an opt-in
+          in-memory log with an optional crash file (<code>InAppDiagnosticsOptions.CrashFilePath</code>), and the log leaves
+          the device only when the user copies or shares it. The ADC and Store MAUI heads register it. It is a
+          logger, not a capability contract, so the contract counts stand.</li>
+          <li><strong>Blazor Server connectivity is not a constant.</strong> <code>AlwaysOnlineConnectivityStatusService</code> is still the
+          default, but every Blazor Server head registers <code>BrowserConnectivityStatusService</code> over it with
+          <code>AddBrowserDeviceCapabilities</code>: ADC and Store through <code>AddMmcaBlazorWebHost</code>
+          (<code>Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs</code>), Helpdesk directly. The
+          fallback bullet gave Blazor Server as its example.</li>
+          <li><strong><code>DeepLinkListener</code> needs a registration.</strong> The layout renders it only when an <code>IUIModule</code> lists it in
+          <code>LayoutComponentTypes</code>. The deep-link bullet now says so and names the two heads that do.</li>
+          <li><strong>The permission flows differ per implementation.</strong> The bullet gave every implementation a check and a
+          rationale step. No implementation has a rationale step, and not every one checks first. The bullet
+          also said that components never see permission state; two contracts return a yes or no to the
+          caller, and the bullet now names them. It now covers the push token providers, where a denial does
+          not block registration.</li>
+          <li><strong>The sign-in fallback is a redirect, not an anchor.</strong> Without <code>OAuth:MobileRedirectScheme</code> the login
+          page uses <code>SignInWithRedirectAsync</code>
+          (<code>Source/Presentation/MMCA.Common.UI/Pages/Auth/Login.razor.cs</code>), and the trade-off now describes it.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -633,6 +700,7 @@
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#revision-2026-12-25">Revision (2026-12-25)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             </ul>
           </nav>
         </aside>

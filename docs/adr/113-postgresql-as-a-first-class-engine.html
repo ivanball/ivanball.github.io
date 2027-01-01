@@ -287,7 +287,10 @@
           2026-12-08: decision 9 lists the whole PostgreSQL tier (outbox partial indexes, batched delete,
           internal-command lane, broker transport and lease renewal), the namespace-cycle note describes the
           scheduler&#39;s model contributor, and anchors refreshed after the v1.341.0 release. Revised 2026-12-18:
-          anchors refreshed after the v1.346.0 release.</p>
+          anchors refreshed after the v1.346.0 release. Revised 2027-01-01: decision 9 lists the enumeration
+          filter cases, leaves the job&#39;s test floor to the workflow file, and says what each tier proves about
+          the three Context failures (the unit tier pins the predicates and the UTC converter, the server tier
+          runs the emitted SQL, and only the unit tier covers a non-UTC <code>DateTime</code>).</p>
           <h2 id="context">Context</h2>
           <p>The framework has shipped three database engines since its first release: SQL Server, Azure Cosmos DB
           and SQLite. Every one of them is reached the same way, because <a href="006-database-per-service.html">ADR-006</a>
@@ -324,7 +327,9 @@
           from JSON, or a value read from a legacy row can arrive <code>Unspecified</code>, and that single value
           throws at save time.</li>
           </ol>
-          <p>Every one of those builds a perfectly valid EF model. A model-level test cannot see any of them.</p>
+          <p>Every one of those builds a perfectly valid EF model. A model-level test can pin the expected
+          predicate or converter once the difference is known, but it cannot show that the server rejects the
+          alternative.</p>
           <h2 id="decision">Decision</h2>
           <p><strong>PostgreSQL is added as a fourth first-class engine, mirroring the SQL Server footprint one for one,
           and differing from it only where the server forces a difference.</strong></p>
@@ -437,19 +442,28 @@
           <code>Tests/Core/MMCA.Common.Infrastructure.PostgreSQL.Tests</code> is a Testcontainers project outside
           <code>MMCA.Common.slnx</code> (the posture <code>Tests/Core/MMCA.Common.Infrastructure.Redis.Tests</code> established:
           Docker-gated, own CI job, kept out of the fast solution-wide unit loop), run by the
-          <code>postgresql-integration</code> CI job (<code>MMCA.Common/.github/workflows/ci.yml</code>, run step, <code>--minimum-expected-tests 20</code>), which is not a required check. It creates the whole
+          <code>postgresql-integration</code> CI job (<code>MMCA.Common/.github/workflows/ci.yml</code>, run step, whose
+          <code>--minimum-expected-tests</code> value is the floor), which is not a required check. It creates the whole
           schema and its three outbox partial indexes (<code>PostgreSQLPersistenceTests.cs</code>), round-trips an auditable entity&#39;s UTC audit stamps (<code>PostgreSQLPersistenceTests.cs</code>),
           proves a soft-deleted row is hidden AND frees its unique slot, writes and
           drains the outbox row of a local domain event, and writes the outbox row of an integration event
           and asserts it stays pending for <code>OutboxProcessor</code>
           (<code>Tests/Core/MMCA.Common.Infrastructure.PostgreSQL.Tests/PostgreSQLPersistenceTests.cs</code>).
-          The three failures listed in the Context section are each caught by one of those, and by nothing
-          in the unit tier. A further test authenticates through a periodic password provider on the
+          The two tiers divide the three failures listed in the Context section. The unit tier pins the
+          fixes in the model: the double-quoted outbox filters, the <code>&quot;IsDeleted&quot; = false</code> predicate, and
+          <code>UtcDateTimeConverter</code> with its mapping
+          (<code>Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/DbContexts/PostgreSQLDbContextModelTests.cs</code>).
+          Only the server tier runs the emitted SQL, so only it shows that PostgreSQL accepts the two
+          predicates at <code>CREATE INDEX</code>. It writes UTC stamps only: an <code>Unspecified</code> or <code>Local</code> value is covered
+          by the unit tier&#39;s converter tests alone. A further test authenticates through a periodic password provider on the
           configured data source (<code>PostgreSQLPersistenceTests.cs</code>, decision 10), and another
           translates and runs a batched delete. The same project also holds
           <code>InternalCommandLanePostgreSqlTests.cs</code> (2 tests), <code>PostgreSqlBrokerTransportTests.cs</code> (7: the
-          shared broker conformance scenarios plus the schema migration) and <code>PostgreSqlLeaseRenewalTests.cs</code>
-          (2), which the job&#39;s test floor counts (<code>ci.yml</code>).</p>
+          shared broker conformance scenarios plus the schema migration), <code>PostgreSqlLeaseRenewalTests.cs</code>
+          (2) and <code>Filtering/EnumerationFilterPostgreSqlTests.cs</code>, all counted by the job&#39;s test floor
+          (<code>ci.yml</code>). The last one runs the cases of <code>Tests/Shared/Persistence/EnumerationFilterTestsBase.cs</code>:
+          <code>EQUALS</code>, <code>IN</code> and <code>IS EMPTY</code> filters by member name, on enumeration columns stored as an integer
+          and as text, through both the paged and the cursor read.</p>
           </li>
           <li><p><strong>Connection customization is one extension point, and cloud token authentication is its three users.</strong>
           <code>INpgsqlDataSourceConfigurator</code>
@@ -741,6 +755,24 @@
           <ol>
           <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The engine decision, its mapping, its timestamp handling, its readiness
+          check and its rationale are unchanged. Decision 9 now describes the whole PostgreSQL tier and what each
+          test tier proves.</p>
+          <ol>
+          <li><strong>Decision 9 extended.</strong> The PostgreSQL project also holds <code>EnumerationFilterPostgreSqlTests</code>
+          (<code>Tests/Core/MMCA.Common.Infrastructure.PostgreSQL.Tests/Filtering/EnumerationFilterPostgreSqlTests.cs</code>),
+          which runs the shared <code>EnumerationFilterTestsBase</code> cases on a real server. The job&#39;s test floor is no
+          longer restated here: it is the <code>--minimum-expected-tests</code> value of the <code>postgresql-integration</code> job
+          (<code>MMCA.Common/.github/workflows/ci.yml</code>).</li>
+          <li><strong>Context and Decision 9 corrected on what the unit tier sees.</strong> <code>PostgreSQLDbContextModelTests</code> asserts
+          the quoted outbox filters (<code>PostgreSQLModel_QuotesTheOutboxIndexPredicatesForPostgreSQL</code>), the boolean
+          soft-delete predicate (<code>PostgreSQLModel_FiltersAUniqueIndexOnTheBooleanSoftDeleteFlag</code>) and the
+          converter (<code>PostgreSQLModel_MapsEveryTimestampAsUtcTimestampWithTimeZone</code>,
+          <code>UtcDateTimeConverter_WritesUtc</code>). The server tier proves that PostgreSQL accepts the emitted
+          predicates. Its <code>AuditStamps_RoundTripAsUtcTimestamps</code> writes framework UTC stamps only, so no
+          server-tier test writes an <code>Unspecified</code> value.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="006-database-per-service.html">ADR-006</a> (one sealed context per engine, one instance per database),
           <a href="018-polyglot-persistence.html">ADR-018</a> (the engine axis this record adds a member to),
@@ -780,6 +812,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

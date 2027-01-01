@@ -58,6 +58,10 @@ action still installs CLI 17.0.0; anchors are refreshed (see Revision (2026-12-0
 Revised 2026-12-18: ADC's outage workflow takes the `aspire-cli` action at the v1.343.0 release
 commit, and anchors are refreshed (see Revision (2026-12-18)).
 
+Revised 2027-01-01: every Aspire package entry reads 17.0.2 while the shared `aspire-cli` action still
+installs CLI 17.0.0, a patch difference ADC's workflows state is acceptable, and ADC takes that action
+at the v1.359.0 release commit (see Revision (2027-01-01)).
+
 ## Context
 The AppHost is the only file that states how a whole stack fits together: which project resources
 exist, which database each one owns, which broker they share, where JWKS discovery points, and the
@@ -263,8 +267,8 @@ skip rather than a timeout, and wait for readiness per resource rather than for 
     (ASPIRE013), so the job installs the Aspire CLI before the test run through the shared `aspire-cli`
     composite action (`ci.yml`), which holds the version default
     (`MMCA.Common/.github/actions/aspire-cli/action.yml`) and its SHA-512 and refuses the archive unless
-    `sha512sum -c` passes. That default reads 17.0.0 (the pinned pair) while the Aspire packages read 17.0.1
-    (see Trade-offs).
+    `sha512sum -c` passes. That default (the pinned pair) is behind the Aspire packages by patch releases:
+    17.0.0 against 17.0.2 as of 2027-01-01 (see Trade-offs).
 
 11. **A dependency outage is a scenario the base runs, not a script each consumer writes.**
     `DependencyOutageTestBase<TFixture>`
@@ -416,16 +420,18 @@ Six shapes were weighed. Five rejections are properties the package keeps; the s
   count in `MMCA.Common/FACTS.md`), and every `MMCA.Common.*` pin
   in each consumer's `Directory.Packages.props` moves together at the next release
   ([ADR-016](016-lockstep-versioning-masstransit-pin.md)).
-- **Aspire versions are now coupled in one more place.** `Aspire.Hosting.Testing` is pinned at the same 17.0.1
-  as every other Aspire entry (`MMCA.Common/Directory.Packages.props`, against `Aspire.Hosting`, with the
+- **Aspire versions are now coupled in one more place.** `Aspire.Hosting.Testing` is pinned at the same
+  version as every other Aspire entry (`MMCA.Common/Directory.Packages.props`, against `Aspire.Hosting`, with the
   same-version comment), because the testing host builds the application model the AppHost package produces; a
   version split between them is a model mismatch rather than an upgrade. The C# AppHost packages
   `Aspire.Hosting.AppHost` and `Aspire.Hosting.Dotnet` sit on the same version, and the Aspire CLI the
   `apphost-testing` job installs to build the sample AppHost is meant to be one more copy of that version: the
   shared `aspire-cli` action holds it with its SHA-512 and instructs bumping both together with the Aspire
   packages (`MMCA.Common/.github/actions/aspire-cli/action.yml`). Today that rule is not met: the action's
-  default and pinned pair still read 17.0.0 against the 17.0.1 packages. ADC's outage workflow takes the same
-  action pinned to the v1.343.0 commit (`MMCA.ADC/.github/workflows/apphost-tests.yml`).
+  default and pinned pair read 17.0.0 against the 17.0.2 packages as of 2027-01-01. ADC's workflows take the
+  same action pinned to an MMCA.Common release commit, named in the comment beside each pin, and state that
+  the CLI version need not equal the Aspire packages to the patch
+  (`MMCA.ADC/.github/workflows/apphost-tests.yml`, `deploy.yml` and `e2e.yml`).
 
 ## Revision (2026-10-01)
 No decision or rationale changed. Decision 9 is corrected: it showed `Assert.SkipWhen(!Fixture.IsAvailable,
@@ -695,6 +701,23 @@ check (`MMCA.Common/AGENTS.md`). What moved is ADC's action pin.
    (`MMCA.ADC/.github/workflows/e2e.yml`). Trade-offs now gives that commit for the outage
    workflow.
 2. The code references in this ADR were re-checked against the source.
+
+## Revision (2027-01-01)
+Re-verified against current source. No decision or rationale changed: every Aspire package entry still
+carries one version, the `apphost-testing` job is still a required merge check (`MMCA.Common/AGENTS.md`), and
+the shared `aspire-cli` action still defaults to CLI 17.0.0. What moved is the Aspire package version and ADC's
+action pin.
+
+1. **The Aspire pin reads 17.0.2 on every Aspire entry** (`MMCA.Common/Directory.Packages.props`), while the
+   `aspire-cli` action's `version` default and `ASPIRE_CLI_PINNED_VERSION` still read 17.0.0
+   (`MMCA.Common/.github/actions/aspire-cli/action.yml`), so the two are now two patches apart. The action's
+   description still instructs bumping both together. ADC's three install steps state instead that the CLI
+   version need not equal the Aspire packages to the patch. Decision 10 and Trade-offs now say so.
+2. **ADC takes the `aspire-cli` action at the v1.359.0 commit**, in its outage workflow
+   (`MMCA.ADC/.github/workflows/apphost-tests.yml`), in `deploy.yml`'s `integration-tests` job
+   (`MMCA.ADC/.github/workflows/deploy.yml`) and in `e2e.yml`'s `e2e` job
+   (`MMCA.ADC/.github/workflows/e2e.yml`). Trade-offs now points at the pin's own comment rather than
+   repeating the release.
 
 ## Related
 [ADR-098](098-aspire-orchestration-not-testing-or-dashboards.md) (the orchestration posture this tier

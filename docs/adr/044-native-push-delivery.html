@@ -278,7 +278,8 @@
           Revised 2026-11-23: anchors refreshed after the releases since v1.280.0 that moved the registrar interface, the three adapters&#39; registration calls, senders and registrars, the startup tripwire and the client sign-out leg.
           Revised 2026-12-05 (MMCA.Common v1.335.0): the client asks for notification permission outside the registration lock, bounds the FCM token fetch at 10 seconds and still sends the sign-out DELETE after a 5-second lock wait, and the device endpoints refuse a malformed installation id with 400 <code>PushDevice.InvalidInstallationId</code>; the Decision is corrected in place.
           Revised 2026-12-06: the native leg runs in the paged <code>DeliverPushNotificationPageInternalCommand</code> (ADR-114), not in <code>SendPushNotificationHandler</code>, so its at-least-once mechanism is per page; account erasure requires the internal command scheduler; anchors refreshed; see Revision (2026-12-06).
-          Revised 2026-12-08: the domain method that stores the native outcome is <code>PushNotification.AddNativePushOutcome</code>, which adds each page&#39;s counts to the stored ones (the 2026-11-07 revision&#39;s <code>RecordNativePushOutcome</code> no longer exists); anchors refreshed after the 2026-12-07 tripwire AuditTrail check and UI.Maui changes; see Revision (2026-12-08).</p>
+          Revised 2026-12-08: the domain method that stores the native outcome is <code>PushNotification.AddNativePushOutcome</code>, which adds each page&#39;s counts to the stored ones (the 2026-11-07 revision&#39;s <code>RecordNativePushOutcome</code> no longer exists); anchors refreshed after the 2026-12-07 tripwire AuditTrail check and UI.Maui changes; see Revision (2026-12-08).
+          Revised 2027-01-01: the Decision states the registration conflict path: a PUT for an installation id another user holds under a different push channel answers 409 <code>PushDevice.InstallationConflict</code> on all three adapters, and the client then creates a new installation id and retries once; see Revision (2027-01-01).</p>
           <h2 id="context">Context</h2>
           <p>ADR-024 established two notification channels: a durable per-user <code>UserNotification</code> inbox (the
           source of truth) and a transient SignalR push behind <code>IPushNotificationSender</code>. Both stop at the
@@ -391,6 +392,16 @@
           registry key. DELETE is idempotent and owner-scoped:
           <code>IPushDeviceRegistrar.DeleteAsync(userId, installationId, ct)</code> takes the owning user, and an
           unknown id and another user&#39;s id both answer success without deleting anything.</li>
+          <li><strong>A PUT does not take over another user&#39;s device.</strong> An installation id names a device, so
+          <code>IPushDeviceRegistrar.UpsertAsync</code> hands an id another user holds to the caller when the request
+          presents the installation&#39;s current push channel (the same phone changing hands). When the channel
+          differs, nothing is overwritten and the PUT answers 409 <code>PushDevice.InstallationConflict</code>. All three
+          registrars apply this rule: Notification Hubs reads the installation before it writes
+          (<code>AzureNotificationHubDeviceRegistrar.cs</code>, <code>ClaimedByAnotherDeviceAsync</code>), a separate read and
+          not an atomic check. SNS refuses on a strongly consistent read, before it creates anything, and
+          repeats the rule atomically in the conditional write described above, for a row that appears in
+          between (<code>SnsPushDeviceRegistrar.cs</code>, <code>RegisterAsync</code>; <code>SnsInstallationRegistry.cs</code>, <code>TryPutAsync</code>).
+          FCM decides inside the Firestore transaction (<code>FirestoreInstallationRegistry.cs</code>, <code>TryClaimAsync</code>).</li>
           <li><strong>Client orchestration behind two UI capability contracts</strong> (ADR-042 pattern): <code>IPushRegistrationService</code>
           (register after sign-in, unregister BEFORE sign-out - the delete call is authenticated) and
           <code>IPushDeviceTokenProvider</code> (the platform token extension point). UI.Maui ships <code>MauiPushRegistrationService</code>
@@ -402,7 +413,10 @@
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/Notifications/IPushDeviceTokenProvider.cs</code>),
           OUTSIDE the registration lock and with no timeout, because the prompt waits on the user
           (<code>MauiPushRegistrationService.cs</code>); the non-interactive token fetch is bounded at 10 seconds on both
-          platforms (<code>FcmPushDeviceTokenProvider.cs</code>; <code>ApnsPushDeviceTokenProvider.cs</code>). <code>UnregisterAsync</code> waits at
+          platforms (<code>FcmPushDeviceTokenProvider.cs</code>; <code>ApnsPushDeviceTokenProvider.cs</code>). While the
+          preference store survives, the installation id stays the same until the server answers a PUT with
+          409: the pass then creates a new id, stores it in the preferences and retries the PUT once (<code>MauiPushRegistrationService.cs</code>, <code>RegisterCoreAsync</code>); a
+          second refusal ends the pass unregistered. <code>UnregisterAsync</code> waits at
           most 5 seconds for a pass in flight and, on timeout, still sends the DELETE for the stored installation id
           without the lock (<code>MauiPushRegistrationService.cs</code>), so a stuck registration cannot leave the device row
           bound to a signed-out user. The token provider defaults to <code>NullPushDeviceTokenProvider</code> (TryAdd,
@@ -742,6 +756,32 @@
           <li>The code references in this ADR were re-checked against the source.
           <code>NativeDeliveryUnitMaxLength</code> is 20, beside five native outcome columns.</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The decision is unchanged: three delivery adapters, the Null-by-default
+          sender and registrar, user-targeted sends, the best-effort native leg and the owner-scoped idempotent
+          DELETE. The Decision now states what a registration does when its installation id is already taken.</p>
+          <ol>
+          <li><strong>Registration conflict on the server.</strong> <code>UpsertAsync</code> refuses an installation id that another user
+          holds under a different push channel with <code>PushDevice.InstallationConflict</code>, and hands the
+          installation over when the channel matches
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Notifications/IPushDeviceRegistrar.cs</code>).
+          The rule is the same in the three registrars
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/Notifications/AzureNotificationHubDeviceRegistrar.cs</code>,
+          <code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Notifications/SnsPushDeviceRegistrar.cs</code>,
+          <code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/Notifications/FcmPushDeviceRegistrar.cs</code>), and the
+          conflict maps to HTTP 409
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/ErrorHttpMapping.cs</code>). On Notification
+          Hubs the check is a read before the write, so it is not atomic. SNS also reads first, and repeats
+          the rule atomically in its conditional write; FCM decides inside the Firestore transaction.
+          Unlike the DELETE, the PUT does tell the caller that an id is taken: ids are random
+          client-generated GUIDs, so the answer is of no use to an attacker.</li>
+          <li><strong>One retry with a new id on the client.</strong> On a 409, <code>MauiPushRegistrationService</code> creates a new
+          installation id, stores it before the retry so that later passes and the sign-out DELETE use it, and
+          sends the PUT once more
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/Capabilities/Notifications/MauiPushRegistrationService.cs</code>,
+          <code>RegisterCoreAsync</code>). One way this arises is when a restored backup or a copied preference store
+          carries an id to a second phone used by another user.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -769,6 +809,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             </ul>
           </nav>
         </aside>
