@@ -302,7 +302,9 @@
           through one method, and the explicit commit that skipped the pre-commit flush is gone; see Revision
           (2026-12-24).
           Revised 2026-12-25 (MMCA.Common v1.356.0): a process timeout can be armed in the data source that owns its
-          process (Decision, &quot;Process timeouts are internal commands&quot;).</p>
+          process (Decision, &quot;Process timeouts are internal commands&quot;).
+          Revised 2027-01-01 (MMCA.Common v1.364.0): a host can give any command a lane of its own, and a row
+          records the UI culture of its request; see Revision (2027-01-01).</p>
           <h2 id="context">Context</h2>
           <p>The framework has had two ways to move work off the request thread and neither of them is a job
           queue.</p>
@@ -405,7 +407,10 @@
           <p><strong>4. Execution restores the caller&#39;s context.</strong> The row captures the scheduling user id, roles, permission
           claims (<code>InternalCommandMessage.UserPermissions</code>,
           <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/InternalCommandMessage.cs</code>),
-          tenant and correlation id. The processor does not restore that context itself: before the dispatcher runs it
+          tenant, correlation id and UI culture. The culture is set by the processor around the run
+          (<code>InternalCommandMessage.UiCulture</code>, null for background work, which then runs in the processor&#39;s own
+          culture), so a mail composed for the caller is in the caller&#39;s language. The processor does not restore
+          the rest of that context itself: before the dispatcher runs it
           calls the shared <code>AmbientOrigin.RestoreRow</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/AmbientOrigin.cs</code>, called at
           <code>InternalCommandProcessor.cs</code>), which the outbox processor also calls. When origin signing is configured (a
@@ -494,20 +499,27 @@
           built from an <code>InternalCommandLane</code> record naming the lane, the stored command type it claims, a
           receiver key, a concurrency and a batch start budget
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandLane.cs</code>).
-          Exactly one lane exists, for webhook deliveries: <code>WebhookDeliveryLane</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Webhooks/WebhookDeliveryLane.cs</code>) registers
-          the <code>InternalCommandLanes</code> registry and the lane hosted service only when <code>Webhooks:Enabled</code> and
-          <code>InternalCommands:Enabled</code> are both true. Every lane type is internal
-          (<code>InternalCommandLanes.cs</code>, <code>InternalCommandLane.cs</code>, <code>InternalCommandLaneProcessor.cs</code>, <code>WebhookDeliveryLane.cs</code>), so there is no public API through which an arbitrary command names a
-          lane. The shared processor resolves the excluded type once, on its first cycle, from an optional
-          <code>InternalCommandLanes</code> service (<code>InternalCommandProcessor.cs</code>). Both loops read their due rows
+          A host has as many lanes as it registers, each for one command type. The framework brings one, for
+          webhook deliveries: <code>WebhookDeliveryLane</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Webhooks/WebhookDeliveryLane.cs</code>), registered only
+          when <code>Webhooks:Enabled</code> and <code>InternalCommands:Enabled</code> are both true. A host adds others with
+          <code>AddInternalCommandLane&lt;TCommand&gt;(configuration, laneName)</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Jobs.cs</code>): its rows run one at a
+          time, oldest first, on the queue&#39;s own settings, with no receiver cooldown. It is meant for a command that
+          is queued in bulk, such as one mail per invitee: MMCA.ADC gives its invitations a lane, so a password
+          reset asked for afterwards does not wait behind a whole roster. Each lane registers one
+          <code>InternalCommandLaneOwnership</code> record (lane name and stored command type,
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandLaneOwnership.cs</code>)
+          together with its hosted service, and only where the host drains the queue; a second lane for the same
+          command registers nothing, and a lane name used for another command is refused at start. The shared
+          processor reads those records once, on its first cycle (<code>InternalCommandProcessor.CommandTypes.cs</code>). Both loops read their due rows
           through one method, <code>ReadDueRowsAsync</code> (<code>InternalCommandProcessor.DueRows.cs</code>), which holds the pending
           predicate, the order, the backlog count, the oldest-due gauge and the split into rows due now and
           rows that only inform the wait. Each caller passes only its own slice of the command types. In a host that registers
           no lane the shared loop&#39;s slice filters nothing and its fetch and backlog count are the pending
           predicate alone; its behaviour, queries and
-          metrics are those described above. With a lane registered each of the two queries gains exactly one
-          predicate, <code>CommandType != excluded</code> (<code>InternalCommandProcessor.cs</code>). A lane row is an ordinary
+          metrics are those described above. With lanes registered each of the two queries gains exactly one
+          predicate, which leaves out the command types that have a lane (<code>InternalCommandProcessor.CommandTypes.cs</code>). A lane row is an ordinary
           <code>InternalCommandMessage</code> row in the same table, so the lane brought no schema change and the
           unconditional mapping of Decision 3 stands. The lane reuses the shared row runner rather than a copy
           of it: it owns a not-started <code>InternalCommandProcessor</code> (<code>InternalCommandLaneProcessor.cs</code>, constructed at <code>WebhookDeliveryLane.cs</code>), and calls that processor&#39;s <code>ReadDueRowsAsync</code> with its own
@@ -523,8 +535,8 @@
           (<a href="142-outbound-webhooks-and-delivery-lane.html">ADR-142</a>). The one addition to the row runner is an optional observer on
           <code>ExecuteClaimedAsync</code> (<code>InternalCommandProcessor.cs</code>), invoked just before a failed attempt is recorded, which the shared
           loop never passes and the lane uses to cool a failing receiver down (<code>ReceiverCooldowns.cs</code>). One
-          <code>Signal()</code> wakes both loops: the framework signal keeps a second wake that exists only once a lane
-          creates it (<code>InternalCommandSignal.cs</code>), so neither steals the other&#39;s permit. The
+          <code>Signal()</code> wakes every loop: the framework signal keeps one more wake per lane, which exists only once
+          that lane creates it (<code>InternalCommandSignal.cs</code>), so none steals another&#39;s permit. The
           lane reports on the same <code>MMCA.Common.InternalCommands</code> meter through its own
           <code>internal_commands.lane.*</code> instruments tagged by <code>lane</code> (<code>InternalCommandMetrics.cs</code>). The lane&#39;s own rules (concurrency, the per-receiver cooldown, the batch start
           budget) are recorded in <a href="142-outbound-webhooks-and-delivery-lane.html">ADR-142</a>.</p>
@@ -786,6 +798,16 @@
           (<a href="107-transaction-execution-contract.html">ADR-107</a>), so every transaction the unit of work opens
           saves its enrolled rows before it commits.</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>MMCA.Common v1.364.0. Scheduling, the failure policy and the settings are unchanged. Every database with
+          the table gets one new nullable column.</p>
+          <ol>
+          <li><strong>Lanes are open to every command.</strong> One marker could name one command type, and the webhook lane held
+          it. Each lane now carries its own ownership record, and <code>AddInternalCommandLane&lt;TCommand&gt;</code> is public
+          (Decision 5, Dedicated lanes).</li>
+          <li><strong>A row keeps the language of its request.</strong> An account mail for a user without a stored language was
+          written in the processor&#39;s culture. The new <code>UiCulture</code> column restores the caller&#39;s (Decision 4).</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="003-outbox-dual-dispatch.html">ADR-003</a> (the claim-lease, backoff and dead-letter machinery this
           record borrows as an idiom),
@@ -834,6 +856,7 @@
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#revision-2026-12-24">Revision (2026-12-24)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

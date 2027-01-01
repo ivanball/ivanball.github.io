@@ -500,10 +500,10 @@ much is waiting; lag and age tell you how late it already is.
 - **Two poll loops, not one.** A host runs the outbox processor and the queue processor side by side,
   each with its own signal instance so a burst of schedules cannot consume the outbox's single pending
   wake-up. Both poll spans are suppressed from telemetry export by the same Aspire processor. Two loops is two idle query streams against every source, which is exactly the
-  cost the 60-second production interval is paying down. A host that registers a dedicated lane (one
-  exists, for outbound webhook deliveries, ADR-142) runs a third loop for that command type, which the
-  shared fetch and backlog count then exclude (`InternalCommandProcessor.cs`,
-  resolved once in `GetExcludedCommandType`, `ADR-114`).
+  cost the 60-second production interval is paying down. A host that registers a dedicated lane
+  (the framework has one for outbound webhook deliveries, ADR-142, and `AddInternalCommandLane<TCommand>`
+  adds one for any command) runs one more loop for that command type, which the
+  shared fetch and backlog count then exclude (`InternalCommandProcessor.CommandTypes.cs`, `ADR-114`).
 - **The duplication with the outbox is deliberate and bounded.** Extending the outbox to carry commands
   was the tempting option and it is rejected on four counts: the two rows want different columns (a
   scheduled instant, an attempt budget, a captured principal), different indexes, different retention and

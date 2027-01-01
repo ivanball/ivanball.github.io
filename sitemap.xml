@@ -617,7 +617,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/114-internal-commands-durable-job-queue.html</loc>
-    <lastmod>2026-12-26</lastmod>
+    <lastmod>2027-01-01</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -757,7 +757,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/142-outbound-webhooks-and-delivery-lane.html</loc>
-    <lastmod>2026-12-25</lastmod>
+    <lastmod>2027-01-01</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -1417,7 +1417,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/articles/durable-internal-commands.html</loc>
-    <lastmod>2026-12-25</lastmod>
+    <lastmod>2027-01-01</lastmod>
     <priority>0.6</priority>
   </url>
   <url>

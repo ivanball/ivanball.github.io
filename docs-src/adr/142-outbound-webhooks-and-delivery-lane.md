@@ -159,11 +159,11 @@ connect time, and a dedicated delivery lane so deliveries never delay other inte
    handler there fails it without sending (Decision 4, `DeliverWebhookInternalCommandHandler.cs`), spending an attempt and eventually dead-lettering it
    (a host without that call has no handler and dead-letters the row at once, `InternalCommandProcessorTests.cs`):
    every replica that drains a queue holding delivery rows needs the same `Webhooks:Enabled` value.
-   - **One guarded predicate on the shared loop.** The registry `InternalCommandLanes` exists only together
-     with the lane (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandLanes.cs`).
-     The shared processor reads it once and, only when it is registered, adds `CommandType != excluded` to
-     its fetch and its count
-     (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandProcessor.cs`). A host without the lane polls exactly the pending predicate it polled before.
+   - **One guarded predicate on the shared loop.** The lane's ownership record, `InternalCommandLaneOwnership`, exists
+     only together with the lane (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandLaneOwnership.cs`).
+     The shared processor reads the records once and, only when one is registered, leaves the owned command
+     types out of its fetch and its count
+     (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandProcessor.CommandTypes.cs`). A host without the lane polls exactly the pending predicate it polled before.
    - **The same row code.** The lane polls with the shared pending predicate, order, batch size and loop,
      and claims, renews and runs rows through the shared processor's row methods, so a delivery executes,
      retries and dead-letters through the same code as any other row
