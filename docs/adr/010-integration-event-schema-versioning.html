@@ -268,7 +268,10 @@
           no-entity rules for integration events and internal commands joined it), the broker hop is the
           framework&#39;s own System.Text.Json transport rather than MassTransit (ADR-118), and anchors moved.
           Revised 2026-12-08: re-verified with no decision change; the <code>SchemaVersion</code> release (1.69.0) and
-          all three consumers resolving the current rule set are now confirmed from source.</p>
+          all three consumers resolving the current rule set are now confirmed from source.
+          Revised 2027-01-01: Store now ships six integration events, not four (<code>ProductWithdrawn</code> and
+          <code>StockAvailabilityChanged</code> joined), and the <code>IEventBus</code> guarantee the amendment relies on is recorded as
+          covering four publish members, including the owner-routed <code>PublishForAsync&lt;TOwner&gt;</code>.</p>
           <h2 id="context">Context</h2>
           <p>Integration events cross service boundaries (Identity → Conference, Conference ↔ Engagement, …) and
           are resolved by consumers solely by their type string: the outbox serializes the event to JSON keyed
@@ -352,12 +355,16 @@
           Identity, Conference and Engagement Shared assemblies the map registers) and
           <code>MMCA.Store.Architecture.Tests</code>
           (<code>Tests/Architecture/MMCA.Store.Architecture.Tests/Contracts/EventConventionTests.cs</code>, Store&#39;s
-          four events across three modules: <code>ProductVariantChanged</code>
-          (<code>Source/Modules/Catalog/MMCA.Store.Catalog.Shared/Products/IntegrationEvents/ProductVariantChanged.cs</code>) and <code>ProductInfoChanged</code>
+          six events across three modules: <code>ProductVariantChanged</code>
+          (<code>Source/Modules/Catalog/MMCA.Store.Catalog.Shared/Products/IntegrationEvents/ProductVariantChanged.cs</code>), <code>ProductInfoChanged</code>
           (<code>Source/Modules/Catalog/MMCA.Store.Catalog.Shared/Products/IntegrationEvents/ProductInfoChanged.cs</code>)
+          and <code>ProductWithdrawn</code>
+          (<code>Source/Modules/Catalog/MMCA.Store.Catalog.Shared/Products/IntegrationEvents/ProductWithdrawn.cs</code>)
           in Catalog Shared, <code>OrderFulfilled</code>
-          (<code>Source/Modules/Sales/MMCA.Store.Sales.Shared/Orders/IntegrationEvents/OrderFulfilled.cs</code>) in
-          Sales Shared, <code>CustomerErased</code>
+          (<code>Source/Modules/Sales/MMCA.Store.Sales.Shared/Orders/IntegrationEvents/OrderFulfilled.cs</code>) and
+          <code>StockAvailabilityChanged</code>
+          (<code>Source/Modules/Sales/MMCA.Store.Sales.Shared/Inventory/IntegrationEvents/StockAvailabilityChanged.cs</code>)
+          in Sales Shared, and <code>CustomerErased</code>
           (<code>Source/Modules/Identity/MMCA.Store.Identity.Shared/Customers/IntegrationEvents/CustomerErased.cs</code>)
           in Identity Shared), and a matching <code>EventConventionTests</code> in
           <code>MMCA.Helpdesk.Architecture.Tests</code> (<code>ArchitectureTests.cs</code>) that gates the seed&#39;s
@@ -548,6 +555,27 @@
           <code>MassTransit*</code> PackageVersion
           (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/DependencyVersionTests.cs</code>).</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The versioning policy, the upcaster rule and the payload-purity amendment
+          are unchanged; Store&#39;s event count grew and <code>IEventBus</code> has more publish members than the amendment named.</p>
+          <ol>
+          <li>Store ships six integration events, not four, across the same three modules. <code>ProductWithdrawn</code>
+          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Shared/Products/IntegrationEvents/ProductWithdrawn.cs</code>)
+          joins Catalog Shared and <code>StockAvailabilityChanged</code>
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Shared/Inventory/IntegrationEvents/StockAvailabilityChanged.cs</code>)
+          joins Sales Shared. Both inherit <code>BaseIntegrationEvent</code>, declare <code>[EventName]</code> and appear in the
+          frozen <code>ExpectedContract</code>
+          (<code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Contracts/IntegrationEventContractTests.cs</code>).
+          The Trade-offs entry now says six; the 2026-09-19 Status sentence keeps &quot;four&quot; as recorded on that
+          date.</li>
+          <li><code>IEventBus</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Events/IEventBus.cs</code>) has four publish
+          members, not two: <code>PublishAsync</code> and the owner-routed <code>PublishForAsync&lt;TOwner&gt;</code>, each with a single
+          and a batch overload. All four take only <code>IIntegrationEvent</code> or <code>IEnumerable&lt;IIntegrationEvent&gt;</code>,
+          so the amendment&#39;s conclusion holds: a domain event cannot be published outward. The 2026-09-11
+          Amendment (&quot;both of its overloads&quot;) and the 2026-11-23 Revision keep their wording as recorded on
+          those dates.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -570,6 +598,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             </ul>
           </nav>
         </aside>

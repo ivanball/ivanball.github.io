@@ -1,7 +1,7 @@
 # ADR-122: Dev-Only Relaxations Are Environment-Gated and Fail Closed
 
 ## Status
-Accepted (2026-09-11). Revised 2026-10-01: citations re-anchored. Revised 2026-10-06: the plain-check inventory adds the Development-only design-time database skip. Revised 2026-10-07: the inventory names the `!IsProduction()` OpenAPI and Scalar mappings as outside the rule, the UI-side null-aware pseudo-locale check, and the Serilog file sink as out of scope. Revised 2026-10-26: the session cookies now also set `Secure` on a Development HTTPS request, so only a plain-http Development run omits it, and the cookie bullet describes the session and culture cookies separately; CORS and pseudo-locale anchors refreshed. Revised 2026-11-17: `MapCommonScalarUi` and the Scalar dependency are removed (no host called it), so `MapCommonOpenApi` is the one `!IsProduction()` mapping the inventory names outside the rule (MMCA.Common v1.300.0). Revised 2026-11-23: the fail-closed gates grow from three to five (the webhook insecure-targets gate and the AI endpoint https rule), the cookie bullet adds the view-as overlay cookie, which reads a nullable environment, the plain-check inventory adds the Development-only anonymous gRPC reflection mapping and the Blazor exception-handler branch, and anchors are refreshed. Revised 2026-12-06: `MapCommonOpenApi` now maps the document only in Development unless `OpenApi:ExposeOutsideDevelopment` is true (MMCA.Common v1.332.0), so it joins the plain checks, its configuration opt-in named as the one exception to the rule, and no `!IsProduction()` mapping remains; the culture cookie takes the session cookies' `Secure` shape (MMCA.Common v1.321.0); anchors refreshed. Revised 2026-12-08: the fail-closed gates grow from five to six (the JWT key-strength floor on the signing, validation and JWKS keys, which only Development downgrades to a warning), the plain-check inventory adds the Development-only MiniProfiler results routes, so three plain checks read a nullable environment rather than two, and the RabbitMQ connection notice is named out of scope. Revised 2026-12-18: the out-of-scope paragraph adds the key-ring persistence and origin-signing startup notices, which read a nullable environment and only warn, and the Blazor response compression that Development skips; the AI telemetry gate now also decides whether the chat client's logging layer is added, so prompt and response logging is Development only (MMCA.Common v1.343.0); AI gate, webhook connect callback and Blazor pipeline anchors refreshed. Revised 2026-12-25 (MMCA.Common v1.356.0): the JWT key check also refuses a key it cannot read, and an EC key that is not on P-384 fails in every environment, Development included.
+Accepted (2026-09-11). Revised 2026-10-01: citations re-anchored. Revised 2026-10-06: the plain-check inventory adds the Development-only design-time database skip. Revised 2026-10-07: the inventory names the `!IsProduction()` OpenAPI and Scalar mappings as outside the rule, the UI-side null-aware pseudo-locale check, and the Serilog file sink as out of scope. Revised 2026-10-26: the session cookies now also set `Secure` on a Development HTTPS request, so only a plain-http Development run omits it, and the cookie bullet describes the session and culture cookies separately; CORS and pseudo-locale anchors refreshed. Revised 2026-11-17: `MapCommonScalarUi` and the Scalar dependency are removed (no host called it), so `MapCommonOpenApi` is the one `!IsProduction()` mapping the inventory names outside the rule (MMCA.Common v1.300.0). Revised 2026-11-23: the fail-closed gates grow from three to five (the webhook insecure-targets gate and the AI endpoint https rule), the cookie bullet adds the view-as overlay cookie, which reads a nullable environment, the plain-check inventory adds the Development-only anonymous gRPC reflection mapping and the Blazor exception-handler branch, and anchors are refreshed. Revised 2026-12-06: `MapCommonOpenApi` now maps the document only in Development unless `OpenApi:ExposeOutsideDevelopment` is true (MMCA.Common v1.332.0), so it joins the plain checks, its configuration opt-in named as the one exception to the rule, and no `!IsProduction()` mapping remains; the culture cookie takes the session cookies' `Secure` shape (MMCA.Common v1.321.0); anchors refreshed. Revised 2026-12-08: the fail-closed gates grow from five to six (the JWT key-strength floor on the signing, validation and JWKS keys, which only Development downgrades to a warning), the plain-check inventory adds the Development-only MiniProfiler results routes, so three plain checks read a nullable environment rather than two, and the RabbitMQ connection notice is named out of scope. Revised 2026-12-18: the out-of-scope paragraph adds the key-ring persistence and origin-signing startup notices, which read a nullable environment and only warn, and the Blazor response compression that Development skips; the AI telemetry gate now also decides whether the chat client's logging layer is added, so prompt and response logging is Development only (MMCA.Common v1.343.0); AI gate, webhook connect callback and Blazor pipeline anchors refreshed. Revised 2026-12-25 (MMCA.Common v1.356.0): the JWT key check also refuses a key it cannot read, and an EC key that is not on P-384 fails in every environment, Development included. Revised 2027-01-01: the Decision lists the relaxations that reach past the Development check, not the OpenAPI opt-in alone: the `Smtp:EnableSsl` and `RequireHttpsMetadata` opt-outs, which are honored in any environment and only warn; the Cosmos emulator certificate bypass, which is gated by the emulator key and a loopback endpoint; and the Service Bus emulator and plain-http Cloud Storage branches, which the configured connection string or URL alone selects; the native-client development certificate policy is added as gated by build configuration and target address; and the SMTP cleartext warning is described as logged when the first email sender is built, not at startup.
 
 ## Context
 Several capabilities are useful locally and dangerous in a deployed environment: EF Core rendering
@@ -21,7 +21,8 @@ validated setting may be honored.
 ## Decision
 **A relaxation applies only when the environment is positively identified as Development. An
 unknown, absent, or unparseable environment yields the production posture.** Six gates implement
-the rule against a nullable environment. The AI telemetry and webhook gates cite the EF gate or
+the rule against a nullable environment, and the relaxations that do not follow it are named as exceptions
+after the inventory. The AI telemetry and webhook gates cite the EF gate or
 this record in their own documentation; the SMTP resolver cites the `AddForwardedJwtBearer`
 resolution it mirrors (`.../Infrastructure/Mail/SmtpTransportSecurity.cs`), and the AI
 endpoint rule and the JWT key-strength floor state only that they fail closed
@@ -34,7 +35,9 @@ endpoint rule and the JWT key-strength floor state only that they fail closed
 - **SMTP transport security.** `SmtpTransportSecurity.Resolve` reads the `Smtp:EnableSsl` key first and
   otherwise returns `environment?.IsDevelopment() != true`, so no environment means TLS
   (`.../Infrastructure/Mail/SmtpTransportSecurity.cs`). A deployed host that turns TLS off for a configured
-  relay is not silent: it logs one startup warning naming the key and the host.
+  relay is not silent: `SmtpEmailSender` logs one warning per process, naming the key and the host, when
+  the first sender is built (`.../Infrastructure/Mail/SmtpEmailSender.cs`). The sender is registered
+  transient, so the warning appears at the first use of email, not at startup.
 - **AI prompt and completion telemetry and logging.** `IsDevelopmentHost` scans the service collection for a
   registered `IHostEnvironment` instance and returns false when it finds none
   (`MMCA.Common/Source/Core/MMCA.Common.AI/DependencyInjection.cs`, called), documented as "Fails
@@ -83,8 +86,8 @@ environment and treat null as not Development: the view-as overlay cookie, noted
 flag, the UI-side check noted under the pseudo-locale, and the MiniProfiler results routes). They
 are listed here so the
 Development-gated inventory is complete, not to claim a guarantee their code does not make. One of
-them, the OpenAPI document, also maps under a configuration switch and is named there as the
-exception to the rule.
+them, the OpenAPI document, also maps under a configuration switch, so it is also listed among the
+exceptions below.
 
 - CORS: the pipeline selects `CorsPolicyAllowAll` in Development and `CorsPolicyAllowSpecificOrigins`
   otherwise (`.../Startup/Pipeline/MiddlewarePipelineBuilder.cs`); the allow-any policy is
@@ -127,10 +130,9 @@ exception to the rule.
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Endpoints/OpenApiEndpointExtensions.cs`, key,
   default false), so Staging and Production answer 404 unless a host opts in by configuration. The ADC and
   Store service hosts call it through the shared service-host start-up
-  (`.../ServiceHostApplicationExtensions.cs`). The opt-in is the one named exception to the rule: it is a bare
+  (`.../ServiceHostApplicationExtensions.cs`). The opt-in is an exception to the rule: it is a bare
   boolean outside the environment check, so a copied setting maps the anonymous document in any environment,
-  Production included, and unlike the SMTP, `RequireHttpsMetadata` and webhook opt-outs it logs no startup
-  warning. The exposure is the API's description, not its data. ADR-046 documents its posture.
+  Production included, and unlike the SMTP and `RequireHttpsMetadata` opt-outs it logs no warning. The exposure is the API's description, not its data. ADR-046 documents its posture.
 - Blazor error handling: `UseMmcaBlazorWebPipeline` runs the host's `DevelopmentPipeline` callback
   in Development and only outside it installs
   `UseExceptionHandler("/Error", createScopeForErrors: true)`
@@ -141,6 +143,50 @@ exception to the rule.
   (`.../Startup/MiniProfilerExtensions.cs`, predicate), so a deployed host, or
   one with no registered environment, answers 401 and shows no SQL text or timings (documented, which also names the host's own `MiniProfilerOptions` override as the way to expose them
   elsewhere).
+
+**Some relaxations can apply without a Development environment**, so the rule does not cover them:
+
+- **`Smtp:EnableSsl` set to false.** `SmtpTransportSecurity.Resolve` returns a parseable configured value
+  before it looks at the environment, so an explicit false turns TLS off in Production too. The
+  environment decides only the default and the warning.
+- **`RequireHttpsMetadata` resolved to false.** `AddForwardedJwtBearer` honors its argument, then the
+  configuration key, in every environment. Its documentation calls that legal because an internal-ingress
+  h2c authority needs it. Outside Development it logs one startup warning.
+- **`OpenApi:ExposeOutsideDevelopment` set to true.** Described in the OpenAPI bullet above; it logs no
+  warning.
+- **Cosmos emulator certificate bypass.** `CosmosDbContext` accepts any server certificate when
+  `ShouldBypassCertificateValidation` is true: the connection string carries the emulator's published
+  account key and its `AccountEndpoint` is a loopback address
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/CosmosDbContext.cs`). It reads
+  no environment and logs no warning, so a Production host with such a connection string also skips
+  certificate validation. The loopback condition limits the bypass to an endpoint on the same machine, and
+  an unparseable connection string or endpoint keeps validation on.
+- **Azure Service Bus emulator.** `AzureServiceBusTransport.ResolveEndpoint` takes its emulator branch when
+  the connection string contains `UseDevelopmentEmulator=true` and no `FullyQualifiedNamespace` is configured
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/Messaging/AzureServiceBusTransport.cs`). The framework
+  documents that marker as what keeps the Azure SDK clients on plain TCP and HTTP
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/ServiceBusEmulatorResource.cs`). The branch reads no
+  environment, does not require a loopback endpoint and logs no warning. Detection uses the connection
+  string on purpose, because a real namespace's connection string never carries the marker
+  (`.../Messaging/ServiceBusEmulatorSupport.cs`).
+- **Plain-http Cloud Storage endpoint.** `GcsStorageClientFactory.BuildBuilder` treats a
+  `FileStorage:GcsServiceUrl` with the http scheme as an emulator and calls it without credentials
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Gcp/Storage/GcsStorageClientFactory.cs`). It reads no environment,
+  does not require a loopback host and logs no warning, so file content sent to such an endpoint travels in
+  clear text, although no credential does.
+- **Native-client development certificate.** `DevelopmentCertificatePolicy` accepts a failing certificate
+  only when the target is localhost or a loopback, private or link-local IP address; any other host name,
+  and a host it cannot determine, is refused
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Connectivity/DevelopmentCertificatePolicy.cs`).
+  It reads no environment and logs nothing when it accepts one. The ADC and Store native heads install it inside `#if DEBUG`
+  (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MauiProgram.cs`,
+  `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/MauiProgram.cs`), so a Release build does not contain the
+  call. That build condition is the caller's: the public type documents it and does not enforce it.
+
+The webhook flag is not in this list: outside Development it is ignored, and the warning says so. Nor is the
+passkey origin rule: `PasskeySettingsValidator` accepts an http origin in any environment, but only on a
+loopback or `*.localhost` host, where the ceremony page does not cross a network
+(`MMCA.Common/Source/Core/MMCA.Common.Passkeys/PasskeySettingsValidator.cs`, `IsSecureOrLoopbackOrigin`).
 
 The Serilog minimum level (`Debug` in Development, `Information` otherwise,
 `MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Logging/SerilogHostExtensions.cs`, applied) and the rolling
@@ -190,10 +236,12 @@ in Production and Development
 - **A pure function is testable; an inline `if` is not.** Extracting the EF, SMTP, webhook and JWT
   key-strength decisions into static resolvers is what makes the null-environment case assertable
   at all.
-- **Opting out of the secure default is loud.** SMTP TLS and `RequireHttpsMetadata` both emit a
-  startup warning when a deployed host disables them, and the webhook flag warns when a deployed
-  host sets it, so the posture appears in the logs of the deployment that chose it rather than only
-  in a configuration file. The OpenAPI opt-in is the silent exception.
+- **Three opt-outs of the secure default are loud.** `RequireHttpsMetadata` emits a startup
+  warning when a deployed host disables it, SMTP TLS warns once when the first email sender is built,
+  and the webhook flag warns at startup when a deployed host sets it, so the posture appears in the
+  logs of the deployment that chose it rather than only in a configuration file. The OpenAPI opt-in,
+  the Cosmos emulator bypass, the Service Bus emulator branch, the plain-http Cloud Storage endpoint and the
+  native-client certificate policy are silent.
 - **Plain checks stay plain.** CORS, the session and culture cookies, HSTS, CSP and the server-side
   pseudo-locale checks run where the host guarantees an environment, so adding a null dance there
   would be ceremony without a case. The three plain checks that can see no environment (the
@@ -209,8 +257,12 @@ in Production and Development
 - **Two shapes, one rule.** A reader has to check which subsystem is a gate and which is a plain
   check; this record is the inventory, and apart from the three nullable reads it names, the plain
   checks carry no null guarantee.
-- **The inventory is manual.** Nothing fails a build when a new environment-conditional branch is
-  added without following the rule.
+- **The rule has exceptions.** Configuration alone can turn off SMTP TLS or the HTTPS metadata
+  requirement, or publish the OpenAPI document, on a deployed host. A connection string or URL
+  alone selects the Service Bus emulator and plain-http Cloud Storage branches, and the Cosmos and
+  native-client certificate relaxations depend on the target address rather than on the environment.
+- **The inventory is manual.** Nothing fails a build when a new environment-conditional branch, or a
+  relaxation that reads no environment, is added without following the rule.
 
 ## Revision (2026-10-01)
 No decision or rationale changed. The `RequireHttpsMetadata` resolution and warning filter are now in the
@@ -350,6 +402,30 @@ missed two startup notices and one environment-conditional pipeline step.
    (`KeyRingPersistenceNoticeService.cs`). ADR-150 owns origin signing and is added to Related.
 3. The same paragraph adds the Blazor pipeline's response compression, skipped in Development for hot reload
    (`BlazorWebHostExtensions.cs`). 4. The code references in this ADR were re-checked against the source.
+
+## Revision (2027-01-01)
+Re-verified against current source. The six gates and the plain checks are unchanged in behavior; the
+record named the OpenAPI opt-in as the only exception to the rule, and source shows others.
+
+1. The Decision adds a list of the relaxations that can apply without a Development environment. An
+   explicit `Smtp:EnableSsl` of false is returned before the environment is read
+   (`SmtpTransportSecurity.cs`, `Resolve`), and `RequireHttpsMetadata` is honored from the argument or
+   configuration in every environment (`WebApplicationBuilderExtensions.Authentication.cs`,
+   `AddForwardedJwtBearer`). Both only warn. The OpenAPI opt-in is listed beside them.
+2. The same list adds the Cosmos emulator certificate bypass (`CosmosDbContext.cs`,
+   `ShouldBypassCertificateValidation`), gated by the emulator key and a loopback `AccountEndpoint`, with no
+   environment check and no warning, and the two branches that configuration alone selects: the Service Bus
+   emulator (`AzureServiceBusTransport.cs`, `ResolveEndpoint`) and the plain-http Cloud Storage endpoint
+   (`GcsStorageClientFactory.cs`, `BuildBuilder`). The passkey http-origin allowance
+   (`PasskeySettingsValidator.cs`, `IsSecureOrLoopbackOrigin`) is named as outside the list because it
+   accepts only a loopback or `*.localhost` host.
+3. It also adds the native-client certificate relaxation (`DevelopmentCertificatePolicy.cs`, `Accept`), gated
+   by the target address and by the `#if DEBUG` block in which the ADC and Store `MauiProgram.cs` files
+   install it.
+4. The SMTP cleartext warning is logged once per process by the `SmtpEmailSender` constructor, so it appears
+   when the first sender is built rather than at startup. The Decision and the Rationale say so, and the
+   Rationale names the exceptions that log nothing.
+5. The Trade-offs add that the rule has exceptions.
 
 ## Related
 [ADR-070](070-fail-fast-configuration-contract.md) (binds and validates settings at startup; this

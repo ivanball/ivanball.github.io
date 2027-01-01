@@ -290,7 +290,8 @@
           Revised 2026-12-25 (MMCA.Common v1.356.0): the items of an owned collection are recorded under their owner, and
           redaction covers a marked property of any visibility; see Revision (2026-12-25).
           Revised 2026-12-28 (MMCA.Common v1.359.0): the explicit writer can record an event with a note and says whether it was
-          written; see Revision (2026-12-28).</p>
+          written; see Revision (2026-12-28).
+          Revised 2027-01-01: Helpdesk has an identity issuer, so its history endpoint sits behind <code>audit:view</code> (Administrator only) and its UI renders the panel, on a page that does not check the permission; its Identity database carries the trail table too, the panel fetches again when the entity&#39;s version changes and shows &quot;System&quot; for a change without a user, and the Decision now states the read order choice.</p>
           <h2 id="context">Context</h2>
           <p>The framework already answers &quot;who touched this row last&quot;. Every <code>AuditableBaseEntity</code> carries
           <code>CreatedOn/By</code> and <code>LastModifiedOn/By</code>, stamped by <code>AuditSaveChangesInterceptor</code> on the way into
@@ -458,7 +459,8 @@
           <h3 id="the-read-surface-is-one-interface-exposed-by-an-opt-in-endpoint-and-panel">The read surface is one interface, exposed by an opt-in endpoint and panel</h3>
           <p><code>IAuditTrailReader</code> (Application) with an Infrastructure implementation querying by
           <code>(EntityType, EntityKey)</code>, which is exactly the index. It returns one page of <code>AuditHistoryEntryDTO</code>,
-          newest first, with <code>page</code> 1-based and <code>pageSize</code> clamped to 1..500
+          newest first by default or oldest first when asked (<code>AuditHistoryOrder</code>, applied before paging), with
+          <code>page</code> 1-based and <code>pageSize</code> clamped to 1..500
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/IAuditTrailReader.cs</code>).
           An owned value object or an owned item has no history of its own: its rows carry the owner&#39;s type and key, so
           they come back in the owner&#39;s history, and <code>PropertyName</code> says which item and column each one is about.
@@ -471,9 +473,10 @@
           <ul>
           <li><strong>Endpoint.</strong> <code>AuditHistoryControllerBase</code>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/AuditHistoryControllerBase.cs</code>)
-          serves <code>GET {prefix}/{entity}/{key}?page=&amp;pageSize=</code>, where <code>entity</code> is the entity&#39;s simple type name,
+          serves <code>GET {prefix}/{entity}/{key}?page=&amp;pageSize=&amp;order=</code>, where <code>entity</code> is the entity&#39;s simple type name,
           case-insensitive, and the 200 body is a bare array with no total; <code>page</code> is at least 1
-          and <code>pageSize</code> 1 to 500, default 50. A host derives it in one line, supplying the route,
+          and <code>pageSize</code> 1 to 500, default 50, and <code>order</code> is <code>NewestFirst</code> (the default) or <code>OldestFirst</code>,
+          matched without regard to case, an undefined name or number being refused with a 400. A host derives it in one line, supplying the route,
           the API version and the entity types it serves. Only audited entities can
           be served: a type that does not implement <code>IAuditedEntity</code>, or two types sharing a simple name, throws
           <code>ArgumentException</code> at construction. A request naming an entity the controller does not
@@ -488,7 +491,11 @@
           host grants the way it grants its own, through <code>PermissionRegistryBuilder.Grant</code> or a stored grant row; a host that mounts the endpoint but grants the permission to no role serves an endpoint that
           denies everyone.</li>
           <li><strong>Panel.</strong> <code>AuditHistoryPanel</code> (<code>AuditHistoryPanel.razor.cs</code>) renders the entries as a table over a
-          required <code>FetchPage</code> delegate, 20 rows a page with &quot;Load more&quot;. It checks no
+          required <code>FetchPage</code> delegate, 20 rows a page with &quot;Load more&quot;. A page that passes the optional
+          <code>EntityVersion</code> (the row version as text, for example) gets the history fetched again when that value
+          changes, so a change made on the same page shows without reopening it. A change made without a user reads
+          &quot;System&quot;, in the &quot;Changed by&quot; column and in the before and after values of <code>LastModifiedBy</code> and
+          <code>DeletedBy</code>; the recorded values stay as they are. The panel checks no
           permission itself: its contract is that the page places it inside an authorization check on the audit
           permission. <code>AddAuditHistoryUI()</code> registers its client, <code>IAuditHistoryUIService</code>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs</code>; <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auditing/IAuditHistoryUIService.cs</code>),
@@ -496,10 +503,12 @@
           </ul>
           <p>A host that adopts none of the three exposes no audit endpoint and renders no history; the reader stays
           an injectable read a consumer may wrap in its own query instead (<code>IAuditTrailReader.cs</code>).</p>
-          <p>Adoption in the consumer sweep is seven relational sources, each with its own migration: ADC&#39;s Identity,
+          <p>Adoption is per relational source, each with its own migration: ADC&#39;s Identity,
           Conference and Engagement services (its Notification service does not call <code>AddAuditTrail</code> and has no
           trail migration), Store&#39;s Catalog, Sales and Identity services (Store is database-per-service, so each
-          adopts separately rather than sharing one database), and Helpdesk&#39;s Tickets.</p>
+          adopts separately rather than sharing one database), and Helpdesk&#39;s Tickets and Identity databases, both
+          behind the one <code>AddAuditTrail</code> call of its single API host. <code>Ticket</code> is Helpdesk&#39;s only <code>IAuditedEntity</code>, so
+          the interceptor captures no changes in its Identity database.</p>
           <p>The viewer is adopted in all three consumers:</p>
           <ul>
           <li><strong>Store</strong> mounts one <code>AuditHistoryController</code> per service: Catalog serves <code>Product</code>,
@@ -522,10 +531,20 @@
           ContentEditor, <code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Api/AuditViewGrantTests.cs</code>), and renders
           the panel on the event and session detail pages
           (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Events/EventDetail.razor</code>, <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Sessions/SessionDetail.razor</code>).</li>
-          <li><strong>Helpdesk</strong> mounts the endpoint only, for <code>Ticket</code>
-          (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.API/Controllers/AuditHistoryController.cs</code>). The seed ships without an identity issuer, so the controller is <code>[AllowAnonymous]</code> until one
-          is added, since the inherited gate would otherwise deny every caller, and its UI renders no
-          panel.</li>
+          <li><strong>Helpdesk</strong> mounts one controller, for <code>Ticket</code>
+          (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.API/Controllers/AuditHistoryController.cs</code>),
+          behind the inherited gate. Its Identity module grants <code>audit:view</code> to Administrator and not to Member
+          (<code>MMCA.Helpdesk/Source/Modules/Identity/MMCA.Helpdesk.Identity.Shared/Users/IdentityPermissions.cs</code>, <code>Grant</code>).
+          The UI renders the panel, oldest first, on a page of its own at <code>/tickets/{Id}/history</code>
+          (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Components/Pages/TicketPages/TicketHistory.razor</code>). It
+          does not call <code>AddAuditHistoryUI()</code>: its own <code>HelpdeskApiClient</code> is registered as
+          <code>IAuditHistoryUIService</code> (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs</code>). The page does not
+          follow the panel&#39;s contract: it requires a signed-in visitor but makes no <code>audit:view</code> check, and the
+          ticket detail page shows its History button to everyone (<code>TicketDetail.razor</code>), so a Member can open the
+          page and gets a panel whose fetch the endpoint refuses with a 403. An application scaffolded without
+          sign-in has no issuer, so there the controller is <code>[AllowAnonymous]</code>
+          (<code>MMCA.Helpdesk/build/templates/without-sign-in/audit-history-attribute.txt</code>) and the page renders the panel
+          for any visitor.</li>
           </ul>
           <h2 id="rationale">Rationale</h2>
           <ul>
@@ -591,8 +610,8 @@
           surface over <code>IAuditTrailReader</code>.</li>
           <li><strong>The panel leaves authorization to its page.</strong> It checks no permission itself
           (<code>AuditHistoryPanel.razor.cs</code>), so a page that renders it unguarded shows an empty, failing panel
-          to a user the endpoint refuses; the endpoint&#39;s class-level gate (<code>AuditHistoryControllerBase.cs</code>), not
-          the panel, is what protects the data.</li>
+          to a user the endpoint refuses, which is what Helpdesk&#39;s history page does for a Member; the endpoint&#39;s
+          class-level gate (<code>AuditHistoryControllerBase.cs</code>), not the panel, is what protects the data.</li>
           </ul>
           <h2 id="alternatives-rejected">Alternatives rejected</h2>
           <ul>
@@ -961,6 +980,36 @@
           <li><strong>A note is a person&#39;s own words and nothing redacts it.</strong> <code>[Pii]</code> redaction works on marked properties. The
           note goes with the row when the retention purge deletes it.</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The capture, the row shape, redaction, retention, the reader and the
+          endpoint are unchanged. What moved is Helpdesk&#39;s adoption and the framework&#39;s panel, and the Decision catches
+          up with the read order of the 2026-12-19 revision.</p>
+          <ol>
+          <li><strong>Helpdesk&#39;s viewer is gated and has a page.</strong> The Decision described an endpoint with <code>[AllowAnonymous]</code>
+          and no panel. <code>AuditHistoryController</code>
+          (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.API/Controllers/AuditHistoryController.cs</code>) now
+          inherits the <code>audit:view</code> gate, <code>IdentityPermissions.Grant</code>
+          (<code>MMCA.Helpdesk/Source/Modules/Identity/MMCA.Helpdesk.Identity.Shared/Users/IdentityPermissions.cs</code>) gives the
+          permission to Administrator, and <code>TicketHistory.razor</code>
+          (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Components/Pages/TicketPages/TicketHistory.razor</code>) renders
+          the panel oldest first. The anonymous controller remains only in an application scaffolded without sign-in.</li>
+          <li><strong>Helpdesk&#39;s page does not check the permission.</strong> A current limitation: <code>TicketHistory.razor</code> is
+          <code>[Authorize]</code> only, and the History button on <code>TicketDetail.razor</code> is unconditional. A Member reaches a
+          failing panel and no data, because the endpoint answers 403
+          (<code>MMCA.Helpdesk/Tests/Integration/MMCA.Helpdesk.Integration.Tests/Tickets/TicketsSignInEndToEndTests.cs</code>,
+          <code>Member_ReadingTheChangeHistory_Gets403</code>). The Decision and the panel Trade-off now say so.</li>
+          <li><strong>Helpdesk&#39;s Identity database carries the trail table.</strong> Its <code>InitialCreate</code> migration
+          (<code>MMCA.Helpdesk/Source/Hosting/MMCA.Helpdesk.Migrations.SqlServer.Identity/</code>) creates <code>AuditTrailEntries</code>
+          with both indexes. The Decision names both databases and no longer carries a count of adopting sources.</li>
+          <li><strong>The Decision states the order choice.</strong> The reader and the endpoint take <code>AuditHistoryOrder</code>, newest first
+          by default (<code>AuditHistoryControllerBase.GetHistoryAsync</code>, <code>IAuditTrailReader.GetForEntityAsync</code>).</li>
+          <li><strong>The panel follows the entity and names the system.</strong> <code>AuditHistoryPanel</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Auditing/AuditHistoryPanel.razor.cs</code>) takes an
+          optional <code>EntityVersion</code> since MMCA.Common v1.362.0 and fetches page 1 again when it changes
+          (<code>OnParametersSetAsync</code>); a null value never triggers a fetch. The ADC and Store pages pass the entity&#39;s row
+          version, and Helpdesk&#39;s history page passes none. Since v1.363.0 the before and after values of
+          <code>LastModifiedBy</code> and <code>DeletedBy</code> read &quot;System&quot; instead of &quot;0&quot; when no user made the change (<code>ValueText</code>).</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="003-outbox-dual-dispatch.html">ADR-003</a> (the same-transaction write this copies wholesale, including the
           retry-discard and the <code>Add</code>-only mutation rule),
@@ -1011,6 +1060,7 @@
             <li><a href="#revision-2026-12-23">Revision (2026-12-23)</a></li>
             <li><a href="#revision-2026-12-25">Revision (2026-12-25)</a></li>
             <li><a href="#revision-2026-12-28">Revision (2026-12-28)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

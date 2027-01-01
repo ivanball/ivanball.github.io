@@ -42,6 +42,10 @@ Revised 2026-12-08: the deploy-gate narrative now records ADC's second condition
 refreshed after source and workflow edits moved them; no decision changed.
 Revised 2026-12-18: the branch-protection payload anchor is refreshed after edits to Common's
 `CONTRIBUTING.md` moved it; no decision changed.
+Revised 2027-01-01: the shipped keyboard operability base is recorded as part of the gate, the pager exception is
+described as still in force although MudBlazor now labels the select (and its component is named as
+`MudDataGridPager`), the light warning contrast and ADC profile-page reasons are corrected, and the Store
+suite count and the MMCA.Helpdesk test inventory are updated; no decision changed.
 
 ## Context
 Accessibility was documented before it was enforced. The narrative guide
@@ -91,11 +95,22 @@ the package's own workflow bases, and wire it as a required merge check and a de
   clear and asserts the strict options; `ScanGridAsync()` additionally waits for a
   seeded data row before scanning and asserts with the one recorded exception. Which helper a
   page uses is the declaration of which rule set applies to it.
+- **Keyboard operability ships as a base too.** `KeyboardOperabilityTestsBase`
+  (`.../Testing.E2E/Workflows/Accessibility/KeyboardOperabilityTestsBase.cs`) drives an app's own pages from
+  the keyboard and asserts what axe cannot: the first Tab stop is a skip link that moves focus into the main
+  landmark, an open dialog traps focus, Escape closes it and returns focus to its opener, and each of the
+  first Tab stops shows a visible focus indicator. The gallery
+  (`Layout/KeyboardOperabilityE2ETests.cs`), ADC (`LiveModerationKeyboardTests.cs`) and Store
+  (`CartDrawerKeyboardTests.cs`) each subclass it, and it runs in the same suites as the scans, so the merge
+  check and the deploy gate below cover it.
 - **Exactly one recorded exception exists, and it is a value, not a switch.**
   `AxeOptions.Wcag21AaExceptMudPagerCombobox` (`AxeOptions.cs`) carries the same four WCAG tags and disables a single rule, `aria-input-field-name`. It exists for pages whose only
-  combobox is MudBlazor's own `MudTablePager` "rows per page" select: MudBlazor 9.6.0 mirrored combobox
-  semantics onto the MudSelect presenter but gives the pager's select no accessible name, and
-  `MudTablePager` exposes no `Label`/`aria-label` parameter, so it is not fixable from app markup. Every other WCAG 2.1 AA rule still runs on those pages.
+  combobox is the "rows per page" select inside MudBlazor's own pager (`MudDataGridPager` on the grid pages):
+  MudBlazor 9.6.0 mirrored combobox semantics onto the MudSelect presenter without giving the pager's select
+  an accessible name, and the pager exposes no parameter for one, so it was not fixable from app markup.
+  MudBlazor 9.12.0 and later label that select with `aria-labelledby`, pointing at the visible caption. The
+  exception is still in force, because `ScanGridAsync()` uses it, although the gallery's `/components` sweep
+  already scans a `ListPageShell` grid, pager included, under the strict options. Every other WCAG 2.1 AA rule still runs on those pages.
 - **Common gates it cross-browser as a required merge check.** The `ui-e2e` job
   (`MMCA.Common/.github/workflows/ci.yml`) builds the out-of-slnx gallery plus E2E project and runs
   the axe scans across a `chromium, firefox, webkit` matrix, one engine per leg via
@@ -113,7 +128,8 @@ the package's own workflow bases, and wire it as a required merge check and a de
   recency rather than per commit (ADC rationale, Store).
 - **The gate already owns design-token decisions.** Contrast values in the shared theme are set to
   what the scan will accept, with the ratio recorded in place: light-palette `WarningContrastText`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Theme/MMCATheme.cs`, caught by a gated admin-order-list scan on a chip), dark-palette `PrimaryContrastText` (caught by the gated dark-mode scan), dark `WarningContrastText` and
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Theme/MMCATheme.cs`, white on the darker amber `BrandColors.LightWarning`, a fill that also clears the
+  floor when it is used as text or a border), dark-palette `PrimaryContrastText` (caught by the gated dark-mode scan), dark `WarningContrastText` and
   `ErrorContrastText`, and the brand secondary itself, moved to Teal 700 for a 5.3:1 light
   surface ratio (`.../MMCA.Common.UI/Theme/BrandColors.cs`).
 
@@ -155,14 +171,16 @@ table, its current-device marker, the per-device sign-out buttons and the Sign-i
 subclasses three of the four
 (`Tests/E2E/MMCA.ADC.E2E.Tests/Workflows/Identity/UserLoginTests.cs`, `UserRegistrationTests.cs`, `PasswordResetTests.cs`); its `ProfileManagementTests` derives
 the app's own `AdcE2ETestBase` wrapper rather than `ProfileManagementTestsBase`
-(`ProfileManagementTests.cs`) because the ADC profile page supports only password change and account
-deletion, so it does not inherit the base's profile scan. Beyond the Identity bases each app carries a
+(`ProfileManagementTests.cs`) because the ADC profile page has no name or address editing, which the
+shared base's facts require, so it does not inherit the base's profile scan; ADC's own
+`AccessibilityTests` scans `/profile` instead. Beyond the Identity bases each app carries a
 dedicated suite: ADC's `Tests/E2E/MMCA.ADC.E2E.Tests/Workflows/AccessibilityTests.cs` holds 52 page
 scans (13 through `ScanGridAsync`, 39 strict) and Store's
-`Tests/E2E/MMCA.Store.E2E.Tests/Workflows/AccessibilityTests.cs` holds 32 (9 grid, 23 strict).
+`Tests/E2E/MMCA.Store.E2E.Tests/Workflows/AccessibilityTests.cs` holds 34 (10 grid, 24 strict).
 **MMCA.Helpdesk adopts none of it**: it pins the package version
 (`MMCA.Helpdesk/Directory.Packages.props`) but no project references it, and the repo has no E2E
-test project at all (`Tests/` holds `Architecture`, `Modules`, and the bUnit and booted-host project
+test project at all (`Tests/` holds `Architecture`, `Modules`, the SQL Server integration project
+`Integration/MMCA.Helpdesk.Integration.Tests`, which sits outside the default solution, and the bUnit and booted-host project
 `Hosts/UI/MMCA.Helpdesk.UI.Web.Tests`, whose references include `MMCA.Common.Testing.UI`, bunit,
 `Microsoft.AspNetCore.Mvc.Testing` and `MMCA.Common.Testing` but not the E2E package), so the seed has no
 browser accessibility gate today.
@@ -200,11 +218,14 @@ browser accessibility gate today.
   `aria-input-field-name` for the whole page scan, not just for the pager node. A grid page that later
   gains a genuinely unnamed combobox of its own would pass `ScanGridAsync` (`E2ETestBase.cs`). The
   exception is documented as "use only where the sole combobox is a pager" (`AxeOptions.cs`), which is
-  a convention the compiler cannot enforce. It is upstream-owned: it stands until MudBlazor labels the
-  pager select.
-- **Automation covers only what axe can judge.** Focus order, reading order, and announcement quality are
-  not machine-checkable and are covered by the manual screen-reader checklist in
-  [common-ACCESSIBILITY.md](../guides/common-ACCESSIBILITY.md), which is a periodic human pass, not a gate.
+  a convention the compiler cannot enforce. Its upstream cause is gone (MudBlazor labels the pager select
+  from 9.12.0), so the consumers' grid pages carry a disabled rule they may no longer need, and none of their
+  own paged grids is scanned with the rule on.
+- **Automation covers only what axe and the keyboard checks can judge.** The skip link, focus trap, focus
+  return and focus visibility are gated by `KeyboardOperabilityTestsBase`, on the pages and the one dialog
+  each subclass names. Whether the focus order is meaningful, reading order, and announcement quality are not
+  machine-checkable and are covered by the manual screen-reader checklist in
+  [common-ACCESSIBILITY.md](../guides/common-ACCESSIBILITY.md), which is a human pass, not a gate.
 - **The deploy gate is ui-scoped and may legitimately skip.** Both apps gate `e2e-gate` on a `ui` change
   filter (ADC `deploy.yml`, Store `deploy.yml`), and `deploy` accepts `success` or `skipped` for
   it (ADC, Store), so a backend-only or infra-only deploy ships without a browser scan.
@@ -212,7 +233,7 @@ browser accessibility gate today.
   smoke gate as backstop, but it does mean "deployed" does not always mean "axe ran on this commit".
   (ADC's `deploy` accepts a second conditional gate the same way, the scoring-scoped `ai-eval-gate`, which has no accessibility role.)
 - **Consumer breadth is hand-maintained.** Nothing forces a new page into `AccessibilityTests`, so
-  coverage grows by discipline: 52 scans in ADC and 32 in Store today, against far larger page inventories.
+  coverage grows by discipline: 52 scans in ADC and 34 in Store today, against far larger page inventories.
 - **MMCA.Helpdesk has no browser (axe) accessibility gate.** Its only accessibility check is the
   structural one-h1-per-page fitness test (`PageHeadingTests.cs`). The reference app demonstrates
   the framework's layers but not this contract, so a reader following the seed sees no worked example of adopting the scan.
@@ -334,6 +355,34 @@ Re-verified against current source. No decision or rationale changed: Common sti
 firefox and webkit `ui-e2e` contexts to merge.
 1. The code references in this ADR were re-checked against the source. The prose list of required gates in
    `MMCA.Common/CONTRIBUTING.md` that names the three engine contexts is unchanged.
+
+## Revision (2027-01-01)
+Re-verified against current source. No decision or rationale changed: the target is still
+`AxeOptions.Wcag21Aa`, the gallery still holds twenty-six assertions across twelve classes, and ADC's suite
+is unchanged at 52 scans. What changed is the record of the keyboard checks, the pager exception, and a few
+facts about the consumers.
+1. The Decision now names `KeyboardOperabilityTestsBase`
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.E2E/Workflows/Accessibility/KeyboardOperabilityTestsBase.cs`),
+   which this record had never listed. The Trade-offs bullet, which left focus order to
+   the manual checklist without mentioning the gated keyboard checks, now names them and leaves the
+   checklist meaningful focus order, reading order and announcement quality.
+2. The pager exception's upstream cause is gone: in MudBlazor 9.12.0 and later, `MudDataGridPager` and
+   `MudTablePager` both pass `aria-labelledby` to their "rows per page" select.
+   `Wcag21AaExceptMudPagerCombobox` still exists and `ScanGridAsync` (`E2ETestBase.cs`) still uses it, while
+   the gallery's `/components` page (`ComponentsGallery.razor`) has a paged grid under the strict options. The
+   text also names `MudDataGridPager`, the component the grid pages render (for example
+   `ListPageShell.razor`), where it named `MudTablePager`.
+3. The light `WarningContrastText` is white on `BrandColors.LightWarning`, chosen so that the amber passes as
+   text and border too (`MMCATheme.cs`). The chip scan the text credited belonged to an earlier color pair.
+4. ADC's `ProfileManagementTests` stays off the shared base because the profile page
+   (`MMCA.ADC.Identity.UI/Pages/Users/Profile/Profile.razor`) has no name or address editing, which the
+   base's facts require (email change is opt-in there, through `ProfileSupportsEmailChange`). The page
+   offers more than password change and account deletion: it also has the avatar photo, devices, passkeys
+   (when enabled) and legal and data cards.
+5. Store's `AccessibilityTests` is re-measured: 34 scans, 10 through `ScanGridAsync` and 24 strict (was 32, 9
+   and 23).
+6. MMCA.Helpdesk's `Tests/` also holds `Integration/MMCA.Helpdesk.Integration.Tests`, which references
+   `MMCA.Common.Testing` but not the E2E package. The repo still has no E2E project.
 
 ## Related
 ADR-015 (architecture fitness functions: the structural tier this parallels at the browser tier, and the

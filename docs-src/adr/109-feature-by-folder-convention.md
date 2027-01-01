@@ -18,6 +18,10 @@ MAUI head, Decision 1 adds the Conference `Application/Participants/` folder, an
 refreshed after the v1.340.0 release moved the folder-width rule and base under `Layout/`. Revised 2026-12-18:
 Decision 11 and the trade-offs now record the 400-line source-file length cap and its shrink-only
 baseline as a sibling of the folder-width rule, anchors refreshed after the v1.346.0 release.
+Revised 2027-01-01: Decision 2 adds the Conference `API/Caching/` folder and the
+`PublicReadSpecifications` class in `API/Authorization/`, says that the Conference
+`UI/Components/` root is flat, and names `Pages/Public/` and
+`Persistence/EntityConfiguration/` as places where the aggregate folders sit.
 
 ## Context
 The rubric's section 5 asks that "code is organized by feature/capability, so a change touches one
@@ -61,11 +65,18 @@ migration map.**
 2. **In UI, API and Infrastructure the first level is a technical root and the aggregate sits
    beneath it.** The roots in use are `Pages/`, `Services/` and `Components/`
    (`MMCA.ADC.Conference.UI/`), `Controllers/` (`MMCA.ADC.Conference.API/`) and `Persistence/`
-   (`MMCA.ADC.Conference.Infrastructure/`), with the aggregate folders one level down:
+   (`MMCA.ADC.Conference.Infrastructure/`). The aggregate folders sit directly under `Pages/`,
+   `Services/` and `Controllers/`, and under `EntityConfiguration/` inside `Persistence/`:
    `UI/Pages/Speakers`, `UI/Services/Speakers`, `API/Controllers/Speakers`,
-   `Infrastructure/Persistence/EntityConfiguration/Speakers`. The UI and API first levels also carry
-   module-wide technical folders that hold no aggregate: `UI/wwwroot/`, `API/Authorization/` (two
-   static helper classes, `CurrentUserServiceExtensions` and `PublicReadScope`), `API/Mcp/` (the
+   `Infrastructure/Persistence/EntityConfiguration/Speakers`. The public pages repeat five of the
+   aggregate folders one level deeper, under `UI/Pages/Public/`: `Activities`, `Events`, `Sessions`,
+   `Speakers` and `Sponsors`. Conference's `Components/` is flat: it
+   holds one component, `AddToCalendarButton`, and no aggregate folder. The UI and API first levels also carry
+   module-wide technical folders that hold no aggregate: `UI/wwwroot/`, `API/Authorization/` (the
+   static helper classes `CurrentUserServiceExtensions` and `PublicReadScope`, and
+   `PublicReadSpecifications`, which builds the public session and speaker specifications for the
+   REST controllers and the MCP tools alike), `API/Caching/` (`SessionAssetsOutputCachePolicy`, which
+   keeps a caller whose token carries a speaker id out of the cached session-materials list), `API/Mcp/` (the
    module's MCP tools, reader and results) and `API/Resources/` (the module's error resources). Infrastructure is a documented partial
    exception: beside `Persistence/`, its first level also carries aggregate names for external
    adapters, `Events/Sessionize/` and `Sessions/Scoring/`. MMCA.ADC's own `CLAUDE.md` states that
@@ -378,6 +389,22 @@ unchanged; the Decision gained the source-file length cap.
    `*.razor.cs` code-behind cap (`ArchitectureRules.SourceFileLength.cs`, `Bases/Ui/UIArchitectureConventionTestsBase.cs`), and adding or raising a baseline entry is
    caught by review, not by the test.
 3. The code references in this ADR were re-checked against the source.
+
+## Revision (2027-01-01)
+Re-verified against current source. The rules, the caps, the enforcement and the Domain, Application and
+Shared folder inventories are unchanged; the Decision 2 folder inventory was incomplete and was
+imprecise about where the aggregates sit under three roots.
+1. Decision 2: the API first level is `Authorization/`, `Caching/`, `Controllers/`, `Mcp/` and
+   `Resources/`. `Caching/` was unlisted; it holds `SessionAssetsOutputCachePolicy`
+   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Caching/SessionAssetsOutputCachePolicy.cs`).
+2. Decision 2: `API/Authorization/` also holds `PublicReadSpecifications`
+   (`MMCA.ADC.Conference.API/Authorization/PublicReadSpecifications.cs`), a sealed class with injected
+   query handlers, beside the two static classes.
+3. Decision 2: the Conference `UI/Components/` root has no aggregate folder
+   (`MMCA.ADC.Conference.UI/Components/AddToCalendarButton.razor`), and the Infrastructure aggregates
+   sit under `Persistence/EntityConfiguration/`, not directly under `Persistence/`.
+4. Decision 2: the public pages repeat five aggregate folders under `Pages/Public/`, for example
+   `MMCA.ADC.Conference.UI/Pages/Public/Speakers/PublicSpeakerList.razor`.
 
 ## Related
 [ADR-015](015-architecture-fitness-functions.md) (the fitness-function tier this rule joins, and the

@@ -289,7 +289,10 @@
           and the tools are described as reading through entity query services as well as query handlers. See the
           Revision (2026-12-18) at the end. Revised 2026-12-24 (MMCA.Common v1.353.0): ADC&#39;s tools and its REST
           controllers take their public rows from one class, and a tool&#39;s read through an entity query service is named
-          and timed; see the Revision (2026-12-24).</p>
+          and timed; see the Revision (2026-12-24). Revised 2027-01-01: the SDK version follows the target
+          framework (MMCA.Common v1.351.0), which ADC&#39;s lock files now show too, the OAuth 2.1 deferral is held by
+          this record and ADR-140, not by the Common backlog, and ADC&#39;s <code>list_events</code> reports <code>unknown</code> for an event
+          whose time zone cannot be resolved.</p>
           <h2 id="context">Context</h2>
           <p>AI clients (Claude Code, Claude Desktop, any Model Context Protocol client) can query an application
           through tools a server exposes. A consumer that wants to offer its data to such a client had no
@@ -472,8 +475,9 @@
           <ul>
           <li><strong>An OAuth 2.1 authorization server now</strong> (2026-11-07). It is the MCP specification&#39;s answer for
           third-party clients, but it is a credential issuer, consent screens and a token store for a need no
-          consumer has yet. It stays deferred with API keys and client credentials in the
-          <em>Enterprise-scale register</em> of <a href="../governance/common-RemediationBacklog.html">the Common backlog</a>.
+          consumer has yet. It stays deferred here and in
+          <a href="140-machine-clients-oauth-client-credentials.html">ADR-140</a>, which ships client credentials for
+          programs and rejects API keys.
           <strong>Revisit:</strong> the first external integrator.</li>
           <li><strong>A production diagnostics MCP server</strong> (dropped 2026-11-07). Tools that read logs, traces or tables
           for an operator&#39;s AI client would be a permanent read path to all data, outside the module
@@ -765,6 +769,38 @@
           </ol>
           <p>A consumer whose tools publish rows its HTTP endpoints also publish should build that row rule in one class
           and give it to both.</p>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The package boundary, the opt-in calls, the per-tool governance, the
+          <code>mcp</code> policy, the startup refusals and ADC&#39;s adoption are unchanged. What moved: the SDK version, where the
+          OAuth 2.1 deferral is recorded, and the statuses ADC&#39;s <code>list_events</code> can return.</p>
+          <ol>
+          <li><strong>The SDK version follows the target framework</strong> (MMCA.Common v1.351.0, <code>MMCA.Common/CHANGELOG.md</code>).
+          <code>ModelContextProtocol.AspNetCore</code> is declared <code>Version=&quot;$(MmcaMcpVersion)&quot;</code>, a property that is 2.5.0 on
+          <code>net11.0</code> and 2.4.1 on <code>net10.0</code> (<code>MMCA.Common/Directory.Packages.props</code>), because 2.5.0 needs the 11.x
+          <code>Microsoft.Extensions.*</code> packages. The comment above the entry now says &quot;An exact version per target
+          framework&quot;, held by the committed lock files, and no longer &quot;Pinned EXACTLY&quot;. This replaces the Revision
+          (2026-12-08) item 1 statement of a single 2.4.1; point 1 already says it.</li>
+          <li><strong>ADC resolves the same pair.</strong> In both the Conference.API project and the Conference service host,
+          <code>packages.lock.json</code> (the <code>net11.0</code> line) resolves 2.5.0 and <code>packages.net10.0.lock.json</code> resolves 2.4.1
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/</code>;
+          <code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/</code>). This replaces the 2026-12-18 Status sentence and
+          the Revision (2026-12-18) item 4 statement that all four resolve 2.4.1.</li>
+          <li><strong>The OAuth 2.1 deferral is recorded in the ADRs.</strong> The <em>Enterprise-scale register</em> of
+          <a href="../governance/common-RemediationBacklog.html">the Common backlog</a> has no row for an OAuth 2.1
+          authorization server: it lists client credentials as shipped and API keys as rejected. The deferral
+          itself stands here and in <a href="140-machine-clients-oauth-client-credentials.html">ADR-140</a>, and each record
+          states its own revisit trigger: the first external integrator here, a third-party MCP client that needs
+          delegated user consent there. The Alternatives entry is updated in place, and this replaces the register
+          reference in the Revision (2026-11-08).</li>
+          <li><strong>An event with an unresolvable time zone has the status <code>unknown</code>.</strong> <code>list_events</code> reports <code>live</code>,
+          <code>upcoming</code> or <code>past</code> only when the event&#39;s live window can be computed, and <code>unknown</code> when its time zone
+          cannot be resolved (<code>StatusOf</code>,
+          <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Mcp/ConferenceMcpReader.Reads.cs</code>;
+          <code>McpEventSummary</code>, <code>ConferenceMcpResults.cs</code>). Such an event is never picked as the current event when a
+          tool&#39;s <code>eventId</code> is omitted (<code>CurrentEventSelector.SelectCurrentOrNext</code>,
+          <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Events/CurrentEventSelector.cs</code>). This
+          replaces the three-status list in the Revision (2026-11-08).</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="014-cqrs-decorator-pipeline.html">ADR-014</a> (the decorator pipeline a tool&#39;s query-handler reads go through),
           <a href="020-permission-based-authorization.html">ADR-020</a> (the <code>perm:</code> policy the permission attribute reuses),
@@ -798,6 +834,7 @@
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#revision-2026-12-24">Revision (2026-12-24)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

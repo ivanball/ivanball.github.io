@@ -297,7 +297,10 @@
           <code>Order</code> into partial files and the MMCA.Common changelog, upgrade guide and package pins grew; the
           deferral and its trigger stand. Revised 2026-12-18: the Related entry for in-process background work
           now points at ADR-121, which supersedes ADR-052, and the broker-registration, changelog and
-          package-pin anchors are refreshed; the deferral and its trigger stand.</p>
+          package-pin anchors are refreshed; the deferral and its trigger stand. Revised 2027-01-01: an order in
+          MMCA.Store that ships now carries two future-dated rows, its payment deadline and a delayed
+          shipping-label retry, both decided against the one <code>Order</code> aggregate, so what is still absent is a
+          workflow instance with several waits whose state fits no aggregate; the deferral and its trigger stand.</p>
           <h2 id="context">Context</h2>
           <p><a href="054-saga-compensation-and-reconciliation.html">ADR-054</a> decided how this workspace achieves
           cross-boundary consistency without two-phase commit: <strong>choreography</strong>. Each step of a workflow raises
@@ -319,9 +322,11 @@
           coordinator: since 2026-09-11 every unpaid order in MMCA.Store arms its own durable deadline on
           ADR-114&#39;s internal-command queue, and ADR-054&#39;s fixed-interval sweep
           (<code>PaymentReconciliationService</code>, a 10-minute interval and a 30-minute stuck age at the shipped
-          defaults) is the backstop behind it rather than the mechanism. What is still absent is a workflow
-          instance with several different waits, which is what would need either a sweep per wait or a
-          coordinator that owns them all. See the Revision below.</li>
+          defaults) is the backstop behind it rather than the mechanism. An order that ships also carries a
+          delayed retry of its shipping label on the same queue, and both rows are decided by re-reading the
+          one <code>Order</code>, with no sweep per wait and no coordinator. What is still absent is a workflow instance
+          with several waits whose state fits no aggregate, which is what would need a coordinator that owns
+          them all. See the Revisions below.</li>
           <li><strong>Compensation that must unwind in order.</strong> ADR-054&#39;s compensating handlers are independent: cancel
           restores stock, a separate cancel handler schedules the cancellation notice, payment failure
           notifies the customer, and none depends on another having run.
@@ -740,6 +745,43 @@
           <li>A sweep of the C# files in the four <code>Source</code> trees for <code>MassTransitStateMachine</code>,
           <code>SagaStateMachineInstance</code>, <code>ISaga</code> and <code>InMemorySagaRepository</code> still returns no match.</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The deferral, its three-part trigger, the single-aggregate resolution of
+          2026-11-12, the MassTransit ban and the absence evidence are unchanged. What moved is how many future-dated
+          rows one MMCA.Store order carries, and where both checkout flows arm them. The Context&#39;s timeout bullet is
+          corrected in place, and the earlier Revisions are kept as written.</p>
+          <ol>
+          <li><strong>An order that ships has two future-dated rows, not one.</strong> <code>PlacedOrderFinalizer.FinalizeAsync</code>
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/ShoppingCarts/UseCases/CheckOut/PlacedOrderFinalizer.cs</code>)
+          schedules a <code>CreateShippingLabelInternalCommand</code> at <code>now</code> plus <code>LabelRetryDelay</code> (5 minutes) when the
+          order has a shipping address, then arms the payment deadline through <code>CheckOutDeadlineScheduler</code>. The
+          2026-11-23 Revision&#39;s &quot;every remaining direct <code>ScheduleAsync</code> in MMCA.Store passes <code>runAt: null</code>&quot; and
+          &quot;the one per-instance wait in MMCA.Store&quot; are superseded by this item; every other direct call there
+          still passes <code>runAt: null</code>. The label row does not meet the trigger: it carries one order id, and its
+          handler loads the order and hands it to <code>ShippingLabelIssuer.IssueAsync</code>
+          (<code>.../Orders/InternalCommands/ShippingLabels/ShippingLabelIssuer.cs</code>), which does nothing when the order
+          already has a label, has no shipping address or is cancelled. Two waits on one aggregate therefore run
+          without a coordinator.</li>
+          <li><strong>Both checkout flows place the order through <code>OrderPlacement</code>.</strong> <code>CheckOutHandler</code> and
+          <code>GuestCheckOutHandler</code> no longer inject <code>PlacedOrderFinalizer</code>: both inject <code>OrderPlacement</code>
+          (<code>.../Orders/Checkout/OrderPlacement.cs</code>), which calls <code>StartPaymentWindow</code> and <code>FinalizeAsync</code> inside
+          its one <code>ExecuteInTransactionAsync</code>, so the flows still share one arm path. The finalizer no longer
+          issues the label: <code>OrderPlacement</code> calls <code>ShippingLabelIssuer.TryIssueAsync</code> after the commit, and the
+          scheduled row is the retry for an attempt that fails or never runs.</li>
+          <li><strong>The payment deadline is armed for the database that owns <code>Order</code>.</strong> <code>CheckOutDeadlineScheduler</code> and
+          <code>OrderPaymentFailedSagaHandler</code> call <code>IProcessTimeoutScheduler.ArmForAsync</code> with <code>Order</code> as the owner,
+          where the 2026-11-23 Revision names <code>ProcessTimeoutScheduler.ArmAsync</code>. <code>ProcessTimeoutScheduler</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/ProcessManagers/ProcessTimeoutScheduler.cs</code>)
+          implements it over <code>IInternalCommandScheduler.ScheduleForAsync</code>.</li>
+          <li><strong>MMCA.ADC&#39;s roster-import backstop can re-arm itself.</strong> <code>ExpireTicketRosterImportHandler</code>
+          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/Tickets/UseCases/ExpireRosterImport/ExpireTicketRosterImportHandler.cs</code>)
+          schedules the same command again while the run is still progressing, and fails the run only once it has
+          been idle for <code>TicketImportRun.AbandonAfter</code>. It is still one run id and one aggregate, so it does not
+          meet the trigger.</li>
+          <li>A sweep of the C# files in the four <code>Source</code> trees for <code>MassTransitStateMachine</code>,
+          <code>SagaStateMachineInstance</code>, <code>ISaga</code> and <code>InMemorySagaRepository</code> still returns no match, and
+          <code>PeriodicBackgroundService</code> still has seven production subclasses.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="054-saga-compensation-and-reconciliation.html">ADR-054</a> (the accepted mechanism this record defers an
           alternative to: choreographed compensation, the persisted aggregate marker, and the reconciliation
@@ -787,6 +829,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

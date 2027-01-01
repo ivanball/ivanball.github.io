@@ -272,7 +272,8 @@
           Revised 2026-12-06: both best-effort theme interop guards now swallow <code>OperationCanceledException</code> through the shared <code>JsInteropFailure.IsUnavailable</code>, so an interop timeout no longer escapes the startup lifecycle, and anchors are refreshed.
           Revised 2026-12-08: anchors refreshed after <code>MainPageBase.cs</code>, Common&#39;s <code>app.css</code> pre-paint block and the MAUI <code>DependencyInjection.cs</code> registration moved.
           Revised 2026-12-18: the Decision 5 login reconciliation is narrowed to sign-ins finished on the Login page (password, second factor or passkey), with external OAuth and emailed-link sign-in recorded as a current limitation, the OS-scheme default is tied to an empty cookie/localStorage rather than the profile, a failed theme write at sign-in is recorded as not best-effort, and the <code>theme.js</code> color-mode anchors are refreshed.
-          Revised 2026-12-22 (MMCA.Common v1.350.0): every completed sign-in applies the stored theme, and applying it is best effort; see Revision (2026-12-22).</p>
+          Revised 2026-12-22 (MMCA.Common v1.350.0): every completed sign-in applies the stored theme, and applying it is best effort; see Revision (2026-12-22).
+          Revised 2027-01-01: localStorage is recorded as read before the cookie on every head, the native MAUI write path (<code>NativeThemeSync</code>) and the small-screen <code>NavMenu</code> toggle are described, Helpdesk is recorded as browser-only with no profile copy, and the cross-device claim covers every completed sign-in.</p>
           <h2 id="context">Context</h2>
           <p><code>MMCATheme</code> (<code>MMCA.Common.UI/Theme/MMCATheme.cs</code>) has always defined a complete, brand-tuned <code>PaletteDark</code>
           alongside <code>PaletteLight</code>, but <code>MudThemeProvider</code> was hard-wired to light: no <code>@ref</code>, no <code>IsDarkMode</code>
@@ -280,7 +281,7 @@
           <p>The mechanics are the same ones ADR-027 solves for locale: a Blazor <code>InteractiveAuto</code> app must agree on the
           theme across SSR prerender, the InteractiveServer circuit, and the InteractiveWebAssembly client to avoid a
           flash of the wrong theme (FOUC) on load. So the theme toggle reuses the i18n persistence machinery (cookie +
-          localStorage + profile) rather than inventing a parallel one; the matching no-flash SSR bootstrap is the
+          profile) and adds a localStorage copy of its own (Decision 2); the matching no-flash SSR bootstrap is the
           intended end state but is not yet wired for theme on web heads (see Decision 3).</p>
           <h2 id="decision">Decision</h2>
           <ol>
@@ -298,8 +299,13 @@
           <li><p><strong>A <code>ThemeService</code> (<code>MMCA.Common.UI</code>) owns the preference</strong>, registered in <code>AddUIShared</code>. It holds the
           current mode, reads/writes a <strong>non-HttpOnly cookie + localStorage</strong>, and raises a change event that
           <code>MmcaThemeProviders</code> (<code>MmcaThemeProviders.razor</code>) and every <code>ThemeToggle</code> (<code>ThemeToggle.razor</code>)
-          subscribe to, so the shared providers component and the app-bar toggle stay in sync; the layout
-          itself subscribes to nothing. First-visit default is the OS <code>prefers-color-scheme</code>, read
+          subscribe to, so the shared providers component and the toggles stay in sync; the layout
+          itself subscribes to nothing. On MAUI heads <code>NativeThemeSync</code> subscribes too (Decision 3), and so
+          does Store&#39;s <code>CartDrawerStatusBar</code>
+          (<code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/Components/CartDrawerStatusBar.razor</code>). <code>set()</code> in
+          <code>theme.js</code> writes both stores; <code>get()</code> reads localStorage first and the cookie only as the
+          fallback, because an Android WebView flushes its cookie store lazily. First-visit default is
+          the OS <code>prefers-color-scheme</code>, read
           via a small JS interop call (<code>theme.js</code> <code>systemPrefersDark()</code> -&gt;
           <code>window.matchMedia(&#39;(prefers-color-scheme: dark)&#39;)</code>), used only when no cookie/localStorage
           value exists (<code>ThemeService.cs</code>); the profile is not consulted at that point.</p>
@@ -316,15 +322,27 @@
           <code>OperationCanceledException</code>, the last covering the <code>TaskCanceledException</code> an interop call throws
           when it outlives the JS interop timeout. A failure of any of those four types keeps the initial
           mode rather than killing the circuit; any other exception type escapes <code>OnAfterRenderAsync</code>. The
-          cookie-as-single-source-of-truth persistence of ADR-027 is reused (on MAUI a known native value
-          outranks the cookie at startup, below), but the <em>server-side</em> prerender read that makes locale flash-free (a <code>data-theme</code>
+          cookie persistence of ADR-027 is reused, with two differences: localStorage outranks the cookie on
+          every head (Decision 2), and no server-side code reads the theme cookie (on MAUI a known native value
+          outranks both at startup, below). The <em>server-side</em> prerender read that makes locale flash-free (a <code>data-theme</code>
           attribute / inline <code>&lt;head&gt;</code> script emitted from the cookie before Blazor hydrates) is <strong>not yet wired for
           theme</strong>. On web heads a brief wrong-theme flash on first paint is therefore currently possible;
           emitting the theme server-side at prerender to close it is tracked as follow-up. MAUI heads do not
           wait for JS: <code>MMCA.Common.UI.Maui</code> registers <code>IInitialThemeModeSource</code> as
           <code>MauiInitialThemeModeSource</code> (<code>MMCA.Common.UI.Maui/DependencyInjection.cs</code>), and
           <code>MmcaThemeProviders.OnInitialized</code> seeds <code>_isDarkMode</code> from it before subscribing
-          (<code>MmcaThemeProviders.razor</code>), so the first frame paints in the stored mode. A known native
+          (<code>MmcaThemeProviders.razor</code>), so the first frame paints in the stored mode. <code>ThemeService</code> seeds its
+          own <code>IsDarkMode</code> from the same source, so the toggle&#39;s icon and label start in that mode too. The
+          native value is written by <code>NativeThemeSync</code>
+          (<code>MMCA.Common.UI.Maui/Components/NativeThemeSync.razor</code>), a component that renders nothing and that
+          both MAUI heads list in <code>LayoutComponentTypes</code>
+          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/DeviceUIModule.cs</code>,
+          <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/MauiUIModule.cs</code>): on every resolved or toggled mode it
+          saves the value to device preferences through <code>MauiThemeStore</code>
+          (<code>MMCA.Common.UI.Maui/Theme/MauiThemeStore.cs</code>), which <code>MauiInitialThemeModeSource</code> reads, and sets
+          <code>Application.UserAppTheme</code>, so the native page background follows the toggle. The <code>MainPageBase</code>
+          constructor applies the stored value through <code>MauiThemeStore.ApplyStoredTheme</code> on the next cold
+          launch, before the WebView paints. A known native
           value is authoritative at startup: <code>InitializeAtStartupAsync</code> (<code>ThemeService.cs</code>) routes it
           to <code>InitializeFromNativeAsync</code>, which adopts it without a JS read (<code>ThemeService.cs</code>) and
           then reseeds the WebView cookie/localStorage with it (<code>ThemeService.cs</code>), so on MAUI a known
@@ -398,15 +416,21 @@
           pins that opt-in. ADC and Helpdesk do not opt in.</p>
           </li>
           <li><p><strong>The toggle ships in the shared <code>MainLayout</code></strong>, next to the i18n culture switcher, in the app-bar
-          <code>appbar-icon-actions</code> slot, so every consumer gets both controls without per-host wiring.</p>
+          <code>appbar-icon-actions</code> slot (<code>MMCA.Common.UI/Layout/MainLayout.razor</code>). Below 1024px the app bar is
+          hidden and the shared <code>NavMenu</code> shows a second <code>CultureSwitcher</code> and <code>ThemeToggle</code> pair in its
+          <code>toprow-actions</code> row (<code>MMCA.Common.UI/Layout/NavMenu.razor</code>), which is hidden from 1024px up. Every
+          consumer that uses the shared layout therefore gets both controls at every width without per-host
+          wiring.</p>
           </li>
           <li><p><strong>The choice is persisted to the Identity profile (<code>User.PreferredTheme</code>)</strong>, in the <em>same</em> migration and
           with the <em>same</em> login-reconciliation rule as <code>User.PreferredCulture</code> (ADR-027): DB is the cross-device
-          source of truth, the cookie is the runtime channel (on MAUI a known native value reseeds it when
-          Blazor initializes, Decision 3); every completed sign-in (password, passkey, external provider or
-          emailed link) sets the cookie from the profile through <code>PostSignInNavigator</code>
+          source of truth, and the browser&#39;s localStorage and cookie pair is the runtime channel (on MAUI a
+          known native value reseeds it when Blazor initializes, Decision 3); every completed sign-in
+          (password, passkey, external provider or emailed link) writes the profile&#39;s theme to that pair
+          through <code>PostSignInNavigator</code>
           (<code>MMCA.Common.UI/Pages/Auth/Completion/PostSignInNavigator.cs</code>, ADR-027), an authenticated toggle
-          writes both, anonymous users get cookie/localStorage only. Applying it is best effort: a profile read
+          writes both the pair and the profile, anonymous users get cookie/localStorage only. ADC and Store
+          store the preference this way; Helpdesk does not (Decision 6). Applying it is best effort: a profile read
           that fails counts as no preference, and a theme the browser cannot store is skipped, so neither holds
           back or misreports a sign-in that already succeeded.</p>
           </li>
@@ -415,14 +439,19 @@
           (<code>MMCA.Helpdesk.UI.Web/Components/Layout/MainLayout.razor</code>) plus <code>&lt;CultureSwitcher /&gt;</code> and
           <code>&lt;ThemeToggle /&gt;</code> in its own <code>MudAppBar</code> (<code>MainLayout.razor</code>), so the theme, the bound
           <code>IsDarkMode</code> and the whole lifecycle come from the shared component rather than being restated in
-          the host. As an <code>InteractiveServer</code>-only host it has no WASM boundary, but it still reads the
-          cookie for consistency.</p>
+          the host. As an <code>InteractiveServer</code>-only host it has no WASM boundary, and it restores the theme
+          through the same <code>theme.js</code> read as the other web heads. Its preference is browser-only: its API has
+          no <code>auth/preferences</code> endpoint, so <code>AddSignIn</code>
+          (<code>MMCA.Helpdesk.UI.Web/Hosting/SignInHosting.cs</code>) removes <code>IUserPreferenceWriter</code> and registers
+          <code>BrowserOnlyPreferenceReader</code>, which returns no stored preference. A toggle there writes nothing to
+          a profile, and a sign-in leaves the theme as it is.</p>
           </li>
           </ol>
           <h2 id="rationale">Rationale</h2>
           <ul>
-          <li><strong>Reusing the i18n cookie/profile machinery</strong> means one persistence model for both user preferences,
-          instead of two subtly different ones. Theme and locale are the same shape of problem, so the no-flash SSR
+          <li><strong>Reusing the i18n cookie/profile machinery</strong> means both user preferences share a browser cookie and a
+          profile column with one sign-in reconciliation rule. Only the browser side differs: theme also keeps a
+          localStorage copy that is read first, and its cookie has no server-side reader. Theme and locale are the same shape of problem, so the no-flash SSR
           bootstrap built for locale is the template theme will follow when it is wired.</li>
           <li><strong>The palette already existed</strong>, so the cost is wiring + persistence, not design. <code>BrandColorTokenTests</code>
           guards the C# to CSS sync of the five <code>Primary*</code>/<code>Secondary*</code> brand tokens
@@ -438,8 +467,8 @@
           (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MainPage.xaml</code>, <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/MainPage.xaml</code>, both
           <code>AppThemeBinding Light=#FAFBFC, Dark=#1A2027</code>), so those copies can drift unnoticed.</li>
           <li><strong>Defaulting to the OS preference</strong> respects the user&#39;s system setting on first visit while letting an
-          explicit choice win on that device, and follow them to another device when they sign in there on the
-          Login page (Decision 5).</li>
+          explicit choice win on that device. In ADC and Store a choice made while signed in also follows the
+          user to another device when they complete a sign-in there, by any method (Decision 5).</li>
           </ul>
           <h2 id="trade-offs">Trade-offs</h2>
           <ul>
@@ -454,7 +483,9 @@
           and the Day/Dark lifecycle belong to <code>MmcaThemeProviders</code> and that the layout carries only Helpdesk
           chrome. Future hosts that fork the layout inherit that same two-tag obligation.</li>
           <li><strong>Per-user persistence adds a column</strong> to the Identity <code>User</code> (folded into the ADR-027 migration, so no
-          extra migration), and a profile-edit surface.</li>
+          extra migration), and a <code>GET</code>/<code>PUT</code> <code>auth/preferences</code> endpoint pair
+          (<code>MMCA.Common.API/Controllers/UserAccountAuthControllerBase.cs</code>) that sign-in reads and the toggle
+          writes to. No profile page carries a theme control.</li>
           </ul>
           <h2 id="revision-2026-10-01">Revision (2026-10-01)</h2>
           <p>No decision or rationale changed. The code references in this ADR were re-checked against the source.
@@ -641,9 +672,34 @@
           <p>MMCA.Common v1.350.0 removes both gaps Decision 5 recorded: external and emailed-link sign-ins now
           apply the stored theme, and a theme write that fails no longer shows the generic login error to a user
           who is signed in. All sign-in pages leave through <code>PostSignInNavigator</code> (ADR-027).</p>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The binding, the startup initialization path, the host pre-paint, the
+          web-head flash scope, the <code>ColorModeStamp</code> opt-in and the sign-in reconciliation in ADC and Store are
+          unchanged; what moved is how the ADR states the storage order, the MAUI native write path, the toggle
+          placement and the reach of the profile copy.</p>
+          <ol>
+          <li>Decisions 2, 3, 5 and Related: <code>get()</code> in <code>MMCA.Common.UI/wwwroot/theme.js</code> returns a valid
+          localStorage value first and reads the cookie only as the fallback, on web and MAUI heads alike, while
+          <code>set()</code> writes both. No server-side code reads the cookie, so the ADR no longer calls it the single
+          source of truth for theme. Context and Rationale limit what theme shares with locale to the cookie and
+          the profile: the culture module (<code>MMCA.Common.UI/wwwroot/culture.js</code>) keeps no localStorage copy.</li>
+          <li>Decisions 2 and 3: <code>NativeThemeSync</code> (<code>MMCA.Common.UI.Maui/Components/NativeThemeSync.razor</code>) is
+          recorded as the <code>ThemeService.OnChange</code> subscriber that saves the native value and sets
+          <code>Application.UserAppTheme</code>; Store&#39;s <code>CartDrawerStatusBar</code> also subscribes, and <code>ThemeService</code> seeds
+          its own <code>IsDarkMode</code> from <code>IInitialThemeModeSource</code>.</li>
+          <li>Decision 4: below 1024px the app bar is hidden, and the toggle shown is the one in the shared
+          <code>NavMenu</code> (<code>MMCA.Common.UI/Layout/NavMenu.razor</code>).</li>
+          <li>Decisions 5 and 6: Helpdesk keeps the theme in the browser only
+          (<code>MMCA.Helpdesk.UI.Web/Hosting/SignInHosting.cs</code>, <code>BrowserOnlyPreferenceReader.cs</code>); the profile copy
+          exists in ADC and Store.</li>
+          <li>Rationale: a choice made while signed in follows the user through any completed sign-in, not only one
+          on the Login page.</li>
+          <li>Trade-offs: the surface the profile column adds is the <code>auth/preferences</code> endpoint pair
+          (<code>UserAccountAuthControllerBase</code>), not a control on a profile page.</li>
+          </ol>
           <h2 id="related">Related</h2>
-          <p><a href="027-multi-locale-i18n.html">ADR-027</a> (shares the cookie source-of-truth and the <code>User</code> preference migration,
-          and is the model for the theme no-flash SSR bootstrap that is not yet wired),
+          <p><a href="027-multi-locale-i18n.html">ADR-027</a> (shares the cookie and profile persistence and the <code>User</code> preference
+          migration, and is the model for the theme no-flash SSR bootstrap that is not yet wired),
           <a href="022-browser-session-cookie-auth.html">ADR-022</a> (the SSR cookie-read pattern),
           <a href="015-architecture-fitness-functions.html">ADR-015</a> (the fitness-function framework; the shared
           <code>MMCA.Common.Testing.Architecture</code> package carries no theme base, and the theme host-page assertion
@@ -676,6 +732,7 @@
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#revision-2026-12-22">Revision (2026-12-22)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

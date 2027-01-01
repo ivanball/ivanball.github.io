@@ -285,7 +285,8 @@
           Revised 2026-12-06: <code>ChildEntityServiceBase</code> join POSTs are keyed and every join call is retried (the &quot;outside <code>RetryPolicy</code>, no key&quot; bullet and two trade-offs were wrong), <code>SendRequestAsync</code> is recorded on the root with non-CRUD services dispatching through it, a <code>CommitOutcomeUnknown</code> 500 is recorded as never retried by either layer, <code>GetAllAsync</code>&#39;s paged re-read past the server page cap is recorded, the <code>ChildEntityServiceBase</code> count is three and the ADC list-page split is six direct and seven through <code>EventFilteredListPageBase</code>, and anchors are refreshed; see Revision below.
           Revised 2026-12-08: the per-circuit UI state rule is recorded as running in all four repos (Helpdesk declares a subclass), Common&#39;s <code>ApiFileFetcher</code> is recorded as running its GET through <code>IdempotentReadRetry</code>, the list-page base is cited across its partial files, and anchors are refreshed; see Revision below.
           Revised 2026-12-18: Store&#39;s guest-cart merge is recorded as single-flight and four ADC reads (the speaker, event and category-item lookups and <code>LiveEventService</code>) as memoized per scope, the quote path is cited in its new <code>CartStateService.Quote.cs</code> partial, and anchors are refreshed; see Revision below.
-          Revised 2026-12-24 (MMCA.Common v1.353.0): the retry policy also resends a write whose first attempt is still running, Store sends the API&#39;s own request records, and Store&#39;s <code>UserDataService</code> gives way to the framework&#39;s <code>AccountUIService</code>; see Revision (2026-12-24).</p>
+          Revised 2026-12-24 (MMCA.Common v1.353.0): the retry policy also resends a write whose first attempt is still running, Store sends the API&#39;s own request records, and Store&#39;s <code>UserDataService</code> gives way to the framework&#39;s <code>AccountUIService</code>; see Revision (2026-12-24).
+          Revised 2027-01-01: on Blazor Server a bare-factory <code>&quot;APIClient&quot;</code> call carries the calling circuit&#39;s bearer, hosts on <code>AddMmcaBlazorWebHost</code> run no resilience handler under the client retries (Helpdesk&#39;s web head still stacks both), the handlers other registrations add to the client and the list page&#39;s <code>KeepFiltersOutOfUrl</code> opt-in are recorded, and the adoption counts are recounted.</p>
           <h2 id="context">Context</h2>
           <p>ADR-034 decided the <strong>server</strong> half of entity data access: a generic controller base with a dynamic
           query contract, where filters arrive as <code>filters[Property].operator</code> / <code>filters[Property].value</code> query
@@ -323,7 +324,7 @@
           request to that store for one renewal attempt and passes the 401 through unreplayed
           (<code>.../MMCA.Common.UI/Services/Auth/AuthDelegatingHandler.cs</code>, the report), and a
           derived service that replays the request reads the renewed token (<code>StorageRenewsRejectedTokens</code>; <code>ReadRenewedAccessTokenAsync</code>) instead of refreshing a second time (the token
-          lifecycle itself is ADR-051&#39;s). The client itself is registered once, in <code>AddUIShared</code>
+          lifecycle itself is ADR-051&#39;s). The client&#39;s base registration is in <code>AddUIShared</code>
           (<code>.../MMCA.Common.UI/DependencyInjection.cs</code>): base address from <code>ApiSettings</code>
           (<code>SameOriginApiEndpoint</code> when set, otherwise <code>ApiEndpoint</code>), <code>Accept: application/json</code>, <code>AuthDelegatingHandler</code> plus <code>CultureDelegatingHandler</code>, and a transport timeout
           pinned to the shared 90-second budget (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs</code>)
@@ -331,10 +332,20 @@
           <code>Api:SameOriginApiEndpoint</code> is configured (the opt-in same-origin proxy a WebAssembly
           client receives from its Server host), one more handler, <code>SameOriginProxyRequestHandler</code>, is added
           innermost, so it sees and strips every <code>Authorization</code> header the outer handlers
-          attached and stamps the proxy&#39;s CSRF header; without it the chain keeps only the two handlers
-          <code>AddUIShared</code> adds. A host that calls <code>AddServiceDefaults</code> also wraps the client in the
-          standard resilience and service-discovery handlers through <code>ConfigureHttpClientDefaults</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs</code>).</li>
+          attached and stamps the proxy&#39;s CSRF header; without it <code>AddUIShared</code> adds only those two handlers.
+          Other registrations append to the same named client. On Blazor Server,
+          <code>AddCommonServerTokenStorage</code> adds browser-origin forwarding, which sends the visitor&#39;s
+          <code>X-Forwarded-For</code> and <code>User-Agent</code>, and <code>AddTrustedCallerHeader</code> puts <code>TrustedCallerHandler</code>
+          outermost on every factory client when a trusted-caller secret is configured
+          (both in <code>.../MMCA.Common.UI.Web/DependencyInjection.cs</code>). Helpdesk&#39;s web head also chains
+          <code>AddTenantFromBrowserHost</code> (same file), whose <code>BrowserHostTenantHandler</code> sets the tenant header from
+          the host name the visitor used. On a MAUI head,
+          <code>AddCommonMauiAppUserAgent</code> adds <code>MauiAppUserAgentHandler</code>
+          (<code>.../MMCA.Common.UI.Maui/DependencyInjection.cs</code>). A host that calls <code>AddServiceDefaults</code> also
+          gets the service-discovery and standard resilience handlers on the client through
+          <code>ConfigureHttpClientDefaults</code> (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs</code>);
+          <code>AddMmcaBlazorWebHost</code>, which the ADC and Store web heads use, takes the resilience handler back
+          off this one client (see the retry bullet).</li>
           <li><strong>Typed CRUD is <code>EntityServiceBase&lt;TEntityDTO, TIdentifierType&gt;</code></strong>
           (<code>.../MMCA.Common.UI/Services/Api/EntityServiceBase.cs</code>), implementing
           <code>IEntityService&lt;TEntityDTO, TIdentifierType&gt;</code> (<code>.../MMCA.Common.UI/Common/Interfaces/IEntityService.cs</code>).
@@ -477,14 +488,19 @@
           handler-scope storage to a request with no <code>Authorization</code> header
           (<code>.../MMCA.Common.UI/Services/Auth/AuthDelegatingHandler.cs</code>). That storage resolves in
           the <code>IHttpClientFactory</code> handler scope, which in a browser host is not the instance the component
-          holds (<code>AuthDelegatingHandler.cs</code>, <code>AuthenticatedServiceBase.cs</code>), and on Blazor
-          Server its token store is empty, so the read goes out anonymous (as recorded at
-          <code>CustomerLookupService.cs</code>). A permission-gated read therefore derives from the root and
-          takes its client from <code>CreateAuthenticatedClientAsync</code> before calling the helper, as Store&#39;s
+          holds (<code>AuthDelegatingHandler.cs</code>, <code>AuthenticatedServiceBase.cs</code>). On Blazor Server it still
+          answers for the right user: <code>AddCommonServerTokenStorage</code> registers <code>CircuitRoutedTokenStorage</code>
+          (<code>.../MMCA.Common.UI.Web/Services/CircuitRoutedTokenStorage.cs</code>), which forwards to the calling
+          circuit&#39;s own storage during that circuit&#39;s inbound activity (<code>CircuitServicesAccessorHandler</code>)
+          and answers from the request&#39;s cookie during the SSR prerender. A permission-gated read can
+          therefore use a bare-factory client, as Store&#39;s <code>OrderReportService</code> does
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Services/Orders/OrderReportService.cs</code>), or
+          derive from the root and take its client from <code>CreateAuthenticatedClientAsync</code> before calling the
+          helper, which does not depend on a circuit activity being in progress, as Store&#39;s
           <code>CustomerLookupService</code> does
           (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Services/Lookups/CustomerLookupService.cs</code>, base, client). Without the helper such a GET would get only the shared handler&#39;s
-          single retry on a host that calls <code>AddServiceDefaults</code> (see Trade-offs), and one attempt on a head
-          that does not. Twelve call sites across nine files in the two apps use it. In ADC, seven across six
+          single retry on a host that keeps that handler on the client (see Trade-offs), and one attempt on
+          every other head. As of 2027-01-01, thirteen call sites across ten files in the two apps use it. In ADC, seven across six
           files: four lookup services
           (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Speakers/SpeakerLookupService.cs</code>, <code>.../Services/Events/EventLookupService.cs</code>, <code>.../Services/Categories/CategoryItemLookupService.cs</code>, <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Services/Lookups/SessionLookupService.cs</code>)
           plus <code>.../Services/SessionLive/LiveEventService.cs</code> and
@@ -494,10 +510,10 @@
           the scope shares one retried read and a successful result is reused: for 5 minutes in
           <code>SpeakerLookupService</code>, <code>EventLookupService</code> and
           <code>CategoryItemLookupService</code>, and for 60 seconds in <code>LiveEventService</code>.
-          In Store, five across three files: four in its
+          In Store, six across four files: four in its
           two Sales lookup services
           (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Services/Lookups/CustomerLookupService.cs</code> and <code>.../Services/Lookups/ProductVariantLookupService.cs</code>), which enrich the admin grids
-          (the variant lookup also serves the storefront through <code>BestSellerService</code>, <code>.../Services/Storefront/BestSellerService.cs</code>, and the public guest order page, <code>.../Pages/GuestOrders/GuestOrderDetail.razor.cs</code>), and one in <code>BestSellerService</code>
+          (the variant lookup also serves the storefront through <code>BestSellerService</code>, <code>.../Services/Storefront/BestSellerService.cs</code>, and the public guest order page, <code>.../Pages/GuestOrders/GuestOrderDetail.razor.cs</code>), one in <code>OrderReportService</code>, which reads the packing list and the sales figures, and one in <code>BestSellerService</code>
           (<code>.../Services/Storefront/BestSellerService.cs</code>), which fills the storefront&#39;s Best Sellers
           rows: the home page&#39;s
           (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.UI/Pages/Home/StoreHome.razor.cs</code>, injected) and the catalog browse page&#39;s suggestions when a filtered search comes back
@@ -515,11 +531,12 @@
           <code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Ui/StateManagementConventionTestsBase.cs</code>
           (reflection over the <code>Layer.Ui</code> assemblies; a source scan for singleton stateful
           registrations, pattern). A subclass may exempt named members through
-          <code>AllowedStaticMembers</code>. Common&#39;s subclass exempts four
+          <code>AllowedStaticMembers</code>. Common&#39;s subclass exempts five
           (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Ui/StateManagementConventionTests.cs</code>, rationale): <code>ErrorMessages._localizer</code>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/ErrorMessages.cs</code>), a write-once
-          localizer wiring rather than per-user state, and the three <code>SecureStoreTokenStorageService</code>
-          statics (<code>_hydrateInFlight</code>, <code>_tokenVersion</code>, <code>_processSessionEnded</code>), process-wide on purpose
+          localizer wiring rather than per-user state, and the four <code>SecureStoreTokenStorageService</code>
+          statics (<code>_hydrateInFlight</code>, <code>_tokenVersion</code>, <code>_processSessionEnded</code>,
+          <code>_processUserClaimsChanged</code>), process-wide on purpose
           because only a MAUI head (one process, one signed-in user) registers that storage and no Blazor
           Server host does. It also adds a singleton-scan test of its own.
           The rule runs in
@@ -529,7 +546,7 @@
           and <code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Ui/StateManagementConventionTests.cs</code>,
           so all four repos enforce it; Helpdesk exempts no static member.</li>
           </ul>
-          <p>Adoption inventory as of 2026-11-23. Most services sit under their aggregate folder; a module with a
+          <p>Adoption inventory as of 2027-01-01. Most services sit under their aggregate folder; a module with a
           single aggregate per service keeps them at the <code>Services/</code> root (both <code>UserListService</code> types and
           Store&#39;s <code>CustomerService</code>, <code>ProductService</code> and <code>CategoryService</code>).
           <strong>Twenty production services derive from <code>EntityServiceBase</code></strong>: eleven in ADC, ten of them in
@@ -544,11 +561,13 @@
           <code>Sales.UI/Services/Orders/OrderService.cs</code>, <code>ShoppingCarts/ShoppingCartService.cs</code>,
           <code>Inventory/InventoryItemService.cs</code>; <code>Identity.UI/Services/CustomerService.cs</code> and <code>UserListService.cs</code>), and
           one inside the framework itself
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Notifications/PushNotificationService.cs</code>). <strong>Three
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Notifications/PushNotificationService.cs</code>). The
+          count leaves out the private <code>ManagedReads</code> class nested in Store&#39;s <code>ProductService</code> and in its
+          <code>CategoryService</code>, which sends their staff reads to the <code>manage</code> routes. <strong>Three
           derive from <code>ChildEntityServiceBase</code></strong> (recounted 2026-12-06), all in ADC Conference and all in one file
           (<code>.../Services/Common/ChildEntityServices.cs</code>: <code>SessionSpeakerService</code>, <code>SessionCategoryItemService</code> and
           <code>SpeakerCategoryItemService</code>; the same file&#39;s <code>ChildEntityDeletePath</code> is a static helper that builds the
-          parent-id query suffix the join DELETEs require, not a service). <strong>Twenty-nine more take
+          parent-id query suffix the join DELETEs require, not a service). <strong>Thirty more take
           <code>AuthenticatedServiceBase</code> directly</strong> (each cited at its base clause): sixteen in ADC, ten of them in
           Engagement, five in Conference (four files: <code>Services/Feedback/OrganizerFeedbackService.cs</code> declares two of
           them, next to <code>Services/Speakers/SpeakerDashboardService.cs</code>,
@@ -559,7 +578,9 @@
           <code>Administration/UserAdminService.cs</code>, <code>Administration/RoleAdminService.cs</code>,
           <code>Administration/FeatureFlagAdminService.cs</code>, <code>Administration/MachineClientAdminService.cs</code>,
           <code>Administration/ViewAsGrantsService.cs</code>, <code>Auditing/AuditHistoryService.cs</code> and
-          <code>Auth/TwoFactor/TwoFactorUIService.cs</code>); and three in Store: <code>CustomerLookupService</code>
+          <code>Auth/TwoFactor/TwoFactorUIService.cs</code>); and four in Store: <code>StaffProductVariantLookupService</code>
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Services/Lookups/StaffProductVariantLookupService.cs</code>,
+          which reads Catalog&#39;s permission-gated <code>products/manage</code> routes), <code>CustomerLookupService</code>
           (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Services/Lookups/CustomerLookupService.cs</code>, see the
           <code>IdempotentReadRetry</code> bullet), <code>CartStateService</code>
           (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Services/ShoppingCarts/CartStateService.cs</code>, a partial
@@ -588,11 +609,12 @@
           delegate that is almost always an <code>EntityServiceBase.GetPagedAsync</code> call.</p>
           <p><code>DataGridListPageBase&lt;TDto&gt;</code>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/DataGridListPageBase.cs</code>, an
-          abstract partial class split across the main file and ten partial siblings in the same folder, among them the paged load in
+          abstract partial class split across the main file and its partial siblings in the same folder, among them the paged load in
           <code>DataGridListPageBase.PagedLoad.cs</code>, the fetch wrapper and virtualized path in
           <code>DataGridListPageBase.Fetch.cs</code>, filter and sort extraction in <code>DataGridListPageBase.FetchParameters.cs</code>, the mobile and viewport path in <code>DataGridListPageBase.Layout.cs</code>, state writes in
-          <code>DataGridListPageBase.StatePersistence.cs</code>, the route guard in <code>DataGridListPageBase.Navigation.cs</code>, the pager-restore workarounds in <code>DataGridListPageBase.Restore.cs</code> and column-filter state in
-          <code>DataGridListPageBase.ColumnFilters.cs</code>) owns:</p>
+          <code>DataGridListPageBase.StatePersistence.cs</code>, the route guard in <code>DataGridListPageBase.Navigation.cs</code>, the pager-restore workarounds in <code>DataGridListPageBase.Restore.cs</code>, column-filter state in
+          <code>DataGridListPageBase.ColumnFilters.cs</code> and the filter-free page address in
+          <code>DataGridListPageBase.AddressFilters.cs</code>) owns:</p>
           <ul>
           <li><strong>Server-side paging through MudDataGrid <code>ServerData</code>.</strong> <code>LoadServerDataAsync</code>
           (<code>DataGridListPageBase.PagedLoad.cs</code>) is a thin entry point over <code>LoadPagedAsync</code> and
@@ -654,7 +676,8 @@
           density, filters and scroll position; <code>ListPageStateService</code> holds it in memory and mirrors
           it to <code>sessionStorage</code>, and <code>ListPageQueryStateService</code>
           (<code>.../MMCA.Common.UI/Services/ListPageQueryStateService.cs</code>) encodes it into the URL. The URL is
-          the source of truth on initialization, with the in-memory entry as the fallback and scroll position
+          the source of truth on initialization (filters excepted on a page that opts in to the last bullet
+          below), with the in-memory entry as the fallback and scroll position
           read only from it (<code>DataGridListPageBase.cs</code>); writes go to all three (<code>SaveCurrentState</code>, <code>DataGridListPageBase.StatePersistence.cs</code>). Column filter state is restored and persisted
           through the <code>ColumnFilters</code> partial (<code>ResolveColumnFilters</code>, <code>DataGridListPageBase.ColumnFilters.cs</code>); a save that passes no column filters, as the mobile
           card path does (<code>DataGridListPageBase.Layout.cs</code>), keeps the saved ones
@@ -662,9 +685,17 @@
           navigated away, because the route is pinned at initialization rather than read from the live URI
           at write time (<code>_ownRoutePath</code>, field at <code>DataGridListPageBase.cs</code>, pinned, read by
           <code>GetRoutePath</code>, <code>DataGridListPageBase.Navigation.cs</code>; <code>IsOwnRouteCurrent</code>).</li>
+          <li><strong>An opt-in that keeps filters out of the address.</strong> A page searched by personal data can
+          override <code>KeepFiltersOutOfUrl</code> (<code>DataGridListPageBase.cs</code>, default false). Its address then carries page,
+          page size, sort and density but no filter (<code>AddressState</code>,
+          <code>DataGridListPageBase.AddressFilters.cs</code>), and the filters are restored from the in-memory entry or
+          from <code>sessionStorage</code> (<code>ResolveOpeningState</code>, <code>ResolveLateRestore</code>). A link that does carry
+          filters is honored, then its filters are moved out of the address (<code>DropFiltersFromAddress</code>). The
+          framework&#39;s <code>UserAdminList&lt;TUser&gt;</code> and ADC&#39;s <code>AttendeeSearchPanel</code> opt in. No other list page does, Store&#39;s
+          <code>CustomerList</code> included, so their filters stay in the address.</li>
           </ul>
-          <p><strong>Twenty application types inherit this base</strong>: thirteen in ADC (six directly, seven through the abstract
-          <code>Pages/Common/EventFilteredListPageBase.cs</code>) and seven in Store, nineteen of them routable list
+          <p><strong>Twenty-one application types inherit this base</strong> (as of 2027-01-01): thirteen in ADC (six directly, seven through the abstract
+          <code>Pages/Common/EventFilteredListPageBase.cs</code>) and eight in Store, twenty of them routable list
           pages plus ADC&#39;s non-routable <code>AttendeeSearchPanel</code>
           (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Pages/CheckIns/AttendeeSearchPanel.razor.cs</code>).
           The framework itself adds one more: the generic <code>UserAdminList&lt;TUser&gt;</code>
@@ -692,9 +723,9 @@
           wording but kept the failure in the exception channel; returning a <code>Result</code> preserves the wording
           <strong>and</strong> the category, so a page can turn a 404 into an empty state and a 401 into a redirect
           instead of pattern-matching on message text (<a href="013-result-pattern.html">ADR-013</a>).</li>
-          <li><strong>The list page is repeated twenty times, so it is worth a base class.</strong> Paging, cancellation,
+          <li><strong>The list page is repeated across both apps, so it is worth a base class.</strong> Paging, cancellation,
           filter and sort extraction, viewport switching, error state and state restoration are identical
-          across every list in both apps; twenty hand-rolled copies is twenty chances to get the
+          across every list in both apps; a hand-rolled copy per page is a fresh chance each time to get the
           cancellation race or the empty-versus-failed distinction wrong.</li>
           </ul>
           <h2 id="trade-offs">Trade-offs</h2>
@@ -708,8 +739,12 @@
           for the binder, <code>EntityServiceBaseTests.cs</code> for the emitter) rather than end to end.</li>
           <li><strong>Retry budgets stack across hops, and are deliberately bounded rather than eliminated.</strong> A host that
           calls <code>AddServiceDefaults</code> applies the standard resilience handler to every factory client through
-          <code>ConfigureHttpClientDefaults</code> (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs</code>),
-          including <code>&quot;APIClient&quot;</code>. Because the UI base already makes up to four attempts, the shared
+          <code>ConfigureHttpClientDefaults</code> (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs</code>).
+          On <code>&quot;APIClient&quot;</code> the two layers stack only where a host keeps that handler: Helpdesk&#39;s web head
+          does (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs</code>, with <code>AddUIShared</code> in
+          <code>Hosting/SignInHosting.cs</code>), while the ADC and Store web heads run on <code>AddMmcaBlazorWebHost</code>, which
+          removes it, and a WebAssembly or MAUI head never adds it. Because the UI base already makes up to
+          four attempts and later hops add their own, the shared
           per-hop retry count is pinned to <strong>one</strong>
           (<code>HttpResilienceDefaults.cs</code>, reasoned, applied at <code>Extensions.cs</code>), with the reason stated in both
           places: full budgets at every hop turned a backend brownout into an up-to-16x request storm. The
@@ -722,9 +757,9 @@
           whose <code>Retry-After</code> exceeds <code>MaxRetryAfterWait</code> (the same <code>RetryAfterHeader.ExceedsRetryBudget</code>
           check), so a rate-limited request is retried at neither layer rather than held open for
           the rest of the window, and a 500 marked <code>CommitOutcomeUnknown</code>, so
-          a PUT or DELETE is not run again against a write that may be durable. The cost is that the
-          effective attempt count for a UI action is a product of two layers and cannot be read off either
-          one alone.</li>
+          a PUT or DELETE is not run again against a write that may be durable. The cost is that,
+          where more than one layer retries, the effective attempt count for a UI action is a product of the
+          layers and cannot be read off any one alone.</li>
           <li><strong>The retry policy is <code>static</code> and not configurable.</strong> <code>RetryPolicy</code> is a <code>protected static readonly</code>
           field (<code>AuthenticatedServiceBase.cs</code>), so its counts and delays are compile-time constants shared
           by every service in the process. A per-endpoint or per-environment retry profile would need a change
@@ -743,7 +778,7 @@
           <li><strong>The list-page base is deep.</strong> It coordinates render-mode-aware persistence, three state stores, JS
           interop for scroll tracking, and two MudDataGrid v9 parameter-setter workarounds
           (<code>RestoreCurrentPageAfterRowsPerPageReset</code>, <code>DataGridListPageBase.Restore.cs</code>, and the
-          <code>RestoreGridStateAsync</code> safety net), spread across the main file and ten partial siblings. That depth is the price of twenty pages behaving
+          <code>RestoreGridStateAsync</code> safety net), spread across the main file and its partial siblings. That depth is the price of every list page behaving
           identically, but it makes the base itself the hardest type in the UI package to change safely.</li>
           </ul>
           <h2 id="revision-2026-10-01">Revision (2026-10-01)</h2>
@@ -1108,6 +1143,44 @@
           and the framework gains <code>AccountUIService</code>, which deletes the signed-in user&#39;s account for both apps
           (<a href="076-data-subject-export.html">ADR-076</a>).</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The hierarchy, the client retry policy, the idempotency-key mint,
+          the <code>If-Match</code> carriage, the <code>Result</code> dispatch and the <code>EntityServiceBase</code> (twenty) and
+          <code>ChildEntityServiceBase</code> (three) counts are unchanged. The bearer on a bare-factory client, the
+          handlers on <code>&quot;APIClient&quot;</code> and the list page&#39;s address were recorded wrongly or incompletely, and four
+          counts moved.</p>
+          <ol>
+          <li><strong>A bare-factory client carries the signed-in user&#39;s bearer on Blazor Server.</strong> The
+          <code>IdempotentReadRetry</code> bullet said the handler-scope storage is empty there, so the read goes out
+          anonymous. <code>AddCommonServerTokenStorage</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs</code>) registers
+          <code>CircuitRoutedTokenStorage</code>, which forwards to the calling circuit&#39;s storage during its inbound
+          activity and answers from the request&#39;s cookie during the prerender. A permission-gated read no
+          longer has to derive from the root: Store&#39;s <code>OrderReportService</code> does not.</li>
+          <li><strong>The two retry layers do not stack on every host.</strong> <code>AddMmcaBlazorWebHost</code> calls
+          <code>AddServiceDefaults</code> and then <code>RemoveApiClientResilienceHandler</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs</code>), so the
+          ADC and Store web heads run only the client base&#39;s retries on <code>&quot;APIClient&quot;</code>. The retry bullet
+          already said so; the root bullet and the stacked-retry trade-off now agree with it and name
+          Helpdesk&#39;s web head as the host where both layers run.</li>
+          <li><strong>Other registrations add handlers to <code>&quot;APIClient&quot;</code>.</strong> The root bullet said the chain holds only
+          the two handlers <code>AddUIShared</code> adds. It now names browser-origin forwarding and
+          <code>TrustedCallerHandler</code> on Blazor Server, <code>BrowserHostTenantHandler</code> on Helpdesk&#39;s web head, and
+          <code>MauiAppUserAgentHandler</code> on MAUI.</li>
+          <li><strong><code>KeepFiltersOutOfUrl</code> is recorded.</strong> A page that opts in keeps its filters in the tab&#39;s saved
+          state and out of its address
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/DataGridListPageBase.AddressFilters.cs</code>),
+          so on <code>UserAdminList&lt;TUser&gt;</code> and <code>AttendeeSearchPanel</code>, the two pages that opt in, the URL is the
+          source of truth for filters only when a link carries them, and it then loses them.</li>
+          <li><strong>Adoption counts.</strong> Store&#39;s <code>OrderReportService</code> takes <code>IdempotentReadRetry</code> to thirteen call
+          sites across ten files, <code>StaffProductVariantLookupService</code> takes the direct
+          <code>AuthenticatedServiceBase</code> count to thirty, and <code>OrdersToPack</code>
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Pages/Packing/OrdersToPack.razor.cs</code>) takes
+          the list-page inheritors to twenty-one, twenty of them routable. Common&#39;s per-circuit rule exempts
+          five static members, with <code>SecureStoreTokenStorageService._processUserClaimsChanged</code> added
+          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Ui/StateManagementConventionTests.cs</code>).
+          The number of partial files behind <code>DataGridListPageBase&lt;TDto&gt;</code> is no longer stated.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="034-generic-entity-query-layer.html">ADR-034</a> (the server surface this contract calls, and the filter
           grammar the client constructs), <a href="017-request-idempotency.html">ADR-017</a> (the server-side filter whose
@@ -1150,6 +1223,7 @@
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#revision-2026-12-24">Revision (2026-12-24)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

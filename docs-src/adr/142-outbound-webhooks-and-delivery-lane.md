@@ -8,7 +8,11 @@ Accepted (2026-11-12). Released in v1.289.0, `MMCA.Common/CHANGELOG.md`. Off unl
 `Webhooks:Enabled` is false fails, retries and dead-letters without sending). Revised 2026-12-06: Decision 1
 names the model contributor (ADR-148) that keeps the table unmapped unless webhooks are on. Revised
 2026-12-18: the startup warning for an unpersisted data-protection key ring and the lane's oldest-due-age
-gauge are stated.
+gauge are stated. Revised 2027-01-01: a host can give any other internal command a lane of its own through
+the public `AddInternalCommandLane<TCommand>`, so the shared loop leaves out every owned command type, and
+the background-work hold (ADR-151) is stated for the shared loop and the lane; a 410 that loses a
+concurrent write still disables its subscription, and a tenant's webhooks are also sent for an event handled
+in the process that raised it.
 
 ## Context
 An integration event leaves its aggregate through the outbox ([ADR-003](003-outbox-dual-dispatch.md),
@@ -75,7 +79,9 @@ connect time, and a dedicated delivery lane so deliveries never delay other inte
    Administration goes through `WebhookSubscriptionsControllerBase`: list, event types, create, update,
    rotate secret, disable, enable and delete, each answering 404 while webhooks are off
    (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Webhooks/WebhookSubscriptionsControllerBase.cs`), behind the permission `webhooks:manage`
-   (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Permissions/AdministrationPermissions.cs`).
+   (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Permissions/AdministrationPermissions.cs`). Create checks
+   the whole definition first, then the subscription limit, then the target's DNS answer, so an invalid
+   definition answers 400 even at the limit (`WebhookSubscriptionService.CreateAsync`).
 
 3. **Standard Webhooks signatures with a rotation window.** A secret is `whsec_` plus Base64 of 32 random
    bytes; a signature is `v1,` plus Base64 HMAC-SHA256 over `{id}.{timestamp}.{body}`, sent in the
@@ -105,7 +111,10 @@ connect time, and a dedicated delivery lane so deliveries never delay other inte
    (`MMCA.Common/Source/Core/MMCA.Common.Application/Webhooks/Delivery/DeliverWebhookInternalCommand.cs`),
    and retries come from the `InternalCommands:*` settings (`WebhookSettings.cs`). The handler maps the
    outcome (`MMCA.Common/Source/Core/MMCA.Common.Application/Webhooks/Delivery/DeliverWebhookInternalCommandHandler.cs`):
-   2xx completes the row; 410 Gone records the failure, disables the subscription and completes the row; a
+   2xx completes the row; 410 Gone records the failure, disables the subscription and completes the row (when
+   another write to the subscription wins the race, the store reloads it and saves the 410 again, at most five
+   saves in all, unless the subscription was deleted, disabled or given another URL,
+   `EFWebhookSubscriptionStore.RecordOutcomeAsync`); a
    refused target records a fixed reason and completes the row, since retrying cannot change it; any other
    status (redirects included), a transport failure (timeouts included) or an unreadable secret fails the
    row so it retries with backoff and dead-letters after `MaxAttempts`
@@ -151,9 +160,9 @@ connect time, and a dedicated delivery lane so deliveries never delay other inte
 7. **A dedicated delivery lane.** On a host where the lane is registered, delivery rows are drained by
    their own `InternalCommandLaneProcessor` and never by the shared loop
    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Webhooks/WebhookDeliveryLane.cs`). The lane
-   and its registry are registered only when `Webhooks:Enabled` and `InternalCommands:Enabled` are both
-   true (`WebhookDeliveryLane.cs`). A host that drains the queue with webhooks disabled registers no
-   lane, so its shared loop still picks up a delivery row
+   and its ownership record are registered only when `Webhooks:Enabled` and `InternalCommands:Enabled` are both
+   true (`WebhookDeliveryLane.cs`, `InternalCommandLaneOwnership.cs`). A host that drains the queue with webhooks disabled registers no
+   webhook lane, so its shared loop still picks up a delivery row
    (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/InternalCommands/Processing/InternalCommandProcessorTests.cs`),
    and, when that host called `AddWebhookDelivery()` (a registration independent of `Webhooks:Enabled`, `MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.Webhooks.cs`), the real
    handler there fails it without sending (Decision 4, `DeliverWebhookInternalCommandHandler.cs`), spending an attempt and eventually dead-lettering it
@@ -161,9 +170,16 @@ connect time, and a dedicated delivery lane so deliveries never delay other inte
    every replica that drains a queue holding delivery rows needs the same `Webhooks:Enabled` value.
    - **One guarded predicate on the shared loop.** The lane's ownership record, `InternalCommandLaneOwnership`, exists
      only together with the lane (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandLaneOwnership.cs`).
-     The shared processor reads the records once and, only when one is registered, leaves the owned command
+     The shared processor reads the records of every lane once and, only when one is registered, leaves the owned command
      types out of its fetch and its count
-     (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandProcessor.CommandTypes.cs`). A host without the lane polls exactly the pending predicate it polled before.
+     (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandProcessor.CommandTypes.cs`). A host without any
+     lane, and with no hold in force, polls exactly the pending predicate.
+   - **A hold stops the lane too.** While `BackgroundWorkKinds.InternalCommands` is held
+     ([ADR-151](151-holding-background-work-back-after-a-restore.md)), the lane waits unless the hold allows
+     its command type
+     (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandLaneProcessor.Hold.cs`).
+     The shared loop waits unless the hold allows a type it drains, and then fetches and counts only the
+     allowed types (`InternalCommandProcessor.CommandTypes.cs`).
    - **The same row code.** The lane polls with the shared pending predicate, order, batch size and loop,
      and claims, renews and runs rows through the shared processor's row methods, so a delivery executes,
      retries and dead-letters through the same code as any other row
@@ -197,8 +213,8 @@ connect time, and a dedicated delivery lane so deliveries never delay other inte
      a short-circuit counter for charged rows (`InternalCommandLaneProcessor.cs`), a
      cooldown-opened counter and a released counter.
 
-8. **The gates that keep it true.** In `MMCA.Common/Tests/`: the shared loop carries no command-type
-   predicate without a lane and skips only lane rows with one
+8. **The gates that keep it true.** In `MMCA.Common/Tests/`: with no hold in force, the shared loop carries no
+   command-type predicate without a lane and skips only lane rows with one
    (`Core/MMCA.Common.Infrastructure.Tests/Persistence/InternalCommands/Processing/InternalCommandProcessorTests.cs`); the lane claims only its type, never opens or extends a cooldown from a
    charge, charges a cooling receiver's row without renew or handler, retries it on the normal backoff
    and dead-letters it on its last attempt
@@ -222,8 +238,8 @@ connect time, and a dedicated delivery lane so deliveries never delay other inte
   answer that changes after the check; the connect callback judges the addresses it actually dials
   (`WebhookConnectCallback.cs`).
 - **The lane isolates the shared queue with the smallest change to it.** One SQL predicate, present only
-  when the lane is registered, moves the shared fetch window past every delivery row
-  (`InternalCommandProcessor.cs`). The rest of the change to the shared processor is access, not
+  when a lane is registered, moves the shared fetch window past every row a lane owns
+  (`InternalCommandProcessor.CommandTypes.cs`). The rest of the change to the shared processor is access, not
   behaviour: the row methods and the settings became internal so the lane can call them, and the row
   runner takes an optional failed-attempt callback that the shared loop never passes.
 - **The charged cooldown bounds a dead receiver's cost.** A failing receiver costs one real attempt per
@@ -251,9 +267,9 @@ connect time, and a dedicated delivery lane so deliveries never delay other inte
 - **Recovery after an outage costs a window.** Because a cooling receiver's rows are charged, a row is
   delivered after an outage only if the outage ends at least one cooldown before that row's last attempt
   (`InternalCommandLaneProcessor.cs`). This is the stated price of the charged fail-fast.
-- **The shared predicate scans past pending delivery rows.** `CommandType != X`
-  (`InternalCommandProcessor.cs`) has no index of its own; the charged cooldown keeps that backlog
-  bounded by event rate times the retry span. Adding `CommandType` to the pending index would be a
+- **The shared predicate scans past pending lane rows.** The exclusion of the owned command types
+  (`InternalCommandProcessor.CommandTypes.cs`) has no index of its own; the charged cooldown keeps the
+  delivery backlog bounded by event rate times the retry span. Adding `CommandType` to the pending index would be a
   migration in every adopter, because the internal-command table is mapped unconditionally.
 - **The client trace still records the URL path.** Loggers and trace headers are removed, but the HTTP
   client span is not, so a host that exports traces to a shared backend filters the `MMCA.Webhooks` spans
@@ -288,12 +304,24 @@ dead receiver's backlog stays bounded.
   its rows dead-letter at about 0.2 per minute; a subscription receiving more events
   than that accumulates pending rows forever, each one more row the shared predicate scans past. Revisit
   if a subscription is ever disabled on sustained failure (today only 410 does it, `DeliverWebhookInternalCommandHandler.cs`), which would bound the backlog another way.
-- **A public "any command names a lane" API.** It needs a public attribute or key with validation, a
-  registry several callers write, a receiver-key notion only webhooks have, and per-lane metric
-  documentation. The lane is an internal record
+- **A public "any command names a lane" API (superseded: a narrower form is adopted).** As weighed on
+  2026-11-12, it needed a public attribute or key with validation, a registry several callers write, a
+  receiver-key notion only webhooks have, and per-lane metric documentation. The lane is an internal record
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandLane.cs`),
-  so a second lane is additive. Revisit when a second command type needs isolation from the shared queue
-  (the long scoring pass of [ADR-052](052-background-job-execution.md) is the obvious candidate).
+  so a second lane is additive. The revisit condition was a second command type that needs isolation from the
+  shared queue (the long scoring pass of [ADR-052](052-background-job-execution.md) was the obvious
+  candidate). That condition is met: MMCA.ADC's Identity service gives `SendSignInLinkInternalCommand` a lane named
+  `invitations` (`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs`), through the public
+  `AddInternalCommandLane<TCommand>(configuration, laneName)`
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Jobs.cs`). Of the
+  costs weighed then, it pays a smaller form of two. The public key is `laneName`: a blank name is refused,
+  and so is a name another command's lane already has (`InternalCommandLaneOwnership.Register`). The metric
+  documentation is the parameter's own: the name is the value of the `lane` tag on the existing lane metrics.
+  It avoids the other two: each lane adds its own `InternalCommandLaneOwnership` record instead of writing a
+  shared registry, and there is no receiver key. Such a lane runs one row at a time on each replica, with no
+  cooldown, and its batch start budget is `InternalCommands:LeaseSeconds`. `InternalCommandLane` itself
+  stays internal, so the receiver key, the cooldown and the concurrency remain the webhook lane's own.
+  [ADR-114](114-internal-commands-durable-job-queue.md) owns the general rules.
 
 ## Consequences
 - **What an adopter adds.** MMCA.Helpdesk is the worked example: `services.AddWebhooks(builder.Configuration)`
@@ -389,3 +417,48 @@ adopter wiring are unchanged; one startup notice and one lane gauge were not nam
    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandLaneProcessor.cs`; `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandMetrics.cs`).
    Decision 7 and the "What to watch" consequence now list it.
 3. The code references in this ADR were re-checked against the source.
+
+## Revision (2027-01-01)
+Re-verified against current source. The signatures, the address policy, the webhook lane's own rules and
+every default and range are unchanged. The webhook lane is no longer the only lane a host can have, the hold
+on background work was not stated, and three webhook behaviors changed since the last revision: a 410 that
+loses a race, the tenant of an event handled in process, and the order of the checks at create.
+
+1. **Any internal command can have a lane.** `AddInternalCommandLane<TCommand>(configuration, laneName)`
+   is public since 1.364.0 (`MMCA.Common/CHANGELOG.md`;
+   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Jobs.cs`), and MMCA.ADC's
+   Identity service uses it for its invitation mails
+   (`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs`). The alternative rejected on
+   2026-11-12 keeps its original reasoning, dated, and is marked superseded: it says that its revisit
+   condition is met, and which of the costs weighed then the method pays and which it avoids.
+2. **The shared loop leaves out every owned command type.** `SliceFor` excludes the command types of all
+   registered lanes, in one predicate
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandProcessor.CommandTypes.cs`).
+   Decision 7, the Rationale and the Trade-offs now say so and name that file.
+3. **There is no lane registry.** Each lane registers its own ownership record together with its hosted
+   service (`InternalCommandLaneOwnership.Register`,
+   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandLaneOwnership.cs`).
+   The two flags the webhook lane needs are unchanged. Decision 7 is corrected.
+4. **The hold is stated.** While internal commands are held
+   ([ADR-151](151-holding-background-work-back-after-a-restore.md)), the webhook lane waits unless its
+   command type is allowed
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandLaneProcessor.Hold.cs`),
+   and the shared loop runs only allowed types
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandProcessor.CommandTypes.cs`).
+   Decision 7 now says so, and Decision 8 limits its no-predicate gate to a loop with no hold in force.
+5. **A 410 survives a lost race.** Since 1.356.0 (`MMCA.Common/CHANGELOG.md`) a 410 outcome that loses to
+   another write is saved again on the reloaded row, at most five saves in all, while the row still exists, is
+   enabled and has the same URL
+   (`EFWebhookSubscriptionStore.RecordOutcomeAsync`,
+   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Webhooks/EFWebhookSubscriptionStore.cs`).
+   Any other outcome that loses the race is still dropped. Decision 4 now says so.
+6. **A tenant's webhooks are sent for an event handled in process.** Since 1.354.0
+   (`MMCA.Common/CHANGELOG.md`) the scope a handler opens has the tenant of the scope that saved
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/AmbientOrigin.cs`). Before that, the fan-out
+   handler had no tenant there during a web request and skipped the tenant's subscriptions. Decision 4's rule,
+   the subscriptions of the event's tenant, is unchanged.
+7. **An invalid definition answers 400 at the limit too.** Since 1.356.0 (`MMCA.Common/CHANGELOG.md`) the
+   definition is checked before the subscription count, where a tenant at its limit got 409, and before the
+   DNS lookup (`WebhookSubscriptionService.CreateAsync`,
+   `MMCA.Common/Source/Core/MMCA.Common.Application/Webhooks/Subscriptions/WebhookSubscriptionService.cs`).
+   Decision 2 now says so.

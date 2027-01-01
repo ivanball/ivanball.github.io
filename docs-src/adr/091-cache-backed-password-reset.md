@@ -25,6 +25,8 @@ lockout on a known client network, MMCA.Store's Android app declares the reset l
 verified, as far as its repo shows), and anchors are refreshed.
 Revised 2026-12-28 (MMCA.Common v1.359.0): an app without password reset can take the links to it off the sign-in page;
 see Decision item 6.
+Revised 2027-01-01: MMCA.Store's iOS app and its web host now both declare the reset link as a
+Universal Link, so only its Android link is still unable to verify, as far as the repo shows.
 
 ## Context
 Both consumer apps shipped authenticated password *change* (`PUT /Auth/password`) and nothing for a
@@ -129,14 +131,19 @@ address, and so does a 500 when the SMTP hop is down.
    deep link needs the token typed into the reset page. MMCA.Store declares
    `/reset-password` as an app link, in its Android intent filter (MMCA.Store
    `Source/Hosts/UI/MMCA.Store.UI/Platforms/Android/MainActivity.cs`) and in the Apple association
-   file its web host serves (`Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs`), but the link does
-   not verify yet, as far as its repo shows: the served Android certificate fingerprints default to
-   an empty list and the Apple app id to a placeholder (`Program.cs`), no Store
-   configuration sets either, and the iOS app declares no associated-domains entitlement
-   (`Source/Hosts/UI/MMCA.Store.UI/Platforms/iOS/SceneDelegate.cs`; see
-   [ADR-043](043-mobile-deep-links-and-native-oauth-callback.md)). MMCA.ADC does not declare that
-   path (MMCA.ADC `Source/Hosts/UI/MMCA.ADC.UI/Platforms/Android/MainActivity.cs`, `Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs`). So in both apps the link opens in the browser
-   by default and the token is what works inside the app. A blank `ResetUrl` degrades to the token
+   file its web host serves (`Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs`). The Android link cannot
+   verify yet, as far as its repo shows: the served `AndroidCertFingerprints` default to an empty
+   list (`Program.cs`) and no Store configuration sets them. On iOS both halves of the Universal Link
+   are declared: the served `AppleAppId` defaults to the app's own id (`Program.cs`), and the app's
+   associated-domains entitlement names the web host
+   (`Source/Hosts/UI/MMCA.Store.UI/Platforms/iOS/Entitlements.plist`, signed in through
+   `CodesignEntitlements` in `Source/Hosts/UI/MMCA.Store.UI/MMCA.Store.UI.csproj`). A device build
+   also needs a provisioning profile with the Associated Domains capability, which the repo does not
+   show (see [ADR-043](043-mobile-deep-links-and-native-oauth-callback.md)). MMCA.ADC does not declare
+   that path (MMCA.ADC `Source/Hosts/UI/MMCA.ADC.UI/Platforms/Android/MainActivity.cs`,
+   `Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs`). So in MMCA.ADC and in MMCA.Store on Android the link
+   opens in the browser by default, and the token is what works inside the app; on iOS the MMCA.Store
+   link opens the app only in a build signed with that capability. A blank `ResetUrl` degrades to the token
    alone rather than shipping a broken link. Subject and body come from `UserEmailResources` and are
    composed in the recipient's stored preferred culture when the account has one, otherwise in the
    culture of the forgot-password request (`ForgotPasswordHandlerBase.cs`; `UserEmailResources.cs`), with
@@ -401,3 +408,21 @@ reset link as an app link.
    omit the path (MMCA.ADC `Source/Hosts/UI/MMCA.ADC.UI/Platforms/Android/MainActivity.cs`, `Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs`). The raw token in the email therefore still
    matters in both apps. Decision 5 now says this.
 3. The code references in this ADR were re-checked against the source.
+
+## Revision (2027-01-01)
+Re-verified against current source. The cache-backed token, the distributed lock on redemption, the
+session revocation ahead of the password write, the internal-command send, the atomic request
+throttle, the address digest in keys, the URL-fragment link and the localized email are unchanged.
+One statement moved: whether MMCA.Store's reset link can open its iOS app.
+
+1. **MMCA.Store declares both halves of the iOS Universal Link.** The web host's `AppleAppId` defaults
+   to the app's own team-prefixed bundle id instead of a placeholder, and its
+   `AppleAppLinkComponents` include `/reset-password*` (MMCA.Store
+   `Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs`). The iOS app declares
+   `com.apple.developer.associated-domains` for that host
+   (`Source/Hosts/UI/MMCA.Store.UI/Platforms/iOS/Entitlements.plist`), and
+   `Source/Hosts/UI/MMCA.Store.UI/MMCA.Store.UI.csproj` sets `CodesignEntitlements` to it for the iOS
+   target. Whether a signed build carries a matching provisioning profile is not determinable from
+   source. The Android half is unchanged: `AndroidCertFingerprints` still defaults to an empty list
+   and no Store configuration sets `AppAssociation`. Decision 5 now says this; the 2026-12-18
+   revision's statement that neither platform can verify the link no longer describes iOS.

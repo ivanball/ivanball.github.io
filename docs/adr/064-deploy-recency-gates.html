@@ -302,20 +302,25 @@
           Revised 2026-12-02: the shared freshness-gate action takes an optional <code>failure-key-job-prefix</code>, and both apps&#39; <code>dr-freshness</code> step sets it to <code>drill (</code> so a failed drill of one database blocks deploys until that database drills green (see the Revision below).
           Revised 2026-12-06: the shared freshness-gate action is now pinned to the MMCA.Common v1.335.0 release-tag commit.
           Revised 2026-12-08: the shared freshness-gate action is now pinned to the MMCA.Common v1.340.0 release-tag commit.
-          Revised 2026-12-18: the shared freshness-gate action is now pinned to the MMCA.Common v1.343.0 release-tag commit.</p>
+          Revised 2026-12-18: the shared freshness-gate action is now pinned to the MMCA.Common v1.343.0 release-tag commit.
+          Revised 2027-01-01: the broker tier stays off the deploy path by policy rather than for lack of Docker, MMCA.ADC also runs it as a required pull-request check so its recency proof can come from a pull-request run, MMCA.Helpdesk&#39;s <code>ci.yml</code> runs six jobs, and the API-read counts are corrected (see Revision below).</p>
           <h2 id="context">Context</h2>
           <p>A production rollout in both deployed apps waits on a list of jobs in <code>deploy.needs</code>
           (<code>MMCA.ADC/.github/workflows/deploy.yml</code>, <code>MMCA.Store/.github/workflows/deploy.yml</code>). Most of
           those jobs have the change itself as their subject: a supply-chain audit (ADR-038), a FinOps
           cost check, a chromium end-to-end run against the booted stack. They answer &quot;is this build good.&quot;</p>
-          <p>Four kinds of verification cannot answer that question inside a deploy, because they cannot run
-          inside one, or cost too much to run there. A point-in-time restore takes minutes and provisions a real
-          Azure database
+          <p>Four kinds of verification cannot answer that question inside a deploy, because they cost
+          too much to run there or are kept out by policy. A point-in-time restore takes minutes and
+          provisions a real Azure database
           (<code>MMCA.ADC/.github/workflows/dr-drill.yml</code>, <code>MMCA.Store/.github/workflows/dr-drill.yml</code>). A k6
           load run drives sustained traffic at production read endpoints
-          (<code>MMCA.ADC/.github/workflows/load-test.yml</code>). The Testcontainers broker round-trip needs a Docker
-          daemon that the gating jobs deliberately do not have
-          (<code>MMCA.ADC/.github/workflows/deploy.yml</code>, <code>MMCA.Store/.github/workflows/deploy.yml</code>).
+          (<code>MMCA.ADC/.github/workflows/load-test.yml</code>). The Testcontainers broker round-trip boots
+          extracted hosts (all four in ADC; Catalog and Sales, but not Identity, in Store) against real SQL
+          Server and broker containers, and both repos keep it off the deploy chain by policy: &quot;a deploy never
+          waits on a Testcontainers run&quot;
+          (<code>MMCA.ADC/.github/workflows/cross-service-tests.yml</code>, <code>MMCA.Store/.github/workflows/cross-service-tests.yml</code>). Docker itself
+          is available there, since the deploy-path <code>e2e-gate</code> boots the whole Aspire stack on it
+          (<code>MMCA.ADC/.github/workflows/e2e.yml</code>, <code>MMCA.Store/.github/workflows/e2e.yml</code>).
           The firefox and webkit end-to-end legs cost roughly
           twenty minutes per engine and were taken off the per-deploy gate in 2026-07 for exactly that reason,
           leaving the deploy-path <code>e2e-gate</code> chromium-only
@@ -324,7 +329,11 @@
           (<code>load-test.yml</code>, Store), weeknights for the broker tier
           (<code>MMCA.ADC/.github/workflows/cross-service-tests.yml</code>, <code>MMCA.Store/.github/workflows/cross-service-tests.yml</code>), and alternating weekly crons for the two
           non-chromium engines, Monday firefox and Thursday webkit
-          (<code>MMCA.ADC/.github/workflows/e2e.yml</code>, <code>MMCA.Store/.github/workflows/e2e.yml</code>).</p>
+          (<code>MMCA.ADC/.github/workflows/e2e.yml</code>, <code>MMCA.Store/.github/workflows/e2e.yml</code>). Both repos can also
+          dispatch the broker tier by hand. MMCA.ADC alone adds a third trigger: it runs on
+          every pull request to <code>main</code>, where <code>cross-service</code> and <code>servicebus-emulator-smoke</code> are documented as required checks
+          (<code>MMCA.ADC/.github/workflows/cross-service-tests.yml</code>, <code>MMCA.ADC/CONTRIBUTING.md</code>). Store&#39;s runs on
+          the schedule and on dispatch alone (<code>MMCA.Store/.github/workflows/cross-service-tests.yml</code>).</p>
           <p>ADR-009 requires that those objectives exist and that a restore be <strong>drilled</strong>: its DR doc carries a
           drill-result table &quot;that cannot stay empty.&quot; It says nothing about age. A drill recorded in March and
           a drill recorded last Monday read identically in a document, and a scheduled workflow that has been
@@ -348,7 +357,7 @@
           carry <code>if: ${{ !cancelled() }}</code>, so they still run and report after an earlier step fails
           (<code>MMCA.ADC/.github/workflows/deploy.yml</code>, <code>MMCA.Store/.github/workflows/deploy.yml</code>). Every step calls one shared composite
           action, <code>ivanball/MMCA.Common/.github/actions/freshness-gate</code>, pinned in both apps to the commit of
-          an MMCA.Common release tag with a <code># v1.343.0</code> trailer rather than a branch ref
+          an MMCA.Common release tag, named in a trailing comment, rather than a branch ref
           (<code>MMCA.ADC/.github/workflows/deploy.yml</code>, <code>MMCA.Store/.github/workflows/deploy.yml</code>), so the gate logic has one
           implementation (<code>MMCA.Common/.github/actions/freshness-gate/action.yml</code>) and a change to it reaches
           a consumer only through a pin bump in that consumer (<code>MMCA.Store/.github/workflows/deploy.yml</code>).</p>
@@ -484,14 +493,17 @@
           deploy pipeline at all</strong>: its <code>.github/workflows/</code> holds four files, <code>ci.yml</code>, the two Claude
           workflows, and <code>release-templates.yml</code>, and the fourth publishes the MMCA.Templates <code>dotnet new</code> pack
           to nuget.org on a <code>templates-v*</code> tag rather than rolling anything out
-          (<code>MMCA.Helpdesk/.github/workflows/release-templates.yml</code>). <code>ci.yml</code> runs four jobs and none has
-          an Azure step: <code>changes</code> classifies the changed paths so the heavy advisory job below can skip a
+          (<code>MMCA.Helpdesk/.github/workflows/release-templates.yml</code>). <code>ci.yml</code> runs six jobs and none
+          signs in to Azure or deploys anything (the template&#39;s Bicep files are compiled, never deployed):
+          <code>changes</code> classifies the changed paths so the three advisory jobs below can skip a
           docs-only pull request (<code>MMCA.Helpdesk/.github/workflows/ci.yml</code>), <code>build-and-test</code> builds and
           tests against MMCA.Common source (<code>MMCA.Helpdesk/.github/workflows/ci.yml</code>), <code>template-smoke</code>
           packs the template, generates an app and builds it through <code>build/templates/smoke.ps1</code>
-          (<code>MMCA.Helpdesk/.github/workflows/ci.yml</code>), and <code>postgresql-canary</code> generates a
-          PostgreSQL-shaped app against a real <code>postgres:17</code> service container as the ADR-113 consumer canary,
-          advisory by <code>continue-on-error</code> and gated on <code>needs.changes.outputs.code == &#39;true&#39;</code>
+          (<code>MMCA.Helpdesk/.github/workflows/ci.yml</code>), <code>integration-tests</code> runs the integration tier against a
+          real SQL Server service container, <code>integration-canary</code> runs the integration tier of a generated
+          two-module app the same way, and <code>postgresql-canary</code> generates a
+          PostgreSQL-shaped app against a real <code>postgres:17</code> service container as the ADR-113 consumer canary.
+          The last three are advisory by <code>continue-on-error</code> and gated on <code>needs.changes.outputs.code == &#39;true&#39;</code>
           (<code>MMCA.Helpdesk/.github/workflows/ci.yml</code>). There is no rollout for a recency gate to
           block.
           <strong>MMCA.Common has no deploy workflow either</strong>: its <code>.github/workflows/</code> holds three files, <code>ci.yml</code>,
@@ -505,10 +517,11 @@
           age comparison is what converts an artifact into something that can say no.</li>
           <li><strong>The expensive verification stays off the deploy path.</strong> Running the restore, the k6 scenario or a
           Testcontainers broker tier per deploy would add minutes and real Azure or Docker cost to every
-          rollout, and the broker tier could not run there at all. A bounded set of Actions API reads (at most
+          rollout, and both repos rule the broker tier out of the deploy chain outright. A bounded set of
+          Actions API reads (at most
           five listing pages per listing, one listing in the success and same-run modes and one per required
-          job in the per-job mode the cross-browser gate uses, plus one jobs read per scanned run per required
-          job, <code>MMCA.Common/.github/actions/freshness-gate/action.yml</code>; the DR gate&#39;s failure
+          job in the per-job mode the cross-browser gate uses, plus one jobs read per scanned
+          run, repeated per required job in the per-job mode only, <code>MMCA.Common/.github/actions/freshness-gate/action.yml</code>; the DR gate&#39;s failure
           key lists the runs a second time and reads the jobs of each completed run it scans, up to
           <code>max-runs</code>, so that gate reads at most ten listing pages) inside a job with a 5-minute
           timeout in ADC and 10 in Store (<code>MMCA.ADC/.github/workflows/deploy.yml</code>, <code>MMCA.Store/.github/workflows/deploy.yml</code>) buys the same guarantee at effectively zero marginal
@@ -523,8 +536,9 @@
           <li><strong>An unenforced proof rots quietly.</strong> Moving firefox and webkit off the per-deploy gate saved the
           minutes but left nothing asserting those legs still passed, so cross-engine coverage could sit red
           for weeks while deploys kept shipping green
-          (<code>MMCA.Store/.github/workflows/deploy.yml</code>). A recency gate restores enforcement for two
-          Actions API queries rather than by putting roughly forty minutes of browser time back on every UI
+          (<code>MMCA.Store/.github/workflows/deploy.yml</code>). A recency gate restores enforcement for a
+          bounded set of Actions API reads (at least one listing page per engine plus one jobs read per scanned
+          run) rather than by putting roughly forty minutes of browser time back on every UI
           deploy (<code>MMCA.ADC/.github/workflows/deploy.yml</code>).</li>
           <li><strong>A justified skip beats an undocumented one.</strong> The alternative to break-glass is not &quot;no skip,&quot; it
           is someone commenting the gate out or force-merging around it. Requiring a non-empty reason, then
@@ -550,10 +564,15 @@
           proofs too.</li>
           <li><strong>Recency is not relevance.</strong> The DR drill rotates across the live per-service databases by ISO week
           (four in ADC, three in Store), so a &quot;fresh&quot; recovery proof may belong to a database this deploy does
-          not touch (<code>MMCA.ADC/.github/workflows/dr-drill.yml</code>, <code>MMCA.Store/.github/workflows/dr-drill.yml</code>). The same applies to the other three: the newest k6
-          run, the newest round-trip and the newest firefox and webkit legs proved an earlier commit, not this
-          one. The cross-browser window is the widest, so a UI change can ship against an engine proof up to
-          ten days old.</li>
+          not touch (<code>MMCA.ADC/.github/workflows/dr-drill.yml</code>, <code>MMCA.Store/.github/workflows/dr-drill.yml</code>). The same applies to the newest k6
+          run, the newest firefox and webkit legs and, in Store, the newest broker round-trip: each normally
+          proved an earlier commit, not this one. ADC&#39;s broker proof is usually closer: both broker jobs are
+          required on an up-to-date pull request, so the run that let a change merge tested the tree being
+          deployed (<code>MMCA.ADC/CONTRIBUTING.md</code>). The cross-browser window is the
+          widest, so a UI change can ship against an engine proof up to ten days old. The run listing carries no event or branch filter
+          (<code>MMCA.Common/.github/actions/freshness-gate/action.yml</code>), so in ADC any pull-request
+          run of <code>cross-service-tests.yml</code> satisfies the broker gate, and the newest one can instead belong to
+          another branch, even one that never merged.</li>
           <li><strong>Whole-day arithmetic widens every window.</strong> The age is integer division by 86400 compared with
           <code>-gt</code> (<code>MMCA.Common/.github/actions/freshness-gate/action.yml</code>), so a proof up to a day
           older than the stated number still passes.</li>
@@ -770,6 +789,39 @@
           branch ref.</li>
           <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The four gates, their windows (<code>8</code>, <code>35</code>, <code>5</code>, <code>10</code>), scan
+          bounds (25 for the broker gate; 40 in ADC and 50 in Store for the cross-browser gate), the
+          <code>freshness</code> job timeouts (5 minutes in ADC, 10 in Store) and the gate logic are unchanged. The
+          account of the broker tier, the Helpdesk inventory and two API-read counts are corrected.</p>
+          <ol>
+          <li>Context and Rationale no longer say that the gating jobs lack a Docker daemon or that the broker
+          tier could not run on the deploy path. The deploy-path <code>e2e-gate</code> boots the Aspire stack on Docker
+          (<code>MMCA.ADC/.github/workflows/e2e.yml</code>, <code>MMCA.Store/.github/workflows/e2e.yml</code>); the broker tier is
+          kept out by policy, stated in the header of both repos&#39; <code>cross-service-tests.yml</code>.
+          Context therefore gives cost and policy as the only reasons, and names the hosts each repo&#39;s tier
+          boots.</li>
+          <li>Context now records that ADC&#39;s <code>cross-service-tests.yml</code> also triggers on <code>pull_request</code> to
+          <code>main</code>, with <code>cross-service</code> and <code>servicebus-emulator-smoke</code> listed as required checks in
+          <code>MMCA.ADC/CONTRIBUTING.md</code>. Store&#39;s workflow has no such trigger. The <code>freshness</code> job itself is
+          still never a merge check.</li>
+          <li>Trade-offs now records the consequence: <code>list_completed_runs</code> in
+          <code>MMCA.Common/.github/actions/freshness-gate/action.yml</code> filters on neither event nor branch, so an
+          ADC pull-request run counts as the broker proof. That is usually the run of the change being
+          deployed, and can be the run of a branch that never merged.</li>
+          <li>Adoption now lists six jobs in <code>MMCA.Helpdesk/.github/workflows/ci.yml</code>, adding the advisory
+          <code>integration-tests</code> and <code>integration-canary</code>. No job signs in to Azure or deploys anything
+          (the template&#39;s Bicep files are compiled, never deployed), so the conclusion that Helpdesk has no
+          rollout to block stands.</li>
+          <li>Rationale now states the read counts per mode: <code>newest_run_proving</code> makes one jobs read per
+          scanned run for all the named jobs together, so the same-run broker gate pays it once and only the
+          per-job cross-browser gate repeats it per job. That gate therefore makes more than the &quot;two Actions
+          API queries&quot; the Rationale claimed.</li>
+          <li>Both apps pin all four freshness steps to MMCA.Common commit
+          <code>bd392046304d1babf938833b7d1e7591c83b580c</code>, the commit the <code>v1.359.0</code> tag resolves to
+          (<code>MMCA.ADC/.github/workflows/deploy.yml</code>, <code>MMCA.Store/.github/workflows/deploy.yml</code>). The
+          Decision now states the pinning rule without naming a version, which lives in each <code>deploy.yml</code>.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p>ADR-009 (states the recovery objectives and requires that a restore be drilled and recorded; this
           record decides that a deploy is blocked on how recently that drill, and the capacity and broker proofs
@@ -801,6 +853,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

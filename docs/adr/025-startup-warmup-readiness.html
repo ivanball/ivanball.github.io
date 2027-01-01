@@ -261,7 +261,7 @@
           <p class="eyebrow doc-kicker">Architecture Decision Record</p>
           <h1 id="adr-025-startup-warm-up-and-readiness-gating-for-cold-start-mitigation">ADR-025: Startup Warm-Up and Readiness Gating for Cold-Start Mitigation</h1>
           <h2 id="status">Status</h2>
-          <p>Accepted (2026-06-27). Revised 2026-07-28: <code>/health/ready</code> now excludes <code>optional</code>-tagged checks as well as <code>live</code>-tagged ones (see Decision), and the absence of a warm-up timeout was recorded as a known gap (see Trade-offs). Revised 2026-08-01: that gap is closed. Every warm-up task now runs under a 120-second per-task ceiling, so a task that hangs no longer holds the readiness gate closed (see Decision and Trade-offs). Revised 2026-08-31: the record now covers <code>SelfHttpWarmupTaskBase</code>, the shipped base class for warming a host&#39;s own inbound request path, which both production apps subclass (see Decision). Revised 2026-09-02: readiness checks are recorded as PING-class only, never admin-class, and the framework owns the Redis registration so that the untagged health check an Aspire client integration adds cannot reach <code>/health/ready</code> (see Context and Decision). Revised 2026-09-19: <code>/health</code> and <code>/health/ready</code> are served from a short-TTL single-flight report cache (<code>MapCachedHealthChecks</code> over <code>CachedHealthReportProvider</code>, 5 seconds by default), so an anonymous flood costs one probe round per window rather than one per request; <code>/alive</code> stays uncached (see Decision). Revised 2026-10-21: the built-in OIDC task is recorded as waking and JIT-warming the authority&#39;s discovery route, not a connection the JwtBearer middleware shares, and the single-digit-millisecond first-fetch claim is dropped. Revised 2026-10-28: the Polly pipeline is recorded as absorbing a lazy retry on the warming host&#39;s own hop only for a dependency called through a factory-built client (not the JwtBearer backchannel or a missed self-request warm-up, which a caller&#39;s factory-built client sees and retries once for idempotent verbs), and the <code>redis</code> PING check is cited at its real registration in <code>AddInfrastructureHealthChecks</code>, which adds it only for a connection string named <code>redis</code>. Revised 2026-11-12: the readiness and liveness semantics recorded here are asserted under a real dependency outage by the AppHost tier&#39;s <code>DependencyOutageTestBase</code> (<a href="117-apphost-integration-test-base.html">ADR-117</a>): a database outage fails <code>/health</code> and <code>/health/ready</code>, a broker or cache outage fails <code>/health</code> only, and <code>/alive</code> answers 200 at the baseline and at one read during the outage, without being polled (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Aspire/Outages/OutageExpectation.cs</code>, <code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Aspire/Outages/DependencyOutageTestBase.cs</code>). Every infrastructure check runs under <code>HealthChecks:CheckTimeoutSeconds</code> (5 seconds by default, 1 to 60), so a dependency that does not answer turns the report unhealthy instead of leaving the last one in place (<code>Source/Hosting/MMCA.Common.Aspire/Extensions.Health.cs</code>, default at <code>Source/Hosting/MMCA.Common.Aspire/Health/HealthReportCacheOptions.cs</code>). Revised 2026-11-23: the outage-test <code>/alive</code> assertion is scoped precisely (the baseline <code>/alive</code> check is polled until it answers 200; only the during-outage read is a single unpolled read). Revised 2026-12-06: the authority&#39;s discovery endpoint is recorded as keeping a serialized-document copy (rebuilt only when <code>Jwt:Issuer</code> changes) and advertising a 5-minute HTTP cache, so the OIDC task warms the route and the process and fills that copy only when it is the authority&#39;s first discovery request. Revised 2026-12-08: the caller-hop retry is recorded as also skipping a 429 whose <code>Retry-After</code> exceeds the 8-second <code>MaxRetryAfterWait</code> and a response carrying the commit-outcome-unknown header (set by the framework only on a 500). Revised 2026-12-25 (MMCA.Common v1.356.0): the self-HTTP warm-up asks for each path twice, plain and with <code>X-Forwarded-Proto: https</code>; see Revision (2026-12-25).</p>
+          <p>Accepted (2026-06-27). Revised 2026-07-28: <code>/health/ready</code> now excludes <code>optional</code>-tagged checks as well as <code>live</code>-tagged ones (see Decision), and the absence of a warm-up timeout was recorded as a known gap (see Trade-offs). Revised 2026-08-01: that gap is closed. Every warm-up task now runs under a 120-second per-task ceiling, so a task that hangs no longer holds the readiness gate closed (see Decision and Trade-offs). Revised 2026-08-31: the record now covers <code>SelfHttpWarmupTaskBase</code>, the shipped base class for warming a host&#39;s own inbound request path, which both production apps subclass (see Decision). Revised 2026-09-02: readiness checks are recorded as PING-class only, never admin-class, and the framework owns the Redis registration so that the untagged health check an Aspire client integration adds cannot reach <code>/health/ready</code> (see Context and Decision). Revised 2026-09-19: <code>/health</code> and <code>/health/ready</code> are served from a short-TTL single-flight report cache (<code>MapCachedHealthChecks</code> over <code>CachedHealthReportProvider</code>, 5 seconds by default), so an anonymous flood costs one probe round per window rather than one per request; <code>/alive</code> stays uncached (see Decision). Revised 2026-10-21: the built-in OIDC task is recorded as waking and JIT-warming the authority&#39;s discovery route, not a connection the JwtBearer middleware shares, and the single-digit-millisecond first-fetch claim is dropped. Revised 2026-10-28: the Polly pipeline is recorded as absorbing a lazy retry on the warming host&#39;s own hop only for a dependency called through a factory-built client (not the JwtBearer backchannel or a missed self-request warm-up, which a caller&#39;s factory-built client sees and retries once for idempotent verbs), and the <code>redis</code> PING check is cited at its real registration in <code>AddInfrastructureHealthChecks</code>, which adds it only for a connection string named <code>redis</code>. Revised 2026-11-12: the readiness and liveness semantics recorded here are asserted under a real dependency outage by the AppHost tier&#39;s <code>DependencyOutageTestBase</code> (<a href="117-apphost-integration-test-base.html">ADR-117</a>): a database outage fails <code>/health</code> and <code>/health/ready</code>, a broker or cache outage fails <code>/health</code> only, and <code>/alive</code> answers 200 at the baseline and at one read during the outage, without being polled (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Aspire/Outages/OutageExpectation.cs</code>, <code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Aspire/Outages/DependencyOutageTestBase.cs</code>). Every infrastructure check runs under <code>HealthChecks:CheckTimeoutSeconds</code> (5 seconds by default, 1 to 60), so a dependency that does not answer turns the report unhealthy instead of leaving the last one in place (<code>Source/Hosting/MMCA.Common.Aspire/Extensions.Health.cs</code>, default at <code>Source/Hosting/MMCA.Common.Aspire/Health/HealthReportCacheOptions.cs</code>). Revised 2026-11-23: the outage-test <code>/alive</code> assertion is scoped precisely (the baseline <code>/alive</code> check is polled until it answers 200; only the during-outage read is a single unpolled read). Revised 2026-12-06: the authority&#39;s discovery endpoint is recorded as keeping a serialized-document copy (rebuilt only when <code>Jwt:Issuer</code> changes) and advertising a 5-minute HTTP cache, so the OIDC task warms the route and the process and fills that copy only when it is the authority&#39;s first discovery request. Revised 2026-12-08: the caller-hop retry is recorded as also skipping a 429 whose <code>Retry-After</code> exceeds the 8-second <code>MaxRetryAfterWait</code> and a response carrying the commit-outcome-unknown header (set by the framework only on a 500). Revised 2026-12-25 (MMCA.Common v1.356.0): the self-HTTP warm-up asks for each path twice, plain and with <code>X-Forwarded-Proto: https</code>; see Revision (2026-12-25). Revised 2027-01-01: the caller-hop account is corrected: the UI <code>APIClient</code> in both production apps carries no standard resilience handler and retries through the UI services&#39; own policy, a gRPC typed client retries only a failure to connect and ends a unary call at a 5-second default deadline, and neither retries a first request that is merely slow; the caller that starts a health-report round waits for it even when a stale report exists.</p>
           <h2 id="context">Context</h2>
           <p>On the Azure Container Apps Consumption plan a replica that has been idle is CPU-throttled, and a
           scale-from-zero or scaled-out replica starts cold. The first authenticated request on such a replica
@@ -299,12 +299,14 @@
           dependency probes at most once per cache window (<code>Extensions.Health.cs</code>, helper, <code>Source/Hosting/MMCA.Common.Aspire/Health/CachedHealthReportProvider.cs</code>, <code>GetReportAsync</code>). The window is
           <code>HealthChecks:CacheSeconds</code>, 5 seconds by default and <code>0</code> to restore probe-per-request behaviour
           (<code>Source/Hosting/MMCA.Common.Aspire/Health/HealthReportCacheOptions.cs</code>, bypass at <code>CachedHealthReportProvider.cs</code>), and refreshes are
-          single-flight: while a round is in progress a caller is served the stale report instead of
-          queueing behind a slow dependency, and only a caller with nothing cached yet waits for the round
-          (<code>CachedHealthReportProvider.cs</code>). The round belongs to the provider, not to the caller that
-          started it: a caller&#39;s token only stops that caller waiting. The cache therefore adds up to
-          one window of lag in both directions: readiness can still report not-ready just after the gate opens,
-          and a dependency that has just failed stays invisible to the probe for the same window. (<code>/alive</code> maps
+          single-flight: the caller that finds the report expired with no round in progress starts one and waits
+          for its result, a caller that arrives during that round is served the stale report instead of
+          queueing behind a slow dependency, and a caller with nothing cached yet waits for the round
+          (<code>CachedHealthReportProvider.cs</code>, <code>GetReportAsync</code>). The round belongs to the provider, not to the
+          caller that started it: a caller&#39;s token only stops that caller waiting. The window is counted from
+          the moment a round finishes (<code>RunRoundAsync</code>), so the cache adds lag in both directions of up to one
+          window plus the time the rounds themselves take: readiness can still report not-ready just after the
+          gate opens, and a dependency that has just failed stays invisible to the probe for as long. (<code>/alive</code> maps
           only the <code>live</code>-tagged self check and is
           deliberately left uncached, <code>Extensions.Health.cs</code>, so liveness is unaffected and the container is not
           restarted.) The second exclusion, <code>optional</code> (<code>HealthCheckTags.cs</code>), covers a dependency the app
@@ -349,14 +351,38 @@
           <code>HttpClient</code> (see the OIDC task below), and a missed self-request warm-up is paid by the first inbound
           request (a <code>SelfHttpWarmupTaskBase</code> task builds a plain <code>HttpClient</code> over its own
           <code>SocketsHttpHandler</code>, <code>Source/Hosting/MMCA.Common.Aspire/Warmup/SelfHttpWarmupTaskBase.cs</code>).
-          That inbound request normally arrives from an MMCA caller&#39;s factory-built client, such as the UI&#39;s
-          <code>APIClient</code> (<code>Source/Presentation/MMCA.Common.UI/DependencyInjection.cs</code>) or a gRPC typed client
-          with its own resilience handler (<code>Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs</code>, handler),
-          so the caller&#39;s pipeline does see a slow first request, whatever its cause, and the standard handler
-          retries it once for idempotent verbs (POST and PATCH are excluded, <code>Extensions.cs</code>; a 429 whose
-          <code>Retry-After</code> exceeds the 8-second <code>MaxRetryAfterWait</code> and a response carrying the
-          commit-outcome-unknown header, which the framework sets only on a 500, are not retried either; <code>Source/Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs</code>). A task that
-          trips the 120-second ceiling takes the same route: the <code>TimeoutException</code> is caught and logged at
+          What the caller does about that first request depends on its client. In ADC and Store neither the
+          UI&#39;s <code>APIClient</code> nor a gRPC typed client retries a request that is merely slow. The UI&#39;s <code>APIClient</code>
+          (<code>Source/Presentation/MMCA.Common.UI/DependencyInjection.cs</code>) carries no standard handler in ADC or
+          Store: the WebAssembly and MAUI heads never add one, and <code>AddMmcaBlazorWebHost</code> removes the one
+          <code>AddServiceDefaults()</code> adds
+          (<code>Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs</code>,
+          <code>RemoveApiClientResilienceHandler</code>). Its one time limit is the 90-second client timeout, whose
+          cancellation is not retried. The UI service base classes own the retries
+          (<code>Source/Presentation/MMCA.Common.UI/Services/Api/AuthenticatedServiceBase.cs</code>, <code>BuildRetryPolicy</code>):
+          up to three, on a transport failure or a retryable status (a 408, a 429, a 5xx other than 501 and
+          505, or the framework&#39;s answer that the same idempotent request is still in progress). A POST or PATCH without an <code>Idempotency-Key</code> is retried only when it failed before it was sent.
+          A UI host that calls <code>AddServiceDefaults()</code> and <code>AddUIShared</code> without that composite, as MMCA.Helpdesk
+          does, keeps the standard handler, whose 30-second attempt timeout does count as a
+          failure: it retries once, and never a POST or PATCH
+          (<code>Source/Hosting/MMCA.Common.Aspire/Extensions.cs</code>, <code>ConfigureHttpClientDefaults</code>). Both policies
+          refuse a 429 whose <code>Retry-After</code> exceeds the 8-second <code>MaxRetryAfterWait</code>
+          (<code>Source/Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs</code>) and a response carrying the
+          commit-outcome-unknown header, which the framework sets only on a 500. A gRPC typed client
+          (<code>Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs</code>, <code>AddTypedGrpcClient</code>) has its own
+          handler, which retries once and only a failure to reach the service before the request was sent (name
+          resolution, TCP connect, TLS handshake), never a status or an attempt timeout. It does not wait out a
+          slow peer either: a unary call whose caller sets no deadline gets the 5-second <code>GrpcCallDeadline</code>
+          (<code>HttpResilienceDefaults.cs</code>, applied by
+          <code>Source/Presentation/MMCA.Common.Grpc/Interceptors/GrpcDefaultDeadlineInterceptor.cs</code>), below the
+          handler&#39;s 8-second <code>GrpcAttemptTimeout</code>, and a deadline the caller sets wins. When the calling service
+          leaves the expiry unhandled it answers 503
+          (<code>Source/Presentation/MMCA.Common.Grpc/Middleware/UnavailableDependencyExceptionHandler.cs</code>), a status
+          the UI policy above retries. Two narrower clients do retry a slow request once: the OIDC task&#39;s own
+          client, a factory-built one that keeps the standard handler and its 30-second attempt timeout, and the
+          WebAssembly heads&#39; <code>client-config</code> fetch, which allows 15 seconds per attempt
+          (<code>Source/Presentation/MMCA.Common.UI/Common/Settings/MmcaClientConfigBootstrap.cs</code>). A task that
+          trips the 120-second ceiling is handled like one that throws: the <code>TimeoutException</code> is caught and logged at
           warning level (<code>WarmupHostedService.cs</code>), the abandoned task keeps running detached,
           and the dependency is retried lazily on first use. The one exception that is rethrown is an
           <code>OperationCanceledException</code> during host shutdown, so stopping the host is not mistaken for a task
@@ -416,8 +442,10 @@
           the replica out of service indefinitely. Falling back to lazy retry trades a possibly-slow first
           request for guaranteed eventual availability; on the warming host&#39;s own hop the resilience pipeline
           covers that retry only for a dependency called through a factory-built client (not the JwtBearer
-          re-fetch or a missed self-request warm-up), while the caller&#39;s factory-built client retries a slow
-          first request once for idempotent verbs.</li>
+          re-fetch or a missed self-request warm-up), while the caller&#39;s own policy retries a first request
+          that fails in a retryable way. A first request that is only slow is, in ADC and Store, waited for by
+          the UI <code>APIClient</code> up to its 90-second timeout and abandoned by a gRPC typed client at its deadline
+          (see Decision).</li>
           <li><strong>Warm the path, not just the cache.</strong> The OIDC fetch is the specific cold-start failure we saw; even
           though the middleware re-fetches over its own connection, waking the authority first means that
           fetch does not also pay the authority&#39;s own cold start. This is
@@ -440,8 +468,10 @@
           timed-out task is caught and logged rather than retried, so a failed warm-up still admits the replica
           and its first request pays the lazy cost. Every host-registered task in ADC and Store is a
           <code>SelfHttpWarmupTaskBase</code> subclass, whose missed warm-up the warming host&#39;s own pipeline does not
-          cover; the mitigation is at the caller hop, where an MMCA caller&#39;s factory-built client retries the
-          slow first request once for idempotent verbs (<code>Extensions.cs</code>), and it never eliminates the cost.
+          cover; the only mitigation is at the caller hop, where the caller&#39;s retry policy covers a first
+          request that fails in a retryable way (see Decision). A first request that is only slow is
+          not retried by either of the two main callers: the UI <code>APIClient</code> waits for it, up to 90 seconds, and
+          a gRPC typed client fails the call at its deadline, 5 seconds by default.
           This is deliberate (availability over warmth) but means the gate is a best-effort warm-up signal,
           not a guarantee.</li>
           <li><strong>The per-task ceiling is a backstop, not a latency budget.</strong> The gap recorded on 2026-07-28 (an
@@ -624,11 +654,44 @@
           an entry real callers read only under a policy that leaves the host name out of the key, as
           <code>PublicEndpointOutputCachePolicy</code> does. The Decision bullet now says so.</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source (MMCA.Common v1.364.0). The readiness gate, the runner, the
+          120-second per-task ceiling and the 5-second report cache window are unchanged. What changed is the
+          account of what a caller does with the first request a cold replica serves slowly, and of who waits
+          for a health-report round.</p>
+          <ol>
+          <li>The record no longer says the caller&#39;s factory-built client retries a slow first request once for
+          idempotent verbs. The UI <code>APIClient</code> in ADC and Store has no standard resilience handler:
+          <code>AddMmcaBlazorWebHost</code> removes it
+          (<code>Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs</code>,
+          <code>RemoveApiClientResilienceHandler</code>), and the WebAssembly and MAUI heads never add one. Its retries
+          come from <code>AuthenticatedServiceBase.BuildRetryPolicy</code>
+          (<code>Source/Presentation/MMCA.Common.UI/Services/Api/AuthenticatedServiceBase.cs</code>), up to three, on a
+          transport failure or a retryable status; the 90-second client timeout is not retried.
+          MMCA.Helpdesk, which does not use the composite, keeps the standard handler. This supersedes that
+          part of item 1 of Revision (2026-10-28).</li>
+          <li>A gRPC typed client is recorded with its own rule: every gRPC call is a POST, so its handler
+          retries once and only on a name-resolution, connect or TLS-handshake failure
+          (<code>Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs</code>, <code>AddTypedGrpcClient</code>). A
+          unary call with no deadline of its own ends at the 5-second <code>GrpcCallDeadline</code>
+          (<code>Source/Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs</code>), so a gRPC caller fails on a
+          slow peer rather than waiting for it. The Decision bullet, the Rationale &quot;Availability over strict warmth&quot; item, the first Trade-offs item and the
+          ADR-009 entry in Related now match items 1 and 2.</li>
+          <li>The report cache is recorded as making the caller that starts a round wait for it even when a stale
+          report exists; only callers that arrive during the round get the stale one. The window starts when
+          the round finishes, so the lag can exceed one window by the time the rounds take
+          (<code>Source/Hosting/MMCA.Common.Aspire/Health/CachedHealthReportProvider.cs</code>, <code>GetReportAsync</code> and
+          <code>RunRoundAsync</code>).</li>
+          <li>The OIDC task&#39;s remarks
+          (<code>Source/Hosting/MMCA.Common.Aspire/Warmup/OpenIdConnectMetadataWarmupTask.cs</code>) now say the
+          authority builds the discovery document on the first request and reuses it, which closes the stale
+          comment noted in item 1 of Revision (2026-12-06).</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p>ADR-004 (the OIDC discovery document the built-in task pre-fetches, and the auth-side view of the same
           cold-start), ADR-009 (the Polly resilience pipeline that absorbs the lazy retry when the gate opens
-          before a task succeeds: on the warming host&#39;s hop for a dependency called through a factory-built
-          client, and at the caller hop for a slow first inbound request), ADR-019 (the rate limiter that exempts <code>/health</code> and <code>/alive</code>, the endpoints
+          before a task succeeds, on the warming host&#39;s hop, for a dependency called through a factory-built
+          client; the caller hop follows the caller&#39;s own retry policy, as the Decision describes), ADR-019 (the rate limiter that exempts <code>/health</code> and <code>/alive</code>, the endpoints
           this gate drives), ADR-026 (the two-tier caching strategy whose Redis substrate the framework-owned
           registration and the <code>optional</code>-tagged <code>PING</code> check belong to).</p>
           
@@ -657,6 +720,7 @@
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#revision-2026-12-25">Revision (2026-12-25)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

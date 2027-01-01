@@ -14,7 +14,10 @@ least). Revised 2026-12-04: the skew wording now separates the framework validat
 5-minute library default the marker covers. Revised 2026-12-06: create and rotate also hold the operator to a
 privilege ceiling, the `MachineClients` table is mapped by a model contributor (ADR-148) on the source
 `MachineClients:DataSourceName` names. Revised 2026-12-08: v1.340.0 split `AuthenticationServiceBase` into
-partial files.
+partial files. Revised 2027-01-01: point 5 drops the removed `IRequiresMfa` marker and states that the
+role-level second-factor rule exempts machine tokens, point 10 names `AddApplicationDecorators` as the
+source of the fallback permission registry, and the Consequences limit the machine-client refusal to
+conference participation and record webhooks as shipped.
 
 ## Context
 Only a person could obtain a token: every token-issuing path in the framework is an interactive
@@ -91,7 +94,13 @@ writes the soft-deleted marker, and a role that could escalate can never back a 
    as for a person
    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TokenService.cs`). It
    carries no refresh token, no session (`sid`), no `auth_time` and no `mfa`
-   (`MachineClientService.cs`), so an `IRequiresMfa` use case refuses it with no special case.
+   (`MachineClientService.cs`). The role-level second-factor rule
+   (`Authorization:MultiFactor:RequiredForRoles`) exempts it explicitly: a `token_use=machine`
+   principal keeps a listed role and its permissions although it carries no `mfa`
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/MultiFactor/MultiFactorRoleWithholding.cs`,
+   `IsSubjectToTheRule`; `MultiFactorRoleAuthorizationHandler.cs`,
+   `HoldsThroughAnUnwithheldListedRole`), so a client backed by such a role works without a second
+   factor.
 6. **The lifetime is capped below the revocation marker.** `MachineClients:AccessTokenMinutes`
    defaults to 15 and is validated from 1 to 15
    (`MachineClientSettings.cs`; `MachineClientSettingsValidator.cs`). The
@@ -133,7 +142,8 @@ writes the soft-deleted marker, and a role that could escalate can never back a 
     and role administration already apply
     (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/MachineClients/MachineClientService.cs`; `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/MachineClients/MachineClientErrors.cs`).
     The base passes the ceiling to both calls (`MachineClientsControllerBase.cs`). Its no-ceiling branch needs a container with no permission registry, which the
-    framework's own service never runs in: `AddApplication` always registers one
+    framework's own service never runs in: `AddApplicationDecorators` registers a fallback that denies
+    every permission when the host declared no grants of its own
     (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs`) and
     `MachineClientService` requires it (`MachineClientService.cs`), so the branch applies only to
     a host that replaces `IMachineClientService` and removes the registry.
@@ -239,7 +249,7 @@ writes the soft-deleted marker, and a role that could escalate can never back a 
   `AddMachineClients` migration adds `Identity.User.IsServiceAccount` (default false), creates the
   `MachineClients` table and a unique index on `ServiceAccountUserId` filtered to undeleted rows
   (`MMCA.ADC/Source/Hosting/MMCA.ADC.Migrations.SqlServer.Identity/Migrations/20261112192549_AddMachineClients.cs`).
-- **Endpoints where a person takes part refuse machine clients.** A machine client holds what its backing role
+- **Conference-participation endpoints refuse machine clients.** A machine client holds what its backing role
   holds, so an endpoint that asks only for a signed-in caller (casting a vote, saving a bookmark, checking in)
   is open to every machine client whatever role backs it. Choosing the backing role cannot close that, and the
   framework refuses only the four permissions of point 9 while ADC's factory takes any valid role (`User.cs`),
@@ -263,6 +273,10 @@ writes the soft-deleted marker, and a role that could escalate can never back a 
   two Conference controllers carry it
   (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Api/MachineClientParticipationTests.cs`). This
   settles whether an Attendee-backed machine client may earn points or check in: it may not.
+  The rule covers conference participation only. The test classifies no Identity or Notification
+  controller, and account self-service actions, such as the avatar upload on `UsersController`, do not
+  declare the attribute
+  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.API/Controllers/UsersController.cs`).
 - **Accepted limit: the attribute is declared at class level,** so it also refuses a machine client
   on the organizer actions inside those eight controllers
   (`RefuseMachineClientsAttribute.cs`).
@@ -271,7 +285,8 @@ writes the soft-deleted marker, and a role that could escalate can never back a 
   through `auth_time`).
 - Machine activity is audited under a named service account.
 - The *Enterprise-scale register* of [the Common backlog](../governance/common-RemediationBacklog.md)
-  no longer holds client credentials; webhooks and versioned OpenAPI with Sunset stay there.
+  no longer holds client credentials. Webhooks have shipped as well, opt-in
+  ([ADR-142](142-outbound-webhooks-and-delivery-lane.md)); versioned OpenAPI with Sunset stays there.
 
 ## Revision (2026-11-23)
 Re-verified against current source. The decision is unchanged: client credentials over a service-account user,
@@ -330,6 +345,34 @@ partition is still keyed on the caller's user id, the consumer opt-in steps are 
 declares `[RefuseMachineClients]` at class level on eight controllers.
 
 1. The code references in this ADR were re-checked against the source.
+
+## Revision (2027-01-01)
+Re-verified against current source. The decision is unchanged: client credentials over a service-account user,
+the four refused permissions, the 15-minute cap, revocation through the soft-deleted marker and ADC's eight
+class-level `[RefuseMachineClients]` controllers all hold. Four descriptions are corrected.
+
+1. **A machine token is exempt from the second-factor rule.** The `IRequiresMfa` marker no longer exists
+   (removed in v1.324.0, `MMCA.Common/CHANGELOG.md`), and `AuthorizationGate.Evaluate` checks only
+   `IRequiresPermission`
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/AuthorizationGate.cs`). The
+   role-level rule, `Authorization:MultiFactor:RequiredForRoles`, skips a `token_use=machine` principal
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/MultiFactor/MultiFactorRoleWithholding.cs`,
+   `IsSubjectToTheRule`). Point 5 now says so.
+2. **The fallback permission registry comes from `AddApplicationDecorators`.** `AddApplication` registers
+   none, so item 1 of the 2026-12-06 revision names the wrong method. The fallback,
+   `UnconfiguredPermissionRegistry`, yields to the registry a host declares through
+   `AddAuthorizationPolicies` or `AddPermissions`
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs`;
+   `MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/AuthorizationExtensions.cs`). The
+   conclusion of point 10 holds: the no-ceiling branch of `MachineClientsControllerBase`
+   (`CallerHoldsPermission` returning null) is never reached while the framework's own
+   `MachineClientService` is the registered service.
+3. **The refusal is scoped to conference participation.** `MachineClientParticipationTests` classifies the
+   Engagement controllers and two Conference controllers, not account self-service. The Consequences now
+   say so.
+4. **Webhooks left the register.** They ship opt-in
+   ([ADR-142](142-outbound-webhooks-and-delivery-lane.md)), so of the two items the Consequences named
+   only versioned OpenAPI with Sunset is still deferred.
 
 ## Related
 [ADR-004](004-authentication-dual-fetch.md) (the JWKS validation every service already does),

@@ -66,6 +66,9 @@ limiter also meters anonymous callers per client address (`AnonymousPermitLimit`
 host's calls per visitor, `mcp` counts locally on a Redis fault, ADC's `ticket-claim-ip` is recorded
 as a second consumer-registered policy, the title drops "Authenticated-Only", and anchors are
 refreshed. See the Revision (2026-12-18).
+Revised 2027-01-01: the reasons for the `auth-ip` default of 30 and for leaving `RefreshAsync` without
+`auth-ip` are restated, because a Blazor Server host forwards the visitor's address on its sign-in and
+refresh calls; both choices stand. See the Revision (2027-01-01).
 ## Context
 Every service exposes read and write endpoints to the public internet through the gateway (ADR-008).
 Abusive or runaway clients (scrapers, credential stuffing, retry storms, a buggy SPA stuck in a loop)
@@ -185,8 +188,10 @@ endpoints that need one.
    otherwise be barely throttled
    (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs`).
    Three details are deliberate:
-   `RefreshAsync` does **not** carry `auth-ip` (renewal is automatic and periodic, and Blazor Server
-   circuits issue it server-side from the UI host's IP), so as an anonymous action it counts only in the
+   `RefreshAsync` does **not** carry `auth-ip` (renewal is automatic and periodic, and one address is often
+   many people, such as a venue behind one NAT address, who would share one bucket for renewals; a Blazor
+   Server host issues it server-side and stamps the visitor's address in `X-Forwarded-For`,
+   `MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/CookieSessionRefresher.cs`), so as an anonymous action it counts only in the
    anonymous window of item 1; a request with no attributable IP gets `NoLimiter` rather than sharing
    one bucket with every other such request, the choice the global limiter's anonymous
    window also makes
@@ -195,7 +200,11 @@ endpoints that need one.
    `"authenticated"` bucket (`WebApplicationBuilderExtensions.RateLimiting.cs`) and an unattributable
    anonymous hub request in one shared `"anonymous-hub"` bucket
    (`WebApplicationBuilderExtensions.AnonymousRateLimiting.cs`); and the default
-   is 30 rather than a tighter 10 for the same shared-IP reason, since every Server-circuit user's login leaves from the UI host's address.
+   is 30 rather than a tighter 10 because many users can still share one address. A Server-circuit login
+   leaves from the UI host, which stamps the visitor's address in `X-Forwarded-For`
+   (`BrowserOriginHandler`,
+   `MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/BrowserOriginHandler.cs`), but the limiter
+   counts that address only where the header survives the hops to the service.
 4. **The two other named policies belong to endpoints the framework maps.** `AddCommonRateLimiting` also
    registers `RateLimitPolicyMcp` (`"mcp"`,
    `MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs`),
@@ -856,6 +865,25 @@ posture, and one consumer policy this record had missed.
    `RateLimiting__Distributed` is set, and the conference-day `RateLimiting__AuthIpPermitLimit` is `'1200'`.
    In `MMCA.Store/infra/main.bicep` service ingress is internal (apart from Sales' gRPC port mapping) and the
    gateway and UI host are external.
+
+## Revision (2027-01-01)
+Re-verified against current source. The layering, every default, the `auth-ip` surface and its key, and the
+absence of `auth-ip` on `RefreshAsync` are unchanged. What changed is the reasoning in Decision item 3, which
+said that Server-circuit sign-ins and refreshes reach the limiter under the UI host's own address.
+
+1. **The `auth-ip` default of 30 rests on shared addresses in general.** `AuthUIService.LoginAsync`
+   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/AuthUIService.cs`) uses the
+   `"APIClient"` client, to which `AddCommonServerTokenStorage`
+   (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs`) attaches
+   `BrowserOriginHandler`, so the call carries the visitor's address in `X-Forwarded-For`. `auth-ip` keys
+   on the address left after the forwarded-headers step, which is the visitor's only where that header
+   survives the hops to the service. Users behind one NAT address share a bucket either way.
+2. **`RefreshAsync` stays without `auth-ip` for the same reason.** `CookieSessionRefresher`
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/CookieSessionRefresher.cs`) stamps the
+   visitor's address on the server-side refresh call, but one address is often many people, who would share
+   one bucket for automatic renewals. ADC's gateway leaves `/Auth/refresh` out of `auth-tight` on the same
+   ground (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json`). The "UI host's address" wording in
+   the 2026-09-07 and 2026-09-10 revisions is history.
 
 ## Related
 ADR-004 (the JWKS/discovery traffic the limiter exempts, and the authenticated principal it keys on),

@@ -89,6 +89,11 @@ Revised 2026-12-08: the freshness composite action pin is restated as v1.340.0 a
 are refreshed against MMCA.Common `main` at 1.341.0.
 Revised 2026-12-18: the freshness composite action pin is restated as v1.343.0 and the live anchors
 are refreshed against MMCA.Common `main` at 1.346.0.
+Revised 2027-01-01: Decision 3 lists five semver-major dependabot ignores and three version-range ones
+(`Xamarin.Firebase.Messaging` moved to a range, `ModelContextProtocol.AspNetCore` is new), **Transport
+exit options** records that in ADC the two broker jobs are also required pull-request checks while in
+Store only the recency gate enforces them, and **Rationale** says MassTransit v9 was pulled in twice,
+while CI started no broker.
 
 ## Context
 MMCA.Common publishes its `MMCA.Common.*` NuGet package set (see `FACTS.md` for the authoritative
@@ -143,11 +148,13 @@ Two related governance questions had no recorded answer:
    (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/DependencyVersionTestsBase.cs`, the test, the call, over `ArchitectureRules.NoPackageVersionWithPrefix`, `MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Governance/ArchitectureRules.Governance.cs`); the ban is owned by ADR-118, not by this record. The pin-a-major helper this pattern used,
    `ArchitectureRules.PinnedPackageMajorBelow`, was removed in 1.328.0 once it had no use
    (`MMCA.Common/CHANGELOG.md`), so a new license-boundary pin would bring its own rule. None of
-   the semver-major ignores under `ignore:` (`MMCA.Common/.github/dependabot.yml`) is
-   license-motivated: `Microsoft.VisualStudio.Threading.Analyzers`, `StackExchange.Redis`, `Xamarin.Firebase.Messaging`, `Microsoft.EntityFrameworkCore*`,
-   `Microsoft.Data.Sqlite` and `Npgsql*` hold back breaking, build-constrained, NU1608
-   or NU1202 majors and have no fitness test; `Xamarin.AndroidX.Biometric` is held by a version
-   range, not a semver-major ignore.
+   the entries under `ignore:` (`MMCA.Common/.github/dependabot.yml`) is license-motivated, and none
+   has a fitness test. `Microsoft.VisualStudio.Threading.Analyzers`, `StackExchange.Redis`,
+   `Microsoft.EntityFrameworkCore*`, `Microsoft.Data.Sqlite` and `Npgsql*` are semver-major ignores
+   that hold back breaking, build-constrained or NU1202 majors. Three more are version ranges:
+   `Xamarin.Firebase.Messaging` and `Xamarin.AndroidX.Biometric`, whose newer versions fail the
+   `net10.0-android` restore with NU1608, and `ModelContextProtocol.AspNetCore`, whose newer versions
+   require `Microsoft.Extensions.*` 11.x on `net10.0` as well.
 
    All four repos subclass the base, so each runs the ban against its own
    `Directory.Packages.props`
@@ -162,8 +169,9 @@ Two related governance questions had no recorded answer:
 - **No skew.** Sweeping all consumers at once keeps the framework and both apps converged rather than
   drifting across releases.
 - **A license pin is a build gate, not a comment.** A blanket "update all packages" sweep does not
-  read license terms. It once pulled MassTransit to v9 (while it was still a dependency), and because
-  CI never starts a broker the build stayed green while every host was primed to crash at startup. What
+  read license terms. MMCA.Common's pins moved to MassTransit v9 twice (while it was still a
+  dependency), and because CI started no broker at the time, nothing in the build exercised the
+  license check that would crash every broker-enabled host at startup. What
   the pattern relies on is the pair: a dependabot ignore keeps the proposal from being raised, and a
   fitness function catches a hand edit that raises the package to the gated major anyway (which is
   exactly the invariant-over-discipline posture of ADR-015). No such pair is live today (Decision 3);
@@ -216,12 +224,16 @@ The proving ground also remains: both consumers' nightlies run an Azure Service 
 their real integration-event contracts, and the tier is authoritative rather than advisory
 (`MMCA.ADC/.github/workflows/cross-service-tests.yml` and the equivalent `servicebus-emulator-smoke` job in
 `MMCA.Store/.github/workflows/cross-service-tests.yml`; the deploy-side halves are recorded in ADR-066 and
-ADR-064). The deploy gate is a recency gate, not a per-run one: `cross-service-freshness` requires the
+ADR-064). In ADC the tier is a merge gate as well: the workflow also runs on every pull request to `main`,
+and `cross-service` and `servicebus-emulator-smoke` are required checks (`MMCA.ADC/CONTRIBUTING.md`). In
+Store the workflow runs only on its weeknight schedule and on dispatch, and neither job is a required
+check, so there only the deploy gate enforces it. The deploy gate is a recency gate, not a per-run one:
+`cross-service-freshness` requires the
 `cross-service` and `servicebus-emulator-smoke` jobs to have both succeeded in one completed run of
-`cross-service-tests.yml` (whatever triggered it, so a dispatched green run counts too) within `window-days:
+`cross-service-tests.yml` (whatever triggered it, so a dispatched green run counts too, and in ADC a green
+pull-request run) within `window-days:
 '5'` (`MMCA.ADC/.github/workflows/deploy.yml`; `MMCA.Store/.github/workflows/deploy.yml`), through the shared
-composite action pinned at v1.343.0 (`MMCA.ADC/.github/workflows/deploy.yml`,
-`MMCA.Store/.github/workflows/deploy.yml`). The proof's age is floored to whole days and the gate fails only
+composite action, which each `deploy.yml` pins by commit SHA. The proof's age is floored to whole days and the gate fails only
 when that age exceeds the window (`MMCA.Common/.github/actions/freshness-gate/action.yml`), so a red nightly
 blocks a deploy only once the last run green on both jobs is six or more whole days old.
 
@@ -485,6 +497,27 @@ unchanged. What moved is the version of the shared freshness composite action bo
 1. **Transport exit options** now says the `cross-service-freshness` step uses the composite action
    pinned at v1.343.0 in both consumers (`MMCA.ADC/.github/workflows/deploy.yml`, `MMCA.Store/.github/workflows/deploy.yml`), previously v1.340.0.
 2. The code references in this ADR were re-checked against the source.
+
+## Revision (2027-01-01)
+Re-verified against current source (MMCA.Common, MMCA.ADC and MMCA.Store `main`). The lockstep rule, the
+one-pass sweep, the ended MassTransit pin and the five-day `same-run` broker-proof gate are unchanged. What
+moved is the dependabot ignore list, where ADC enforces the broker proof, and the wording of the v9 history.
+
+1. Decision 3 lists five semver-major ignores (`Microsoft.VisualStudio.Threading.Analyzers`,
+   `StackExchange.Redis`, `Microsoft.EntityFrameworkCore*`, `Microsoft.Data.Sqlite`, `Npgsql*`) and three
+   version-range ignores. `Xamarin.Firebase.Messaging` is now a range, like `Xamarin.AndroidX.Biometric`,
+   and `ModelContextProtocol.AspNetCore` is a new range (`MMCA.Common/.github/dependabot.yml`). NU1608 is
+   the reason for the two Android ranges only. None of the eight is license-motivated.
+2. **Transport exit options** says that in ADC `cross-service` and `servicebus-emulator-smoke` also run on
+   every pull request to `main` and are required checks
+   (`MMCA.ADC/.github/workflows/cross-service-tests.yml`, `MMCA.ADC/CONTRIBUTING.md`), so a green
+   pull-request run also refreshes the recency proof. Store runs the workflow on schedule and dispatch only
+   (`MMCA.Store/.github/workflows/cross-service-tests.yml`), so its enforcement is the recency gate alone.
+3. **Transport exit options** no longer names the release of the shared freshness composite action; each
+   consumer's `deploy.yml` owns that pin.
+4. **Rationale** says the MassTransit pins moved to v9 twice, not once, and that CI started no broker at
+   the time. CI does now: MMCA.Common runs a RabbitMQ Testcontainers job (`rabbitmq-integration` in
+   `MMCA.Common/.github/workflows/ci.yml`).
 
 ## Related
 ADR-015 (the fitness-function posture the license-pin pattern follows), ADR-003 / ADR-006 (the

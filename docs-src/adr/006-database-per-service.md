@@ -23,7 +23,9 @@ retirement). Revised 2026-12-17: all four ADC databases, not two, now move to S2
 `conferenceMode` is on (ADC #423; see the Revision (2026-12-17)). Revised 2026-12-21 (v1.349.0): in a host
 with a database per module, a publish or a deferred command can name its owning entity, and its outbox or
 deferred-command row is then written to that entity's database inside the caller's transaction; see the
-Revision (2026-12-21) at the end.
+Revision (2026-12-21) at the end. Revised 2027-01-01: records the rule for a consumer-owned copy of another
+service's data fed by integration events, and which copies compare a version or time to ignore a late
+message and which do not.
 
 ## Context
 When the modules were first extracted into independently-deployable services, all services in an
@@ -70,6 +72,17 @@ Adopt **database-per-service**: each service owns its own physical database with
 - **Cross-service references are scalar IDs, not FKs.** `CrossDataSourceDegradeConvention` removes
   FK constraints/navigations that would span databases; runtime joins flow through
   `INavigationPopulator` (ADR-002), and cross-service consistency flows through the outbox + broker.
+- **A copy of another service's data is fed by that service's integration events.** A service may keep a
+  copy of a value it does not own in its own database when its own queries sort or filter on that
+  value, or when it uses the value too often to ask the owner each time (ADC Identity reads the linked
+  speaker at every sign-in). A value needed only for one screen or one email can instead be read from
+  the owner at that moment. For a copy, the owner publishes and the consumer stores, never the
+  reverse. The event carries the values the copy needs, as the state after the change and not as a
+  difference, so the handler that stores them does not ask the owner back. The broker does not promise
+  order across messages, so a copy that must not go back to an older value stores the version or time
+  of the newest change it applied and ignores an older event. Two of the three copies in the apps do
+  this; the product labels in Store Sales do not (see the Revision (2027-01-01)). The consumer inbox
+  ([ADR-021](021-consumer-inbox-idempotency.md)) covers duplicates, not order.
 - A host with no `DataSources` configuration still collapses onto one `Default` source, so the
   single-database monolith deployment continues to work unchanged.
 
@@ -287,3 +300,63 @@ which is not the database the caller's entity change commits to, so the row need
 - *One outbox database plus a distributed transaction.* The framework has no distributed
   transaction: cross-source consistency is the outbox's job, so this would reintroduce the very
   cross-database commit this ADR avoids.
+
+## Revision (2027-01-01)
+Re-verified against current source. The decision is unchanged: one sealed context class per engine, one
+instance per database, no module DbContext class, and four per-service `ADC_*` databases restored from PITR
+(with geo-restore for the loss of a region) or LTR (`MMCA.ADC/infra/DISASTER-RECOVERY.md`). The Decision gains
+a bullet on consumer-owned copies of another service's data, a practice the apps already follow, and this
+revision records how far each copy follows its ordering half.
+
+1. **Three stored copies are fed by integration events, and two of them compare before they write.**
+
+   | Copy (consumer) | Fed by (owner) | Late message |
+   | --- | --- | --- |
+   | Variant availability (Store Catalog) | `StockAvailabilityChanged` (Store Sales) | Ignored: version compared |
+   | `User.LinkedSpeakerId` (ADC Identity) | `SpeakerLinkedToUser`, `SpeakerUnlinkedFromUser` (ADC Conference) | Ignored: event time compared |
+   | `InventoryItem` product name and SKU (Store Sales) | `ProductVariantChanged`, `ProductInfoChanged` (Store Catalog) | Applied: nothing compared |
+
+2. **Variant availability compares a version.** Each entry of `StockAvailabilityChanged`
+   (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Shared/Inventory/IntegrationEvents/StockAvailabilityChanged.cs`)
+   carries the stock record's SQL Server row version as a number, read together with the availability
+   when the event is published (`StockAvailabilityPublisher`). `StockAvailabilityChangedHandler` calls
+   `Product.ApplyVariantAvailability`, which calls `ProductVariant.ApplyAvailability`
+   (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Domain/Products/ProductVariant.cs`). That
+   method changes nothing when the version is not higher than the stored one.
+   `PublishAllStockAvailabilityJob` publishes every stock record once a day, which fills the copy the
+   first time and repairs it after a lost message.
+3. **The speaker link compares the event time.** `User.LinkSpeaker` and `User.UnlinkSpeaker`
+   (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.SpeakerLink.cs`) compare the
+   event's `DateOccurred` with `SpeakerLinkChangedOn` and drop an older change. When a link and an
+   unlink of the same speaker carry the same time, the unlink wins. An unlink that names a speaker
+   other than the linked one is remembered in `IgnoredUnlinkSpeakerId` and `IgnoredUnlinkOn`, so its
+   own older link is dropped when it arrives.
+4. **The product labels in Store Sales compare only the text.** `ProductVariantChangedHandler` and
+   `ProductInfoChangedHandler`
+   (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Inventory/DomainEventHandlers/`) skip
+   a row that already holds the same labels, which makes a repeat harmless, and otherwise write what
+   the event says. Neither event carries a version and neither handler reads `DateOccurred`, so a
+   rename or SKU change delivered after a newer one puts the older label back. A later
+   `ProductVariantChanged` that is not a delete repairs the SKU, and the name when it carries one; a
+   later `ProductInfoChanged` repairs only the name; an inventory write that reads the labels from
+   Catalog repairs both. Neither handler refreshes a soft-deleted row. A stale label shows in the
+   inventory grid, which sorts and filters on it, and also in the payment confirmation email
+   (`SendOrderPaidEmailInternalCommandHandler`), the list of orders to pack
+   (`GetOrdersToPackHandler`), the sales figures (`GetSalesFiguresHandler`) and the low-stock alert to
+   staff (`LowStockAlert`).
+5. **Not asking back is a rule for the event handlers.** None of the handlers that store these copies
+   calls the owning service. Store Sales does read the labels from Catalog in writes it starts itself:
+   `CreateInventoryItemHandler` and `BulkSetInventoryHandler` stamp them, best effort, through
+   `GetCatalogInfoAsync`, as does the seeder (`SalesModuleDbSeeder`).
+6. **The other consumers do not keep a copy of a value the owner goes on changing.** They erase or
+   unlink a deleted account's data, remove cart lines, add a record once (a verified purchase, a points
+   award), link an account to a speaker or a ticket, schedule an email, or clear cached responses.
+   Helpdesk's one consumer only logs.
+7. The scoped `DbContextFactory` still creates one context per `DataSourceKey` for the scope, but the
+   dictionary that holds them is now a field of the internal `ScopedContextSet`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/ScopedContextSet.cs`),
+   which the factory shares with `UnitOfWorkSaver` and `TransactionRunner`. `GetDbContext` looks there
+   before it calls `PhysicalDbContextFactory`. This supersedes the location given in item 2 of the
+   Revision (2026-10-21).
+8. The tracked `MMCA.ADC/infra/` directory also holds `SQL-REGION-MOVE.md`, added after the list in the
+   Revision (2026-12-06) was written.

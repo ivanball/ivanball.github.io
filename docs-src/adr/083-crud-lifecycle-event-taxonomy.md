@@ -31,6 +31,10 @@ and the stale source anchors were refreshed.
 Revised 2026-12-06: the shape sweep was recounted (32 lifecycle events, 22 in ADC; 15 re-declare
 the shape), the two Trade-offs examples that no longer exist were dropped, three more event and
 internal-command fitness rules were listed, and the stale anchors were refreshed.
+Revised 2027-01-01: `Session`'s Sessionize import is recorded as a raise site, the count of Store's
+business events is dropped from the Decision, the carve-out rationale no longer rests on a handler
+reading `OrderPaid`'s line snapshot, and Helpdesk's `TicketChanged` is recorded as departing from
+the payload-plus-intent test.
 
 ## Context
 ADR-003 decides how a domain event **moves**: captured into the outbox inside `SaveChangesAsync`,
@@ -68,10 +72,10 @@ carrying a `DomainEntityState` discriminator; handlers filter on `State`.
   (`MMCA.ADC/Tests/Modules/Engagement/MMCA.ADC.Engagement.Application.Tests/Points/DomainEventHandlers/SessionQuestionSubmittedPointsHandlerTests.cs`).
 - **`Added` from the factory, `Updated` from mutators, `Deleted` from `Delete()`.** The base's usage
   note fixes the mapping (`EntityChangedEvent.cs`), and `Session` is the canonical shape: one
-  event type, four raise sites, in
-  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Sessions/Session.cs` (Added, from
-  the static factory) (Updated, from `Update`) (Updated, from `UnassignRoom`)
-  (Deleted, inside the `Delete` override once the base soft delete and the child cascade succeed), all
+  event type for the whole lifecycle, in
+  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Sessions/Session.cs` (`Added` from
+  the static `Create` factory; `Updated` from `Update`, `ApplySessionizeImport` and `UnassignRoom`;
+  `Deleted` inside the `Delete` override once the base soft delete and the child cascade succeed), all
   constructing the same `SessionChanged` (`.../Sessions/DomainEvents/SessionChanged.cs`).
 - **Handlers filter on `State`, or deliberately do not.** The points award for asking a question
   subscribes to `SessionQuestionChanged` and returns immediately unless the state is `Added`
@@ -116,8 +120,8 @@ carrying a `DomainEntityState` discriminator; handlers filter on `State`.
   `MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Domain/UserSessionBookmarks/DomainEvents/UserSessionBookmarkChanged.cs`, whose doc cites the same rule as BR-60). Counting the shape rather than the base type, a
   sweep of every `DomainEvents/*.cs` declaring a `DomainEntityState State` member finds **22 in ADC**
   (18 Conference, 4 Engagement; ADC's Identity module declares no domain events and raises only
-  integration events), **9 in Store** (of
-  twenty-two domain events there, the other thirteen name business transitions) and **1 in
+  integration events), **9 in Store** (the
+  other domain events there name business transitions) and **1 in
   Helpdesk**: **32** in total.
 - **Nothing enforces the taxonomy.** The shared fitness rules require domain events to be sealed and to
   live in a `*.DomainEvents` namespace
@@ -145,14 +149,26 @@ carrying a `DomainEntityState` discriminator; handlers filter on `State`.
 The seed ships with the pattern, so an adopter starts on it. Helpdesk's `TicketChanged` is the
 reference adopter
 (`MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Domain/Tickets/DomainEvents/TicketChanged.cs`),
-and because the `MMCA.Templates` pack is staged from that tree rather than from a copy (ADR-065), it is
-also what `dotnet new mmca-app` hands over. The seed also shows the one hole in "Added from the
+and because the `MMCA.Templates` pack is staged from that tree rather than from a copy (ADR-065),
+`dotnet new mmca-app` hands over the same one-event-with-`State` shape; the record's optional members
+depend on the live-message example described below. The seed also shows the one hole in "Added from the
 factory": `Ticket`'s identifier is database-generated, so it is still `0` at factory time and the
 aggregate deliberately raises **no** `Added` event, with creation signalled after commit by a separate
 integration event instead
 (`.../Tickets.Domain/Tickets/Ticket.cs`, published at
 `.../Tickets.Application/Tickets/UseCases/Create/CreateTicketHandler.cs`); the audit handler's doc
 records exactly that gap (`TicketChangedAuditHandler.cs`).
+
+The same record also departs from the payload-plus-intent test above. `TicketChanged` declares three
+optional members, `NewStatus`, `RequesterUserId` and `Title`, that only `Ticket.ChangeStatus` sets;
+every other raise leaves them null. A status change is therefore told apart inside the `Updated` state
+by a non-null payload, not by `State` and not by a type of its own, and
+`NotifyRequesterOfStatusChangeHandler` filters on `NewStatus` and `RequesterUserId`
+(`.../Tickets.Application/Tickets/DomainEventHandlers/NotifyRequesterOfStatusChangeHandler.cs`). The
+members belong to the template's live-message example: a `dotnet new mmca-app` scaffold carries them
+only when that example is included (`includeNotificationsExample` in
+`MMCA.Helpdesk/.template.config/template.json`, off by default), and otherwise gets the two-member
+record. This is a known exception, not the shape to copy for a business transition.
 
 ## Rationale
 - **One type per entity is one subscription surface.** A subscriber declares interest in the entity,
@@ -165,9 +181,12 @@ records exactly that gap (`TicketChangedAuditHandler.cs`).
   the serialized outbox payload once the module runs as a service (ADR-003 / ADR-008). Collapsing three
   types into one shrinks the contract surface a consumer must learn and the wire snapshot must freeze.
 - **The carve-out keeps the model honest.** A CRUD discriminator is the right answer for "a row
-  changed" and the wrong answer for "payment cleared": `OrderPaid` carries an order-line snapshot
-  precisely so downstream handlers do not re-query inside an uncommitted transaction
-  (`OrderPaid.cs`). Folding that into a lifecycle base would hang a nullable business payload off
+  changed" and the wrong answer for "payment cleared": `OrderPaid` carries the total, the savings and
+  the order lines as they stood at payment, facts no other transition of an order has
+  (`OrderPaid.cs`). The justification is what the event states, not what its current subscriber reads:
+  `OrderPaidHandler` uses only the order and customer ids, and the receipt email it schedules re-reads
+  the order after the commit
+  (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/DomainEventHandlers/OrderPaidHandler.cs`). Folding that into a lifecycle base would hang a nullable business payload off
   every entity's event.
 - **Adding a transition is cheap.** A new lifecycle state is an enum member plus handler branches, not
   a new record, a new registration and a new payload shape.
@@ -183,7 +202,8 @@ records exactly that gap (`TicketChangedAuditHandler.cs`).
   not per transition.
 - **The business-event line is a judgment call, not a rule.** Nothing checks whether a transition
   deserves its own type, so a state machine can be folded into the CRUD shape (a status field
-  beside `State`) without any test noticing; the line is held in review.
+  beside `State`) without any test noticing; the line is held in review. `TicketChanged` is the
+  standing example: its nullable status members put a business transition inside `Updated`.
 - **The base type is optional in practice.** 17 of the 32 lifecycle events across the three apps derive
   `EntityChangedEvent<TId>`; the other 15 re-declare the same two members on `BaseDomainEvent`.
   Consistency is a review convention, not a fitness function (ADR-015), so a new module can drift
@@ -278,6 +298,34 @@ Trade-offs examples no longer exist, and the fitness-rule list was incomplete.
    (2026-08-31) and in Revision (2026-11-23) item 3 is a dead citation; the live sections do not cite
    it, and `SessionQuestionSubmittedPointsHandler.cs` remains the selective-handler example.
 5. The code references in this ADR were re-checked against the source.
+
+## Revision (2027-01-01)
+Re-verified against current source. The taxonomy, the business-event carve-out, the frozen wire
+discriminator and the lifecycle-event counts are unchanged. One `Session` raise site was missing, the
+count of Store's business events had drifted, the stated reason for `OrderPaid`'s line snapshot no
+longer matches the code, and the reference adopter's departure from the Decision's own test was not
+recorded.
+
+1. `Session.ApplySessionizeImport`
+   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Sessions/Session.cs`) also raises
+   `SessionChanged` with `Updated`, beside `Update` and `UnassignRoom`. Every `Updated` still comes
+   from a mutator. The Decision names the members instead of counting the sites.
+2. Store declares 21 domain events as of 2027-01-01: the 9 lifecycle events and 12 that name business
+   transitions. The Decision keeps the lifecycle count and drops the other two figures.
+3. No handler reads `OrderPaid.OrderLines`. The member's doc says the payment email does not read it
+   (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/DomainEvents/OrderPaid.cs`):
+   `OrderPaidHandler` schedules `SendOrderPaidEmailInternalCommand` with the order id alone, and
+   `SendOrderPaidEmailInternalCommandHandler` loads the order with its lines after the commit. The
+   Rationale now rests the carve-out on the payload being specific to the payment transition, which
+   supersedes the "no re-query inside an uncommitted transaction" reason in Revision (2026-11-23)
+   item 2.
+4. `TicketChanged` carries `NewStatus`, `RequesterUserId` and `Title`, set only by
+   `Ticket.ChangeStatus`
+   (`MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Domain/Tickets/Ticket.cs`), and
+   `NotifyRequesterOfStatusChangeHandler` selects on `NewStatus` and `RequesterUserId` rather than on
+   `State` (`Title` only fills the message text). By the Decision's test a status
+   change would have its own event type, so the Decision and the judgment-call Trade-offs bullet now
+   record the exception, and that the template emits these members only with its live-message example.
 
 ## Related
 ADR-003 (how these events are captured and dispatched; this ADR decides only their shape), ADR-010

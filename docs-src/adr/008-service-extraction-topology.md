@@ -36,6 +36,11 @@ transport fitness rule's forbidden list is restated from source, the cross-servi
 as a required pull-request check as well as a weeknight run, and anchors are refreshed.
 Revised 2026-12-18: the JWT-authority wiring is scoped to the non-Identity services (Identity is the
 issuer), the Trade-offs name all three mutual gRPC pairs, and anchors are refreshed.
+Revised 2027-01-01: the Gateway's per-downstream health checks are described as optional (reported on
+`/health`, gating neither readiness nor liveness), ADC's own extraction is recorded as one module after
+another in source with a single switch of the client entry point (this replaces the "one-step cutover"
+of the 2026-09-04 sentence), and the 2026 peak of concurrent users is no longer given as a cause of
+the extraction.
 
 ## Context
 ADC began as a modular monolith: one `MMCA.ADC.WebAPI` host loaded every module (Identity, Conference,
@@ -44,11 +49,11 @@ domain/integration events in-process. The modular structure (per-module Domain/A
 Infrastructure/API/Shared, with strict module isolation enforced by the architecture tests) was always
 maintained, but everything deployed and scaled as a single unit.
 
-Two forces pushed past that:
+Two limits of that shape argue for a split (why ADC itself split is said plainly under Applicability):
 
-- **Uneven scale + cost.** Traffic is lopsided: the public Conference read paths spike around the event
-  while Identity/Engagement/Notification stay flat (the 2026 conference peaked at ~67 concurrent, almost
-  all on the Conference surface). Scaling one monolith means scaling everything.
+- **Uneven scale + cost.** Load differs by module: schedule reads land on Conference, bookmarks on
+  Engagement, password hashing on Identity, and long-lived SignalR connections on Notification.
+  Scaling one monolith means scaling everything.
 - **Fault & deploy isolation.** A bad deploy or a runaway path in one module took the others down with
   it, and every change redeployed the whole surface.
 
@@ -76,9 +81,12 @@ and front them with a single **YARP reverse-proxy Gateway** (`MMCA.ADC.Gateway`,
   YARP `ReverseProxy` configuration change under ADR-089 and no client change, because the Gateway is
   the only entry point; and (3) retiring the combined host once no route points at it. Old path and
   new path coexist until traffic has moved, and step (2) reverses by flipping the same route back. ADC
-  took the shortest form of this route, extracting all four modules in one step and deleting
-  `MMCA.ADC.WebAPI` at the end; a consumer with a live monolith should move one module at a time.
-- **The Gateway is the only client entry point.** It owns the route-to-service map (`/Auth`, `/Events`, `/Bookmarks`, `/hubs`, `/.well-known`, and so on); clients (Blazor/MAUI) never address a service directly. It has no DbContext or controllers. Its pipeline is edge rate limiting (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/Program.cs`), one per-downstream readiness check per service, forwarded headers, correlation, security-headers middleware (ADR-023), CORS, static files, `/privacy`, `/terms` and `/delete-account` minimal-API endpoints, authorization middleware that evaluates the `anonymous` policy every route declares (`AddAuthorization`, `UseAuthorization`; no authentication scheme is registered, so the Gateway authenticates no one, ADR-088), and the proxy itself: the route table is loaded from the `ReverseProxy` configuration section and mapped by `MapReverseProxy`, not expressed as `MapForwarder` calls in code (ADR-089). A request-body cap raised only for the session-asset upload path is route configuration, not pipeline code: the `conference-session-assets-file` route sets `MaxRequestBodySize` (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json`). Both Gateways layer Azure Key Vault configuration before anything binds settings (ADC `MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/Program.cs`, ahead of `AddServiceDefaults`; Store `MMCA.Store/Source/Hosts/MMCA.Store.Gateway/Program.cs`). Every ADC service host follows the same order through the composed host: it passes `AddAzureKeyVaultConfiguration` in its `ConfigureConfigurationSources` option (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs`), which `AddMmcaServiceHost` invokes before it calls `AddServiceDefaults` (`MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs`). The ADC UI host does the same through the composed Blazor host (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs`, invoked at `MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs`, before `AddServiceDefaults`). Store's Gateway is the same shape without the static files, the `/privacy`, `/terms` and `/delete-account` endpoints, the upload-cap route and the authorization pair: its routes declare `anonymous` too, but it registers no authorization middleware, by design (`MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json`).
+  took a shortened form of this route: in source the four modules were extracted one after another
+  within a day (Notification, Engagement, Conference, then Identity), each turned off in
+  `MMCA.ADC.WebAPI` as its service host appeared. Step (2) was skipped, because the Gateway arrived in
+  the same change that deleted `MMCA.ADC.WebAPI`: hosting moved once per module, and the client entry
+  point switched once, at the end. A consumer with a live monolith should move one module at a time.
+- **The Gateway is the only client entry point.** It owns the route-to-service map (`/Auth`, `/Events`, `/Bookmarks`, `/hubs`, `/.well-known`, and so on); clients (Blazor/MAUI) never address a service directly. It has no DbContext or controllers. Its pipeline is edge rate limiting (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/Program.cs`), one optional health check per downstream service (`AddGatewayDownstreamHealthChecks`, `MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayHealthCheckExtensions.cs`; reported on `/health`, never gating `/health/ready` or `/alive`, so one failed service does not take the healthy routes out of rotation), forwarded headers, correlation, security-headers middleware (ADR-023), CORS, static files, `/privacy`, `/terms` and `/delete-account` minimal-API endpoints, authorization middleware that evaluates the `anonymous` policy every route declares (`AddAuthorization`, `UseAuthorization`; no authentication scheme is registered, so the Gateway authenticates no one, ADR-088), and the proxy itself: the route table is loaded from the `ReverseProxy` configuration section and mapped by `MapReverseProxy`, not expressed as `MapForwarder` calls in code (ADR-089). A request-body cap raised only for the session-asset upload path is route configuration, not pipeline code: the `conference-session-assets-file` route sets `MaxRequestBodySize` (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json`). Both Gateways layer Azure Key Vault configuration before anything binds settings (ADC `MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/Program.cs`, ahead of `AddServiceDefaults`; Store `MMCA.Store/Source/Hosts/MMCA.Store.Gateway/Program.cs`). Every ADC service host follows the same order through the composed host: it passes `AddAzureKeyVaultConfiguration` in its `ConfigureConfigurationSources` option (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs`), which `AddMmcaServiceHost` invokes before it calls `AddServiceDefaults` (`MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs`). The ADC UI host does the same through the composed Blazor host (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs`, invoked at `MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs`, before `AddServiceDefaults`). Store's Gateway is the same shape without the static files, the `/privacy`, `/terms` and `/delete-account` endpoints, the upload-cap route and the authorization pair: its routes declare `anonymous` too, but it registers no authorization middleware, by design (`MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json`).
 - **Cross-service communication uses edge transports:** synchronous calls over gRPC contracts (ADR-007);
   asynchronous flows over the outbox through MMCA.Common's native broker transports, the transport
   chosen by `MessageBus:Provider` (RabbitMQ locally, Azure Service Bus in production, where every
@@ -151,7 +159,8 @@ is identical.
 first of all to demonstrate and continuously exercise the extraction path end to end, because
 "build the monolith now, extract a service later" is the framework's core promise and a promise
 nothing runs is a claim. They are not the output of a scale, team or deploy-cadence trigger. The
-conference peaked at roughly 67 concurrent users (Context above), one team owns every module, and all
+2026 conference-day peak, measured after the extraction, was roughly 67 concurrent users
+(`MMCA.ADC/infra/main.bicep`), a load that did not require the split; one team owns every module; and all
 six deployables still ship in a single pipeline run from one template
 (`MMCA.ADC/infra/main.bicep`, deployed together by a
 single `azure/arm-deploy` step for `main.bicep` at `MMCA.ADC/.github/workflows/deploy.yml`), so the
@@ -328,6 +337,37 @@ arm-deploy step beside the separate `foundation.bicep` step. Two live statements
    client of the Identity host is one-way and belongs to no pair. The Trade-offs bullet now
    names all three.
 3. The code references in this ADR were re-checked against the source.
+
+## Revision (2027-01-01)
+Re-verified against current source. The topology and every decision above stand. Three live statements are
+corrected.
+
+1. The Gateway's per-downstream checks are not readiness checks. `AddGatewayDownstreamHealthChecks`
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayHealthCheckExtensions.cs`) registers
+   each one with the `HealthCheckTags.Optional` tag, and `MapDefaultEndpoints`
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Health.cs`) leaves that tag out of
+   `/health/ready` and takes only the live tag on `/alive`. A failed downstream therefore reports
+   Unhealthy on `/health` alone. Both Gateways register their services this way, and the shared
+   conformance test `Health_ReportsADownstreamCheckPerService_OutsideReadiness`
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing/Conformance/MmcaGatewayHardeningTestsBase.cs`) pins it.
+2. ADC did not extract all four modules in one step. The repository history shows four separate
+   changes, in order, on 2026-04-08 and 2026-04-09 (Notification, Engagement, Conference, Identity),
+   each setting `Modules:{Module}:Enabled=false` in `MMCA.ADC.WebAPI` so that host stopped serving the
+   module, and the AppHost comments still number them first to fourth
+   (`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs`). What happened once was the switch of the
+   client entry point: the Gateway replaced `MMCA.ADC.WebAPI` in a single change, so no route prefix
+   moved on its own. The Strangler Fig bullet now says so. The "one-step cutover" in the 2026-09-04
+   Status sentence stays as dated history and is superseded by this item.
+3. The roughly 67 concurrent users are not a cause of the extraction. The repository history dates the
+   split into service hosts and the Gateway to April 2026 (the per-service databases followed in June
+   2026), and both 2026 conferences are later than that split
+   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Infrastructure/Persistence/DbContexts/Seeding/ConferenceModuleDbSeeder.Events.cs`
+   holds their dates).
+   The Context bullet keeps the uneven-scale argument without that figure and without the statement
+   that the peak fell almost entirely on Conference, which no source in the repository supports. It no
+   longer calls the other three modules flat either: the conference-day sizing in
+   `MMCA.ADC/infra/main.bicep` raises Identity and Engagement as well as Conference. The Applicability
+   section gives the peak as a later measurement.
 
 ## Related
 ADR-003 (outbox dual dispatch), ADR-004 (cross-service token validation via JWKS), ADR-006 (database

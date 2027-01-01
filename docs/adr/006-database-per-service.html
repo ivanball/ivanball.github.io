@@ -283,7 +283,9 @@
           <code>conferenceMode</code> is on (ADC #423; see the Revision (2026-12-17)). Revised 2026-12-21 (v1.349.0): in a host
           with a database per module, a publish or a deferred command can name its owning entity, and its outbox or
           deferred-command row is then written to that entity&#39;s database inside the caller&#39;s transaction; see the
-          Revision (2026-12-21) at the end.</p>
+          Revision (2026-12-21) at the end. Revised 2027-01-01: records the rule for a consumer-owned copy of another
+          service&#39;s data fed by integration events, and which copies compare a version or time to ignore a late
+          message and which do not.</p>
           <h2 id="context">Context</h2>
           <p>When the modules were first extracted into independently-deployable services, all services in an
           app still pointed at a <strong>single shared SQL database</strong> with a single <code>OutboxMessages</code> table. That
@@ -327,6 +329,17 @@
           <li><strong>Cross-service references are scalar IDs, not FKs.</strong> <code>CrossDataSourceDegradeConvention</code> removes
           FK constraints/navigations that would span databases; runtime joins flow through
           <code>INavigationPopulator</code> (ADR-002), and cross-service consistency flows through the outbox + broker.</li>
+          <li><strong>A copy of another service&#39;s data is fed by that service&#39;s integration events.</strong> A service may keep a
+          copy of a value it does not own in its own database when its own queries sort or filter on that
+          value, or when it uses the value too often to ask the owner each time (ADC Identity reads the linked
+          speaker at every sign-in). A value needed only for one screen or one email can instead be read from
+          the owner at that moment. For a copy, the owner publishes and the consumer stores, never the
+          reverse. The event carries the values the copy needs, as the state after the change and not as a
+          difference, so the handler that stores them does not ask the owner back. The broker does not promise
+          order across messages, so a copy that must not go back to an older value stores the version or time
+          of the newest change it applied and ignores an older event. Two of the three copies in the apps do
+          this; the product labels in Store Sales do not (see the Revision (2027-01-01)). The consumer inbox
+          (<a href="021-consumer-inbox-idempotency.html">ADR-021</a>) covers duplicates, not order.</li>
           <li>A host with no <code>DataSources</code> configuration still collapses onto one <code>Default</code> source, so the
           single-database monolith deployment continues to work unchanged.</li>
           </ul>
@@ -548,6 +561,91 @@
           transaction: cross-source consistency is the outbox&#39;s job, so this would reintroduce the very
           cross-database commit this ADR avoids.</li>
           </ul>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The decision is unchanged: one sealed context class per engine, one
+          instance per database, no module DbContext class, and four per-service <code>ADC_*</code> databases restored from PITR
+          (with geo-restore for the loss of a region) or LTR (<code>MMCA.ADC/infra/DISASTER-RECOVERY.md</code>). The Decision gains
+          a bullet on consumer-owned copies of another service&#39;s data, a practice the apps already follow, and this
+          revision records how far each copy follows its ordering half.</p>
+          <ol>
+          <li><p><strong>Three stored copies are fed by integration events, and two of them compare before they write.</strong></p>
+          <div class="table-wrap"><table>
+          <thead>
+          <tr>
+          <th>Copy (consumer)</th>
+          <th>Fed by (owner)</th>
+          <th>Late message</th>
+          </tr>
+          </thead>
+          <tbody><tr>
+          <td>Variant availability (Store Catalog)</td>
+          <td><code>StockAvailabilityChanged</code> (Store Sales)</td>
+          <td>Ignored: version compared</td>
+          </tr>
+          <tr>
+          <td><code>User.LinkedSpeakerId</code> (ADC Identity)</td>
+          <td><code>SpeakerLinkedToUser</code>, <code>SpeakerUnlinkedFromUser</code> (ADC Conference)</td>
+          <td>Ignored: event time compared</td>
+          </tr>
+          <tr>
+          <td><code>InventoryItem</code> product name and SKU (Store Sales)</td>
+          <td><code>ProductVariantChanged</code>, <code>ProductInfoChanged</code> (Store Catalog)</td>
+          <td>Applied: nothing compared</td>
+          </tr>
+          </tbody></table></div>
+          </li>
+          <li><p><strong>Variant availability compares a version.</strong> Each entry of <code>StockAvailabilityChanged</code>
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Shared/Inventory/IntegrationEvents/StockAvailabilityChanged.cs</code>)
+          carries the stock record&#39;s SQL Server row version as a number, read together with the availability
+          when the event is published (<code>StockAvailabilityPublisher</code>). <code>StockAvailabilityChangedHandler</code> calls
+          <code>Product.ApplyVariantAvailability</code>, which calls <code>ProductVariant.ApplyAvailability</code>
+          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Domain/Products/ProductVariant.cs</code>). That
+          method changes nothing when the version is not higher than the stored one.
+          <code>PublishAllStockAvailabilityJob</code> publishes every stock record once a day, which fills the copy the
+          first time and repairs it after a lost message.</p>
+          </li>
+          <li><p><strong>The speaker link compares the event time.</strong> <code>User.LinkSpeaker</code> and <code>User.UnlinkSpeaker</code>
+          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.SpeakerLink.cs</code>) compare the
+          event&#39;s <code>DateOccurred</code> with <code>SpeakerLinkChangedOn</code> and drop an older change. When a link and an
+          unlink of the same speaker carry the same time, the unlink wins. An unlink that names a speaker
+          other than the linked one is remembered in <code>IgnoredUnlinkSpeakerId</code> and <code>IgnoredUnlinkOn</code>, so its
+          own older link is dropped when it arrives.</p>
+          </li>
+          <li><p><strong>The product labels in Store Sales compare only the text.</strong> <code>ProductVariantChangedHandler</code> and
+          <code>ProductInfoChangedHandler</code>
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Inventory/DomainEventHandlers/</code>) skip
+          a row that already holds the same labels, which makes a repeat harmless, and otherwise write what
+          the event says. Neither event carries a version and neither handler reads <code>DateOccurred</code>, so a
+          rename or SKU change delivered after a newer one puts the older label back. A later
+          <code>ProductVariantChanged</code> that is not a delete repairs the SKU, and the name when it carries one; a
+          later <code>ProductInfoChanged</code> repairs only the name; an inventory write that reads the labels from
+          Catalog repairs both. Neither handler refreshes a soft-deleted row. A stale label shows in the
+          inventory grid, which sorts and filters on it, and also in the payment confirmation email
+          (<code>SendOrderPaidEmailInternalCommandHandler</code>), the list of orders to pack
+          (<code>GetOrdersToPackHandler</code>), the sales figures (<code>GetSalesFiguresHandler</code>) and the low-stock alert to
+          staff (<code>LowStockAlert</code>).</p>
+          </li>
+          <li><p><strong>Not asking back is a rule for the event handlers.</strong> None of the handlers that store these copies
+          calls the owning service. Store Sales does read the labels from Catalog in writes it starts itself:
+          <code>CreateInventoryItemHandler</code> and <code>BulkSetInventoryHandler</code> stamp them, best effort, through
+          <code>GetCatalogInfoAsync</code>, as does the seeder (<code>SalesModuleDbSeeder</code>).</p>
+          </li>
+          <li><p><strong>The other consumers do not keep a copy of a value the owner goes on changing.</strong> They erase or
+          unlink a deleted account&#39;s data, remove cart lines, add a record once (a verified purchase, a points
+          award), link an account to a speaker or a ticket, schedule an email, or clear cached responses.
+          Helpdesk&#39;s one consumer only logs.</p>
+          </li>
+          <li><p>The scoped <code>DbContextFactory</code> still creates one context per <code>DataSourceKey</code> for the scope, but the
+          dictionary that holds them is now a field of the internal <code>ScopedContextSet</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/ScopedContextSet.cs</code>),
+          which the factory shares with <code>UnitOfWorkSaver</code> and <code>TransactionRunner</code>. <code>GetDbContext</code> looks there
+          before it calls <code>PhysicalDbContextFactory</code>. This supersedes the location given in item 2 of the
+          Revision (2026-10-21).</p>
+          </li>
+          <li><p>The tracked <code>MMCA.ADC/infra/</code> directory also holds <code>SQL-REGION-MOVE.md</code>, added after the list in the
+          Revision (2026-12-06) was written.</p>
+          </li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -575,6 +673,7 @@
             <li><a href="#revision-2026-12-17">Revision (2026-12-17)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#revision-2026-12-21">Revision (2026-12-21)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             </ul>
           </nav>
         </aside>

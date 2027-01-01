@@ -302,7 +302,9 @@
           unpersisted key ring logs one startup Warning outside Development, Store&#39;s own key-ring access alert and ADC&#39;s
           per-app identity switch-on are recorded, and ADC&#39;s alert also covers anonymous reads. See Revision
           (2026-12-18). Revised 2026-12-22: <code>USE_PER_APP_IDENTITIES</code> is <code>true</code> for Store as well; the Decision&#39;s
-          production note is corrected in place.</p>
+          production note is corrected in place. Revised 2027-01-01: MMCA.Helpdesk&#39;s two hosts make the call as well,
+          inert in the seed itself, and the Azure deploy recipe its application template ships gives each host its own
+          ring; the adoption record and the &quot;five hosts&quot; trade-off are corrected in place. See Revision (2027-01-01).</p>
           <h2 id="context">Context</h2>
           <p>ASP.NET Core&#39;s DataProtection default keeps the key ring <strong>in memory, per process</strong>. That is correct
           for a single-process host and wrong for a scaled-out one: every replica generates its own keys, so an
@@ -475,7 +477,7 @@
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/MMCA.Common.Gcp.csproj</code>, pinned at
           <code>Directory.Packages.props</code>), so a host references only the cloud it runs on.</li>
           </ul>
-          <p><strong>Both consumers have now adopted it (2026-08-13).</strong> MMCA.Store originally had no call site and no
+          <p><strong>Both deployed consumers have now adopted it (2026-08-13).</strong> MMCA.Store originally had no call site and no
           <code>DataProtection</code> configuration anywhere in the repo, even though its UI, Identity and Sales container
           apps also run at <code>maxReplicas: 2</code> (<code>MMCA.Store/infra/main.bicep</code> UI host, Identity
           service, Sales service). Three Store hosts now call <code>AddAzureDataProtection()</code>, each inside
@@ -523,6 +525,31 @@
           </ul>
           <p>The framework side needed no change for any of the three: each delta was one call site plus
           infrastructure, against a capability that already shipped in the package Store consumes.</p>
+          <p><strong>MMCA.Helpdesk makes the call too, and an app generated from it can be a scaled-out adopter.</strong> Both
+          hosts call <code>AddAzureDataProtection()</code> after <code>AddServiceDefaults()</code> and <code>AddAzureMonitorExporter()</code>, with
+          <code>AddAzureKeyVaultConfiguration()</code> first: the API host (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs</code>),
+          whose webhook signing secrets are protected with the ring, and the UI host
+          (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs</code>), for circuit and antiforgery data and,
+          where sign-in is included (as in the seed), the access-token session cookie that
+          <code>AddServerAuthSessionCookie</code> protects (<code>Hosting/SignInHosting.cs</code> in the same project). The seed sets no
+          <code>DataProtection:BlobStorageUri</code>, so there the call does nothing. The <code>mmca-app</code> template&#39;s
+          Azure deploy recipe (<code>MMCA.Helpdesk/build/templates/overlay/mmca-app/infra/main.bicep</code>) does set it:</p>
+          <ul>
+          <li><strong>One ring per host.</strong> <code>api-keys.xml</code> and <code>ui-keys.xml</code> sit in one private <code>dataprotection</code> container on
+          a storage account with public blob access, shared-key access and public network access all off. The
+          recipe sets no <code>DataProtection:ApplicationName</code>, so each host&#39;s discriminator is its own application name.</li>
+          <li><strong>Replicas.</strong> In a default scaffold both hosts scale to <code>maxReplicas</code> (default 2), the UI behind sticky
+          ingress, so each needs its shared ring. Only an app generated with the opt-in <code>notifications</code> option
+          (default <code>false</code>, <code>MMCA.Helpdesk/.template.config/template.json</code>) pins the API to one replica, through
+          <code>apiMaxReplicas</code>.</li>
+          <li><strong>The grant is out of band here too.</strong> The operator&#39;s <code>bootstrap.ps1</code>
+          (<code>MMCA.Helpdesk/build/templates/overlay/mmca-app/infra/bootstrap.ps1</code>) gives the identity both apps run as
+          Storage Blob Data Contributor on the storage account.</li>
+          <li><strong>Gate 2 is left to the app&#39;s owner.</strong> The recipe sets no <code>DataProtection:KeyVaultKeyUri</code>, so each host
+          logs the startup Warning above (<code>DEPLOYMENT.md</code> beside the template).</li>
+          </ul>
+          <p>The recipe targets Azure SQL only: a scaffold on SQLite or PostgreSQL leaves it out
+          (<code>MMCA.Helpdesk/.template.config/template.json</code>) and supplies its own ring when it scales out.</p>
           <h2 id="rationale">Rationale</h2>
           <ul>
           <li><strong>The key ring is the smallest thing that has to be shared.</strong> Sticky sessions would paper over the
@@ -571,8 +598,9 @@
           that mints or stores a DataProtection payload, as Store&#39;s Identity and Sales services now do.</li>
           <li><strong>Startup now depends on a credential resolving in the adopting hosts.</strong> In Azure that is the
           user-assigned identity named by <code>AZURE_CLIENT_ID</code>; a missing or wrong identity turns a key-ring read
-          into a startup-time failure on each of the five hosts that opt in (ADC Identity and UI; Store UI,
-          Identity and Sales).</li>
+          into a startup-time failure on each host whose blob URI is set: in ADC and Store the five that opt in
+          (ADC Identity and UI; Store UI, Identity and Sales), and both hosts of an app deployed with the
+          <code>mmca-app</code> recipe.</li>
           <li><strong>A shared blob plus a shared discriminator means shared keys by design.</strong> ADC&#39;s Identity service and
           UI host both use the discriminator <code>MMCA.ADC</code>, which is what makes their cookies mutually
           decryptable; Store instead gives each host its own blob and discriminator. A future app that should
@@ -888,6 +916,21 @@
           (<code>MMCA.ADC/.github/workflows/deploy.yml</code>); both template defaults stay <code>false</code>.</li>
           <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The decision, both Azure gates and the ADC and Store adoption are
+          unchanged. What changed is the adoption record, which named only those two consumers.</p>
+          <ol>
+          <li><strong>MMCA.Helpdesk is recorded.</strong> Its API host (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs</code>)
+          and UI host (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs</code>) both call
+          <code>AddAzureDataProtection()</code>, which does nothing in the seed because no blob URI is set.</li>
+          <li><strong>The application template&#39;s deploy recipe sets gate 1 on both hosts.</strong>
+          <code>MMCA.Helpdesk/build/templates/overlay/mmca-app/infra/main.bicep</code> wires <code>DataProtection__BlobStorageUri</code>
+          to one blob per host. Both hosts scale to two replicas by default; the opt-in <code>notifications</code> option
+          pins the API to one. The Decision gains a paragraph on it. Whether any generated app is
+          deployed is not determinable from source.</li>
+          <li><strong>Corrected in place:</strong> the Trade-offs&#39; &quot;each of the five hosts that opt in&quot; now names the five as the
+          ADC and Store count and adds the hosts of an app deployed with that recipe.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p>ADR-022 (the browser session cookies whose decryption this makes replica-independent, together with
           the antiforgery tokens the SSR pages mint), ADR-008 (the multi-host topology that created the problem;
@@ -927,6 +970,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

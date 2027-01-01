@@ -36,6 +36,10 @@ Revised 2026-12-23 (MMCA.Common v1.352.0): while Redis is disconnected a lock at
 of after the client timeout, and the filter fails open as before; see Revision (2026-12-23).
 Revised 2026-12-24 (MMCA.Common v1.353.0): the 409 for a request still running names itself with an error
 code and a header, so a client can tell it from a real conflict; see Revision (2026-12-24).
+Revised 2027-01-01: the gate also covers every PUT with `[SupportsIfMatch]`, and a successful keyed
+`ObjectResult` answer with a value is JSON (both since MMCA.Common v1.357.0, see Revision
+(2026-12-26)); the shared `[Idempotent]` inventory adds the removed-entity restore POST and the shared
+`[NonIdempotent]` inventory adds the admin two-factor removal POST; see Revision (2027-01-01).
 
 ## Context
 Write endpoints (POST / PUT / PATCH) are exposed to **client retries and double-submits**: a flaky
@@ -437,6 +441,32 @@ Two changes in Common v1.357.0.
    The attribute alone changes nothing: the client must send a key that stays the same on a retry.
 2. **A keyed request is answered in JSON.** The stored answer is JSON, so the first answer and its replay now
    have the same format whatever the `Accept` header asks for. A request without a key still negotiates.
+
+## Revision (2027-01-01)
+Re-verified against current source. The Decision, Rationale and Trade-offs are unchanged. What the
+earlier Revisions record about the gate, the JSON answer and the shared declaration inventory is
+incomplete. Those sections are left as written.
+
+1. **The gate has two facts, not one.** The Revision (2026-08-18) calls
+   `PostActions_ShouldDeclare_IdempotencyIntent` the whole body of `IdempotencyConventionTestsBase`
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Cqrs/IdempotencyConventionTestsBase.cs`).
+   `ConditionalPutActions_ShouldDeclare_IdempotencyIntent` stands beside it, and its rule
+   `ArchitectureRules.ConditionalPutActionsDeclareIdempotencyIntent`
+   (`.../Rules/Cqrs/ArchitectureRules.Idempotency.cs`) takes `[SupportsIfMatch]` from the action or from
+   its controller. `[NonIdempotent]` is therefore read on those PUT actions as well as on POSTs.
+2. **Only a successful keyed answer is held to JSON.** The Revision (2026-12-26) says a keyed request is
+   answered in JSON. `AnswerInJson`
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyFilter.JsonAnswer.cs`) sets
+   that format on a 2xx `ObjectResult` with a value. An error answer keeps its own content type, because
+   it is never stored.
+3. **The shared `[Idempotent]` inventory adds restore.** `RemovedEntityControllerBase`
+   (`.../Controllers/Restore/RemovedEntityControllerBase.cs`) declares it on the `{id}/restore` POST,
+   `RestoreAsync`, which brings a soft-deleted row back ([ADR-005](005-soft-delete-vs-erasure.md)).
+4. **`UsersAdminControllerBase` declares four POSTs, not three.** Besides view-as, lock and unlock, the
+   `{userId}/two-factor/remove` POST
+   (`.../Controllers/Administration/UsersAdminControllerBase.cs`) is `[NonIdempotent]`: a second removal
+   finds no second factor and answers 409, and a replayed response would report a removal that the
+   person may have undone by enrolling again. Every POST on that base is still `[NonIdempotent]`.
 
 ## Related
 ADR-003 (handler idempotency for outbox/event consumers, a distinct concern), ADR-013 (Result is the

@@ -277,7 +277,11 @@
           configuration lines moved and ADR-057&#39;s live-marker citation moved.
           Revised 2026-12-08: anchors refreshed after <code>ApplicationDbContext</code> was split into partial files by
           concern (the convention registration and the soft-delete query filter moved files).
-          Revised 2026-12-18: anchors refreshed after the v1.343.0 release.</p>
+          Revised 2026-12-18: anchors refreshed after the v1.343.0 release.
+          Revised 2027-01-01: the shared builder&#39;s column lookup has no property-name fallback (an owned type
+          sharing its owner&#39;s table follows the owner&#39;s flag, and a table with no flag gets no soft-delete
+          predicate), the framework&#39;s opt-in restore handler is named in the Trade-offs, and the Helpdesk sweep
+          statement is scoped to the module that existed then.</p>
           <h2 id="context">Context</h2>
           <p>ADR-005 makes deletion <strong>soft</strong>: an <code>IAuditableEntity</code> sets <code>IsDeleted = true</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Interfaces/IAuditableEntity.cs</code>) and a named global
@@ -333,18 +337,21 @@
           (<code>SoftDeleteUniqueIndexConvention.cs</code>) and by the public opt-in <code>HasSoftDeleteFilter</code>
           (<code>.../Persistence/Configuration/IndexBuilderExtensions.cs</code>), so the automatic and the manual
           path cannot disagree about identifier quoting or about which column carries the flag
-          (<code>SoftDeleteFilterSql.cs</code>). The column name is read from the model, falling back to the
-          property name, and <code>Build</code> hands it to the engine&#39;s <code>IDataSourceEngine.BuildSoftDeleteFilter</code>,
-          which owns the per-engine predicate: <code>[IsDeleted] = 0</code> for SQL Server
+          (<code>SoftDeleteFilterSql.cs</code>). The column name is read from the model: the entity&#39;s own
+          <code>IsDeleted</code> column or, for an owned type stored in its owner&#39;s table, the owner&#39;s column. A table
+          with no such column has nothing to filter on, so <code>Build</code> returns <code>null</code>: the convention leaves the
+          entity&#39;s indexes alone, and <code>HasSoftDeleteFilter</code> applies only its <code>additionalFilter</code>, if one is
+          given. Otherwise <code>Build</code> hands the column to the engine&#39;s
+          <code>IDataSourceEngine.BuildSoftDeleteFilter</code>, which owns the per-engine predicate: <code>[IsDeleted] = 0</code> for SQL Server
           (<code>.../Persistence/DataSources/Engines/SQLServerDataSourceEngine.cs</code>), <code>&quot;IsDeleted&quot; = 0</code> for
           SQLite (<code>SqliteDataSourceEngine.cs</code>), and <code>&quot;IsDeleted&quot; = false</code> for PostgreSQL
           (<code>PostgreSQLDataSourceEngine.cs</code>), whose flag is a real boolean column that refuses an integer
           comparison.</li>
-          <li><strong>SQL Server, PostgreSQL and SQLite are covered; Cosmos is a no-op.</strong> The convention returns
-          immediately for any engine whose capabilities are not relational
-          (<code>SoftDeleteUniqueIndexConvention.cs</code>), which is Cosmos, and the Cosmos engine&#39;s builder
-          returns <code>null</code> (<code>CosmosDataSourceEngine.cs</code>), which the callers read as &quot;leave the index
-          untouched&quot;.</li>
+          <li><strong>SQL Server, PostgreSQL and SQLite are covered; Cosmos is a no-op.</strong> The convention
+          (<code>SoftDeleteUniqueIndexConvention.cs</code>) and <code>HasSoftDeleteFilter</code> (<code>IndexBuilderExtensions.cs</code>)
+          both return before calling the builder for any engine whose capabilities are not relational, which
+          is Cosmos, so the index stays untouched and an <code>additionalFilter</code> is not applied either. The Cosmos
+          engine&#39;s own <code>BuildSoftDeleteFilter</code> returns <code>null</code> (<code>CosmosDataSourceEngine.cs</code>).</li>
           <li><strong>Non-unique indexes opt in by hand.</strong> <code>HasSoftDeleteFilter</code> is the extension point for an index the
           convention deliberately skips (a non-unique one), and a unique index that wants to declare the
           combined predicate at its own declaration site uses the same call: the two are joined as
@@ -409,8 +416,13 @@
           Store&#39;s and Helpdesk&#39;s migrations of the same sweep carry only the outbox columns
           (<code>MMCA.Store/Source/Hosting/MMCA.Store.Migrations.SqlServer.Catalog/Migrations/20260720031626_CommonV1120OutboxLeaseAndSoftDeleteIndexFilters.cs</code>, <code>MMCA.Helpdesk/Source/Hosting/MMCA.Helpdesk.Migrations.SqlServer.Tickets/Migrations/20260720031655_CommonV1120OutboxLeaseAndSoftDeleteIndexFilters.cs</code>),
           because the Store configurations that existed at that sweep already opted in by hand and
-          Helpdesk&#39;s single module declares no unique index on a soft-deletable entity. Store&#39;s later
-          unique indexes do not all opt in: <code>VerifiedPurchase</code>&#39;s <code>(OrderId, ProductId)</code> index relies on the
+          Helpdesk&#39;s only module at that sweep, Tickets, declared no unique index on a soft-deletable entity.
+          Helpdesk&#39;s later Identity module does: its <code>(Email, TenantId)</code> index on <code>User</code> relies on the
+          convention alone
+          (<code>MMCA.Helpdesk/Source/Modules/Identity/MMCA.Helpdesk.Identity.Infrastructure/Persistence/EntityConfiguration/UserConfiguration.cs</code>)
+          and was created already filtered
+          (<code>MMCA.Helpdesk/Source/Hosting/MMCA.Helpdesk.Migrations.SqlServer.Identity/Migrations/20261222064635_InitialCreate.cs</code>).
+          Store&#39;s later unique indexes do not all opt in: <code>VerifiedPurchase</code>&#39;s <code>(OrderId, ProductId)</code> index relies on the
           convention alone
           (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Infrastructure/Persistence/EntityConfiguration/VerifiedPurchaseConfiguration.cs</code>)
           and was created already filtered
@@ -428,9 +440,14 @@
           <li><strong>Duplicates among deleted rows become legal, permanently.</strong> Any number of soft-deleted rows may
           now share the same &quot;unique&quot; value. Two consequences follow: a report that reads with
           <code>ignoreQueryFilters: true</code> can see duplicates that the model&#39;s index name promises are impossible,
-          and any restore path a consumer writes (flipping <code>IsDeleted</code> back to <code>false</code>) has to handle a
-          collision with the live row that took the slot, because the database will reject it at that moment
-          rather than at delete time.</li>
+          and any restore path (flipping <code>IsDeleted</code> back to <code>false</code>) has to handle a collision with the live
+          row that took the slot, because the database will reject it at that moment rather than at delete
+          time. That holds for a restore a consumer writes and for the framework&#39;s own <code>RestoreEntityHandler</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Crud/Restore/RestoreEntityHandler.cs</code>),
+          which an application opts into per aggregate with <code>AddEntityRestore</code>. The handler does not check for
+          the collision, because the framework cannot know which properties form a natural key: by default the
+          save fails on the index, and overriding <code>OnRestoringAsync</code> is where a consumer refuses the restore
+          with the aggregate&#39;s own error instead.</li>
           <li><strong>Engine coverage is partial by construction.</strong> The guarantee exists only where the provider
           supports a filtered or partial index. On Cosmos both paths return without touching the index
           (<code>SoftDeleteUniqueIndexConvention.cs</code>, <code>CosmosDataSourceEngine.cs</code>), so a Cosmos-backed
@@ -533,6 +550,32 @@
           <ol>
           <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The decision, the per-engine predicates and the convention&#39;s
+          registration and scope are unchanged. The shared builder&#39;s column lookup changed, and two Trade-offs
+          bullets were incomplete or no longer true as written.</p>
+          <ol>
+          <li><code>SoftDeleteFilterSql.ColumnName</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/SoftDeleteFilterSql.cs</code>) no longer
+          falls back to the property name. It returns the entity&#39;s own <code>IsDeleted</code> column, or the owner&#39;s for
+          an owned type that shares its owner&#39;s table and schema (walked outwards through nested ownerships),
+          or <code>null</code>. On <code>null</code>, <code>SoftDeleteUniqueIndexConvention</code> leaves the entity&#39;s indexes alone and
+          <code>HasSoftDeleteFilter</code> (<code>.../Persistence/Configuration/IndexBuilderExtensions.cs</code>) applies only its
+          <code>additionalFilter</code>, so an entity with no flag, or an owned type in a table of its own, gets no
+          soft-delete predicate.
+          <code>MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Configuration/IndexBuilderExtensionsTests.cs</code>
+          pins these cases for the opt-in path. The Decision bullet on Cosmos now says that both paths
+          return before they call the builder, rather than reading its <code>null</code>.</li>
+          <li>The restore collision is not only a consumer&#39;s concern. <code>RestoreEntityHandler</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Crud/Restore/RestoreEntityHandler.cs</code>),
+          registered only by <code>AddEntityRestore</code> and only for an aggregate root that implements
+          <code>IReactivatable</code>, fails on the unique index at save unless <code>OnRestoringAsync</code> is overridden to
+          refuse first.</li>
+          <li>The Trade-offs bullet said Helpdesk has a single module with no unique index on a soft-deletable
+          entity. That describes the 2026-07-20 sweep. Helpdesk&#39;s Identity module now declares a unique
+          <code>(Email, TenantId)</code> index with no filter of its own, and its initial migration creates it filtered
+          on <code>[IsDeleted] = 0</code>. The bullet is scoped to the sweep.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p>ADR-005 (decides soft-delete over erasure and owns the query filter that hides the row, but says
           nothing about uniqueness: this ADR closes that gap), ADR-057 (the expand/contract CI gate, which
@@ -564,6 +607,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

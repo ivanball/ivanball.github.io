@@ -12,10 +12,12 @@ Revised 2026-10-21: the set-based `ExecuteUpdateAsync` path is recorded as re-st
 Revised 2026-10-26: concurrency conflicts are counted by `ConcurrencyConflictMetrics` in both the `[SupportsIfMatch]` filter and the global handler, the constructor-dependency trade-off records that this metric took the static-dependency route while the problem helper resolves its services from the request, and stale repository, filter and `DbUpdateExceptionHandler` anchors were refreshed.
 Revised 2026-11-12: `SetConcurrencyETag` is recorded on `ApiControllerBase`, `[SupportsIfMatch]` declares its own 412 and 428 response metadata for OpenAPI, the conditional-write helpers on `ApiControllerBase` are recorded as the standard action body that answers a successful update with a weak `ETag`, and the filter anchors were refreshed.
 Revised 2026-11-23: anchors refreshed against current source; no decision changed.
+Revised 2026-12-01: ADC's room and category-item PUTs are conditional on the child row's own token, and an ADC test requires `[SupportsIfMatch]` on Conference PUTs.
 Revised 2026-12-06: the update-request convention rule is recorded as scanning module Shared, Application and API assemblies (with fixture facts in MMCA.Common proving it bites), the global handler's Warning/Error log split is recorded, and stale anchors were refreshed.
 Revised 2026-12-08: anchors refreshed after `ApplicationDbContext` was split into partial files (`ConfigureConcurrencyTokens` now lives in `ApplicationDbContext.QueryFilters.cs`); no decision changed.
 Revised 2026-12-18: anchors refreshed after the MMCA.Common v1.342.0 and v1.343.0 releases; no decision changed.
 Revised 2026-12-28 (MMCA.Common v1.359.0): work that does not depend on what a person saw can run again by itself after a conflict, which is [ADR-152](152-running-work-again-after-a-lost-save.md); no decision here changed.
+Revised 2027-01-01: a write that is also conditional on a row other than the one `If-Match` names carries that row's token in the body (MMCA.Store's four variant edits), MMCA.Store's batch inventory write carries one body token per row and answers a stale one with 409, and ADC's own test is recorded as requiring `[SupportsIfMatch]` on its Conference PUTs.
 ## Context
 Every mutable aggregate in the framework is edited through a load-modify-save handler: the update use
 case fetches the tracked entity, applies the request, and calls `SaveChangesAsync`. With one shared
@@ -64,7 +66,8 @@ stale update fails inside the UPDATE statement.
   (`MMCA.Common/Source/Core/MMCA.Common.Shared/DTOs/IConcurrencyAware.cs`) declares a
   **non-nullable** `byte[] RowVersion` and is implemented by read DTOs, so a row served to a
   client can be rendered with its version. An update request implements nothing of the kind: the
-  precondition travels in the header alone.
+  precondition on the addressed resource travels in the header alone. A token for a row the header
+  does not name is the exception, described under "A further row's token travels in the body" below.
 - **The read emits a weak `ETag`.** `EntityControllerBase.GetByIdAsync`
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs`) calls
   `SetConcurrencyETag(result.Value)`. The helper lives on `ApiControllerBase`, the base of
@@ -82,7 +85,7 @@ stale update fails inside the UPDATE statement.
   action, or a conditional write answering with the refreshed value, can emit the same header
   instead of re-implementing the format, which is where the two would drift and a
   precondition would quietly stop working.
-- **`[SupportsIfMatch]` decodes the header, and nothing else carries the token.** `SupportsIfMatchAttribute`
+- **`[SupportsIfMatch]` decodes the header, and nothing else carries that token.** `SupportsIfMatchAttribute`
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Concurrency/SupportsIfMatchAttribute.cs`) is a sealed
   `Attribute` implementing `IAsyncActionFilter` directly, so unlike `[Idempotent]` (a `ServiceFilterAttribute`
   resolving from DI, ADR-017) it is self-contained and needs no registration by a host. Before the action runs
@@ -109,8 +112,8 @@ stale update fails inside the UPDATE statement.
   A stale token still surfaces as a `DbUpdateConcurrencyException` or a 409 result, which the
   filter turns into 412 exactly as it does for a hand-written body. ADC runs most of its
   conditional actions through them, the Activities update action among them
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Activities/ActivitiesController.cs`
-  for the attribute, for the helper).
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Activities/ActivitiesController.cs`,
+  `UpdateAsync`).
 - **Three status codes, one problem-details shape.**
   - **A request that states no precondition is `428 Precondition Required`** and the action never
     runs (`SupportsIfMatchAttribute.cs`). A blank header and `*` are both no precondition:
@@ -144,17 +147,37 @@ stale update fails inside the UPDATE statement.
 - **Child entities are reached by the `IRowVersioned` overload.** The first overload is typed to the
   repository's aggregate root (`TEntity`), so a child edit (a `ProductVariant` under a `Product`)
   cannot receive a token through it. A second overload,
-  `SetOriginalRowVersion(IRowVersioned childEntity, byte[] rowVersion)` (`IRepository.cs`, implemented at `EFRepository.cs`), accepts any tracked auditable entity instead, and an update
-  handler that mutates children through the aggregate's repository stamps each child itself. Both
+  `SetOriginalRowVersion(IRowVersioned childEntity, byte[] rowVersion)` (`IRepository.cs`, implemented at `EFRepository.cs`), accepts any tracked auditable entity instead. Stamping a
+  child is the handler's own step, taken when the caller supplied that child's token: a handler that
+  has only the root's token changes children under the root's precondition alone, as MMCA.Store's
+  product-wide discount does
+  (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Products/UseCases/SetProductDiscount/SetProductDiscountHandler.cs`). Both
   overloads reject a null token (`EFRepository.cs`): there is no value that means "skip
   the check".
-- **A fitness function keeps the token out of the body.**
+- **A further row's token travels in the body.** One `If-Match` header names one version, so a write
+  that is conditional on another row carries that row's token as a required request property.
+  MMCA.Store has both shapes:
+  - **A child beside its root.** The four variant edits (SKU, price, set discount, clear discount) in
+    `MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.API/Controllers/ProductVariantsController.cs`
+    carry `[SupportsIfMatch]` for the `Product` root, and their requests carry a `VariantRowVersion`
+    (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Shared/Products/Requests/ProductVariantChangePriceRequest.cs`
+    and its three siblings) that the handler stamps through the `IRowVersioned` overload
+    (`ChangeVariantPriceHandler.cs`). A stale root token answers 412, and so does a stale variant token
+    whenever the save updates that variant.
+  - **A batch with no root.** `InventoryItemsController.BulkSetInventoryAsync`
+    (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/Controllers/InventoryItemsController.cs`)
+    carries no `[SupportsIfMatch]`. Each entry of `BulkSetInventoryRequest` has its own `RowVersion`,
+    and `BulkSetInventoryHandler` stamps and touches every row, so an unchanged quantity is still
+    checked. A missing token is 400, and one stale entry fails the whole batch with 409: no
+    `If-Match` was stated, so 412 does not apply.
+- **A fitness function keeps `IConcurrencyAware` off update requests.**
   `ArchitectureRules.UpdateRequestsAreNotConcurrencyAware`
   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Governance/ArchitectureRules.Governance.cs`)
   scans every module Shared, Application and API assembly (`UpdateRequestScanAssemblies`; a module may declare an update request in any of them, including as a record nested in a
   controller) for types whose simple name ends in `UpdateRequest` and flags
   any that **does** implement `IConcurrencyAware`, because a token in the body would give the same
-  check a second, competing source. `ConcurrencyConventionTestsBase` exposes it as a single `[Fact]`
+  check a second, competing source. It reads the interface only: a plain `byte[]` property, such as
+  the further-row tokens above, is not inspected. `ConcurrencyConventionTestsBase` exposes it as a single `[Fact]`
   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Domain/ConcurrencyConventionTestsBase.cs`),
   and all three consumers subclass it
   (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Domain/ConcurrencyConventionTests.cs`, `MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Domain/ConcurrencyConventionTests.cs`, `MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs`, where
@@ -191,19 +214,21 @@ stale update fails inside the UPDATE statement.
 - **One extension point over a per-handler compare.** `SetOriginalRowVersion` plus EF's `WHERE`-clause
   check does the comparison in the database, atomically with the UPDATE. A hand-rolled "read the
   current token, compare, then save" would reintroduce the exact race it is meant to close.
-- **The header is the one transport.** HTTP already defines `ETag` and `If-Match` for precisely this
+- **The header is the one transport for the addressed resource's precondition.** HTTP already defines `ETag` and `If-Match` for precisely this
   exchange, so a generic REST client participates without knowing a framework DTO, and the
-  precondition stays out of the write contract. A token in the request body would be a second,
-  competing source for the same check: two places to populate, a precedence rule to define, and a
-  silent divergence whenever a caller fills one and not the other. One carrier means one answer.
+  addressed resource's precondition stays out of the write contract. A token for that same resource in
+  the request body would be a second, competing source for the same check: two places to populate, a precedence rule to define, and a
+  silent divergence whenever a caller fills one and not the other. One carrier means one answer. A
+  further row's token in the body does not compete, because it is the only source for its own row.
 - **Required rather than optional.** A conditional write whose precondition is missing is refused,
   not quietly downgraded to last-write-wins. A token the caller may omit makes the guarantee a
   property of the caller rather than of the endpoint: the type says the field is there, and whether
   the row is actually protected depends on whether someone remembered to fill it.
 - **412 rather than 409.** RFC 9110 reserves 412 for a precondition the client stated in a
   conditional request header, which is exactly what `If-Match` is. 409 stays the answer for a
-  conflict the client did not condition on, which `DbUpdateExceptionHandler` still produces for any
-  other `DbUpdateException`
+  conflict the client did not condition through `If-Match`, including a stale body token in a batch
+  write that states no `If-Match`. `DbUpdateExceptionHandler` produces it for any
+  `DbUpdateException` the filter did not answer
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/DbUpdateExceptionHandler.cs`, with
   a generic detail message so the schema is not leaked; the exception is logged rather than
   returned, at Warning for an expected conflict and at Error otherwise). Answering 409 for a failed precondition would make `If-Match` a decorative alias for an
@@ -242,18 +267,24 @@ stale update fails inside the UPDATE statement.
   there is no `If-None-Match` handling and no 304 path, and the read-side caching answer remains
   [ADR-040](040-authenticated-output-caching-for-public-reads.md)'s output cache. An `ETag` on a
   response does invite a client to try, and the attempt is simply ignored.
-- **Opt-in per action.** `[SupportsIfMatch]` has to be applied, and no fitness rule requires it
-  anywhere, so a conditional write exists exactly where someone annotated one. The inverse rule
-  covers what an update request must **not** carry, not which actions are guarded.
-- **Enforcement is bound to a naming convention.** The rule keys on the `UpdateRequest` suffix. A
-  mutable request that does not follow that suffix is outside its scope.
+- **Opt-in per action.** `[SupportsIfMatch]` has to be applied, and no framework fitness rule requires
+  it, so a conditional write exists exactly where someone annotated one. The inverse rule
+  covers what an update request must **not** carry, not which actions are guarded. A consumer can
+  close the gap itself: ADC's
+  `ConditionalWriteConventionTests.EveryPut_AcceptsTheConcurrencyTokenFromIfMatch_UnlessAllowListed`
+  (`MMCA.ADC/Tests/Modules/Conference/MMCA.ADC.Conference.API.Tests/Conventions/ConditionalWriteConventionTests.cs`)
+  fails a PUT declared in its Conference API without the attribute unless an allow-list gives the
+  reason. It covers that one module and PUTs only.
+- **Enforcement is bound to a naming convention and an interface.** The rule keys on the
+  `UpdateRequest` suffix and on `IConcurrencyAware`. A mutable request that does not follow that
+  suffix, or that declares a token without the interface, is outside its scope.
 - **Cross-engine asymmetry.** SQL Server gets a server-generated `rowversion`; SQLite and other
   relational providers get an application-managed `IsConcurrencyToken` over the same `byte[]`, and
   on PostgreSQL and SQLite (the engines declaring `RowVersionStrategy.ClientStamped`)
   `AuditSaveChangesInterceptor` writes a fresh random value (`Guid.NewGuid().ToByteArray()`) on
   every insert and every update
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/AuditSaveChangesInterceptor.cs`
-  for the capability gate, on insert, on update, `StampRowVersion`); the
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/AuditSaveChangesInterceptor.cs`,
+  where `StampAuditFields` reads the capability and `StampRowVersion` writes the value); the
   update re-stamp is what lets the next stale writer's `WHERE` clause miss. A set-based
   `ExecuteUpdateAsync` bypasses that interceptor, so `EFRepository` re-stamps there itself: on a
   `ClientStamped` engine, when the caller did not assign `RowVersion` and the entity maps one, it adds
@@ -443,6 +474,33 @@ transport, the three status codes, the original-value stamp and the Cosmos gap a
 
 
 1. The code references in this ADR were re-checked against the source.
+
+## Revision (2027-01-01)
+Re-verified against current source. The token mapping, the `If-Match` exchange and its three status
+codes, the original-value stamp and the Cosmos gap are unchanged. The ADR described the header as the
+only carrier of any token, which does not match MMCA.Store's four variant edits and its batch
+inventory write.
+
+1. **A further row's token travels in the body.** MMCA.Store's four variant requests carry a required
+   `VariantRowVersion` beside the `If-Match` that conditions the `Product` root
+   (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Shared/Products/Requests/ProductVariantChangePriceRequest.cs`
+   and its siblings). A write that changes child rows without their tokens, such as the product-wide
+   discount (`SetProductDiscountHandler`), stays conditional on the root alone. Decision and
+   Rationale now say so.
+2. **A batch write is conditional without `[SupportsIfMatch]`.** `BulkSetInventoryAsync`
+   (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/Controllers/InventoryItemsController.cs`)
+   takes one token per entry and answers a stale one with 409 rather than 412. Decision now says so.
+3. **The body-token rule reads an interface.** `UpdateRequestsAreNotConcurrencyAware`
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Governance/ArchitectureRules.Governance.cs`)
+   flags only `*UpdateRequest` types that implement `IConcurrencyAware`, so it does not inspect the
+   tokens of items 1 and 2. Decision and Trade-offs now say so.
+4. **The opt-in trade-off is scoped to the framework.** It now names the ADC Conference test that
+   requires the attribute on PUTs, recorded in the 2026-12-01 revision.
+5. **`TouchConcurrencyToken` is a required member.** `IWriteRepository` declares it with no default
+   body
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IRepository.cs`),
+   so an implementation that omits it does not compile. The default no-op described in the 2026-09-07
+   revision no longer exists.
 
 ## Related
 ADR-017 (HTTP request idempotency, which dedups retries of the **same** request, the mirror-image

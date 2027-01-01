@@ -27,7 +27,11 @@ pin the shared action at `v1.340.0`; anchors refreshed. Revised 2026-12-18: the 
 benchmarks in four classes with ten ceilings, because two command-pipeline benchmarks over in-memory
 SQLite joined it, so it is no longer DB-free and it also references Infrastructure; the job is one of
 thirteen required contexts and the ruleset payload lists all thirteen; the consumers pin the shared
-action at `v1.343.0`; anchors refreshed.
+action at `v1.343.0`; anchors refreshed. Revised 2027-01-01: the verifier
+reports an artifact that lists no benchmarks, and any listed benchmark without a measurement, as a
+named violation, ungated ones included; the benchmark command raises the build
+timeout to 600 seconds; the ceiling headroom is stated per group (roughly 25% on seven ceilings, more
+on two, none on the zero ceiling); the consumers pin the shared action at a newer release.
 
 ## Context
 Rubric section 12 asks for hot-path efficiency that is **measured, not assumed**
@@ -58,11 +62,12 @@ benchmark-to-benchmark ratio floors where it is not.
 - **A dedicated CI job measures, then verifies.** The `performance-smoke` job, named
   `Performance gate (BenchmarkDotNet Short + baseline verify)`
   (`MMCA.Common/.github/workflows/ci.yml`), runs the suite with `--filter "*" --job Short
-  --exporters json` (`ci.yml`) and then runs the verifier over the exported artifacts
-  (`ci.yml`). `--job Short` (3 warmup plus 3 iterations) is chosen to produce real
+  --exporters json --buildTimeout 600` (`ci.yml`) and then runs the verifier over the
+  exported artifacts (`ci.yml`). `--job Short` (3 warmup plus 3 iterations) is chosen to produce real
   measurements inside the job's 15-minute budget (`ci.yml`); `--filter "*"` is required
   because BenchmarkDotNet otherwise prompts for a selection and would hang the runner
-  (`ci.yml`).
+  (`ci.yml`). `--buildTimeout 600` replaces BenchmarkDotNet's 120-second default for building its
+  generated project, because a build that times out yields no measurements (`ci.yml`).
 
 - **The baseline is a committed JSON file, not a stored previous run.**
   `MMCA.Common/Tests/Performance/perf-baseline.json` holds an `allocationCeilingsBytes` object
@@ -74,7 +79,10 @@ benchmark-to-benchmark ratio floors where it is not.
   (`MMCA.Common/build/perfgate/Program.cs`). Ten ceilings are committed today, one per
   specification, query-pipeline and command-pipeline benchmark (`perf-baseline.json`), from
   `IsSatisfiedBy_CachedCompile` at `0` B/op to `CommandPipeline_SavesOneAggregate` at `172000` B/op.
-  They carry roughly 25% headroom over the measured value (`perf-baseline.json`).
+  Against the measured values recorded in the file's own header, the five query-pipeline and two
+  command-pipeline ceilings carry roughly 25% headroom, `IsSatisfiedBy_RecompileEachCall` and
+  `BuildComposedCriteria` carry between 40% and 50%, and the `0` ceiling on
+  `IsSatisfiedBy_CachedCompile` carries none, so any allocation there fails (`perf-baseline.json`).
 
 - **Latency is gated only as a ratio between two benchmarks in the same run.** A `ratioFloors` rule
   names a slow and a fast benchmark and a `minRatio`; the verifier divides
@@ -88,8 +96,10 @@ benchmark-to-benchmark ratio floors where it is not.
 - **A missing measurement fails, it does not pass.** Every benchmark named by a rule must be present
   in the results, or the verifier reports that "the gate would be vacuous" and fails: once for
   allocation ceilings (`Program.cs`) and once for either side of a ratio floor
-  (`Program.cs`). Two neighbouring holes are closed the same way: zero exported artifacts is a
-  failure rather than an empty pass (`Program.cs`), and a benchmark that reports no allocation
+  (`Program.cs`). Neighbouring holes are closed the same way: zero exported artifacts is a
+  failure rather than an empty pass, and so is an artifact that lists no benchmarks
+  (`Program.cs`). A benchmark that appears in the results without a mean fails by name
+  whether or not a rule names it (`Program.cs`). A benchmark under a ceiling that reports no allocation
   data fails with an instruction to keep `[MemoryDiagnoser]` on the suite (`Program.cs`). All
   violations are listed together and the process exits 1 (`Program.cs`).
 
@@ -124,7 +134,10 @@ aggregate and its outbox row, so a save that silently did less cannot pass its c
 The ten specification, query-pipeline and command-pipeline benchmarks are each named by a ceiling, so
 the vacuity check covers them. The two `JwtTokenInfoBenchmarks` are named by no rule in
 `perf-baseline.json`: they run under `--filter "*"` and their numbers are printed, but nothing gates
-them and their absence would not fail the run (the verifier only checks names the baseline lists, `Program.cs`; its OK line counts every measured benchmark, ungated ones included). The benchmark project references Application, Domain, Infrastructure (for the write
+those numbers. If one is listed in the results without a measurement the run fails, but if one is
+absent from the results altogether the run still passes, because the verifier looks for a missing
+benchmark only among the names the baseline lists (`Program.cs`; its OK line counts every measured
+benchmark, ungated ones included). The benchmark project references Application, Domain, Infrastructure (for the write
 path), Shared and `MMCA.Common.UI` (for `JwtTokenInfo`) and sits deliberately outside
 `MMCA.Common.slnx` so the unit-test loop stays fast (`MMCA.Common.Benchmarks.csproj`).
 
@@ -133,12 +146,13 @@ nowhere else. MMCA.ADC and MMCA.Store have no benchmark suite and no perfgate; t
 artifact for backend hot paths is a k6 load test against deployed read endpoints, which runs monthly
 on a schedule and on demand, not on a pull request (`MMCA.ADC/.github/workflows/load-test.yml`, `MMCA.Store/.github/workflows/load-test.yml`). Both consumers gate every production deploy on
 that run's recency: a `load-freshness` step fails the deploy when the latest successful `load-test.yml`
-run is older than 35 days (ADC `MMCA.ADC/.github/workflows/deploy.yml`, window; Store `MMCA.Store/.github/workflows/deploy.yml`, window). The step is
+run is older than 35 days (ADC `MMCA.ADC/.github/workflows/deploy.yml`, Store `MMCA.Store/.github/workflows/deploy.yml`, `window-days`). The step is
 one of four inside a single `freshness` job (ADC `deploy.yml`, Store `deploy.yml`) and runs
 unless the job is cancelled (ADC `deploy.yml`, Store `deploy.yml`), so it reports even
 when an earlier freshness step fails. Both steps call the shared composite action
-`ivanball/MMCA.Common/.github/actions/freshness-gate`, pinned by commit SHA to the `v1.343.0`
-release rather than tracking a branch (ADC `deploy.yml`, Store `deploy.yml`), in its
+`ivanball/MMCA.Common/.github/actions/freshness-gate`, pinned by commit SHA to a tagged
+MMCA.Common release, which a comment on each `uses:` line names, rather than tracking a branch
+(ADC `deploy.yml`, Store `deploy.yml`), in its
 default success mode (no `required-jobs` input), which lists the workflow's
 runs with no server-side status filter, keeps the completed ones whose conclusion is success on the
 client, and takes the newest
@@ -197,11 +211,13 @@ counterpart, a Core Web Vitals budget asserted per deploy inside the chromium e2
 - **Only one ratio floor exists today** (`perf-baseline.json`), so the machine-independent
   latency half of the gate protects exactly one invariant. That floor names two of the twelve
   benchmarks (`perf-baseline.json`), so eight more are gated on allocations alone, which
-  catches a new allocation but not a pure CPU regression, and the two `JwtTokenInfoBenchmarks` are
-  not gated at all: a regression in the bearer freshness check shows only in the run log.
-- **The ceilings have roughly 25% headroom** (`perf-baseline.json`), so a regression smaller than
-  that passes. The headroom is what keeps the gate stable across BenchmarkDotNet and runtime
-  revisions; the cost is that it is a ratchet with slack, not a tripwire.
+  catches a new allocation but not a pure CPU regression, and the numbers of the two
+  `JwtTokenInfoBenchmarks` are not gated: a regression in the bearer freshness check
+  shows only in the run log.
+- **Nine of the ten ceilings have headroom** (`perf-baseline.json`): roughly 25% on seven and between
+  40% and 50% on `IsSatisfiedBy_RecompileEachCall` and `BuildComposedCriteria`, so a regression
+  smaller than that passes. Only the `0` ceiling on `IsSatisfiedBy_CachedCompile` has no slack.
+  The headroom is what keeps the gate stable across BenchmarkDotNet and runtime revisions; the cost is that it is a ratchet with slack, not a tripwire.
 - **Nothing stops a ceiling being raised to make a red gate green.** `CONTRIBUTING.md` names
   that as defeating the gate, but it is enforced by review, not by the tool.
 - **Coverage is the in-process hot paths only.** The write path is measured over in-memory SQLite, the
@@ -393,6 +409,34 @@ required-context count and the consumers' pin of the shared action.
    `MMCA.Store/.github/workflows/deploy.yml`); the action itself is identical in the
    two releases.
 5. The code references in this ADR were re-checked against the source.
+
+## Revision (2027-01-01)
+Re-verified against current source. No decision or rationale changed: the `performance-smoke` job name
+and 15-minute budget, the twelve-benchmark suite with its ten ceilings and single 1000x ratio floor,
+the thirteen required contexts, and the consumers' 35-day `load-freshness` window are as recorded.
+What changed is how the verifier reports a run without measurements, one benchmark flag, the
+description of the ceiling headroom and the consumers' pin of the shared action.
+
+1. The verifier (`MMCA.Common/build/perfgate/Program.cs`) names two shapes of an empty run as
+   violations. A listed benchmark with no `Statistics.Mean` already failed the run, but through an
+   unhandled exception that named nothing. An artifact that lists no benchmarks already failed when
+   the baseline names its benchmarks, as missing from the results, and passed only for the ungated
+   `JwtTokenInfoBenchmarks`; it now fails for every class. The numbers of those two benchmarks remain
+   ungated, and their total absence still passes. An unmeasured benchmark is reported
+   once by name and not again by the ceiling or floor that names it. The Decision bullet on missing
+   measurements and the suite paragraph are reworded to match.
+2. The benchmark command also passes `--buildTimeout 600`
+   (`MMCA.Common/.github/workflows/ci.yml`), because BenchmarkDotNet's generated project was
+   reaching the 120-second default on the hosted runner. The Decision bullet on the CI job now says so.
+3. The headroom is not a uniform 25%. Over the measurements recorded in
+   `MMCA.Common/Tests/Performance/perf-baseline.json`, seven ceilings carry roughly 25%,
+   `IsSatisfiedBy_RecompileEachCall` (`8000` over 5588) and `BuildComposedCriteria` (`4500` over
+   3040) carry more, and `IsSatisfiedBy_CachedCompile` (`0` over 0) carries none. The ceilings
+   themselves did not change. The Decision bullet and the headroom trade-off are reworded to match.
+4. The consumers pin the shared `freshness-gate` action by commit SHA annotated `v1.359.0`, no longer
+   `v1.343.0`, on all four freshness steps (ADC `MMCA.ADC/.github/workflows/deploy.yml`, Store
+   `MMCA.Store/.github/workflows/deploy.yml`); the action itself is identical in the two releases.
+   The Decision paragraph no longer restates the version, which each `uses:` line carries.
 
 ## Related
 ADR-015 (structural fitness functions, which explicitly stop at structure and registration; this is

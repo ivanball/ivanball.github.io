@@ -1,7 +1,7 @@
 # ADR-106: C# Extension Members as the Public DI Registration Surface
 
 ## Status
-Accepted (2026-09-01; counts re-measured 2026-10-01). Revised 2026-10-06: counts re-measured against current source, and ADC's broker selection is now credited to the framework rather than to an ADC block. Revised 2026-10-07: anchors refreshed after the v1.233.0 release. Revised 2026-10-19: the Helpdesk host examples re-pointed after the host moved to `AddMmcaApplicationPipeline`. Revised 2026-10-21: counts re-measured (42 DI blocks, 117 extension blocks, 300 baseline lines), the Trade-offs package count made precise (17 packages with a baselined extension surface), and anchors refreshed. Revised 2026-10-26: counts re-measured after the cloud adapter packages landed (46 DI blocks over sixteen packages, 127 extension blocks, 307 shipped baseline lines plus 17 unshipped, 20 packages with a baselined extension surface, 30 CA1708 suppressions), and anchors refreshed. Revised 2026-10-28: the v1.264.0 release promoted every unshipped extension line (326 shipped baseline lines in 20 files, none unshipped), a PWA endpoint block raised the framework count to 128 extension blocks in 107 files, and anchors refreshed. Revised 2026-11-23: Common, Store and ADC compile the blocks under `LangVersion 15.0` (only Helpdesk keeps `preview` in its root props) on an SDK pinned to 11.0.100 with latestFeature roll-forward, so the preview framing is retired; counts re-measured (55 DI blocks over seventeen packages, 154 framework and 42 consumer extension blocks under `Source`, 396 shipped baseline lines in 24 packages, 40 CA1708 and eleven IDE0051 suppressions), and anchors refreshed. Revised 2026-12-06: the IDE0051 suppressions are gone, so CA1708 is the only analyzer suppressed for the shape; counts re-measured (54 DI blocks, 150 framework and 43 consumer extension blocks, 383 shipped baseline lines in 23 packages), and anchors refreshed. Revised 2026-12-08: the shipped baseline re-measured at 384 `.extension` lines in 23 packages, the CI dual-SDK install count re-measured at 16 sites in Common's `ci.yml`, and anchors refreshed. Revised 2026-12-18: the DI surface grew to 55 blocks with `AddKeyRingPersistenceNotice`, every `global.json` pins SDK `11.0.101` and the release publish jobs install exactly that version, the uniform-shape claim is limited to the DI surface, counts re-measured (152 framework extension blocks, 388 shipped baseline lines, 41 CA1708 suppressions), and anchors refreshed.
+Accepted (2026-09-01; counts re-measured 2026-10-01). Revised 2026-10-06: counts re-measured against current source, and ADC's broker selection is now credited to the framework rather than to an ADC block. Revised 2026-10-07: anchors refreshed after the v1.233.0 release. Revised 2026-10-19: the Helpdesk host examples re-pointed after the host moved to `AddMmcaApplicationPipeline`. Revised 2026-10-21: counts re-measured (42 DI blocks, 117 extension blocks, 300 baseline lines), the Trade-offs package count made precise (17 packages with a baselined extension surface), and anchors refreshed. Revised 2026-10-26: counts re-measured after the cloud adapter packages landed (46 DI blocks over sixteen packages, 127 extension blocks, 307 shipped baseline lines plus 17 unshipped, 20 packages with a baselined extension surface, 30 CA1708 suppressions), and anchors refreshed. Revised 2026-10-28: the v1.264.0 release promoted every unshipped extension line (326 shipped baseline lines in 20 files, none unshipped), a PWA endpoint block raised the framework count to 128 extension blocks in 107 files, and anchors refreshed. Revised 2026-11-23: Common, Store and ADC compile the blocks under `LangVersion 15.0` (only Helpdesk keeps `preview` in its root props) on an SDK pinned to 11.0.100 with latestFeature roll-forward, so the preview framing is retired; counts re-measured (55 DI blocks over seventeen packages, 154 framework and 42 consumer extension blocks under `Source`, 396 shipped baseline lines in 24 packages, 40 CA1708 and eleven IDE0051 suppressions), and anchors refreshed. Revised 2026-12-06: the IDE0051 suppressions are gone, so CA1708 is the only analyzer suppressed for the shape; counts re-measured (54 DI blocks, 150 framework and 43 consumer extension blocks, 383 shipped baseline lines in 23 packages), and anchors refreshed. Revised 2026-12-08: the shipped baseline re-measured at 384 `.extension` lines in 23 packages, the CI dual-SDK install count re-measured at 16 sites in Common's `ci.yml`, and anchors refreshed. Revised 2026-12-18: the DI surface grew to 55 blocks with `AddKeyRingPersistenceNotice`, every `global.json` pins SDK `11.0.101` and the release publish jobs install exactly that version, the uniform-shape claim is limited to the DI surface, counts re-measured (152 framework extension blocks, 388 shipped baseline lines, 41 CA1708 suppressions), and anchors refreshed. Revised 2027-01-01: the DI block count grew to 56 because `AddApplicationProfiling` moved to its own partial file, Helpdesk now registers two modules through the idiom, counts re-measured (156 framework and 48 consumer extension blocks, 402 shipped baseline lines, 42 CA1708 suppressions) and kept in the Decision only, and the Helpdesk host examples match its current calls.
 
 ## Context
 Every host in this workspace boots the same way: a `Program.cs` calls a short list of `Add*` methods
@@ -9,15 +9,15 @@ on `IServiceCollection`, one per layer, and all of the framework's wiring sits b
 MMCA.Helpdesk's web host is the smallest of them, calling
 `services.AddInfrastructure(builder.Configuration)`
 (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs`),
-`services.AddAPI(moduleHost.ModulesSettings)` and `services.AddMmcaApplicationPipeline(...)`, which runs `AddApplication()` first and `AddApplicationDecorators()` last around the
+`services.AddAPI(moduleHost.ModulesSettings, builder.Configuration)` and `services.AddMmcaApplicationPipeline(...)`, which runs `AddApplication()` first and `AddApplicationDecorators()` last around the
 host's registration steps. Even that host is not three calls: its capability opt-ins arrive through
 the same surface, as `services.AddAuditTrail(builder.Configuration)`,
 `services.AddScheduledJobs(builder.Configuration)`,
 `services.AddMultiTenancy(builder.Configuration)`,
 `services.AddWebhooks(builder.Configuration)`,
 `services.AddErrorResources<TicketsErrorResources>()` and
-`s.AddBrokerMessaging(builder.Configuration)` inside a pipeline `Register` step. Every one
-of them is an `Add*` name on `IServiceCollection`.
+`s.AddBrokerMessaging(builder.Configuration, MMCA.Helpdesk.Web.Hosting.BrokerConsumers.Register)`
+inside a pipeline `Register` step. Every one of them is an `Add*` name on `IServiceCollection`.
 
 What is unusual is how those methods are declared. None of them is a classic static extension method
 with a `this` parameter. Each is a member of a C# `extension(T)` block: `AddApplication` is written
@@ -65,9 +65,9 @@ the public-API baselines record both shapes.**
    `global.json` files are identical: each pins the SDK to `11.0.101` with `rollForward:
    latestFeature` (`MMCA.Common/global.json`) and selects the Microsoft Testing Platform runner, so the compiler that interprets these blocks is an 11.0 SDK at feature band 100 or later.
 
-2. **Fifty-five `extension(IServiceCollection services)` blocks are the DI surface.** Measured on
-   2026-12-18 across `MMCA.Common/Source`, there are 55 such blocks in 55 files, spread over
-   seventeen packages: Application (`Application/DependencyInjection.cs`, `Application/DependencyInjection.ModuleScanning.cs`, `Application/DependencyInjection.Crud.cs`, `Application/DependencyInjection.Extensibility.cs`, `Application/DependencyInjection.ProcessManagers.cs`, `Application/DependencyInjection.Webhooks.cs`, `Application/Notifications/DependencyInjection.cs`), Infrastructure
+2. **The `extension(IServiceCollection services)` blocks are the DI surface.** Measured on
+   2027-01-01 across `MMCA.Common/Source`, there are 56 such blocks in 56 files, spread over
+   seventeen packages: Application (`Application/DependencyInjection.cs`, `Application/DependencyInjection.ModuleScanning.cs`, `Application/DependencyInjection.Crud.cs`, `Application/DependencyInjection.Extensibility.cs`, `Application/DependencyInjection.ProcessManagers.cs`, `Application/DependencyInjection.Profiling.cs`, `Application/DependencyInjection.Webhooks.cs`, `Application/Notifications/DependencyInjection.cs`), Infrastructure
    (`Infrastructure/DependencyInjection.cs`, `Infrastructure/DependencyInjection.Caching.cs`, `Infrastructure/DependencyInjection.Auth.cs`, `Infrastructure/DependencyInjection.Messaging.cs`, `Infrastructure/DependencyInjection.Jobs.cs`, `Infrastructure/DependencyInjection.Notifications.cs`, `Infrastructure/DependencyInjection.Persistence.cs`, `Infrastructure/DependencyInjection.FeatureFlags.cs`, `Infrastructure/DependencyInjection.MachineClients.cs`, `Infrastructure/Webhooks/WebhookServiceCollectionExtensions.cs`, `Infrastructure/DataProtection/KeyRingPersistenceNotice.cs`), Passkeys
    (`Passkeys/PasskeysServiceCollectionExtensions.cs`), AI (`AI/DependencyInjection.cs`, `AI/Guardrails/GuardrailServiceCollectionExtensions.cs`), AI.OpenAI
    (`AI.OpenAI/DependencyInjection.cs`), AI.Anthropic (`AI.Anthropic/DependencyInjection.cs`), API
@@ -79,11 +79,11 @@ the public-API baselines record both shapes.**
    (`Testing/Support/RateLimiterTestExtensions.cs`, `Testing/Support/ServiceCollectionFakeExtensions.cs`, `Testing/Fixtures/CrossServiceHostIsolation.cs`) and the three cloud vendor adapters, Azure
    (`Azure/AzureServiceCollectionExtensions.cs`), Aws (`Aws/AwsServiceCollectionExtensions.cs`)
    and Gcp (`Gcp/GcpServiceCollectionExtensions.cs`).
-   A plain text search for that exact receiver finds the same 55 occurrences: every hit is a
+   A plain text search for that exact receiver finds the same 56 occurrences: every hit is a
    declaration.
 
-3. **The idiom reaches well past DI.** Re-measured on 2026-12-18, the anchored search
-   `^\s*extension(<[^>]*>)?\(` over `*.cs` finds 152 `extension` blocks across 126 files under
+3. **The idiom reaches well past DI.** Re-measured on 2027-01-01, the anchored search
+   `^\s*extension(<[^>]*>)?\(` over `*.cs` finds 156 `extension` blocks across 129 files under
    `MMCA.Common/Source`, generic receivers included. Receivers include `WebApplicationBuilder`
    (`API/Startup/ModuleHostExtensions.cs`, `Aspire/Logging/SerilogHostExtensions.cs`),
    `WebApplication` (`API/Startup/WebApplicationExtensions.cs`), `IEndpointRouteBuilder`
@@ -102,13 +102,14 @@ the public-API baselines record both shapes.**
    extension member on `WebApplicationBuilder` (`API/Startup/ModuleHostExtensions.cs`, method). The `IModule` contract of ADR-059 therefore reaches a host through the same surface this
    record describes.
 
-5. **Consumers write them too.** The idiom is not confined to the framework: MMCA.ADC declares 21
+5. **Consumers write them too.** The idiom is not confined to the framework. As of 2027-01-01, MMCA.ADC declares 21
    blocks across 21 files under `Source` (14 module DI classes, the four service-contract packages, `Modules/Conference/MMCA.ADC.Conference.API/Authorization/CurrentUserServiceExtensions.cs`, `Modules/Engagement/MMCA.ADC.Engagement.API/RateLimiting/TicketClaimRateLimiting.cs` and `Services/MMCA.ADC.Identity.Service/Authorization/TokenPermissionGrants.cs`; the web-host hardening
    registrations live in the framework at `UI.Web/Hardening/BlazorCircuitLimitExtensions.cs` and `UI.Web/Hardening/UiRateLimitingExtensions.cs`, and broker selection in
    `Aspire.Hosting/BrokerSelection.cs`),
-   MMCA.Store 19 across 19, and MMCA.Helpdesk 3 across 3
-   (`Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Application/DependencyInjection.cs` and
-   its `.API` and `.Infrastructure` siblings). The reference seed teaches the shape by using it.
+   MMCA.Store 21 across 21, and MMCA.Helpdesk 6 across 6
+   (`Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Application/DependencyInjection.cs`,
+   `Helpdesk/Source/Modules/Identity/MMCA.Helpdesk.Identity.Application/DependencyInjection.cs` and
+   the `.API` and `.Infrastructure` siblings of each). The reference seed teaches the shape by using it.
 
 6. **The call site is indistinguishable from a classic extension method.** A host writes
    `services.AddInfrastructure(builder.Configuration);`
@@ -123,7 +124,7 @@ the public-API baselines record both shapes.**
    parameter. `AddApplication` appears as
    `MMCA.Common.Application.DependencyInjection.extension(...IServiceCollection!).AddApplication()`
    (`Application/PublicAPI.Shipped.txt`, container) and as
-   `static MMCA.Common.Application.DependencyInjection.AddApplication(this ...IServiceCollection! services)`. Across the repo there are 388 `.extension` lines in 23 `PublicAPI.Shipped.txt` files
+   `static MMCA.Common.Application.DependencyInjection.AddApplication(this ...IServiceCollection! services)`. As of 2027-01-01 there are 402 `.extension` lines across the repo in 23 `PublicAPI.Shipped.txt` files
    and none in any `PublicAPI.Unshipped.txt` file, so 23 packages carry a baselined extension
    surface, all of it shipped. Gateway's surface is shipped like the rest: both shapes of
    `UseCommonForwardedHeaders` sit in `Gateway/PublicAPI.Shipped.txt`, and its
@@ -146,7 +147,7 @@ the public-API baselines record both shapes.**
 10. **Analyzer fallout is carried as documented suppressions, not by changing the code shape.**
     CA1708 ("identifiers should differ by more than case") fires on the compiler-generated grouping
     members of an `extension(T)` block and is suppressed at the type with an explicit
-    false-positive justification in 41 files, 40 of them under `MMCA.Common/Source` (for example
+    false-positive justification in 42 files as of 2027-01-01, 41 of them under `MMCA.Common/Source` (for example
     `Gateway/ForwardedHeadersExtensions.cs`, `UI/Extensions/MoneyExtensions.cs`) and one
     in an ADC E2E page object
     (`MMCA.ADC/Tests/E2E/MMCA.ADC.E2E.Tests/PageObjects/Conference/Events/EventFilterPageExtensions.cs`).
@@ -186,22 +187,22 @@ the public-API baselines record both shapes.**
   (`Directory.Build.props`) mean any change to an extension member, including one caused by a
   compiler change to the emitted shape, shows up as a text diff in `PublicAPI.Shipped.txt` before a
   package is published, which is the same protection ADR-015 gives every other member.
-- **Consistency across four repos beats a mixed idiom.** With 152 blocks in the framework and 43 more
-  under the `Source` trees of ADC, Store and Helpdesk (plus one in an ADC E2E page object), a partial adoption would mean a reader has to know which of two
+- **Consistency across four repos beats a mixed idiom.** With blocks throughout the framework and
+  under the `Source` trees of ADC, Store and Helpdesk (counted in Decision points 3 and 5), a partial adoption would mean a reader has to know which of two
   declaration styles a given `Add*` uses. The property is set once per repo in
   `Directory.Build.props`, and across the public `Add*` surface on `IServiceCollection` the shape is
   uniform: no public type in any of the four repos' `Source` trees declares a classic
   `this IServiceCollection` method. That uniformity stops at the DI surface. Common still publishes
   classic `this` extension methods on other receivers (`Shared/Auth/ClaimsPrincipalExtensions.cs`, `UI/Common/ResultUiExtensions.cs`, `Infrastructure/Persistence/Auth/RefreshSessionModelBuilderExtensions.cs`).
-- **The suppressions are cheaper than the alternative.** Forty-one type-level CA1708 suppressions are
-  a bounded, documented cost. The alternative under `TreatWarningsAsErrors`
+- **The suppressions are cheaper than the alternative.** The type-level CA1708 suppressions
+  (Decision point 10) are a bounded, documented cost. The alternative under `TreatWarningsAsErrors`
   plus `CodeAnalysisTreatWarningsAsErrors` (`Directory.Build.props`) would be lowering an
   analyzer's severity repo-wide, which hides real hits along with the false ones.
 
 ## Trade-offs
 - **A recent language feature under a rolling SDK is a moving target.** Every `global.json` pins SDK
   `11.0.101` with `rollForward: latestFeature` (`MMCA.Common/global.json`), and Common's CI installs both
-  `10.0.x` and `11.0.x` (`MMCA.Common/.github/workflows/ci.yml` and fifteen more, `release.yml`, `load-tests.yml`), so in every MMCA.Common job that
+  `10.0.x` and `11.0.x` (every SDK install in `MMCA.Common/.github/workflows/ci.yml`, plus `release.yml` and `load-tests.yml`), so in every MMCA.Common job that
   builds, the compiler and the analyzers that interpret these blocks can move to any later 11.0
   feature band or patch with no repo edit. Common's two release publish jobs are exact: they install
   `11.0.101`
@@ -217,26 +218,26 @@ the public-API baselines record both shapes.**
   from `Name(this T)` to `get_Name(T)` (`Domain/PublicAPI.Shipped.txt` beside, against
   `Application/PublicAPI.Shipped.txt` beside). RS0017 catches the removal at build time in
   MMCA.Common; a consumer that had already compiled against the old member does not get that warning.
-- **Analyzers do not fully understand the shape.** CA1708 is wrong on every block it flags (41
-  type-level suppressions). Each suppression is a place where a genuine future hit on that type is
+- **Analyzers do not fully understand the shape.** CA1708 is wrong on every block it flags
+  (Decision point 10 counts the type-level suppressions). Each suppression is a place where a genuine future hit on that type is
   silenced too.
 - **Anything reflecting over the assemblies has to special-case the marker attribute.** The
   architecture fitness rule already does
   (`Testing.Architecture/Rules/Domain/ArchitectureRules.DomainThrows.cs`). Any future
   rule, source generator or documentation tool that walks methods in a framework assembly inherits
   the same requirement, and the failure mode is a false positive on a body no developer wrote.
-- **The public-API baselines are roughly doubled for this surface.** 388 shipped
-  `.extension` lines sit alongside their `static ...(this ...)` counterparts, so a single new
+- **The public-API baselines are roughly doubled for this surface.** The shipped
+  `.extension` lines (Decision point 7) sit alongside their `static ...(this ...)` counterparts, so a single new
   registration method costs two or three baseline lines instead of one, and a reviewer reading a
   baseline diff sees the same member twice.
-- **The one package with no gate is the one with the least coverage.** `MMCA.Common.UI.Maui`'s three
-  blocks (`UI.Maui/DependencyInjection.cs`, `UI.Maui/HostingDependencyInjection.cs`, `UI.Maui/WindowLifecycleExtensions.cs`) are
+- **The one package with no gate is the one with the least coverage.** `MMCA.Common.UI.Maui`'s
+  blocks (listed in Decision point 9) are
   excluded from RS0016/RS0017 (`Directory.Build.props`), so a reshape there would reach a
-  published package without the text diff that protects the 23 packages whose extension surface is
-  baselined.
+  published package without the text diff that protects every package whose extension surface is
+  baselined (Decision point 7).
 - **The declaration reads as an instance method that is not one.**
   `public IServiceCollection AddApplication()` (`Application/DependencyInjection.cs`) has no
-  visible receiver parameter; the receiver comes from the enclosing block header eight lines up. That is the ergonomic benefit and the readability cost in the same line: a reader of a
+  visible receiver parameter; the receiver comes from the enclosing block header above it. That is the ergonomic benefit and the readability cost in the same line: a reader of a
   private helper called from inside a block (`Testing.E2E/Infrastructure/PageExtensions.cs`)
   has to find the block member that calls it.
 
@@ -478,6 +479,32 @@ how the release publish jobs install it, the scope of one Rationale sentence and
 6. The Context's list of Helpdesk capability opt-ins gains `AddWebhooks`
    (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs`).
 7. The code references in this ADR were re-checked against the source.
+
+## Revision (2027-01-01)
+Re-verified against current source. The decision, rationale and trade-offs stand: the framework's DI
+surface is still written as `extension(T)` blocks and both emitted shapes are still baselined. What moved
+is five counts, the reach of the idiom in Helpdesk and two Helpdesk call sites. The counts are now stated
+once, in the Decision; the Rationale and Trade-offs point to it.
+1. The `extension(IServiceCollection services)` blocks number 56 in 56 files, still over seventeen
+   packages, adding `Application/DependencyInjection.Profiling.cs`. The block comes from a file split, not
+   from a new registration method: the public `AddApplicationProfiling` moved there from
+   `Application/DependencyInjection.cs`. A plain text search for the receiver finds exactly the 56
+   declarations.
+2. The framework declares 156 `extension` blocks in 129 files under `MMCA.Common/Source` (the same
+   anchored search).
+3. Consumers declare 48 blocks under `Source`: ADC is unchanged at 21 in 21, Store has 21 in 21, and
+   Helpdesk has 6 in 6, because its Identity module registers its Application, Infrastructure and API
+   layers the same way its Tickets module does
+   (`MMCA.Helpdesk/Source/Modules/Identity/MMCA.Helpdesk.Identity.Application/DependencyInjection.cs`
+   and siblings).
+4. The baselines hold 402 `.extension` lines in 23 `PublicAPI.Shipped.txt` files (`API` 72 still the
+   largest), still none unshipped. CA1708 is suppressed in 42 files: 41 under `MMCA.Common/Source` and
+   the same one in ADC.
+5. The Context's Helpdesk examples now show the arguments the host passes: `AddAPI` also takes
+   `builder.Configuration`, and `AddBrokerMessaging` also takes `BrokerConsumers.Register`
+   (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs`).
+6. The first Trade-off no longer counts the CI install sites: every SDK install in
+   `MMCA.Common/.github/workflows/ci.yml` takes both `10.0.x` and `11.0.x`.
 
 ## Related
 [ADR-015](015-architecture-fitness-functions.md) (the RS0016/RS0017 baseline that freezes both

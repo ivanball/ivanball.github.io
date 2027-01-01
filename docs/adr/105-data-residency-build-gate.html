@@ -261,12 +261,13 @@
           <p class="eyebrow doc-kicker">Architecture Decision Record</p>
           <h1 id="adr-105-the-published-data-residency-claim-as-a-build-gate">ADR-105: The Published Data-Residency Claim as a Build Gate</h1>
           <h2 id="status">Status</h2>
-          <p>Accepted (2026-09-01). Revised 2026-10-01 (region matching is a whole-token comparison rather than plain containment; see Revision below). Revised 2026-10-06: the gate runs only on a code diff, so a Markdown-only pull request skipped it at the time. Revised 2026-10-07: anchors refreshed after the v1.233.0 release. Revised 2026-10-21: rubric section 30 title corrected and anchors refreshed after the ADC deploy workflow, the ADC and Store privacy policies and the shipped API baseline moved. Revised 2026-10-26: anchors refreshed after the ADC deploy workflow, the ADC architecture-tests project and the shipped API baseline moved. Revised 2026-11-23: both repos now classify <code>PRIVACY.md</code> (and in Store <code>infra/DISASTER-RECOVERY.md</code>) as code, so an edit to a residency input alone runs the gate; anchors refreshed after both deploy workflows, the ADC privacy policy, <code>FindRepoRoot</code> and the shipped API baseline moved. Revised 2026-12-06: ADC&#39;s SQL region is a committed <code>SQL_LOCATION</code> literal with no repository-variable override, and its extractor asserts the override is absent and the quoted <code>SQL_LOCATION=&quot;</code> marker appears exactly once; anchors refreshed after both deploy workflows, the Store privacy policy, the Helpdesk tests project and the shipped API baseline moved. Revised 2026-12-08: anchors refreshed after the ADC deploy workflow and the shipped API baseline moved. Revised 2026-12-18: anchors refreshed after the v1.342.0 to v1.345.0 releases moved the shipped API baseline. Revised 2026-12-21: ADC&#39;s SQL moved from westus2 to eastus2, the region its apps already ran in, so its literal reads <code>SQL_LOCATION=&quot;eastus2&quot;</code> and its denylist gains &quot;West US 2&quot;; anchors refreshed after the ADC deploy workflow and the ADC test moved.</p>
+          <p>Accepted (2026-09-01). Revised 2026-10-01 (region matching is a whole-token comparison rather than plain containment; see Revision below). Revised 2026-10-06: the gate runs only on a code diff, so a Markdown-only pull request skipped it at the time. Revised 2026-10-07: anchors refreshed after the v1.233.0 release. Revised 2026-10-21: rubric section 30 title corrected and anchors refreshed after the ADC deploy workflow, the ADC and Store privacy policies and the shipped API baseline moved. Revised 2026-10-26: anchors refreshed after the ADC deploy workflow, the ADC architecture-tests project and the shipped API baseline moved. Revised 2026-11-23: both repos now classify <code>PRIVACY.md</code> (and in Store <code>infra/DISASTER-RECOVERY.md</code>) as code, so an edit to a residency input alone runs the gate; anchors refreshed after both deploy workflows, the ADC privacy policy, <code>FindRepoRoot</code> and the shipped API baseline moved. Revised 2026-12-06: ADC&#39;s SQL region is a committed <code>SQL_LOCATION</code> literal with no repository-variable override, and its extractor asserts the override is absent and the quoted <code>SQL_LOCATION=&quot;</code> marker appears exactly once; anchors refreshed after both deploy workflows, the Store privacy policy, the Helpdesk tests project and the shipped API baseline moved. Revised 2026-12-08: anchors refreshed after the ADC deploy workflow and the shipped API baseline moved. Revised 2026-12-18: anchors refreshed after the v1.342.0 to v1.345.0 releases moved the shipped API baseline. Revised 2026-12-21: ADC&#39;s SQL moved from westus2 to eastus2, the region its apps already ran in, so its literal reads <code>SQL_LOCATION=&quot;eastus2&quot;</code> and its denylist gains &quot;West US 2&quot;; anchors refreshed after the ADC deploy workflow and the ADC test moved. Revised 2027-01-01: the reason for ADC&#39;s &quot;West US 2&quot; denylist entry is corrected, a trade-off records that <code>PRIVACY.md</code> is the only policy text the gate reads, not the pages the apps serve, Context and Decision 10 no longer say that Store publishes its residency sentence, and two statements in the 2026-12-21 revision about what the gate did during the region move are withdrawn.</p>
           <h2 id="context">Context</h2>
-          <p>Both deployed apps publish a privacy policy at their repo root, and each has a section that tells a
+          <p>Both deployed apps keep their privacy policy at their repo root, and each has a section that tells a
           user where their personal data is stored (<code>MMCA.ADC/PRIVACY.md</code>, <code>MMCA.Store/PRIVACY.md</code>).
-          That sentence is a public commitment about a named jurisdiction, and it is one of the few parts of a
-          privacy policy that a reader could in principle check against reality.</p>
+          That sentence is a commitment about a named jurisdiction (a public one in ADC, whose Gateway serves
+          the policy), and it is one of the few parts of a privacy policy that a reader could in principle
+          check against reality.</p>
           <p>It is also the part most likely to be quietly wrong. The region a policy names is typed once, by a
           human, at the moment the policy is written. The region where the databases holding that data are
           actually provisioned lives in infrastructure code that moves for reasons having nothing to do with
@@ -334,8 +335,8 @@
           and still carry a contradicting sentence beside it.</p>
           </li>
           <li><p><strong>ADC parses its deploy workflow.</strong> <code>DataResidencyTests</code>
-          (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Governance/DataResidencyTests.cs</code>, map)
-          reads <code>.github/workflows/deploy.yml</code> (file read), asserts the workflow carries
+          (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Governance/DataResidencyTests.cs</code>)
+          reads <code>.github/workflows/deploy.yml</code>, asserts the workflow carries
           no <code>SQL_LOCATION_OVERRIDE</code> at all, finds the <code>SQL_LOCATION=&quot;</code> marker, asserts
           it is present and that the quoted marker appears exactly once, and takes
           the letters and digits that follow it as the region. Both checks are literal string
@@ -345,14 +346,14 @@
           committed literal, <code>eastus2</code> since the 2026-12-21 move, is the region ADC&#39;s SQL server and
           databases land in (<code>MMCA.ADC/.github/workflows/deploy.yml</code>). Its denylist carries two
           entries, the pre-migration &quot;central United States&quot; claim and &quot;West US 2&quot;, where SQL ran until the
-          move. The second is not redundant: the policy names East US 2 for the
-          application servers anyway, so the positive match alone would still pass if the database
-          sentence kept the old region.</p>
+          move. The second is not redundant: the policy names East US 2 twice, once for the
+          databases and once in the sentence about backups and security logs made before the move, so the
+          positive match alone would still pass if the database sentence named the old region.</p>
           </li>
           <li><p><strong>Store parses its DR runbook.</strong> <code>DataResidencyTests</code>
-          (<code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Governance/DataResidencyTests.cs</code>, map) reads <code>infra/DISASTER-RECOVERY.md</code>, finds the single-region sentence by its <code>one region (</code>
+          (<code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Governance/DataResidencyTests.cs</code>) reads <code>infra/DISASTER-RECOVERY.md</code>, finds the single-region sentence by its <code>one region (</code>
           marker and takes the comma-terminated token that follows, asserting both the marker and the
-          terminator are present (marker, assertions). Its
+          terminator are present. Its
           denylist carries two entries, the regions belonging to the other deployment, so a policy paragraph
           copied between the two repos fails.</p>
           </li>
@@ -372,8 +373,8 @@
           through a private probe that pins the comparison helper, deliberately not collected as a test
           (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/DataResidencyTestsBaseTests.cs</code>),
           so it carries no residency gate of its own. The
-          base is available to any consumer; it applies to a repo that publishes a residency claim, which
-          today is the two apps with users.</p>
+          base is available to any consumer; it applies to a repo whose <code>PRIVACY.md</code> states a residency
+          claim, which today is the two apps with users.</p>
           </li>
           <li><p><strong>The base is frozen public API.</strong> The type, its constructor, the <code>[Fact]</code>, the abstract <code>Map</code>
           and <code>ExtractDeployedRegion</code>, the static <code>ContainsRegionClaim</code>, and the virtual
@@ -421,6 +422,16 @@
           committed shell literal (<code>MMCA.ADC/.github/workflows/deploy.yml</code>) that no repository variable
           overrides, so the file is the deploy&#39;s input, but nothing compares it with the server Azure
           actually holds.</li>
+          <li><strong>It reads <code>PRIVACY.md</code>, not the page a user opens.</strong> That file is the only policy text the gate
+          opens; its other input is the repo&#39;s infrastructure file. ADC&#39;s Gateway serves a second copy, <code>wwwroot/privacy.html</code>, at <code>/privacy</code>
+          (<code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/Program.cs</code>), and the only test that compares the two
+          copies, <code>PrivacyMarkdownAndPrivacyHtml_StateTheSameEffectiveDate</code>
+          (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Governance/LegalDocumentConsistencyTests.cs</code>),
+          compares their effective dates, so a stale region in the served page alone passes the build. Store&#39;s
+          Gateway serves no policy page (<code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/Program.cs</code>), and the
+          <code>/privacy</code> page in its UI is a shorter text that names no storage region
+          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.UI/Pages/Info/StoreInfo.resx</code>), so there the
+          gate covers the repo document only.</li>
           <li><strong>A whole-token match is looser than equality.</strong> The assertion is that some whole-token occurrence
           of the region exists in the policy (<code>DataResidencyTestsBase.cs</code>, loop), so a policy
           naming several regions passes as long as one of them matches, and a match anywhere in the document counts, including in a sentence
@@ -558,6 +569,30 @@
           the move stay in another United States region until they expire.</li>
           <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The decision, the shared base, both extractors, the committed ADC
+          <code>SQL_LOCATION=&quot;eastus2&quot;</code> literal and both denylists are unchanged; one stated reason was wrong, one
+          limit was missing, and two statements in the 2026-12-21 revision do not hold.</p>
+          <ol>
+          <li>Decision 7 gives the current reason for ADC&#39;s &quot;West US 2&quot; denylist entry. In <code>MMCA.ADC/PRIVACY.md</code>
+          the sentence about the application servers says &quot;in the same region&quot; and does not name the region;
+          the second East US 2 mention is in the sentence about backups and security logs made before the
+          move. That second mention is what would satisfy the positive match beside a stale database region. This
+          also corrects item 2 of the 2026-12-21 revision.</li>
+          <li>The 2026-12-21 statement that <code>DataResidencyTests</code> failed on the old West US 2 text before the
+          documents changed is withdrawn as unsupported: no recorded run shows that failure.</li>
+          <li>The 2026-12-21 statement that the gate forced the policy edits is withdrawn too. Before the move
+          the denylist held only &quot;central United States&quot; and the policy already named East US 2 for the
+          application servers, so changing the literal alone would have satisfied <code>ContainsRegionClaim</code>. The
+          change that moved the region added the &quot;West US 2&quot; entry by hand, and that entry is what rejects
+          the old text. Nothing in this gate reads <code>privacy.html</code>. The move exposed the any-occurrence
+          weakness that Trade-offs already lists.</li>
+          <li>A new trade-off records that <code>PRIVACY.md</code> is the only policy text the gate reads: the region in ADC&#39;s served
+          <code>privacy.html</code> is not checked, and Store&#39;s in-app <code>/privacy</code> page names no region. Context now
+          says the apps keep their policy at the repo root rather than publish it there, and calls the
+          residency sentence public for ADC only. Decision 10 applies the base to a repo whose <code>PRIVACY.md</code>
+          states a residency claim, not to one that publishes it.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="009-resilience-and-recovery-objectives.html">ADR-009</a> (the single-region acceptance a consumer must
           declare: this record is what keeps the published claim honest about which region that is),
@@ -598,6 +633,7 @@
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#revision-2026-12-21">Revision (2026-12-21)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

@@ -320,7 +320,9 @@
           recording store from a provider, and anchors are refreshed (see the Revision (2026-12-18)). Revised
           2026-12-25 (MMCA.Common v1.356.0): the cache key leaves out the host name, the startup warm-up asks for each
           path under both schemes, and ADC&#39;s session materials list has a policy of its own with a speaker rule, so ADC
-          has twelve public policies with eleven passing the bypass audience (see the Revision (2026-12-25)).</p>
+          has twelve public policies with eleven passing the bypass audience (see the Revision (2026-12-25)). Revised
+          2027-01-01: the Trade-offs name a fourth test file that calls the Redis output-cache wrapper directly, and say that
+          only one of the three eviction pipeline tests resolves a store (see the Revision (2027-01-01)).</p>
           <h2 id="context">Context</h2>
           <p>The framework&#39;s read-scaling design leans on ASP.NET Core output caching: anonymous-readable
           endpoints (<code>[AllowAnonymous]</code> GETs like event/session/speaker catalogs) carry named policies with
@@ -340,7 +342,7 @@
           fallback for any request still lacking one
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/AuthDelegatingHandler.cs</code>; a
           request that sets the <code>SkipBearer</code> option, which the token-refresh POST does, passes through
-          untouched, checked, and so does a request that already carries an
+          untouched, and so does a request that already carries an
           <code>Authorization</code> header, such as the forced-refresh replay). That covers reads of
           public endpoints whose payload is identical for every caller. ASP.NET Core&#39;s
           built-in default output-cache policy refuses both cache lookup and cache storage for any request
@@ -522,19 +524,24 @@
           resolution:
           <code>MMCA.Common/Tests/Hosting/MMCA.Common.ServiceHost.Tests/ServiceHostBuilderExtensionsTests.cs</code>
           asserts a Redis <code>IOutputCacheStore</code> descriptor is registered when <code>UseRedisOutputCaching</code> is true
-          that none is when it is false; the tests that call the wrapper directly
-          (<code>MMCA.Common/Tests/Hosting/MMCA.Common.Aspire.Tests/Health/RedisReadinessSafetyTests.cs</code> and the health check and the no-op; <code>MMCA.Common/Tests/Hosting/MMCA.Common.Azure.Tests/Redis/RedisConfiguratorConnectionPathTests.cs</code>, the configurator connection path; <code>MMCA.Common/Tests/Hosting/MMCA.Common.Aspire.Tests/Caching/RedisOutputCachingTests.cs</code>, of which only the first builds a provider, resolving
+          and that none is when it is false; the tests that call the wrapper directly
+          (<code>MMCA.Common/Tests/Hosting/MMCA.Common.Aspire.Tests/Health/RedisReadinessSafetyTests.cs</code>, the health check and the no-op; <code>MMCA.Common/Tests/Hosting/MMCA.Common.Azure.Tests/Redis/RedisConfiguratorConnectionPathTests.cs</code>, the configurator connection path;
+          <code>MMCA.Common/Tests/Hosting/MMCA.Common.Azure.Tests/Redis/RedisConnectionTimeoutTests.cs</code>, the framework
+          timeouts on the client the wrapper registers when none exists;
+          <code>MMCA.Common/Tests/Hosting/MMCA.Common.Aspire.Tests/Caching/RedisOutputCachingTests.cs</code>, where only
+          <code>TheStore_ResolvesTheRegisteredMultiplexer_AndCarriesNoConnectionOfItsOwn</code> builds a provider, resolving
           <code>IOptions&lt;RedisOutputCacheOptions&gt;</code> to assert the shared multiplexer, while the other two
           count unkeyed <code>IConnectionMultiplexer</code> descriptors) do not resolve the store either. No
           test asserts which <code>IOutputCacheStore</code> a provider resolves, so which store wins over the <code>TryAdd</code>
           memory store is still unasserted. Several tests do resolve one from a real provider, and none of
-          them asserts which store wins over that memory store. Three pipeline tests share one test host
-          (<code>EvictOutputCacheAttributeTests.cs</code>, called) that
+          them asserts which store wins over that memory store. Three pipeline tests each build a test host
+          through one helper (<code>EvictOutputCacheAttributeTests.CreateHostAsync</code>) that
           registers a recording double and never calls <code>AddOutputCache</code>, so no memory store
-          competes there; the filter reads the store
+          competes there. One of them, <code>Put_204_ThroughPipeline_Evicts</code>, makes the filter read the store
           through <code>RequestServices</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Caching/EvictOutputCacheAttribute.cs</code>),
-          asserts the eviction landed on that double.
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Caching/EvictOutputCacheAttribute.cs</code>) and
+          asserts the eviction landed on that double; the other two assert that no eviction happened, and the
+          filter never reaches the store in them.
           <code>MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/Caching/OutputCacheEvictionHandlerTests.cs</code>
           registers a Moq store and resolves the eviction handler from a built provider, whose constructor takes the store
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Caching/OutputCacheEvictionHandler.cs</code>).
@@ -938,6 +945,24 @@
           <code>SessionAssetsOutputCachePolicy</code>. It keeps the five-minute TTL and the Conference and Sessions tags. ADC
           therefore registers twelve public policies, and eleven pass the bypass audience. Decision updated.</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The decision, the five departures, the twelve/eleven ADC bypass count and
+          the replica ceilings are unchanged, and no test asserts which <code>IOutputCacheStore</code> wins over the <code>TryAdd</code>
+          memory store. What changed: the Trade-offs description of the tests around the store.</p>
+          <ol>
+          <li><strong>A fourth test file calls <code>AddRedisOutputCaching()</code> directly.</strong>
+          <code>RedisConnectionTimeoutTests.RedisClientOfTheOutputCacheAlone_GetsTheFrameworkTimeouts</code>
+          (<code>MMCA.Common/Tests/Hosting/MMCA.Common.Azure.Tests/Redis/RedisConnectionTimeoutTests.cs</code>) asserts that the
+          Redis client the wrapper registers when none exists gets the framework&#39;s two-second command timeouts. It
+          resolves the client options, not the store. Trade-offs updated.</li>
+          <li><strong>One of the three eviction pipeline tests resolves a store, not all three.</strong> In
+          <code>MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/Caching/EvictOutputCacheAttributeTests.cs</code> each test
+          builds its own host through <code>CreateHostAsync</code>. <code>Put_204_ThroughPipeline_Evicts</code> asserts the eviction;
+          <code>Put_409RewrittenTo412BySupportsIfMatch_DoesNotEvict</code> and <code>ActionThrows_DoesNotEvict</code> assert that none
+          happened, because a non-2xx result stops at the filter&#39;s gate and an unhandled exception skips result
+          filters. Trade-offs updated.</li>
+          <li>Broken sentences in the Context and Trade-offs are repaired, with no change of meaning.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -967,6 +992,7 @@
             <li><a href="#revision-2026-12-17">Revision (2026-12-17)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#revision-2026-12-25">Revision (2026-12-25)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             </ul>
           </nav>
         </aside>

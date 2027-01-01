@@ -304,7 +304,9 @@
           Revised 2026-12-25 (MMCA.Common v1.356.0): a process timeout can be armed in the data source that owns its
           process (Decision, &quot;Process timeouts are internal commands&quot;).
           Revised 2027-01-01 (MMCA.Common v1.364.0): a host can give any command a lane of its own, and a row
-          records the UI culture of its request; see Revision (2027-01-01).</p>
+          records the UI culture of its request; see Revision (2027-01-01); the record now names the hold on
+          background work that can pause the queue (<a href="151-holding-background-work-back-after-a-restore.html">ADR-151</a>)
+          and the owner-routed <code>ScheduleForAsync&lt;TOwner&gt;</code>.</p>
           <h2 id="context">Context</h2>
           <p>The framework has had two ways to move work off the request thread and neither of them is a job
           queue.</p>
@@ -357,17 +359,19 @@
           <p><strong>2. Scheduling rides the caller&#39;s unit of work.</strong> <code>IInternalCommandScheduler</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/InternalCommands/IInternalCommandScheduler.cs</code>)
           exposes <code>ScheduleAsync(command, runAt)</code> and a <code>TimeSpan delay</code> overload, both returning
-          <code>Result&lt;Guid&gt;</code>. The implementation
+          <code>Result&lt;Guid&gt;</code>. They write to the one source the queue&#39;s settings name. In a host with a database per
+          module, the two <code>ScheduleForAsync&lt;TOwner&gt;</code> overloads write instead to the data source that owns
+          <code>TOwner</code>, so the row commits with that entity&#39;s change; an owner no data source registers returns the
+          failure <code>InternalCommands.UnknownOwner</code>. The implementation
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/InternalCommandScheduler.cs</code>)
           adds the row to the context handed back by the scope&#39;s own <code>IDbContextFactory</code>,
-          which is the same instance the calling handler&#39;s repositories use. With a transaction active it
+          which is the same instance the calling handler&#39;s repositories use for that source. With a transaction active it
           enrolls the row and records an owed processor wake against that context instead of signalling
           (<code>EnrolledCommandWake.Defer</code>), so the caller&#39;s commit persists the row and a rollback erases
           it. The caller&#39;s next save writes the enrolled row; when no save follows, the transactional
           execution path saves it just before the commit
-          (<code>FlushEnrolledCommandsBeforeCommitAsync</code>, called at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/TransactionRunner.cs</code>
-          and defined), and that flush refuses to commit, throwing so the unit rolls back, if
+          (<code>TransactionRunner.FlushEnrolledCommandsBeforeCommitAsync</code>,
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/TransactionRunner.cs</code>), and that flush refuses to commit, throwing so the unit rolls back, if
           anything other than added <code>InternalCommandMessage</code> rows is still unsaved. <code>ExecuteInTransactionAsync</code> is
           the only way to open a transaction on the unit of work
           (<a href="107-transaction-execution-contract.html">ADR-107</a>), so no commit skips the flush. The unit of work releases the
@@ -381,8 +385,8 @@
           after its <code>ScheduledOn</code> plus <code>ProcessingDelaySeconds</code> (a 50 ms readiness margin), capped at the
           polling interval; only a row already due but left for a later cycle waits the one-second floor
           (the processor hands its loop to <code>PollingLoop.RunAsync</code> at <code>InternalCommandProcessor.cs</code>, which
-          calls <code>PollingLoop.ComputeWaitTime</code> at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Polling/PollingLoop.cs</code>, defined, margin and floor). That is the
+          calls <code>PollingLoop.ComputeWaitTime</code>; the margin is <code>ReadinessMargin</code> and the floor <code>MinimumWait</code>,
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Polling/PollingLoop.cs</code>). That is the
           outbox&#39;s atomicity guarantee applied to an instruction instead of an event: a transaction that
           aborts schedules nothing.</p>
           <p><strong>3. One table per relational source, mapped unconditionally.</strong> <code>InternalCommandMessage</code>
@@ -471,7 +475,7 @@
           <p><strong>Dead-letter callbacks.</strong> A dead-lettered row is not the end of the story for the feature that
           scheduled it: an aggregate the command was driving would otherwise wait forever. A command type may
           therefore register <code>IInternalCommandDeadLetterHandler&lt;TCommand&gt;</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/InternalCommands/IInternalCommandDeadLetterHandler.cs</code>, contract), an optional
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/InternalCommands/IInternalCommandDeadLetterHandler.cs</code>), an optional
           extension point with any number of registrations. Each receives the deserialized command and an
           <code>InternalCommandDeadLetterNotice</code> carrying the row id, the machine-readable reason (the value the
           dead-letter counter is tagged with), the stored error and the attempt count
@@ -516,13 +520,14 @@
           through one method, <code>ReadDueRowsAsync</code> (<code>InternalCommandProcessor.DueRows.cs</code>), which holds the pending
           predicate, the order, the backlog count, the oldest-due gauge and the split into rows due now and
           rows that only inform the wait. Each caller passes only its own slice of the command types. In a host that registers
-          no lane the shared loop&#39;s slice filters nothing and its fetch and backlog count are the pending
+          no lane, and while nothing is held, the shared loop&#39;s slice filters nothing and its fetch and backlog count are the pending
           predicate alone; its behaviour, queries and
           metrics are those described above. With lanes registered each of the two queries gains exactly one
-          predicate, which leaves out the command types that have a lane (<code>InternalCommandProcessor.CommandTypes.cs</code>). A lane row is an ordinary
+          predicate, which leaves out the command types that have a lane (<code>InternalCommandProcessor.CommandTypes.cs</code>). A hold
+          adds one more, described under &quot;A hold pauses the queue&quot; below. A lane row is an ordinary
           <code>InternalCommandMessage</code> row in the same table, so the lane brought no schema change and the
           unconditional mapping of Decision 3 stands. The lane reuses the shared row runner rather than a copy
-          of it: it owns a not-started <code>InternalCommandProcessor</code> (<code>InternalCommandLaneProcessor.cs</code>, constructed at <code>WebhookDeliveryLane.cs</code>), and calls that processor&#39;s <code>ReadDueRowsAsync</code> with its own
+          of it: it owns a not-started <code>InternalCommandProcessor</code> (<code>InternalCommandLaneProcessor.cs</code>, constructed in <code>InternalCommandLaneOwnership.Register</code>), and calls that processor&#39;s <code>ReadDueRowsAsync</code> with its own
           command type as the slice (<code>InternalCommandLaneProcessor.cs</code>), then its <code>ClaimDueAsync</code>,
           <code>RenewClaimAsync</code>, <code>ExecuteClaimedAsync</code> and <code>RecordFailedAttemptAsync</code>
           (<code>InternalCommandLaneProcessor.cs</code>), which the processor exposes as
@@ -540,6 +545,16 @@
           lane reports on the same <code>MMCA.Common.InternalCommands</code> meter through its own
           <code>internal_commands.lane.*</code> instruments tagged by <code>lane</code> (<code>InternalCommandMetrics.cs</code>). The lane&#39;s own rules (concurrency, the per-receiver cooldown, the batch start
           budget) are recorded in <a href="142-outbound-webhooks-and-delivery-lane.html">ADR-142</a>.</p>
+          <p><strong>A hold pauses the queue.</strong> While the host&#39;s <code>IBackgroundWorkHold</code> holds <code>InternalCommands</code>, the shared
+          loop and every lane wait before each cycle, claim nothing and use no attempt, and ask again every five
+          seconds (<code>BackgroundWorkGate</code>,
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Hosting/Background/BackgroundWorkGate.cs</code>). Only the
+          command types the hold allows still run: the shared loop narrows its fetch and its backlog count to them
+          (<code>SliceFor</code>, <code>InternalCommandProcessor.CommandTypes.cs</code>), and a lane runs when its own type is allowed
+          (<code>InternalCommandLaneProcessor.Hold.cs</code>). Scheduling is not held, and pending unsigned rows are signed only
+          after the hold. The retention sweep asks the same hold, under the kind <code>Sweeps</code>
+          (<code>InternalCommandCleanupService.WorkHold</code>). Nothing is held by default;
+          <a href="151-holding-background-work-back-after-a-restore.html">ADR-151</a> owns the design.</p>
           <p><strong>Process timeouts are internal commands.</strong> A process manager&#39;s timeout is an
           <code>IProcessTimeoutCommand&lt;TProcessId&gt;</code>, which derives from <code>IInternalCommand</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/ProcessManagers/IProcessTimeoutCommand.cs</code>).
@@ -621,8 +636,8 @@
           pending wake-up. Both poll spans are suppressed from telemetry export by the same Aspire processor
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Telemetry/OutboxPollFilterProcessor.cs</code>), and the
           queue&#39;s metrics land on their own <code>MMCA.Common.InternalCommands</code> meter
-          (<code>.../Persistence/InternalCommands/Processing/InternalCommandMetrics.cs</code>). A host that registers a
-          dedicated lane runs a third loop beside these two (see &quot;Dedicated lanes&quot; above and
+          (<code>.../Persistence/InternalCommands/Processing/InternalCommandMetrics.cs</code>). A host runs one more
+          loop beside these two for each dedicated lane it registers (see &quot;Dedicated lanes&quot; above and
           <a href="142-outbound-webhooks-and-delivery-lane.html">ADR-142</a>).</p>
           <p><strong>What this unlocks.</strong> Templated email, outbound webhooks with retry, tenant provisioning, saga
           timeouts and an operations console over deferred work now share one durable substrate with one
@@ -807,6 +822,16 @@
           (Decision 5, Dedicated lanes).</li>
           <li><strong>A row keeps the language of its request.</strong> An account mail for a user without a stored language was
           written in the processor&#39;s culture. The new <code>UiCulture</code> column restores the caller&#39;s (Decision 4).</li>
+          <li><strong>The hold on background work is recorded.</strong> Decision now states what the queue, its lanes and its
+          retention sweep do while <code>IBackgroundWorkHold</code> holds them
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Hosting/Background/BackgroundWorkGate.cs</code>), and
+          Related links <a href="151-holding-background-work-back-after-a-restore.html">ADR-151</a>.</li>
+          <li><strong>Owner-routed scheduling is part of Decision 2.</strong> It named only the <code>ScheduleAsync</code> overloads; the
+          <code>ScheduleForAsync&lt;TOwner&gt;</code> pair writes to the data source that owns <code>TOwner</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/InternalCommands/IInternalCommandScheduler.cs</code>).</li>
+          <li><strong>Lane wording matches item 1 throughout.</strong> Every lane&#39;s processor is constructed in
+          <code>InternalCommandLaneOwnership.Register</code>, a host runs one extra loop per lane, and Related no longer
+          calls webhook deliveries the only command type with a lane.</li>
           </ol>
           <h2 id="related">Related</h2>
           <p><a href="003-outbox-dual-dispatch.html">ADR-003</a> (the claim-lease, backoff and dead-letter machinery this
@@ -820,14 +845,16 @@
           migration decision),
           <a href="135-application-namespace-keyspace-isolation.html">ADR-135</a> (the application namespace for shared
           keyspaces, which does not reach this per-source table),
-          <a href="142-outbound-webhooks-and-delivery-lane.html">ADR-142</a> (outbound webhooks, whose deliveries are the one
-          command type drained by a dedicated lane),
+          <a href="142-outbound-webhooks-and-delivery-lane.html">ADR-142</a> (outbound webhooks, whose deliveries are
+          drained by the one dedicated lane the framework brings),
           <a href="143-process-manager-primitive.html">ADR-143</a> (the process-manager primitive, whose timeouts are
           internal commands),
           <a href="137-read-only-view-as-support-access.html">ADR-137</a> (view-as access, whose read-only rule follows a
           command onto the queue),
           <a href="150-authenticated-origin-on-background-hops.html">ADR-150</a> (the verification a row&#39;s captured origin
-          goes through before this queue restores it).</p>
+          goes through before this queue restores it),
+          <a href="151-holding-background-work-back-after-a-restore.html">ADR-151</a> (the hold that pauses this queue, its lanes
+          and its retention sweep).</p>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>

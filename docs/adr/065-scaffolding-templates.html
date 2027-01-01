@@ -6,21 +6,21 @@
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0e151f" media="(prefers-color-scheme: dark)">
   <title>ADR-065: Scaffolding templates derived from the reference app · MMCA · Ivan Ball-llovera</title>
-  <meta name="description" content="Ship a dotnet new template pack, MMCA.Templates, containing four templates.">
+  <meta name="description" content="Ship a dotnet new template pack, MMCA.Templates, containing five templates.">
   <link rel="canonical" href="https://ivanball.github.io/docs/adr/065-scaffolding-templates.html">
   <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
   <link rel="alternate" type="application/rss+xml" title="Ivan Ball-llovera: deep dives on enterprise .NET" href="https://ivanball.github.io/feed.xml">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="Ivan Ball-llovera">
   <meta property="og:title" content="ADR-065: Scaffolding templates derived from the reference app">
-  <meta property="og:description" content="Ship a dotnet new template pack, MMCA.Templates, containing four templates.">
+  <meta property="og:description" content="Ship a dotnet new template pack, MMCA.Templates, containing five templates.">
   <meta property="og:url" content="https://ivanball.github.io/docs/adr/065-scaffolding-templates.html">
   <meta property="og:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <meta property="og:image:alt" content="Ivan Ball-llovera, Principal Software Architect">
   <meta property="og:locale" content="en_US">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="ADR-065: Scaffolding templates derived from the reference app">
-  <meta name="twitter:description" content="Ship a dotnet new template pack, MMCA.Templates, containing four templates.">
+  <meta name="twitter:description" content="Ship a dotnet new template pack, MMCA.Templates, containing five templates.">
   <meta name="twitter:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Platform","item":"https://ivanball.github.io/platform.html"},{"@type":"ListItem","position":2,"name":"Reference","item":"https://ivanball.github.io/docs/index.html"},{"@type":"ListItem","position":3,"name":"Architecture Decision Records","item":"https://ivanball.github.io/docs/adr/index.html"},{"@type":"ListItem","position":4,"name":"065 · Scaffolding templates derived from the reference app","item":"https://ivanball.github.io/docs/adr/065-scaffolding-templates.html"}]}</script>
   <script>(function(){try{var t=localStorage.getItem('mmca-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);if(localStorage.getItem('mmca-rail')==='hidden')document.documentElement.setAttribute('data-rail','hidden');if(localStorage.getItem('mmca-cites')==='shown')document.documentElement.setAttribute('data-cites','shown');}catch(e){}})();</script>
@@ -317,36 +317,49 @@
           and trusted-caller secret (ADR-019), the text on the printed <code>mmca-module</code> host edit is corrected
           to <code>builder.AddModuleHost</code> from <code>ModuleLoader.DiscoverAndRegister</code>, and the seed measurements were
           re-taken at MMCA.Helpdesk <code>140cd08</code> (13 projects, 217 files, 18,860 lines, 57 pins) with the web
-          host and template anchors re-pointed.</p>
+          host and template anchors re-pointed.
+          Revised 2027-01-01: the pack holds five templates (<code>mmca-page</code> joined), <code>mmca-app</code> takes options
+          that add or remove whole capabilities, so a default scaffold is smaller than the seed, the shipped
+          Azure recipe turns origin signing on in a deployment, <code>template-smoke</code> builds five cases beside a
+          third generation path (<code>integration-canary</code>), and the seed measurements were re-taken at
+          MMCA.Helpdesk <code>d431c2c</code>.</p>
           <h2 id="context">Context</h2>
           <p><a href="../guides/common-BUILD-BY-HAND.html">Build by hand</a> is accurate and complete, and phases 1 through 6 of it are
-          transcription work (<code>common-BUILD-BY-HAND.md</code>). Its own instruction for the load-bearing parts is &quot;copy
-          <code>MMCA.Helpdesk/Directory.Build.props</code>&quot;, &quot;copy MMCA.ADC&#39;s <code>.editorconfig</code> verbatim&quot;, &quot;copy the relevant rows
-          from MMCA.ADC/Directory.Packages.props&quot;. That walkthrough was the whole of <a href="../guides/common-GETTING-STARTED.html">Getting
+          transcription work (<code>common-BUILD-BY-HAND.md</code>). Its own instruction for the load-bearing parts is to copy
+          them from MMCA.Helpdesk: <code>Directory.Build.props</code>, the <code>.editorconfig</code> verbatim, and the relevant rows of
+          <code>Directory.Packages.props</code>. That walkthrough was the whole of <a href="../guides/common-GETTING-STARTED.html">Getting
           Started</a> when this decision was taken; Getting Started is now the
           six-step <code>dotnet new install MMCA.Templates</code> path (<code>common-GETTING-STARTED.md</code>) and the by-hand transcription
           moved to its own guide.</p>
-          <p>Measured against MMCA.Helpdesk, the deliberately minimal seed, a brand-new app on the framework
-          starts by hand-creating <strong>13 projects, 217 files, and 18,860 lines</strong> before a line of its own
-          business logic. The method, re-run on 2026-12-18 at MMCA.Helpdesk <code>140cd08</code> and stated here so the
-          figures can be reproduced rather than trusted: every tracked file under <code>Source/</code> and <code>Tests/</code> (210
-          files: 206 text files carrying 17,810 lines, plus four PNG icons under the web host&#39;s
-          <code>wwwroot/icons/</code> that count as files but not as lines), plus the seven root build files below (1,050 lines). Those
-          seven are an 804-line <code>.editorconfig</code>, a 100-line <code>Directory.Packages.props</code> carrying 57 pins,
-          a 70-line <code>Directory.Build.props</code>, a 7-line <code>Directory.Build.targets</code> that imports the local-source
-          swap from MMCA.Common&#39;s <code>build/LocalSource/MMCA.Common.LocalSource.targets</code>
-          (<code>Directory.Build.targets</code>), a 9-line <code>global.json</code>, a 26-line <code>nuget.config</code>, and the 34-line
-          solution file. Under <code>Source/</code> and <code>Tests/</code> sit the module
-          project set, the vertical slice, the migrations project and its design-time factory, two hosts, the
-          Aspire AppHost, three <code>.resx</code> pairs, and the architecture map with its fitness subclasses.</p>
-          <p>Several of those lines are load-bearing and quiet about it. <code>AddApplicationDecorators()</code> must be the
-          last DI call. The AppHost must <code>WaitFor</code> the SQL server and not the database resource. A missing
-          AppHost <code>launchSettings.json</code> presents as a hang. A module absent from <code>IArchitectureMap</code> silently
-          stops being covered by the layering and isolation rules (ADR-015).</p>
+          <p>Measured against MMCA.Helpdesk, the seed, a hand-built app with every capability the seed carries is
+          <strong>22 projects, 336 files, and 32,852 lines</strong> before a line of its own business logic. That is the
+          seed&#39;s full shape, not a default scaffold: with no option passed, <code>mmca-app</code> leaves out nine of those
+          projects (the seven of the Identity module and its tests, the Identity migrations project and the
+          integration-test project) and generates 13. The method, re-run on 2027-01-01 at MMCA.Helpdesk
+          <code>d431c2c</code> and stated here so the figures can be reproduced rather than trusted: every tracked file
+          under <code>Source/</code> and <code>Tests/</code> (329 files: 325 text files carrying 31,779 lines, plus four PNG icons
+          under the UI host&#39;s <code>wwwroot/icons/</code> that count as files but not as lines), plus the seven root build
+          files below (1,073 lines). Those seven are an 804-line <code>.editorconfig</code>, a 102-line
+          <code>Directory.Packages.props</code> carrying 59 pins, a 75-line <code>Directory.Build.props</code>, a 7-line
+          <code>Directory.Build.targets</code> that imports the local-source swap from MMCA.Common&#39;s
+          <code>build/LocalSource/MMCA.Common.LocalSource.targets</code>, a 9-line <code>global.json</code>, a 26-line
+          <code>nuget.config</code>, and the 50-line <code>MMCA.Helpdesk.slnx</code> (the integration-test project sits in a
+          solution of its own, <code>MMCA.Helpdesk.Integration.slnx</code>). Under <code>Source/</code> and <code>Tests/</code> sit two module
+          project sets (Tickets and Identity), the vertical slices, a migrations project with its design-time
+          factory for each module, two hosts, the Aspire AppHost, six <code>.resx</code> pairs, and the architecture map
+          with its fitness subclasses.</p>
+          <p>Several of those lines are load-bearing, and a hand-built copy can get them wrong quietly. A handler
+          registered after the application decorators would run without them, so the seed composes through
+          <code>AddMmcaApplicationPipeline</code>, which applies the decorators last and seals the collection: a framework
+          handler registration made after it throws (<code>MMCA.Common.Application/DependencyInjection.cs</code>). A missing
+          AppHost <code>launchSettings.json</code> presents as a hang. A module absent from <code>IArchitectureMap</code> is covered by
+          none of the layering and isolation rules (ADR-015), which is silent unless the solution also carries
+          <code>ArchitectureMapCompletenessTests</code>, as the seed and every generated app do: it compares the module
+          projects on disk with the map and fails on a missing one.</p>
           <p>The framework is published credential-free on nuget.org (ADR-053), so the distance between &quot;read the
           guide&quot; and &quot;have a green solution&quot; is now the adoption bottleneck rather than access.</p>
           <h2 id="decision">Decision</h2>
-          <p>Ship a <code>dotnet new</code> template pack, <strong><code>MMCA.Templates</code></strong>, containing four templates:</p>
+          <p>Ship a <code>dotnet new</code> template pack, <strong><code>MMCA.Templates</code></strong>, containing five templates:</p>
           <div class="table-wrap"><table>
           <thead>
           <tr>
@@ -370,17 +383,23 @@
           <td><code>mmca-query</code></td>
           <td>one read-side vertical slice (cacheable query record + handler)</td>
           </tr>
+          <tr>
+          <td><code>mmca-page</code></td>
+          <td>one Blazor page for an existing module, in the pattern its required <code>--pattern</code> names (<code>list</code>, <code>detail</code>, <code>edit</code>, <code>report</code> or <code>task</code>), with its resources and its component test; it edits no existing file and prints the API client methods, the module reference and the links to add</td>
+          </tr>
           </tbody></table></div>
           <p><strong>The template content is the MMCA.Helpdesk reference application itself, staged at pack time.</strong>
           <code>.template.config/</code> lives at that repo&#39;s root; <code>build/templates/stage.ps1</code> copies the tree, drops
           the files belonging to the seed&#39;s own repo rather than to a generated app, and lays a small overlay
-          on top. No copy of the solution exists anywhere else. Everything else (renaming <code>MMCA.Helpdesk</code> to
-          the adopter&#39;s name, <code>Tickets</code> to their module, <code>Ticket</code> to their aggregate) is <code>dotnet new</code> doing
-          symbol replacement at instantiation.</p>
+          on top. No copy of the solution exists anywhere else. Renaming (<code>MMCA.Helpdesk</code> to the adopter&#39;s
+          name, <code>Tickets</code> to their module, <code>Ticket</code> to their aggregate) is <code>dotnet new</code> doing symbol
+          replacement at instantiation. The shape flags and the options below work differently: <code>template.json</code>
+          excludes or renames whole files on a condition, and staging turns marker regions in shared files into
+          conditional text, adding the replacement text a region needs when its capability is left out.</p>
           <p>The pack is published from MMCA.Helpdesk on a <code>templates-vX.Y.Z</code> tag, under its own nuget.org
           trusted-publishing policy.</p>
-          <p><strong>One thing the scaffold deliberately does not hand over</strong>, because a rename or a shape flag
-          invalidates it and no fixed value is correct for every generated name:</p>
+          <p><strong>One analyzer fixup the scaffold deliberately leaves to the adopter</strong>, because a rename or a shape
+          flag invalidates it and no fixed value is correct for every generated name:</p>
           <ul>
           <li><strong>Declaration order, and one constructor shape.</strong> An app namespace sorts above <code>MMCA.Common.*</code> for
           <code>Contoso.Support</code> and below it for <code>Zeta.App</code>. <code>SA1210</code> has no notion of blank-line-separated
@@ -422,9 +441,52 @@
           file path, writes the live contract as paste-ready literals on the next run
           (<code>IntegrationEventContractTestsBase.cs</code>), and the README gives the adopter that same
           variable with a paste-ready command (<code>README.md</code>).</p>
-          <p><strong>What the seed carries is what a generated app starts with.</strong> Beyond the module, the hosts and
-          the fitness map, the seed adopts the opt-in capabilities listed here, so a generated app arrives
-          with each already wired. The web host&#39;s opt-in block calls <code>AddAuditTrail</code>, <code>AddScheduledJobs</code> and
+          <p><strong>The seed is the full shape, and options on <code>mmca-app</code> decide how much of it a generated app
+          keeps.</strong> Each is declared in <code>MMCA.Helpdesk/.template.config/template.json</code>.</p>
+          <div class="table-wrap"><table>
+          <thead>
+          <tr>
+          <th>Option</th>
+          <th>Effect</th>
+          </tr>
+          </thead>
+          <tbody><tr>
+          <td><code>--sign-in</code></td>
+          <td>keeps the Identity module, its database and migrations project, and the sign-in pages, and puts the first module&#39;s endpoints behind <code>[Authorize]</code></td>
+          </tr>
+          <tr>
+          <td><code>--broker</code></td>
+          <td>keeps the message broker: RabbitMQ or the Service Bus emulator locally, Azure Service Bus in the deploy recipe</td>
+          </tr>
+          <tr>
+          <td><code>--notifications</code></td>
+          <td>keeps the SignalR hub and the UI listener; implies <code>--sign-in</code></td>
+          </tr>
+          <tr>
+          <td><code>--integration-tests</code></td>
+          <td>keeps the integration-test project, its own solution file and its workflow</td>
+          </tr>
+          <tr>
+          <td><code>--no-tenancy</code></td>
+          <td>removes multi-tenancy, <code>AddMultiTenancy</code> included</td>
+          </tr>
+          <tr>
+          <td><code>--no-webhooks</code></td>
+          <td>keeps the webhook wiring and sets <code>Webhooks:Enabled</code> to false</td>
+          </tr>
+          <tr>
+          <td><code>--no-spanish</code></td>
+          <td>removes the Spanish resources and the culture switching</td>
+          </tr>
+          </tbody></table></div>
+          <p>The first four are off by default, so a default scaffold carries none of those capabilities.
+          <code>--integration-tests</code> needs SQL Server, and <code>--sign-in</code>, <code>--broker</code> and <code>--notifications</code> need SQL
+          Server plus the AppHost; on any other shape the option is ignored and <code>dotnet new</code> prints a note
+          saying so. A SQL Server scaffold also carries an Azure deploy recipe (<code>infra/</code> and
+          <code>.github/workflows/deploy.yml</code>), which the other two engines leave out.</p>
+          <p><strong>What every default scaffold starts with.</strong> Beyond the module, the hosts and the fitness map, the
+          seed adopts the opt-in capabilities listed here, and a default scaffold arrives with each already
+          wired. The web host&#39;s opt-in block calls <code>AddAuditTrail</code>, <code>AddScheduledJobs</code> and
           <code>AddMultiTenancy</code> (<code>Source/Hosts/MMCA.Helpdesk.Web/Program.cs</code>), beside the following.
           One strongly typed identifier, the ticket comment id
           (<code>Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Shared/Tickets/TicketCommentId.cs</code>), registered
@@ -446,13 +508,16 @@
           excludes the audit-history and webhook-subscription controllers
           (<code>templates/mmca-module/.template.config/template.json</code>), so a second module does not
           declare a second copy of either.</p>
-          <p>The seed&#39;s AppHost adds two more that a generated app inherits, since no template file rewrites them.
-          It signs the origin of every background row the web host drains
+          <p>The seed&#39;s AppHost adds two more that a generated app inherits; no option changes their wiring while
+          the AppHost is there. It signs the origin of every background row the web host drains
           (<code>Source/Hosting/MMCA.Helpdesk.AppHost/Program.cs</code>), so a generated app runs with signing on
-          locally, and signing stays off in a deployment until it supplies its own key
-          (<a href="150-authenticated-origin-on-background-hops.html">ADR-150</a>). And it hands one generated
+          locally (<a href="150-authenticated-origin-on-background-hops.html">ADR-150</a>). And it hands one generated
           trusted-caller secret to both hosts, so the API meters the UI host&#39;s anonymous
-          calls per visitor (<a href="019-rate-limiting.html">ADR-019</a>). <code>--no-aspire</code> drops the AppHost, and with it
+          calls per visitor (<a href="019-rate-limiting.html">ADR-019</a>). A deployment through the shipped recipe has
+          signing on as well: <code>deploy.yml</code> generates both secrets when the vault does not hold them, and
+          <code>infra/main.bicep</code> gives the API app the key with <code>MessageBus__OriginSigning__Mode</code> set to <code>Enforce</code>
+          (both under <code>build/templates/overlay/mmca-app/</code>). Signing stays off only in a deployment made without
+          the recipe, until that deployment supplies a key. <code>--no-aspire</code> drops the AppHost, and with it
           both settings and the three test files that assume them
           (<code>MMCA.Helpdesk/.template.config/template.json</code>).</p>
           <p><code>mmca-module</code> additionally prints seven numbered wire-ups <code>dotnet new</code> cannot perform
@@ -496,31 +561,67 @@
           not the seed&#39;s own build. The
           seed builds in local-source mode against <code>MMCA.Common@main</code>; a generated app builds in package mode
           against a released version, and a source-mode build can pass where package-mode Release fails on an
-          analyzer. The smoke generates three solutions whose names share no substring with the seed
-          (<code>smoke.ps1</code>): two module shapes (one <code>--flat --no-status --no-owner</code> with a <code>--title</code>
-          rename, one fully default) plus one solution shape (<code>--database sqlite --no-aspire</code>, which is also
-          the only case that drops the AppHost). Each is swept for residual <code>Helpdesk</code> /
-          <code>Ticket</code> tokens, built package-mode, and tested. Two of the three then add a <strong>second</strong> module
-          through that generated app&#39;s own <code>build/add-module.ps1</code>, launched in a child pwsh so the run proves
-          the exit code an adopter would see (<code>smoke.ps1</code>). The SQLite case proves the engine reaches
-          the second module and is thin on purpose (<code>smoke.ps1</code>); the first case proves the wire-ups.
-          That script performs all seven printed wire-ups plus the frozen-contract append and the first
-          migration, and the smoke asserts the result on the files rather than on the script&#39;s output, wire-up
-          by wire-up (<code>smoke.ps1</code>), including the migration and a rerun that must fail at
-          the preflight before editing anything.</p>
+          analyzer. The smoke generates, builds and tests five solutions whose names share no substring with
+          the seed (the <code>$cases</code> list in <code>smoke.ps1</code>):</p>
+          <div class="table-wrap"><table>
+          <thead>
+          <tr>
+          <th>Case</th>
+          <th>Shape</th>
+          </tr>
+          </thead>
+          <tbody><tr>
+          <td><code>Contoso.Support</code></td>
+          <td><code>--flat --no-status --no-owner</code>, a <code>--title</code> rename, <code>--no-webhooks --no-spanish --no-tenancy --integration-tests</code></td>
+          </tr>
+          <tr>
+          <td><code>Zeta.Warehouse</code></td>
+          <td>the defaults plus <code>--integration-tests</code></td>
+          </tr>
+          <tr>
+          <td><code>Nordic.Books</code></td>
+          <td><code>--database sqlite --no-aspire</code> with a two-word <code>--child</code>, plus the four add-on options, all ignored on this shape; the only case without the AppHost</td>
+          </tr>
+          <tr>
+          <td><code>Harbor.Freight</code></td>
+          <td><code>--sign-in --broker --notifications</code> with a <code>--title</code> rename</td>
+          </tr>
+          <tr>
+          <td><code>Lumen.Desk</code></td>
+          <td><code>--notifications --no-status --no-owner</code>, where sign-in is implied rather than passed</td>
+          </tr>
+          </tbody></table></div>
+          <p>Each is swept for residual <code>Helpdesk</code> / <code>Ticket</code> tokens, built package-mode, and tested; further
+          option shapes are generated and swept without a build. Every case but <code>Zeta.Warehouse</code> also adds a
+          <strong>second</strong> module through that generated app&#39;s own <code>build/add-module.ps1</code>, launched in a child pwsh so
+          the run proves the exit code an adopter would see (<code>smoke.ps1</code>). The SQLite case proves the engine
+          reaches the second module and is thin on purpose, the two sign-in cases prove that the script detects
+          sign-in, and the first case proves the wire-ups: the smoke asserts most of them on the files rather
+          than on the script&#39;s output, and checks that a rerun fails at the preflight before editing anything.
+          Two host edits, the <code>AddModuleHost</code> and <code>AddStronglyTypedIds</code> entries, have no file assertion of
+          their own. The first migration is asserted only where <code>dotnet-ef</code> is installed, which the
+          <code>template-smoke</code> job does not do; in CI that step runs in the <code>integration-canary</code> job below.</p>
           <p>A second generation path sits beside it: the <code>postgresql-canary</code> job (<code>ci.yml</code>) runs
           <code>build/templates/canary-postgresql.ps1</code> (<code>ci.yml</code>) against a <code>postgres:17</code> service container,
           generating with <code>--database postgresql</code>, building and testing package-mode, then scaffolding and
           applying the first migration on a real server and asserting the schema it left behind. The smoke
           proves the template&#39;s SQL Server and SQLite shapes; the canary is the only path that proves a
-          generated PostgreSQL app against the engine rather than against a compiler. Both jobs sit outside the
-          required check, which is <code>build-and-test</code> (<code>MMCA.Helpdesk/AGENTS.md</code>); the canary also carries
-          <code>continue-on-error: true</code> (<code>ci.yml</code>), so a red canary reports without failing the run.</p>
+          generated PostgreSQL app against the engine rather than against a compiler.</p>
+          <p>A third path, the <code>integration-canary</code> job, runs <code>build/templates/canary-integration.ps1</code>: it
+          generates an app with <code>--integration-tests --sign-in --no-tenancy --notifications</code>, adds a second
+          module, and runs the generated integration tests against a real SQL Server, which the smoke only
+          compiles. All three jobs sit outside the required check, which is <code>build-and-test</code>
+          (<code>MMCA.Helpdesk/AGENTS.md</code>), as does <code>integration-tests</code>, which runs the seed&#39;s own integration tier
+          and generates nothing. Both canaries and <code>integration-tests</code> also carry <code>continue-on-error: true</code>
+          (<code>ci.yml</code>), so a red one reports without failing the run.</p>
           <h2 id="rationale">Rationale</h2>
           <p><strong>Deriving from the seed rather than maintaining a template tree</strong> is the whole design. A
-          hand-maintained copy of a 13-project solution drifts within one release, and drift in a scaffold is
-          invisible until an adopter&#39;s first build fails. Because the seed is the template, the app whose CI
-          keeps it green is exactly what adopters receive.</p>
+          hand-maintained copy of 22 projects drifts within one release, and drift in a scaffold is
+          invisible until an adopter&#39;s first build fails. Because the seed is the template, the application code
+          adopters receive comes from an app whose own CI keeps it green. Two parts do not: the overlay files,
+          and the text that replaces a capability an option leaves out (the <code>without-*</code> folders under
+          <code>build/templates/</code>). The seed never compiles that replacement text, so the generated apps in
+          <code>template-smoke</code> are its check.</p>
           <p><strong>A template pack rather than a workspace script.</strong> A PowerShell generator under <code>Tools/</code> would have
           been faster to write and is useless to anyone outside this workspace. The framework is public and
           credential-free; <code>dotnet new install MMCA.Templates</code> is the install path an outside adopter expects.</p>
@@ -547,10 +648,12 @@
           cannot patch existing files. For a solution generated by <code>mmca-app</code> that is no longer manual: the
           overlay ships <code>build/add-module.ps1</code> (<code>build/templates/overlay/mmca-app/build/add-module.ps1</code>, declared <code>copyOnly</code> at <code>MMCA.Helpdesk/.template.config/template.json</code> and exempted from the
           smoke&#39;s rename sweeps at <code>smoke.ps1</code>), which runs
-          <code>dotnet new mmca-module</code> and then performs all seven, plus an eighth the printed list does not
-          carry (the new module&#39;s integration event joins <code>ExpectedContract</code>, so a second module does not
-          turn the adopter&#39;s next test run red: <code>build/add-module.ps1</code>), plus the first migration, on the
-          same code path CI exercises. Its host step appends the new module&#39;s Shared assembly to the
+          <code>dotnet new mmca-module</code> and then performs all seven, the first migration included, on the same
+          code path CI exercises. It also makes three edits the printed list does not carry: the new module&#39;s
+          integration event joins <code>ExpectedContract</code>, so a second module does not turn the adopter&#39;s next
+          test run red; the events its handlers consume join <code>Hosting/BrokerConsumers.cs</code>; and the module
+          joins the <code>modules</code> list in <code>infra/main.bicepparam</code>. Each is skipped when the solution does not
+          have the file it edits. Its host step appends the new module&#39;s Shared assembly to the
           <code>AddStronglyTypedIds</code> list in the web host&#39;s <code>Program.cs</code>, anchored on the seed&#39;s existing entry,
           skipped when already present, and harmless for a <code>-Flat</code> module that declares no wrapper
           (<code>build/templates/overlay/mmca-app/build/add-module.ps1</code>). The manual path survives only for a solution the template did not
@@ -562,10 +665,13 @@
           <li><strong><code>release-templates.yml</code>&#39;s filename is load-bearing.</strong> Trusted publishing is keyless OIDC pinned
           to owner, repository, and workflow filename, with no API-key fallback, so renaming that file
           breaks publishing silently. Same property as the MMCA.Common release workflow (ADR-053).</li>
-          <li><strong>The generated app&#39;s test count is not pinned, and shape flags move it.</strong> The scaffold
-          hands over the whole fitness map: all 28 sealed subclasses in
-          <code>Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs</code> reach a generated app,
-          <code>IntegrationEventContractTests</code> included, and it is frozen on its own event rather than
+          <li><strong>The generated app&#39;s test count is not pinned, and options move it.</strong> The scaffold hands over the
+          seed&#39;s fitness rules, both those in
+          <code>Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs</code> and those in the
+          files beside it, less the ones about a capability the app does not have: for example
+          <code>TranslationCompletenessTests</code> goes with <code>--no-spanish</code> and <code>TenantScopeConventionTests</code> with
+          <code>--no-tenancy</code>. The seed&#39;s own registration snapshot (<code>Registrations/</code>) never ships.
+          <code>IntegrationEventContractTests</code> always does, and it is frozen on the app&#39;s own event rather than
           the seed&#39;s, so it passes on arrival. The two standalone layout rules under
           <code>Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Layout/</code> reach it as well, since no
           <code>template.json</code> or <code>stage.ps1</code> exclusion names them: <code>FolderWidthTests</code> (<code>FolderWidthTests.cs</code>)
@@ -573,10 +679,11 @@
           under <code>Source/</code> over 400 lines with no baseline. The seed side is pinned: its CI runs the solution with a
           solution-wide floor of <code>--minimum-expected-tests 235</code> (<code>.github/workflows/ci.yml</code>), about 95
           percent of the 248 tests its rationale comment documents for a measured <code>main</code> run
-          (<code>ci.yml</code>). A generated app that turns off shape axes runs fewer than the seed, and no gate
-          pins its figure: <code>smoke.ps1</code> and <code>canary-postgresql.ps1</code> all pass
+          (<code>ci.yml</code>). A generated app that leaves capabilities out runs fewer than the seed, and no gate pins
+          its figure: <code>smoke.ps1</code> and <code>canary-postgresql.ps1</code> run its solution with
           <code>--minimum-expected-tests 1</code>, as does the generated app&#39;s own CI
-          (<code>build/templates/overlay/mmca-app/.github/workflows/ci.yml</code>). The cost
+          (<code>build/templates/overlay/mmca-app/.github/workflows/ci.yml</code>). The one higher floor is a loose one:
+          the advisory <code>canary-integration.ps1</code> asks for at least 100 tests from the one shape it generates. The cost
           of shipping the freeze is that staging has to keep finding the class: <code>stage.ps1</code> throws when
           the match count is not exactly one, so renaming or reshaping that subclass fails the pack rather
           than shipping an unfrozen contract behind a README that promises a frozen one.</li>
@@ -782,6 +889,52 @@
           The 13 projects are unchanged. The Context text now says so.</li>
           <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The decision stands: the template pack is still staged from the
+          seed, the staged analyzer delta and the wire-contract guard are unchanged, <code>mmca-module</code> still prints
+          seven wire-ups, and <code>build-and-test</code> is still the one required check. What changed is the size of the
+          pack and of the seed: a fifth template, options that keep or drop whole capabilities, a deploy recipe,
+          and wider CI coverage of generated apps.</p>
+          <ol>
+          <li>The pack holds a fifth template, <code>mmca-page</code>, staged from the seed&#39;s own pages
+          (<code>build/templates/stage.ps1</code>, <code>templates/mmca-page/.template.config/template.json</code>). The Decision
+          table now lists it.</li>
+          <li><code>mmca-app</code> declares <code>--sign-in</code>, <code>--broker</code>, <code>--notifications</code>, <code>--integration-tests</code>,
+          <code>--no-tenancy</code>, <code>--no-webhooks</code> and <code>--no-spanish</code> (<code>.template.config/template.json</code>). The seed
+          carries every capability and a default scaffold leaves the first four out, so the Decision text no
+          longer says that a generated app starts with whatever the seed carries. It also says how options
+          work (conditional files and marker regions, not symbol replacement), and the Rationale names the
+          parts of a generated app that the seed&#39;s own build does not compile.</li>
+          <li>A SQL Server scaffold ships an Azure deploy recipe that turns origin signing on
+          (<code>build/templates/overlay/mmca-app/infra/main.bicep</code>, <code>.github/workflows/deploy.yml</code> beside it).
+          The Decision text had said signing stays off in a deployment until the adopter supplies a key;
+          that now holds only without the recipe.</li>
+          <li><code>template-smoke</code> builds five cases rather than three, four of which add a second module
+          (<code>build/templates/smoke.ps1</code>), and the <code>integration-canary</code> job is a third generation path
+          (<code>.github/workflows/ci.yml</code>, <code>build/templates/canary-integration.ps1</code>). The latter floors the
+          generated app&#39;s run at 100 tests. The Decision and Trade-offs text now say so.</li>
+          <li><code>build/add-module.ps1</code> makes three edits beyond the printed list rather than one: the broker
+          consumer declarations and the deploy recipe&#39;s module list joined the contract append. The
+          Trade-offs text now says so, and counts the first migration among the seven printed steps, where
+          the template puts it. The Decision text now also says which wire-ups <code>smoke.ps1</code> does not assert
+          on the files, and that the migration step runs in CI only in <code>integration-canary</code>.</li>
+          <li>Three Context traps were corrected. The seed composes through <code>AddMmcaApplicationPipeline</code>, which
+          seals the collection, rather than calling <code>AddApplicationDecorators()</code> last. The sentence on
+          waiting for the SQL server and not the database is gone, because <code>WithSQLServerDataSource</code> itself
+          waits on the database resource (<code>MMCA.Common.Aspire.Hosting/Extensions.cs</code>). And a module missing
+          from the map fails <code>ArchitectureMapCompletenessTests</code>
+          (<code>Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Layering/ArchitectureMapCompletenessTests.cs</code>).
+          The by-hand guide&#39;s copy instructions now read as the guide does, naming MMCA.Helpdesk.</li>
+          <li>The Trade-offs text no longer counts the sealed subclasses in <code>ArchitectureTests.cs</code>: fitness
+          rules also live in the files beside it, and options drop some of them.</li>
+          <li>The seed measurements were re-taken at MMCA.Helpdesk <code>d431c2c</code> with the same method: 329 files
+          under <code>Source/</code> and <code>Tests/</code> (325 text files with 31,779 lines, plus the four PNG icons), plus
+          1,073 lines across the seven root build files (<code>.editorconfig</code> 804, <code>Directory.Packages.props</code>
+          102 with 59 <code>PackageVersion</code> entries, <code>Directory.Build.props</code> 75, <code>Directory.Build.targets</code> 7,
+          <code>global.json</code> 9, <code>nuget.config</code> 26, <code>MMCA.Helpdesk.slnx</code> 50), for 336 files and 32,852 lines. The
+          project count is 22 rather than 13; a default scaffold still has 13. The Context and Rationale
+          text now say so.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="019-rate-limiting.html">ADR-019</a> (the anonymous limit the trusted-caller secret makes per visitor),
           <a href="150-authenticated-origin-on-background-hops.html">ADR-150</a> (the origin signing a generated app
@@ -809,6 +962,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

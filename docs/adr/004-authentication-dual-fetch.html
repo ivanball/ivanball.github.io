@@ -286,7 +286,11 @@
           <code>AddServiceDefaults()</code> edits moved them; no decision or behavior changed. Revised 2026-12-18: the
           Azure validators fetch only the discovery document from Identity&#39;s internal URL, while its
           <code>jwks_uri</code> points at the public gateway, so the signing-key fetch still goes through the gateway;
-          the SignalR query-string token is also accepted on the configured hub path; anchors are refreshed.</p>
+          the SignalR query-string token is also accepted on the configured hub path; anchors are refreshed.
+          Revised 2027-01-01: the key-isolation statements are scoped to the key that signs user access tokens
+          (three non-Identity services hold a shared service-token key, and every service holds the
+          origin-signing key, and the Rationale says what a compromised holder of each can forge), that isolation is tied to per-app identities in Azure, and the gateway-routed
+          discovery rationale names Identity&#39;s HTTP/2-only endpoint instead of every extracted service.</p>
           <h2 id="context">Context</h2>
           <p>When the modular monolith is extracted into per-module service hosts behind a gateway (ADR-008),
           every service must authenticate the same end-user JWT, but only one service (Identity) issues tokens.
@@ -303,7 +307,7 @@
           in-process monolith option. The signing mode is a single configuration switch
           (<code>JwtSettings.SigningAlgorithm</code>, values HS256, RS256, PS256 and ES384 at
           <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/JwtSigningAlgorithm.cs</code>), and it
-          defaults to <code>RS256</code> (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/JwtSettings.cs</code>, reasoning): a host that never sets the key gets an algorithm that survives extraction.
+          defaults to <code>RS256</code> (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/JwtSettings.cs</code>, <code>SigningAlgorithm</code>): a host that never sets the key gets an algorithm that survives extraction.
           A single-process monolith opts into HS256 explicitly, alongside the <code>Jwt:SecretForKey</code> that choice
           requires (<code>.../Auth/JwtSigningAlgorithm.cs</code>).</p>
           <p><strong>Issuer side (Identity service).</strong></p>
@@ -336,8 +340,9 @@
           <code>{authority}/.well-known/openid-configuration</code>, follows <code>jwks_uri</code>, and validates the token
           signature against the published key
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.Authentication.cs</code>).
-          No service except Identity holds key material. ADC&#39;s Conference, Engagement, and Notification
-          services and Store&#39;s Catalog and Sales services all use this path through the composed Common
+          No service except Identity is given a key that can sign a user access token; the symmetric keys
+          that authenticate a caller or a carried identity between services are listed below. ADC&#39;s Conference, Engagement, and Notification services
+          and Store&#39;s Catalog and Sales services all use this path through the composed Common
           service host: each calls <code>builder.AddMmcaServiceHost(new() ...)</code>
           (<code>.../MMCA.ADC.Conference.Service/Program.cs</code>, <code>.../MMCA.ADC.Engagement.Service/Program.cs</code>, <code>.../MMCA.ADC.Notification.Service/Program.cs</code>; <code>.../MMCA.Store.Catalog.Service/Program.cs</code>, <code>.../MMCA.Store.Sales.Service/Program.cs</code>), whose default <code>ForwardedJwtBearer</code> authentication
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/MmcaServiceHostOptions.cs</code>) calls
@@ -349,18 +354,32 @@
           which routes to the in-process <code>AddCommonAuthentication</code> (<code>ServiceHostBuilderExtensions.cs</code>, the call).
           The composed host resolves the authority fail-closed through the Common
           <code>configuration.GetRequiredJwtAuthority()</code> (<code>ServiceHostBuilderExtensions.cs</code>; <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Auth/JwtAuthorityExtensions.cs</code>, key
-          <code>Authentication:JwtBearer:Authority</code>, throw), and the audience fail-closed
+          <code>Authentication:JwtBearer:Authority</code>), and the audience fail-closed
           through the Common <code>JwtAudience.RequireConfigured(configuration[JwtAudience.ConfigKey])</code>
-          (<code>ServiceHostBuilderExtensions.cs</code>; <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Auth/JwtAudience.cs</code>, key <code>Jwt:Audience</code>, guard), so a host with no configured authority or audience fails at startup
+          (<code>ServiceHostBuilderExtensions.cs</code>; <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Auth/JwtAudience.cs</code>, key <code>Jwt:Audience</code>), so a host with no configured authority or audience fails at startup
           instead of booting against a hard-coded default. <code>GetRequiredJwtAuthority()</code> throws only on a
           missing value; a blank authority is rejected by <code>AddForwardedJwtBearer</code> itself
           (<code>ArgumentException.ThrowIfNullOrWhiteSpace(authority)</code> at
           <code>.../WebApplicationBuilderExtensions.Authentication.cs</code>).</li>
+          <li>Two symmetric keys that authenticate a caller or a carried identity between services are held
+          outside Identity as well, and neither can produce a user access token:<ul>
+          <li>The service-token key (<code>Grpc:ServiceToken:SigningKey</code>, HS256) is shared by Identity with ADC&#39;s
+          Engagement and Notification services and with Store&#39;s Sales service (<code>MMCA.ADC/infra/main.bicep</code>,
+          <code>MMCA.Store/infra/main.bicep</code>). ADC&#39;s Conference and Store&#39;s Catalog services do not receive it. A
+          holder can mint service tokens, which are validated by the separate, non-default scheme that
+          <code>AddServiceTokenAuthentication</code> registers and satisfy only endpoints that name the
+          <code>InternalCaller</code> or <code>ServiceCaller</code> policy, or that scheme itself; a plain <code>[Authorize]</code> endpoint never accepts one
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Authentication/ServiceTokenServiceCollectionExtensions.cs</code>,
+          ADR-007).</li>
+          <li>The origin-signing key (<code>MessageBus:OriginSigning</code>, ADR-150) is held by every ADC and Store
+          service. It is an HMAC over the identity carried on a background hop and signs no JWT.</li>
+          </ul>
+          </li>
           <li>The metadata fetch is HTTPS-only by default, and the caller supplies configuration and environment
           so the framework can resolve that: the explicit <code>requireHttpsMetadata</code> argument when it is not
           null, then the <code>Authentication:JwtBearer:RequireHttpsMetadata</code> configuration key, then <code>true</code>
-          everywhere except Development (<code>.../WebApplicationBuilderExtensions.Authentication.cs</code>, key
-          declared). Resolving to <code>false</code> outside Development stays legal, because an internal-ingress h2c
+          everywhere except Development (<code>.../WebApplicationBuilderExtensions.Authentication.cs</code>).
+          Resolving to <code>false</code> outside Development stays legal, because an internal-ingress h2c
           authority is a real deployment shape, but it registers <code>InsecureJwtMetadataWarningStartupFilter</code>
           so the host logs one startup warning naming the key
           (<code>.../WebApplicationBuilderExtensions.Authentication.cs</code>).</li>
@@ -393,10 +412,9 @@
           </ul>
           <p><strong>Discovery routing and fallback.</strong></p>
           <ul>
-          <li>Discovery is wired by the AppHost helper <code>WithJwksDiscovery(identity, gateway?)</code>. Because the
-          extracted REST services listen HTTP/2-only on cleartext for h2c gRPC (ADR-012), the default
-          HTTP/1.1 JwtBearer backchannel cannot reach Identity directly, so the authority is set to the
-          <strong>gateway</strong> HTTPS origin; the gateway terminates TLS, speaks HTTP/1.1 and HTTP/2 via ALPN, and
+          <li>Discovery is wired by the AppHost helper <code>WithJwksDiscovery(identity, gateway?)</code>. Because
+          Identity listens HTTP/2-only on cleartext for h2c gRPC (ADR-012), the default HTTP/1.1 JwtBearer
+          backchannel cannot reach it directly, so the authority is set to the <strong>gateway</strong> HTTPS origin; the gateway terminates TLS, speaks HTTP/1.1 and HTTP/2 via ALPN, and
           forwards <code>/.well-known/*</code> on to Identity. When no gateway is passed, it <strong>falls back</strong> to Identity&#39;s
           HTTPS endpoint directly (HTTP/2-only, so the gateway form is preferred). ADC&#39;s AppHost uses the
           two-argument gateway form for all three validating services
@@ -406,7 +424,7 @@
           the Azure Container Apps deployments the validators set <code>Authentication__JwtBearer__Authority</code>
           to Identity&#39;s internal-ingress URL <code>http://${identityApp.name}</code> directly (ADC:
           <code>MMCA.ADC/infra/main.bicep</code>; Store: <code>MMCA.Store/infra/main.bicep</code>), where TLS terminates at the platform edge, and pair it with
-          <code>Authentication__JwtBearer__RequireHttpsMetadata=false</code> (ADC:; Store:), which is the shape the startup warning above exists for.</li>
+          <code>Authentication__JwtBearer__RequireHttpsMetadata=false</code> in both templates, which is the shape the startup warning above exists for.</li>
           <li>The direct authority covers the discovery document, not the keys. Identity builds the document&#39;s
           <code>jwks_uri</code> from <code>Jwt:Issuer</code>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Endpoints/OidcDiscoveryEndpointExtensions.cs</code>),
@@ -425,14 +443,27 @@
           <li>SignalR cannot send an <code>Authorization</code> header on the WebSocket upgrade, so both registration paths
           read the token from the <code>access_token</code> query string
           (<code>.../WebApplicationBuilderExtensions.Authentication.cs</code>) for requests under the
-          configured <code>PushNotifications:HubPath</code> (default <code>/hubs/notifications</code>, resolved) or
+          configured <code>PushNotifications:HubPath</code> (default <code>/hubs/notifications</code>) or
           under the literal <code>/hubs</code>.</li>
           </ul>
           <h2 id="rationale">Rationale</h2>
           <ul>
-          <li><strong>No shared signing key.</strong> Only Identity can mint tokens; every other service holds only the public
-          key it fetched, so a compromised non-Identity service cannot forge tokens, and key rotation is
-          configured at the issuer alone.</li>
+          <li><strong>No shared user-token signing key.</strong> Only Identity can mint user access tokens; for those tokens
+          every other service holds only the public key it fetched, so a compromised non-Identity service
+          cannot forge a user access token, and key rotation is configured at the issuer alone.</li>
+          <li><strong>The two shared keys carry their own risk.</strong> A compromised holder of the service-token key can forge
+          a service caller, which reaches only the endpoints that admit one. A compromised holder of the
+          origin-signing key, which is any service in the app, can sign an origin with any user id, roles and
+          permissions on a broker message, an outbox row or an internal command, and the receiver runs that
+          work as the user it names (<code>AmbientOrigin.BuildPrincipal</code> in
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/AmbientOrigin.cs</code>, ADR-150).</li>
+          <li><strong>In Azure the isolation rests on per-app identities.</strong> Both Bicep templates hand the private key
+          only to the Identity app, but the private key is a secret in the vault all the apps use. With
+          <code>usePerAppIdentities</code> at its default of <code>false</code>, every app runs as one shared identity and also loads
+          that vault as a configuration source (<code>KeyVault__Uri</code>). With it <code>true</code>, each app runs as its own
+          identity, meant to be granted only its own secrets, and <code>KeyVault__Uri</code> is empty
+          (<code>MMCA.ADC/infra/main.bicep</code>, <code>MMCA.Store/infra/main.bicep</code>, ADR-061). As of 2027-01-01 the ADC and
+          Store deployments both set it to <code>true</code>.</li>
           <li><strong>Rotation without a 401 wave.</strong> Because the key set can hold more than one key, the issuer stages
           the next public key in <code>AdditionalKeys</code> before switching to it (so a validator that caches the JWKS
           document already knows it), switches signing, then keeps the previous public key published until
@@ -469,7 +500,7 @@
           (<code>.../WebApplicationBuilderExtensions.Authentication.cs</code>), so that fetch does not run
           through a Common-registered resilience pipeline; what retry, if any, applies to it is left to
           the framework&#39;s default backchannel. ADR-009 itself does not address discovery.</li>
-          <li><strong>Transport coupling.</strong> Locally, the HTTP/2-only cleartext endpoints (ADR-012) force discovery
+          <li><strong>Transport coupling.</strong> Locally, Identity&#39;s HTTP/2-only cleartext endpoint (ADR-012) forces discovery
           through the gateway; the direct-Identity fallback exists but is HTTP/2-only, so the AppHost prefers
           the gateway form. In production the internal-ingress authority takes only the discovery document
           off that path, at the cost of a cleartext metadata fetch inside the environment. The key set is
@@ -689,13 +720,40 @@
           <code>Authentication__JwtBearer__Authority</code> with <code>RequireHttpsMetadata=false</code>. ADC&#39;s rotation runbook is the
           <code>## JWKS signing-key rotation</code> section at <code>MMCA.ADC/infra/OPERATIONS.md</code>.</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The signing model, the pinned algorithms, the validator wiring, the
+          fail-closed authority and audience guards, the production internal-ingress authority and the staged
+          rotation are unchanged. Two statements were too broad and are now scoped to what source shows: which
+          keys live outside Identity, and which service&#39;s transport forces gateway-routed discovery.</p>
+          <ol>
+          <li>Only the key that signs user access tokens is exclusive to Identity. ADC&#39;s Engagement and
+          Notification services and Store&#39;s Sales service also receive the shared HS256 service-token key,
+          <code>Grpc__ServiceToken__SigningKey</code> (<code>MMCA.ADC/infra/main.bicep</code>, <code>MMCA.Store/infra/main.bicep</code>).
+          Tokens signed with it satisfy only an endpoint that names the <code>InternalCaller</code> or
+          <code>ServiceCaller</code> policy that <code>AddServiceTokenAuthentication</code> registers, or the service scheme itself
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Authentication/ServiceTokenServiceCollectionExtensions.cs</code>).
+          Every service in both apps also receives the origin-signing key, which signs no JWT. The Decision
+          section names both keys, and the Rationale now limits its claim to user access tokens and says
+          what a compromised holder of each key can forge.</li>
+          <li>The Rationale now states that in Azure the isolation depends on <code>usePerAppIdentities</code>, which
+          defaults to <code>false</code> in both Bicep files and is set to <code>true</code> for both deployments as of this date.
+          That records the deployment setting; the live role assignments were not inspected.</li>
+          <li>Gateway-routed discovery is attributed to Identity&#39;s HTTP/2-only cleartext endpoint
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/appsettings.json</code>,
+          <code>MMCA.Store/Source/Services/MMCA.Store.Identity.Service/appsettings.json</code>), not to every extracted
+          service: ADC&#39;s Notification and Store&#39;s Sales services use <code>Http1AndHttp2</code> on their default
+          endpoint and keep a second HTTP/2-only <code>grpc</code> endpoint (<code>appsettings.json</code> in
+          <code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service</code> and
+          <code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service</code>).</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p>ADR-007 (gRPC calls forward the validated JWT downstream via <code>JwtForwardingClientInterceptor</code>),
           ADR-008 (the extraction that split issuer and validator into separate processes), ADR-012 (the
-          HTTP/2-only transport that forces gateway-routed discovery in the local Aspire wiring), ADR-009
+          HTTP/2-only transport on Identity&#39;s endpoint that forces gateway-routed discovery in the local Aspire wiring), ADR-009
           (resilience; its Polly pipeline covers the warmup prefetch, not the middleware&#39;s own discovery
           fetch), ADR-149 (crypto agility: builds on this ADR with the PS256 and ES384 algorithms, EC keys,
-          per-key algorithms and algorithm-changing rotation).</p>
+          per-key algorithms and algorithm-changing rotation), ADR-061 (the Key Vault secrets and per-app
+          identities that keep the private key with Identity), ADR-150 (the origin-signing key).</p>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -722,6 +780,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

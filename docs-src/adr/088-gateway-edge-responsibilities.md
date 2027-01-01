@@ -63,6 +63,7 @@ Revised 2026-12-03 (MMCA.Common v1.331.0): the edge limiter's `Retry-After` writ
 Revised 2026-12-06: both consumers meter the `/.well-known` discovery reads with a `wellknown` route policy beside the unconditional global bypass, neither consumer declares `HealthCheckDefaults` (active probing stays off through the framework default), the health-report cache's single flight is a shared round rather than a semaphore, and anchors are refreshed after the v1.338.0 release; see the Revision (2026-12-06) below.
 Revised 2026-12-08: a refused top-level browser navigation to an `/auth/oauth/*` route is answered with a redirect to `/login?error=oauth_throttled` instead of a bare 429 (MMCA.Common v1.339.0), and the pin and bicep anchors are refreshed; see the Revision (2026-12-08) below.
 Revised 2026-12-18: the gateway strips a client-supplied tenant header by default through a third request transform (MMCA.Common v1.342.0), the correlation middleware always rewrites the request header, the ADC gateway's throttled sign-in redirect is absolute to the UI, the relationship to ADR-019 is restated now that the service-tier global limiter also meters anonymous callers by default, the active-probing rationale rests on YARP's sole-destination routing, and anchors are refreshed; see the Revision (2026-12-18) below.
+Revised 2027-01-01: the two deployment templates give different reasons for turning the service-tier anonymous window off and ADC's says its services do see the visitor's address, the edge registrations are gated in both consumers by the shared hardening tests, ADC's conference-day mode raises the edge limits at deploy time, and a downstream probe runs on a `/health` request rather than on an interval; see the Revision (2027-01-01) below.
 
 ## Context
 [ADR-008](008-service-extraction-topology.md) made the Gateway the only client entry point and gave it
@@ -75,7 +76,8 @@ no tenant context, so composing the service chain there would be wrong.
 
 Scoping the gateways out was right, and it left a real gap, because three of those behaviors are not service
 concerns at all. They are edge concerns the service tier had been performing one hop too late. Before this
-record the gateway chains were four calls long and contained none of them: ADC registered security headers,
+record the gateway chains were short (two middleware calls plus the default endpoints at Store; three
+plus the default endpoints and a privacy endpoint at ADC) and contained none of them: ADC registered security headers,
 default endpoints, CORS, static files and a privacy endpoint around its forwarders
 (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/Program.cs`), and Store registered security headers, default
 endpoints and CORS (`MMCA.Store/Source/Hosts/MMCA.Store.Gateway/Program.cs`). Neither had a rate limiter or a
@@ -95,12 +97,13 @@ anonymous IP cap would throttle real visitors, and public reads are served from 
 anyway, so the backend they reach is already cheap. That exemption is no longer the framework default:
 the global limiter meters anonymous callers per client address (`AnonymousPermitLimit`, default 300 a
 minute, `MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RateLimitingSettings.cs`). ADC
-and Store set it to 0 on every service (`MMCA.ADC/infra/main.bicep`; `MMCA.Store/infra/main.bicep`, applied). The
-templates give the reason: those services have internal-only ingress, so a window keyed on the
-gateway's or a peer service's address would count every visitor as one client
-(`MMCA.ADC/infra/main.bicep`, `MMCA.Store/infra/main.bicep`). Whether the services'
-forwarded-headers step recovers the visitor's address there is a question ADR-019 records as not
-settled by source. Both original
+and Store set it to 0 on every service (`MMCA.ADC/infra/main.bicep`; `MMCA.Store/infra/main.bicep`, applied). Both
+templates give the same base reason: those services have internal-only ingress, and anonymous traffic is
+already metered per visitor where it enters, at this edge. They differ on what a service sees. Store's
+says every request arrives from the gateway or a peer service, so a window there would count every
+storefront visitor as one client. ADC's says the address is not lost (its UI host stamps
+`X-Forwarded-For` on its server-side calls and every host applies forwarded headers) and that a second
+window is simply not wanted. [ADR-019](019-rate-limiting.md) records the same split. Both original
 reasons are properties of a service sitting *behind* the Gateway. At the edge neither holds. The output cache that made an
 anonymous read cheap lives behind the proxy, so a flood is paid for in full by the Gateway (accept,
 route, forward, copy the response) before anything can be served from cache, and the fleet's only
@@ -491,9 +494,11 @@ factory (`GatewayReverseProxyExtensions.cs`).
   the point where uniqueness is free.
 - **The edge is where anonymous callers are counted, except on the paths it bypasses.** The Gateway
   sees each visitor's own address and pays for anonymous traffic before an output cache can help, so it
-  counts callers per client address. The settings documentation says a service behind it sees only the
-  Gateway's address (`GatewayRateLimitingSettings.cs`); [ADR-019](019-rate-limiting.md) records
-  why source does not settle that. ADC and Store turn the service tier's general anonymous window off
+  counts callers per client address. The settings documentation says a service behind it sets its own
+  anonymous window to 0 because this one already meters each visitor, and that the service sees the
+  visitor's address only where `X-Forwarded-For` survives the internal hop (`PermitLimit`,
+  `GatewayRateLimitingSettings.cs`); [ADR-019](019-rate-limiting.md) records what each consumer's
+  template says about that hop. ADC and Store turn the service tier's general anonymous window off
   and leave that count to the edge. A configured bypass path is outside it, so there a 0 on the service
   matters:
   - ADC bypasses `/hubs` (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json`), and the
@@ -536,14 +541,22 @@ factory (`GatewayReverseProxyExtensions.cs`).
 - **Per-replica limits mean the configured number is not the enforced number.** An operator reading
   `PermitLimit` 120 sees a per-replica figure; the fleet ceiling depends on how many Gateway replicas
   are running at that instant, so it rises exactly when the load that motivated it arrives.
+  A deployment can also replace the checked-in figure: ADC's `conferenceMode` parameter (off by default,
+  `MMCA.ADC/infra/main.bicep`) raises the gateway's `GatewayRateLimiting__PermitLimit` and its
+  `auth-tight` route policy through the environment, because a whole venue reaches the gateway through
+  one NAT address. Store's template has no such override.
 - **Fail-open on an unknown IP is a hole with a name.** A caller who can arrive without an attributable
   address is unlimited at the edge. The alternative (one shared bucket) is worse, and this is still a
   hole.
 - **`BypassPathPrefixes` is a prefix match, so it is only as precise as the value given.** A broad
   prefix exempts more than intended and nothing warns; the two entries named above are narrow, and a
   third added carelessly is an unlimited path through the only choke point.
-- **Downstream health checks add fan-out, and readiness no longer signals a dead downstream.** Every
-  Gateway replica probes every named downstream on the health interval. Because the checks are
+- **Downstream health checks add fan-out, and readiness no longer signals a dead downstream.** A
+  `/health` request that reaches a Gateway replica whose cached report has expired probes every named
+  downstream, so the fan-out is at most one round per `HealthChecks:CacheSeconds` per replica
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Health/CachedHealthReportProvider.cs`). No timer drives
+  it: a replica that receives no `/health` request probes nothing, and both consumers point the platform
+  probes at `/alive`, which runs no downstream check. Because the checks are
   `Optional`, the platform keeps routing to the Gateway while a downstream is down, and requests for
   that service's routes fail there; the signal is the Unhealthy `/health` report and the
   availability tests that poll it (`GatewayHealthCheckExtensions.cs`), not a replica leaving
@@ -590,11 +603,16 @@ same path under a 5 second default and feeds
   first with a test; nothing pins the second beyond the fact that no gateway code mints a key. A
   future gateway that added a second destination to a cluster, or a retry, would invalidate a
   recorded decision without failing a build.
-- **Nothing gates adoption.** A gateway that never calls the three registrations behaves exactly as
-  before, and no fitness function names a gateway host. Both consumer gateways do call all three
-  today (ADC `Program.cs`; Store `Program.cs`), but that is a
-  wiring habit rather than an enforced invariant, which is the audit-the-inventory caveat ADR-005 and
-  ADR-017 both record, now applied to the edge.
+- **Adoption is gated per host, not for a new host.** `MmcaGatewayHardeningTestsBase`
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Testing/Conformance/MmcaGatewayHardeningTestsBase.cs`) boots
+  the real gateway and asserts per-IP throttling, a minted and an echoed correlation id on the response,
+  and one `Optional` downstream check per service, so an existing gateway that drops one of the three
+  registrations fails its tests. Both consumers subclass it
+  (`MMCA.ADC/Tests/Hosts/MMCA.ADC.Gateway.Tests/GatewayHardeningTests.cs`,
+  `MMCA.Store/Tests/Hosts/MMCA.Store.Gateway.Tests/GatewayHardeningTests.cs`) in test projects their CI
+  solution filters include. What stays ungated is a new gateway host that adds no subclass: no
+  architecture rule requires one, which is the audit-the-inventory caveat ADR-005 and ADR-017 both
+  record, now applied to the edge.
 
 ## Revision (2026-09-07)
 Two changes from the 2026-09-07 security review.
@@ -1151,6 +1169,37 @@ transform joined the package, two behaviors are corrected, and two rationales ar
    still in lockstep with `MMCA.Common.Aspire`, `MMCA.Common.Azure` and `MMCA.Common.Azure.Startup`,
    superseding the pin figures in the Status and earlier revisions. The correlation literals repeat in
    `CorrelationIdMiddleware.cs` and `GatewayHeaderEncoding.cs`.
+
+## Revision (2027-01-01)
+
+Re-verified against current source. The three edge responsibilities, the three declines, the delegations, the
+four bypass tiers and every framework default recorded above are unchanged. Two statements about the
+consumers are corrected, one deployment override is recorded, and two wordings are made exact.
+
+1. **The templates disagree on what a service sees.** Both consumers keep the service-tier anonymous window at
+   0 because this edge meters each visitor, but only Store's template says a service-side window would count
+   every visitor as one client (`MMCA.Store/infra/main.bicep`). ADC's says the visitor's address does reach
+   its services through `X-Forwarded-For` (`MMCA.ADC/infra/main.bicep`), and the `PermitLimit` documentation
+   now conditions that on the header surviving the internal hop
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayRateLimitingSettings.cs`). The Context and
+   the Rationale no longer describe the question as unsettled.
+2. **The registrations are gated in both consumers.** The trade-off that said nothing gates adoption is
+   corrected: `MmcaGatewayHardeningTestsBase` exercises all three against each real gateway host. A new
+   gateway host without a subclass is the remaining gap.
+3. **ADC's conference-day mode raises the edge limits.** With `conferenceMode` on, `MMCA.ADC/infra/main.bicep`
+   sets the gateway's `PermitLimit` to 3000 and `auth-tight` to 300 per window per replica (as of
+   2027-01-01), against the checked-in 120 and 30. The same switch sets the UI host's
+   `UiRateLimiting__PermitLimit` to 12000, so the 1200 in the Revision (2026-09-10) and Revision (2026-09-20)
+   tables is the value outside that window. The per-replica trade-off now names the override.
+4. **Downstream probes run on request, not on an interval.** `CachedHealthReportProvider.GetReportAsync` starts
+   a round only when a request finds no fresh report. The fan-out trade-off is corrected.
+5. **The earlier chain length is stated per host.** Before this record Store's gateway had two middleware
+   calls (security headers, CORS) plus the default endpoints, and ADC's had three (those two and static
+   files) plus the default endpoints and a privacy endpoint. The Context no longer says four for both.
+6. Both consumers still pin `MMCA.Common.Gateway` in lockstep with `MMCA.Common.Aspire`,
+   `MMCA.Common.Azure` and `MMCA.Common.Azure.Startup`. The current version is the one in
+   `MMCA.ADC/Directory.Packages.props` and `MMCA.Store/Directory.Packages.props`; the figures in the Status
+   and in earlier revisions, the 1.232.0 the Status calls current among them, are dated snapshots.
 
 ## Related
 [ADR-008](008-service-extraction-topology.md) (the record that made the Gateway the only entry point

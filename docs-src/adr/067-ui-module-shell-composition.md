@@ -37,7 +37,9 @@ component contributions of ADC Identity and Engagement and the notification modu
 refreshes anchors that moved. Revised 2026-12-18: names the page-permission policy scan as a third
 framework reader of the registered modules' `Assembly` property, records that a page layout which
 replaces `MainLayout` must render the modules' layout components itself, and refreshes anchors that
-moved.
+moved. Revised 2027-01-01: records that the Helpdesk Web head now calls
+`AddUIShared` for sign-in and registers `NotificationUIModule` while still not composing its shell from
+`IUIModule`, and that modules with extra services use `AddUIModule` too.
 
 Amended 2026-11-17 (MMCA.Common v1.301.0): the notification-page gate is unconditional (a host that
 registers no `NotificationUIModule` answers the notification routes with the not-found page, and the
@@ -136,10 +138,14 @@ Ship the application shell in the framework package and let each module plug int
   (`services.AddAssignableTypes(...)`, linked into MMCA.Common.UI from
   `MMCA.Common/Source/Build/DependencyInjection/ServiceCollectionDecoration.cs`) for the module's entity
   services and then registers the descriptor as a singleton `IUIModule`
-  (`MMCA.Common.UI/DependencyInjection.cs`); modules with extra services register the descriptor directly with
-  `AddSingleton<IUIModule, TModule>()` after their own registrations
-  (`MMCA.Common.UI/Notifications/DependencyInjection.cs`,
-  `MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/DependencyInjection.cs`). `AddTwoFactorUI()`
+  (`MMCA.Common.UI/DependencyInjection.cs`). A module with extra services makes the same call and adds
+  them after it (`AddSalesUI()` in
+  `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/DependencyInjection.cs`, `AddConferenceUI()` in
+  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs`). The scan is
+  optional: a module that registers its services explicitly can register the descriptor alone with
+  `AddSingleton<IUIModule, TModule>()`, as `AddNotificationUI()`
+  (`MMCA.Common.UI/Notifications/DependencyInjection.cs`) and `AddEngagementUI()`
+  (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/DependencyInjection.cs`) do. `AddTwoFactorUI()`
   registers its descriptor with `TryAddEnumerable(ServiceDescriptor.Singleton<IUIModule,
   TwoFactorUIModule>())`, so a host that calls it from two places registers the module once
   (`MMCA.Common.UI/TwoFactor/DependencyInjection.cs`).
@@ -230,10 +236,15 @@ MAUI-only device settings page plus the `DeepLinkListener`, `BiometricGate`,
 `MauiProgram.cs`), and Store's `MauiUIModule` contributes a device settings nav item and page plus
 the `DeepLinkListener`, `BiometricGate`, `NativeThemeSync` and `CartDrawerStatusBar` layout components
 (`MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/MauiUIModule.cs`, registered
-at `MauiProgram.cs`). MMCA.Helpdesk deliberately does **not** adopt this: the seed's Blazor head
-owns its own `Routes.razor` and `MainLayout` and never calls `AddUIShared`, because it has no
-`ApiSettings`-backed client pipeline (`MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs`);
-it registers the facades on their own with `AddCommonUiFacades()` instead.
+at `MauiProgram.cs`). MMCA.Helpdesk does **not** compose its shell this way: the seed's Blazor head
+owns its own `Routes.razor`, whose `Router` names only the host's assembly, and its own `MainLayout`,
+which reads no module registrations
+(`MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Components/Routes.razor`,
+`Components/Layout/MainLayout.razor`). It does use the framework's registrations. `AddSignIn` calls
+`AddUIShared` for the sign-in services (`Hosting/SignInHosting.cs`), and `AddNotificationUI()` registers
+`NotificationUIModule` (`Program.cs`), but the layout places `NotificationListener` by hand and renders
+neither the module's nav items nor its bell. `Program.cs` also calls `AddCommonUiFacades()` directly, so
+the ticket pages have the facades whether or not sign-in is present.
 
 ## Rationale
 - **One composition model across both tiers.** A module already declares its server-side surface
@@ -559,6 +570,27 @@ not recorded.
    `PresenterLayout` does
    (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Layouts/PresenterLayout.razor`).
 3. The code references in this ADR were re-checked against the source.
+
+## Revision (2027-01-01)
+Re-verified against current source. The contract, the shell, the router and its page gates, the nav
+trimming and ordering, the vendor choice and the facades are unchanged; the description of the Helpdesk
+Web head and the registration rule for modules with extra services had drifted.
+
+1. **Helpdesk uses the framework's registrations, not its shell composition.** The Web head's `AddSignIn`
+   calls `AddUIShared`
+   (`MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Hosting/SignInHosting.cs`), which brings the
+   `ApiSettings`-backed `APIClient` pipeline
+   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs`), and `Program.cs` calls
+   `AddNotificationUI()`, which registers `NotificationUIModule`. The head still owns
+   `Components/Routes.razor` and `Components/Layout/MainLayout.razor`, neither of which reads the
+   `IUIModule` registrations, so the trade-off that the seed does not demonstrate the pattern stands.
+   `AddCommonUiFacades()` is called directly in addition to `AddUIShared`, not instead of it.
+2. **Extra services do not decide the registration form.** Store Sales and Identity and ADC Conference
+   and Identity call `AddUIModule<TModule>()` and add their own services after it
+   (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/DependencyInjection.cs`,
+   `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs`). The direct
+   `AddSingleton<IUIModule, TModule>()` form skips the entity-service scan; the notification module and
+   ADC Engagement use it and register their services explicitly. The Decision now says so.
 
 ## Related
 ADR-059 (the server-side `IModule` contract this mirrors in the presentation layer), ADR-056 (the

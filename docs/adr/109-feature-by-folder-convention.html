@@ -277,7 +277,11 @@
           MAUI head, Decision 1 adds the Conference <code>Application/Participants/</code> folder, and anchors were
           refreshed after the v1.340.0 release moved the folder-width rule and base under <code>Layout/</code>. Revised 2026-12-18:
           Decision 11 and the trade-offs now record the 400-line source-file length cap and its shrink-only
-          baseline as a sibling of the folder-width rule, anchors refreshed after the v1.346.0 release.</p>
+          baseline as a sibling of the folder-width rule, anchors refreshed after the v1.346.0 release.
+          Revised 2027-01-01: Decision 2 adds the Conference <code>API/Caching/</code> folder and the
+          <code>PublicReadSpecifications</code> class in <code>API/Authorization/</code>, says that the Conference
+          <code>UI/Components/</code> root is flat, and names <code>Pages/Public/</code> and
+          <code>Persistence/EntityConfiguration/</code> as places where the aggregate folders sit.</p>
           <h2 id="context">Context</h2>
           <p>The rubric&#39;s section 5 asks that &quot;code is organized by feature/capability, so a change touches one
           cohesive slice&quot;, with features &quot;grouped by use case ..., not by horizontal technical folders&quot;
@@ -317,11 +321,18 @@
           <li><p><strong>In UI, API and Infrastructure the first level is a technical root and the aggregate sits
           beneath it.</strong> The roots in use are <code>Pages/</code>, <code>Services/</code> and <code>Components/</code>
           (<code>MMCA.ADC.Conference.UI/</code>), <code>Controllers/</code> (<code>MMCA.ADC.Conference.API/</code>) and <code>Persistence/</code>
-          (<code>MMCA.ADC.Conference.Infrastructure/</code>), with the aggregate folders one level down:
+          (<code>MMCA.ADC.Conference.Infrastructure/</code>). The aggregate folders sit directly under <code>Pages/</code>,
+          <code>Services/</code> and <code>Controllers/</code>, and under <code>EntityConfiguration/</code> inside <code>Persistence/</code>:
           <code>UI/Pages/Speakers</code>, <code>UI/Services/Speakers</code>, <code>API/Controllers/Speakers</code>,
-          <code>Infrastructure/Persistence/EntityConfiguration/Speakers</code>. The UI and API first levels also carry
-          module-wide technical folders that hold no aggregate: <code>UI/wwwroot/</code>, <code>API/Authorization/</code> (two
-          static helper classes, <code>CurrentUserServiceExtensions</code> and <code>PublicReadScope</code>), <code>API/Mcp/</code> (the
+          <code>Infrastructure/Persistence/EntityConfiguration/Speakers</code>. The public pages repeat five of the
+          aggregate folders one level deeper, under <code>UI/Pages/Public/</code>: <code>Activities</code>, <code>Events</code>, <code>Sessions</code>,
+          <code>Speakers</code> and <code>Sponsors</code>. Conference&#39;s <code>Components/</code> is flat: it
+          holds one component, <code>AddToCalendarButton</code>, and no aggregate folder. The UI and API first levels also carry
+          module-wide technical folders that hold no aggregate: <code>UI/wwwroot/</code>, <code>API/Authorization/</code> (the
+          static helper classes <code>CurrentUserServiceExtensions</code> and <code>PublicReadScope</code>, and
+          <code>PublicReadSpecifications</code>, which builds the public session and speaker specifications for the
+          REST controllers and the MCP tools alike), <code>API/Caching/</code> (<code>SessionAssetsOutputCachePolicy</code>, which
+          keeps a caller whose token carries a speaker id out of the cached session-materials list), <code>API/Mcp/</code> (the
           module&#39;s MCP tools, reader and results) and <code>API/Resources/</code> (the module&#39;s error resources). Infrastructure is a documented partial
           exception: beside <code>Persistence/</code>, its first level also carries aggregate names for external
           adapters, <code>Events/Sessionize/</code> and <code>Sessions/Scoring/</code>. MMCA.ADC&#39;s own <code>CLAUDE.md</code> states that
@@ -648,6 +659,23 @@
           caught by review, not by the test.</li>
           <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The rules, the caps, the enforcement and the Domain, Application and
+          Shared folder inventories are unchanged; the Decision 2 folder inventory was incomplete and was
+          imprecise about where the aggregates sit under three roots.</p>
+          <ol>
+          <li>Decision 2: the API first level is <code>Authorization/</code>, <code>Caching/</code>, <code>Controllers/</code>, <code>Mcp/</code> and
+          <code>Resources/</code>. <code>Caching/</code> was unlisted; it holds <code>SessionAssetsOutputCachePolicy</code>
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Caching/SessionAssetsOutputCachePolicy.cs</code>).</li>
+          <li>Decision 2: <code>API/Authorization/</code> also holds <code>PublicReadSpecifications</code>
+          (<code>MMCA.ADC.Conference.API/Authorization/PublicReadSpecifications.cs</code>), a sealed class with injected
+          query handlers, beside the two static classes.</li>
+          <li>Decision 2: the Conference <code>UI/Components/</code> root has no aggregate folder
+          (<code>MMCA.ADC.Conference.UI/Components/AddToCalendarButton.razor</code>), and the Infrastructure aggregates
+          sit under <code>Persistence/EntityConfiguration/</code>, not directly under <code>Persistence/</code>.</li>
+          <li>Decision 2: the public pages repeat five aggregate folders under <code>Pages/Public/</code>, for example
+          <code>MMCA.ADC.Conference.UI/Pages/Public/Speakers/PublicSpeakerList.razor</code>.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="015-architecture-fitness-functions.html">ADR-015</a> (the fitness-function tier this rule joins, and the
           public-API baseline that records <code>FolderWidthTestsBase</code>),
@@ -684,6 +712,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

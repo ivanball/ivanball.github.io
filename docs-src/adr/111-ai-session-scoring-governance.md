@@ -3,7 +3,7 @@
 ## Status
 Accepted (2026-09-04). **Extended by [ADR-120](120-governed-chat-client-boundary.md)** (2026-09-11): the rules here that belong to *calling a model* rather than to *scoring a session* (a bounded call, a versioned and hashed prompt contract, token metering tagged by model and prompt version, the isolation of the provider SDK) ship as the optional framework package `MMCA.Common.AI`. This record is not superseded: the scoring-specific rules below, the prompt-change protocol, the two evaluation tiers, the input and output guardrails and the budgeted ceiling alert all stand. **Revised 2026-09-11**: that migration has shipped. The scorer is constructed over the governed `IChatClient` and keeps `IAiScoringService`, `PromptVersion` and the evaluation gate, so decisions 1, 2, 7 and 8 below read against the framework client: the service constructs no `HttpClient`, defines no counters, and token usage is metered by the framework on the `MMCA.Common.AI` meter, which is what the ceiling alert now queries. Decision 9 changed with it: the hosted drain and the crash-recovery sweep are gone, replaced by the [ADR-114](114-internal-commands-durable-job-queue.md) internal-command pipeline, and the trigger endpoint answers 202 for every pass it schedules, and only while the session-scoring feature flag is on.
 
-**Revised 2026-09-21 (MMCA.Common v1.207.0)**: the feature names no vendor. The implementation is `SessionScoringService`, the provider is an adapter package selected by `Ai:Provider`, contact-detail removal moved out of the service and onto the framework's `PiiRedactionGuardrail` at the pipeline boundary, the golden corpus records `ChatResponse` documents rather than a provider wire format, and the token-ceiling alert moved into the `sloAlertSpecs` loop so the runbook-pairing gate covers it. These ADC changes shipped in the consumer PR that followed the v1.207.0 release and are merged to ADC `main`. Revised 2026-10-01 (the guardrails are one module-owned composition of three, adding the framework content policy and a response gate that now owns refusal, empty and malformed-answer handling, and both evaluation tiers, golden replay and the live judge, run that same composition; see Revision below). Revised 2026-10-06: the trigger answers 404 for an unknown event before scheduling, failed sessions are retried and re-paid up to the processor's attempt limit, and the paid-tier path filter is stated as the three folders it covers. Revised 2026-10-07: the free evaluation tier runs on every code PR through `CI.slnf` while `ai-eval-gate` runs only on a deploy the path filter marks as touching scoring (or that it cannot range-check), the corpus guard names three required cases, and the port's prompt-version remarks exclude redaction. Revised 2026-10-21: the alert list holds six entries and the pairing gate's floor is 6; anchors refreshed in `main.bicep`, `OPERATIONS.md`, `deploy.yml` and `PiiRedactionGuardrail.cs`. Revised 2026-10-26: anchors refreshed in `main.bicep`, `deploy.yml`, the Conference host `Program.cs` and `PiiRedactionGuardrail.cs`; the governance is unchanged. Revised 2026-11-23: the Context records that section 16 now also applies to MMCA.Common, decision 1 scopes the no-HttpClient statement to the scorer and the module's scoring registration, and anchors are refreshed across the scorer, the module registration, the score entity, the host, `main.bicep`, `OPERATIONS.md`, `deploy.yml`, `MMCA.ADC.CI.slnf`, the controller, the handler and the content-policy guardrail. Revised 2026-12-06: the paid-tier path filter covers five paths (adding the host `appsettings.json` and the module `DependencyInjection.cs`) over the deploy-base union, the prompt-change protocol is six steps with every golden case pinned to the contract hash it was recorded against, the live judge discovers its provider adapter, the trigger carries its request instant so a retried attempt skips the sessions its earlier attempt scored (a queued duplicate skips only what was scored after it was requested), the hash gate is stated to see only what the canonical proposal exercises, the prompt's speaker truncation is recorded as a `FormatSpeakers` change made without the required `PromptVersion` bump and outside the paid-tier filter, and anchors are refreshed across every cited file. Revised 2026-12-08: anchors refreshed in `main.bicep`, `deploy.yml`, `ContentPolicyGuardrail.cs` and the two scorecards; the governance is unchanged. Revised 2026-12-18: `PromptVersion` is `2026-12-15.1`, so the speaker-truncation deviation is closed for new scores and remains an ambiguity only on `2026-09-04.1` rows, `Ai:RequireGuardrail` is stated to be satisfied only by a prompt-injection guardrail, the golden replay is stated to fail on a pinned-model change until each case's `promptContractHash` is updated (which the protocol allows only with a re-recording) without judging the new model's scores, and anchors are refreshed in `SessionScoringService.cs`, the Conference host `Program.cs` and `main.bicep`.
+**Revised 2026-09-21 (MMCA.Common v1.207.0)**: the feature names no vendor. The implementation is `SessionScoringService`, the provider is an adapter package selected by `Ai:Provider`, contact-detail removal moved out of the service and onto the framework's `PiiRedactionGuardrail` at the pipeline boundary, the golden corpus records `ChatResponse` documents rather than a provider wire format, and the token-ceiling alert moved into the `sloAlertSpecs` loop so the runbook-pairing gate covers it. These ADC changes shipped in the consumer PR that followed the v1.207.0 release and are merged to ADC `main`. Revised 2026-10-01 (the guardrails are one module-owned composition of three, adding the framework content policy and a response gate that now owns refusal, empty and malformed-answer handling, and both evaluation tiers, golden replay and the live judge, run that same composition; see Revision below). Revised 2026-10-06: the trigger answers 404 for an unknown event before scheduling, failed sessions are retried and re-paid up to the processor's attempt limit, and the paid-tier path filter is stated as the three folders it covers. Revised 2026-10-07: the free evaluation tier runs on every code PR through `CI.slnf` while `ai-eval-gate` runs only on a deploy the path filter marks as touching scoring (or that it cannot range-check), the corpus guard names three required cases, and the port's prompt-version remarks exclude redaction. Revised 2026-10-21: the alert list holds six entries and the pairing gate's floor is 6; anchors refreshed in `main.bicep`, `OPERATIONS.md`, `deploy.yml` and `PiiRedactionGuardrail.cs`. Revised 2026-10-26: anchors refreshed in `main.bicep`, `deploy.yml`, the Conference host `Program.cs` and `PiiRedactionGuardrail.cs`; the governance is unchanged. Revised 2026-11-23: the Context records that section 16 now also applies to MMCA.Common, decision 1 scopes the no-HttpClient statement to the scorer and the module's scoring registration, and anchors are refreshed across the scorer, the module registration, the score entity, the host, `main.bicep`, `OPERATIONS.md`, `deploy.yml`, `MMCA.ADC.CI.slnf`, the controller, the handler and the content-policy guardrail. Revised 2026-12-06: the paid-tier path filter covers five paths (adding the host `appsettings.json` and the module `DependencyInjection.cs`) over the deploy-base union, the prompt-change protocol is six steps with every golden case pinned to the contract hash it was recorded against, the live judge discovers its provider adapter, the trigger carries its request instant so a retried attempt skips the sessions its earlier attempt scored (a queued duplicate skips only what was scored after it was requested), the hash gate is stated to see only what the canonical proposal exercises, the prompt's speaker truncation is recorded as a `FormatSpeakers` change made without the required `PromptVersion` bump and outside the paid-tier filter, and anchors are refreshed across every cited file. Revised 2026-12-08: anchors refreshed in `main.bicep`, `deploy.yml`, `ContentPolicyGuardrail.cs` and the two scorecards; the governance is unchanged. Revised 2026-12-18: `PromptVersion` is `2026-12-15.1`, so the speaker-truncation deviation is closed for new scores and remains an ambiguity only on `2026-09-04.1` rows, `Ai:RequireGuardrail` is stated to be satisfied only by a prompt-injection guardrail, the golden replay is stated to fail on a pinned-model change until each case's `promptContractHash` is updated (which the protocol allows only with a re-recording) without judging the new model's scores, and anchors are refreshed in `SessionScoringService.cs`, the Conference host `Program.cs` and `main.bicep`. Revised 2027-01-01: the version and model behind a score are stated to be on the row and in the dashboard API response but not on the dashboard page, the usage metric's `model` tag is stated to be the id the provider reports (the pinned id is the fallback), the local usage log line is stated to cover only responses that pass the guardrails, the handler's remark is no longer said to overstate the saving on a queued duplicate, and the PII redactor is stated to be a startup requirement of its own (`Ai:RequirePiiRedaction`), beside the prompt-injection guardrail.
 
 ## Context
 MMCA.ADC ships one product feature that calls a language model. An organizer, looking at the session
@@ -84,8 +84,12 @@ budgeted ceiling.**
 2. **The model id is a constant on the implementation, and changing it is a prompt-contract event.**
    `ModelIdValue` is `claude-haiku-4-5` (`SessionScoringService.cs`). It is one of the four
    components of the module's single `PromptContract`, so the port's `ModelId` reads off
-   that contract, the contract supplies it on every request, and the framework tags
-   it onto every usage measurement. The deployed `Ai:Model` and the pinned
+   that contract and the contract supplies it on every request. The framework tags each usage
+   measurement with the model id the provider reports on the response and falls back to the requested
+   id only when the response carries none
+   (`MMCA.Common/Source/Core/MMCA.Common.AI/Chat/UsageRecordingChatClient.cs`, `GetResponseAsync`),
+   while a score row stores the pinned id. The two strings can therefore differ: the golden recordings
+   report the dated id `claude-haiku-4-5-20251001`. The deployed `Ai:Model` and the pinned
    `ModelIdValue` mean different things and agree only by construction, so a test reads the host's
    own copied `appsettings.json` and asserts they are equal, because a configuration drift would
    leave every stored score claiming a model that never produced it
@@ -241,7 +245,11 @@ budgeted ceiling.**
    guardrail specifically: only an implementation marked `IPromptInjectionGuardrail` counts, and of
    the three only `ContentPolicyGuardrail` is marked. An enabled host without one is a startup failure
    rather than a finding, even when it registers the PII redactor and the response gate
-   (`MMCA.Common/Source/Core/MMCA.Common.AI/DependencyInjection.cs`, `Program.cs`).
+   (`MMCA.Common/Source/Core/MMCA.Common.AI/DependencyInjection.cs`, `Program.cs`). The PII redactor
+   is required in the same way and independently: `Ai:RequirePiiRedaction`, also true by default
+   (`AiSettings.cs`), refuses an enabled host at startup unless a registration is marked
+   `IPiiRedactor`, and of the three only `PiiRedactionGuardrail` is, so the content policy does not
+   stand in for it.
    The composition must run before `AddMmcaChatClient`, which reads the guardrail descriptors to
    decide whether to compose the guardrail layer at all
    (`MMCA.ADC.Conference.Infrastructure/DependencyInjection.cs`, `MMCA.ADC.Conference.Service/Program.cs`). A speaker's name
@@ -276,14 +284,19 @@ budgeted ceiling.**
    service defines no counters and no meter of its own. Token usage rides the governed pipeline:
    `UsageRecordingChatClient` in `MMCA.Common.AI` records `mmca.ai.input_tokens` and
    `mmca.ai.output_tokens` on the `MMCA.Common.AI` meter, tagged `model`, `prompt_name`,
-   `prompt_version` and `provider`, and the prompt contract is what supplies those identity tags, so
+   `prompt_version` and `provider`. The prompt contract supplies the two prompt tags, the response
+   supplies the model (decision 2), and the client's own metadata supplies the provider, with the
+   configured `Ai:Provider` as the fallback, so
    the spend graph attributes tokens to this prompt rather than to "the Conference service"
    (`SessionScoringService.cs`, `PromptName`, contract). The host
    names no meter: the framework's `AddServiceDefaults` subscribes the `MMCA.Common.AI` meter and
    trace source (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs`, used), and the host adds only the Azure Monitor exporter (`Program.cs`). Those tags are exactly what changes spend: a model swap
    moves the per-token price, a prompt revision moves the token count. What stays local is per-session
-   forensics, one usage log line per response including the ones that go on to fail
-   (`SessionScoringService.cs`, message). In production the framework counters reach App Insights, where a scheduled
+   forensics, one usage log line per response that passes the guardrails and reports its usage
+   (`SessionScoringService.cs`, `LogScoringUsage`). A response the guardrails block logs only its
+   failure: its tokens still reach the framework's telemetry, which records inside the guardrail
+   layer, before the response is judged, but never the scorer's own log
+   (`MMCA.Common/Source/Core/MMCA.Common.AI/DependencyInjection.cs`). In production the framework counters reach App Insights, where a scheduled
    query rule sums both over a rolling two-day window and fires when the total crosses
    `aiScoringTokenCeiling`, defaulted to 2,000,000 tokens, the envelope of one full pass
    (`MMCA.ADC/infra/main.bicep`, query, threshold). The rule is an
@@ -319,8 +332,8 @@ budgeted ceiling.**
    whose score row was written at or after the command's `RequestedAtUtc` (`SessionScoringRunner.cs`). The
    queued duplicate is therefore not free: it re-pays for every session the running pass scored before the
    duplicate was requested, and for every session that pass failed; it skips only what the running pass scored
-   after that instant (`SessionSelectionController.cs`, `ScoreEventSessionsInternalCommandHandler.cs`, whose
-   remark that this makes the queued duplicate free overstates it). Durability, the claim lease and the retry
+   after that instant (`ScoreEventSessionsInternalCommand.cs`, `ScoreEventSessionsInternalCommandHandler.cs`).
+   Durability, the claim lease and the retry
    backoff are the framework internal-command processor's, so the module carries no hosted drain and no
    crash-recovery sweep of its own; the module registers only the plain `ISessionScoringRunner` the handler
    delegates the pass to (`MMCA.ADC.Conference.Application/DependencyInjection.cs`). One consequence is paid:
@@ -334,8 +347,9 @@ budgeted ceiling.**
 
 ## Rationale
 - **A version you do not persist is not a version.** The prompt version is worth something only
-  because it is on the row next to the score. An organizer looking at a number two months old can ask
-  which brief produced it, and a drift investigation starts by comparing versions rather than by
+  because it is on the row next to the score. Which brief produced a number two months old is a question
+  the stored row and the dashboard's API response answer (`SessionAiScoreDTO.PromptVersion`),
+  although the dashboard page does not print it, and a drift investigation starts by comparing versions rather than by
   guessing at a commit.
 - **A hash test is the cheapest possible enforcement.** The bump rule is a convention, and a
   convention that only lives in a code comment decays. Hashing the rendered prompt turns "you must
@@ -401,8 +415,10 @@ budgeted ceiling.**
   look at the skip count to know which happened.
 - **Score semantics change on every prompt bump.** Scores are not recomputed when the prompt changes,
   so the dashboard shows a mix of versions until the next pass over an event, and a comparison across
-  versions is a comparison across rubrics. The version column makes that visible; it does not make it
-  go away.
+  versions is a comparison across rubrics. The dashboard page does not show which version a
+  score came from (`SessionSelectionAiScores.razor` has no version or model column), so an organizer
+  cannot see the mix there. It is visible only in the stored rows and in the dashboard's API response
+  (`SessionAiScoreDTO.PromptVersion`).
 - **Rows written before the column existed carry `legacy`, and their brief is unrecoverable.** The
   default is honest, but it names an unknown rather than resolving one.
 - **Seven cases and one canonical proposal is a thin corpus.** The bands were set around recorded
@@ -628,6 +644,37 @@ statement of what the golden replay sees of a model change.
    says that nothing in the golden replay can see a model change; what the replay cannot do is judge
    the new model's scores or see a provider-side change behind the same id.
 5. The code references in this ADR were re-checked against the source.
+
+## Revision (2027-01-01)
+Re-verified against current source. The port, the persisted model and prompt versions, the hash gates, the
+guardrail composition, the two evaluation tiers, the ceiling alert and the human trigger all read as before.
+What changed is the statement of where a score's version can be seen, what the usage metric's tags carry,
+which responses get a local usage log line, what the handler says about a queued duplicate, and which
+guardrails the framework requires at startup.
+
+1. The dashboard's score table has no prompt-version or model column
+   (`MMCA.ADC.Conference.UI/Pages/Sessions/Selection/SessionSelectionAiScores.razor`). Both values are
+   stored on the row and returned by the dashboard query (`GetSessionSelectionDashboardHandler.cs`,
+   `SessionAiScoreDTO.cs`), so a mix of versions is visible in the data and not on the page. The
+   persisted-version Rationale bullet and the prompt-bump Trade-off now say so.
+2. The `model` tag on a usage measurement is the id the provider reports on the response, with the
+   requested id as the fallback (`UsageRecordingChatClient.GetResponseAsync`), so it need not equal the
+   pinned id in `SessionAiScore.ModelUsed`. The prompt contract supplies only the prompt name and
+   version tags, and the provider tag comes from `UsageRecordingChatClient.ResolveProviderName`.
+   Decisions 2 and 8 now say so.
+3. The scorer logs usage only after the governed client returns a response
+   (`SessionScoringService.InterpretResponse`), and `GuardrailChatClient` throws on a blocked one, so a
+   refusal, an empty answer or a malformed answer logs its failure and no usage line. Its tokens are
+   still metered, because `UsageRecordingChatClient` sits inside the guardrail layer
+   (`MMCA.Common.AI/DependencyInjection.cs`). Decision 8 now says so.
+4. The remark on `ScoreEventSessionsInternalCommandHandler` calls a queued duplicate cheap but not free
+   and names what it pays for again, which matches decision 9, so the decision no longer says that the
+   remark overstates the saving.
+5. The framework requires a personal-data redactor as well as a prompt-injection guardrail:
+   `Ai:RequirePiiRedaction` defaults to true (`MMCA.Common.AI/AiSettings.cs`), and an enabled host with
+   no registration marked `IPiiRedactor` fails at startup (`MMCA.Common.AI/DependencyInjection.cs`).
+   `AddConferenceAiGuardrails` already registers `PiiRedactionGuardrail`, which satisfies it, so the
+   composition is unchanged. Decision 6 now says so.
 
 ## Related
 [ADR-110](110-rubric-v2-category-realignment.md) (the rubric category this record answers: section 16,

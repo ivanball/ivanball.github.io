@@ -283,7 +283,9 @@
           and the Infrastructure <code>DependencyInjection.cs</code> and <code>CHANGELOG.md</code> lines moved; behavior unchanged.
           Revised 2026-12-18: Decision point 9 describes filter-strategy resolution as it stands (no
           per-identifier registration method exists, and the strategy is instantiated on each resolve with the
-          first instance kept); anchors refreshed.
+          first instance kept); anchors refreshed. Revised 2027-01-01: a filter strategy for an identifier type
+          is built on first use and cached per property type (Decision point 9), and the alias count is 52 in
+          11 files (50 <code>int</code>), with the full census kept in ADR-085.
           <strong>Revisits <a href="048-primitive-identifier-type-aliases.html">ADR-048</a> and
           <a href="085-identifier-type-aliases-revisited.html">ADR-085</a></strong> by adding the capability those records deferred,
           without a workspace-wide migration. ADR-048&#39;s decision (every entity identity is a primitive named through a
@@ -297,9 +299,9 @@
           2026-08-18, priced the migration in numbers (44 aliases, 43 of them <code>int</code>, 3,192 occurrences across
           1,001 files, the August figures), deferred again, and replaced the open-ended &quot;not now&quot; with three
           named revisit triggers: a production defect traced to an identifier transposition, a greenfield fifth
-          consumer, or a cross-module identifier count that keeps climbing. Those numbers keep moving. A
-          recount of the ten <code>GlobalUsings.*IdentifierType.cs</code> files on 2026-10-21 gives <strong>49 aliases, 47 of
-          them <code>int</code></strong> (the newest is ADC Engagement&#39;s <code>ErasedUserIdentifierType</code>, <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Shared/MMCA.ADC.Engagement.GlobalUsings.IdentifierType.cs</code>);
+          consumer, or a cross-module identifier count that keeps climbing. Those numbers keep moving. As of
+          2027-01-01 there are <strong>52 aliases in 11 files, 50 of them <code>int</code></strong>, and ADR-085 keeps the full
+          census, per repository and module;
           the two exceptions are both <code>System.Guid</code> and both in ADC&#39;s Conference module
           (<code>SessionAssetIdentifierType</code> and <code>SpeakerIdentifierType</code>, <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs</code>). The migration surface is ADR-085&#39;s figure to own: its census is re-measured at each of
           its revisions and has grown well past the August figure.</p>
@@ -428,9 +430,9 @@
           refused by <code>ValidateFilters</code> as a 400 rather than silently widening the result set.
           <code>QueryFilterService.ResolveStrategy</code> derives the strategy from the property type
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Services/Filtering/QueryFilterService.cs</code>),
-          so a consumer registers nothing per identifier, and no method to do so exists. For an identifier
-          type, each resolve instantiates a strategy and a per-type cache returns the first one
-          stored. Sorting is untouched: an <code>ORDER BY</code>
+          so a consumer registers nothing per identifier, and no method to do so exists. The strategy is
+          built on first use and cached in <code>ModelTypeStrategies</code> under the property&#39;s CLR type, so
+          <code>OrderId</code> and <code>OrderId?</code> each have their own entry. Sorting is untouched: an <code>ORDER BY</code>
           over a converted column is the primitive&#39;s ordering
           (<a href="034-generic-entity-query-layer.html">ADR-034</a> sort keys).</p>
           </li>
@@ -479,7 +481,7 @@
           no validation to fail and no <code>Result</code>-returning <code>Create</code> factory, which is the same reasoning
           ADR-104 records for <code>Enumeration&lt;T&gt;</code> sitting outside that rule.</p>
           </li>
-          <li><p><strong>Adoption is one identifier, in the reference app, and this record says so.</strong> No production type in MMCA.Common, MMCA.Store or MMCA.ADC implements <code>IStronglyTypedId&lt;,&gt;</code>. MMCA.Helpdesk, the reference app and template source, declares one: the ticket comment id, a <code>readonly record struct</code> over <code>int</code> (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Shared/Tickets/TicketCommentId.cs</code>). It also carries <code>[JsonConverter(typeof(StronglyTypedIdJsonConverterFactory))]</code>, because the UI&#39;s typed HttpClient and the cache register no converter factory and must still write the bare integer. The wrapper takes no alias. The module&#39;s alias file is linked into every project of the solution, so an alias in it may only name a type every project can see, and a wrapper is a type of its own module that another module&#39;s projects cannot reference (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Shared/MMCA.Helpdesk.Tickets.GlobalUsings.IdentifierType.cs</code>). The file therefore declares the primitive ticket alias alone, and the entity and its DTO name <code>TicketCommentId</code> directly (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Domain/Tickets/TicketComment.cs</code>, <code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Shared/Tickets/TicketCommentDTO.cs</code>), so one module shows both styles side by side. The web host opts in with one call over the module&#39;s Shared assembly (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs</code>). The adoption needed no migration, as point 8 predicts: the column stays the <code>int</code> it was, and the newest migration in the Tickets migrations project (<code>20261130191802_InboxConsumerAndOutboxDeadLetters</code>) names no comment column. The only other implementations anywhere are fixtures in the framework&#39;s own test files, among them the design-time wrapper <code>DesignWrappedId</code> (<code>MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/DataSources/DesignTimeDbContextHelperTests.cs</code>). Of the 50 aliases in force across the four repositories on 2026-12-06 (48 <code>int</code>, two <code>System.Guid</code>), none names a wrapper, and no consumer needs a version-bump behaviour change: without a call to <code>AddStronglyTypedIds</code>, every framework site that reads the registry treats its absence as &quot;no wrappers in use&quot;.</p>
+          <li><p><strong>Adoption is one identifier, in the reference app, and this record says so.</strong> No production type in MMCA.Common, MMCA.Store or MMCA.ADC implements <code>IStronglyTypedId&lt;,&gt;</code>. MMCA.Helpdesk, the reference app and template source, declares one: the ticket comment id, a <code>readonly record struct</code> over <code>int</code> (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Shared/Tickets/TicketCommentId.cs</code>). It also carries <code>[JsonConverter(typeof(StronglyTypedIdJsonConverterFactory))]</code>, because the UI&#39;s typed HttpClient and the cache register no converter factory and must still write the bare integer. The wrapper takes no alias. The module&#39;s alias file is linked into every project of the solution, so an alias in it may only name a type every project can see, and a wrapper is a type of its own module that another module&#39;s projects cannot reference (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Shared/MMCA.Helpdesk.Tickets.GlobalUsings.IdentifierType.cs</code>). The file therefore declares the primitive ticket alias alone, and the entity and its DTO name <code>TicketCommentId</code> directly (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Domain/Tickets/TicketComment.cs</code>, <code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Shared/Tickets/TicketCommentDTO.cs</code>), so one module shows both styles side by side. The web host opts in with one call over the module&#39;s Shared assembly (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs</code>). The adoption needed no migration, as point 8 predicts: the column stays the <code>int</code> it was, and no migration added to the Tickets migrations project since then names a comment column (<code>MMCA.Helpdesk/Source/Hosting/MMCA.Helpdesk.Migrations.SqlServer.Tickets/Migrations</code>). The only other implementations anywhere are fixtures in the framework&#39;s own test files, among them the design-time wrapper <code>DesignWrappedId</code> (<code>MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/DataSources/DesignTimeDbContextHelperTests.cs</code>). Of the 52 aliases in force across the four repositories on 2027-01-01 (50 <code>int</code>, two <code>System.Guid</code>), none names a wrapper, and no consumer needs a version-bump behaviour change: without a call to <code>AddStronglyTypedIds</code>, every framework site that reads the registry treats its absence as &quot;no wrappers in use&quot;.</p>
           </li>
           <li><p><strong>The contract is pinned by framework tests, and now by an adopter&#39;s.</strong> Helpdesk
           asserts that its design-time model maps the wrapped key through
@@ -498,8 +500,9 @@
           beside them, the design-time and model-cache wrapper tests of point 15 in
           <code>.../Persistence/DataSources/DesignTimeDbContextHelperTests.cs</code> and
           <code>.../Persistence/DataSources/ModelCacheKeyGateTests.cs</code>.
-          Application: 13 methods across the filter strategy and a Mapperly test mapper that maps both ways in both
-          DTO shapes. API: 5 methods over a started in-memory host running the real <code>AddAPI</code> + <code>AddCommonOpenApi</code>
+          Application: the filter strategy (<code>StronglyTypedIdFilterStrategyTests.cs</code>, IN on an optional
+          identifier included) and a Mapperly test mapper that maps both ways in both
+          DTO shapes (<code>StronglyTypedIdMapperTests.cs</code>). API: 5 methods over a started in-memory host running the real <code>AddAPI</code> + <code>AddCommonOpenApi</code>
           pipeline (route binding, query binding, the 400 for an unparseable segment, a JSON body, and the
           OpenAPI document). Architecture: 4 fixture-driven methods in <code>StronglyTypedIdFitnessTests.cs</code> that the rule flags a
           non-record, a mutable record struct and a wrapper carrying extra state and says nothing about the
@@ -852,6 +855,29 @@
           <code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs</code>, one call over an assembly array that names the
           Tickets Shared project.</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The decision is unchanged: the framework still ships the capability, the
+          aliases are still the default, and adoption is still one identifier in the reference app. The 53 shipped
+          public API declarations still hold. How a filter strategy is cached and the alias count moved.</p>
+          <ol>
+          <li><strong>An identifier&#39;s filter strategy is built on first use, not on each resolve.</strong> This supersedes item 2 of
+          the Revision (2026-12-18). <code>QueryFilterService.ResolveStrategy</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Services/Filtering/QueryFilterService.cs</code>) passes a
+          factory to <code>ModelTypeStrategies.GetOrAdd</code>, so <code>StronglyTypedIdFilterStrategy.TryCreate</code> runs only when the
+          property type has no entry yet (concurrent first calls may each run it, and one result is kept). The same
+          cache holds the enumeration strategies and the absence of a strategy for any other type, and
+          <code>IdentifierStrategies</code> no longer exists. Filter results are the same. Decision point 9 is updated.</li>
+          <li><strong>The alias count is 52 in 11 files, 50 of them <code>int</code></strong> (Common 3, ADC 35, Store 12, Helpdesk 2); the other
+          two are still the <code>System.Guid</code> pair in ADC Conference. None names a wrapper. The Context and Decision
+          point 13 carry the new total, and <a href="085-identifier-type-aliases-revisited.html">ADR-085</a> keeps the full census.</li>
+          <li><strong>Decision point 13 no longer names the newest Tickets migration.</strong> The newest is now
+          <code>20270101065838_AddInternalCommandUiCulture</code>, and it names no comment column either, so the conclusion
+          that adoption needed no migration stands.</li>
+          <li><strong>Decision point 14 no longer counts the Application tests.</strong> <code>StronglyTypedIdFilterStrategyTests.cs</code>
+          (<code>MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Services/Filtering/StronglyTypedIdFilterStrategyTests.cs</code>)
+          gained two facts for IN on an optional identifier. The Shared, Infrastructure, API and Architecture counts
+          still hold.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -878,6 +904,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             </ul>
           </nav>
         </aside>

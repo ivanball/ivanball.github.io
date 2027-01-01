@@ -19,7 +19,9 @@ delete, and anchors refreshed after MMCA.Common v1.340.0 moved the convention re
 `ApplicationDbContext.Model.cs` partial. Revised 2026-12-18: the Context list adds the PostgreSQL broker
 transport's raw SQL deletes, and anchors refreshed after MMCA.Common v1.343.0 moved the convention
 registration. Revised 2026-12-22: the audit trail retention delete anchor refreshed after
-MMCA.Common v1.348.0 moved it.
+MMCA.Common v1.348.0 moved it. Revised 2027-01-01: the Context census of written delete behaviors is
+dated to the decision, the view-as grant purge also runs in the daily audit trail cleanup job, and
+Decision 6 records that Helpdesk asserts its Tickets model but not its Identity model.
 
 ## Context
 EF Core picks a delete behavior for you. A required relationship gets `Cascade`, an optional one gets
@@ -28,13 +30,13 @@ constraint that deletes rows below the aggregate that owns them: below the invar
 root exists to enforce, below the soft-delete filter, and below the domain events the rest of the
 system reacts to.
 
-Across the three applications built on this framework, exactly **two** delete behaviors were ever
-written down. ADC restricts Session to Room
+When this was decided, exactly **two** delete behaviors had been written down across the three
+applications built on this framework. ADC restricts Session to Room
 (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Infrastructure/Persistence/EntityConfiguration/Sessions/SessionConfiguration.cs`)
 and Store cascades Product image data
 (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Infrastructure/Persistence/EntityConfiguration/ProductImageDataConfiguration.cs`).
-Every other foreign key in ADC, Store and Helpdesk took EF's default: required relationships cascade,
-optional ones null out on the client. Those defaults are already encoded in the migrations and are
+Every other foreign key in ADC, Store and Helpdesk took EF's default: required relationships cascaded,
+optional ones nulled out on the client. Those defaults were already encoded in the migrations and were
 already the shape of the deployed schemas.
 
 The obvious objection is that this is theoretical, and it is worth stating why it is not. These
@@ -46,7 +48,8 @@ jobs against leaf tables (audit trail retention at
 `.../Persistence/InternalCommands/Administration/InternalCommandCleanupService.cs` and outbox and inbox messages at `.../Persistence/Outbox/Administration/OutboxCleanupService.cs`, all batched through `.../Persistence/Retention/BatchedDelete.cs`, which
 refuses a soft-deletable entity), the framework's other leaf-table deletes (permission
 grants at `.../Persistence/Auth/EFPermissionGrantStore.cs`, view-as grants at
-`.../Persistence/Auth/EFViewAsGrantStore.cs`, passkey credentials through the change tracker at
+`.../Persistence/Auth/EFViewAsGrantStore.cs`, purged on each new grant and by the daily audit trail
+cleanup job, passkey credentials through the change tracker at
 `.../Persistence/Auth/EFPasskeyCredentialStore.cs`, internal commands at
 `.../Persistence/InternalCommands/Administration/InternalCommandAdministration.cs`, and a
 consumer's inbox row revoked after its handler fails at
@@ -107,14 +110,17 @@ opt-in with a stated reason, and the finished model records which of the two eac
    subclass supplies `dbContext.Model` from a context built the way the app builds it, so no database
    server is needed: the model is what is asserted. All three applications subclass it
    (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Domain/DeleteBehaviorConventionTests.cs`, `MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Domain/DeleteBehaviorConventionTests.cs`, `MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/DeleteBehaviorConventionTests.cs`),
-   each handing the base one model and covering its remaining service models with an explicit pair of
-   facts (ADC adds Identity, Engagement and Notification; Store adds Sales and Identity; Helpdesk has
-   one database, so it adds none). The base points at relational models only, since a Cosmos model
+   each handing the base one model. ADC and Store cover their remaining service models with an explicit
+   pair of facts each (ADC adds Identity, Engagement and Notification; Store adds Sales and Identity).
+   Helpdesk asserts its Tickets model only: its Identity model declares no foreign key and is not
+   covered. The base points at relational models only, since a Cosmos model
    carries no stamps.
 
 7. **A cascade keeps its reason next to it.** Opting in means writing
    `.OnDelete(DeleteBehavior.Cascade)` in the entity configuration with the business reason beside
-   it, which is what turns "the schema happens to cascade here" into a rule somebody can review.
+   it, which is what turns "the schema happens to cascade here" into a rule somebody can review. The
+   fitness functions check that the cascade is `Explicit`; whether the reason is written is left to
+   the reviewer.
 
 ## Rationale
 - **The safe default is the one that fails loudly.** Restrict turns an unintended parent delete into
@@ -280,6 +286,37 @@ one line number.
    With the purge on, it still deletes only from the leaf `AuditTrailEntries` table through
    `BatchedDelete`.
 2. The code references in this ADR were re-checked against the source.
+
+## Revision (2027-01-01)
+Re-verified against current source. No decision or rationale changed: the convention still supplies
+`Restrict` wherever nobody configured a behavior, and the view-as grant table is still a leaf table. The
+Context and Decision text was updated to match the source.
+1. The Context census of two written delete behaviors now reads as of the decision. Store has since
+   written two more: a cascade from `ProductVariant` to `ProductVariantStock`
+   (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Infrastructure/Persistence/EntityConfiguration/ProductVariantConfiguration.cs`)
+   and a restrict from `InventoryItem` to its `Movements`
+   (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Persistence/EntityConfiguration/InventoryItemConfiguration.cs`).
+2. The view-as grant purge has two callers. `ViewAsService.StartAsync`
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/ViewAs/ViewAsService.cs`) purges on each new
+   grant, and since v1.352.0 `AuditTrailCleanupJob.ExecuteAsync` also purges daily through
+   `ViewAsGrantRetention.PurgeAsync`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/ViewAsGrantRetention.cs`).
+   The job purges grants before it reads `AuditTrail:Enabled` and `AuditTrail:RetentionDays`, so it
+   deletes them even when the trail or its own purge is off, and the 2026-12-22 statement that the job
+   deletes only from `AuditTrailEntries` no longer holds. The daily run needs `AddAuditTrail` and an
+   enabled scheduler; without them the purge on each grant is the only one. Each purge is still one
+   unbatched `ExecuteDeleteAsync` per database (`EFViewAsGrantStore.DeleteIssuedBeforeAsync`), outside
+   `BatchedDelete`.
+3. Decision 6 no longer says that Helpdesk has one database. Its Identity module, added 2026-12-22, has
+   its own model and database. `DeleteBehaviorConventionTests`
+   (`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/DeleteBehaviorConventionTests.cs`)
+   builds only the Tickets model. `UserConfiguration`
+   (`MMCA.Helpdesk/Source/Modules/Identity/MMCA.Helpdesk.Identity.Infrastructure/Persistence/EntityConfiguration/UserConfiguration.cs`)
+   configures no relationship, so the two facts would pass vacuously there today.
+4. Decision 7 now states that the written reason beside a cascade is a review rule: the gate reads
+   each foreign key's delete behavior, its ownership flag and its `MMCA:DeleteBehaviorSource` stamp off
+   the model, never the written reason (`ForeignKeyDeleteFacts` in
+   `MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Domain/ArchitectureRules.DeleteBehavior.cs`).
 
 ## Related
 [ADR-006](006-database-per-service.md) (one context class per engine over one abstract base, which is

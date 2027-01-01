@@ -286,7 +286,10 @@
           Revised 2026-12-06: Decision 4 and Related no longer call the metapackage a <code>net10.0</code> package (it
           builds for both framework lines, ADR-141); metapackage, package-consumption CI and consumer pin
           anchors refreshed.
-          Revised 2026-12-08: anchors refreshed after the package-consumption CI job moved in <code>ci.yml</code>.</p>
+          Revised 2026-12-08: anchors refreshed after the package-consumption CI job moved in <code>ci.yml</code>.
+          Revised 2027-01-01: the Rationale now says the API and service hosts take <code>MMCA.Common.Azure</code>
+          directly, not only the ADC and Store Blazor web hosts, and that the other layers arrive through
+          module projects or the framework packages a host references.</p>
           <h2 id="context">Context</h2>
           <p>ADR-053 made the install path credential-free: <code>dotnet add package MMCA.Common.API</code> works for anyone,
           from nuget.org, with no token and no hand-written <code>nuget.config</code>. What it did not shorten is the
@@ -353,9 +356,10 @@
           service and Blazor web hosts, not the YARP gateway, which references <code>MMCA.Common.Aspire</code>,
           <code>MMCA.Common.Azure.Startup</code> and <code>MMCA.Common.Gateway</code> and through Aspire depends on Shared alone)
           end up depending on all six, although none references all of them
-          directly: a host references <code>MMCA.Common.Aspire</code> (plus <code>MMCA.Common.Azure</code> and <code>MMCA.Common.API</code> in
-          the ADC and Store Blazor web hosts) and receives the other layers transitively through its module projects or the
-          API package&#39;s own dependencies. Bundling a set that real hosts already depend on together is a
+          directly: a host references <code>MMCA.Common.Aspire</code> (the API and service hosts and the ADC and Store
+          Blazor web hosts also take <code>MMCA.Common.Azure</code>, and those two Blazor web hosts take
+          <code>MMCA.Common.API</code>) and receives the other layers transitively through its module projects or the
+          dependencies of the framework packages it references. Bundling a set that real hosts already depend on together is a
           shortcut, not a new opinion about what belongs where.</li>
           <li><strong>A code-free package cannot drift from the layers.</strong> With no assembly, there is nothing for the
           metapackage to expose, deprecate or version independently: it is a list of dependencies, and the
@@ -554,6 +558,30 @@
           <ol>
           <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The decision, the Trade-offs and the &quot;No consumer exercises it&quot; statement
+          are unchanged: the metapackage still bundles the six in layer order
+          (<code>MMCA.Common/Source/MMCA.Common/MMCA.Common.csproj</code>), still ships no assembly with NU5128 suppressed, and the
+          package-consumption check&#39;s throwaway consumer and probes still never reference the bare <code>MMCA.Common</code> id. Two
+          Rationale statements, about which hosts take <code>MMCA.Common.Azure</code> and about how the other layers arrive, are
+          corrected.</p>
+          <ol>
+          <li><strong>The API and service hosts take <code>MMCA.Common.Azure</code> directly too.</strong> Every ADC and Store service host
+          references Aspire and Azure (for example
+          <code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/MMCA.ADC.Conference.Service.csproj</code> and
+          <code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/MMCA.Store.Sales.Service.csproj</code>), and so does the
+          Helpdesk API host (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/MMCA.Helpdesk.Web.csproj</code>). The Rationale
+          bullet named Azure for the ADC and Store Blazor web hosts alone. Those two remain the only hosts that
+          reference <code>MMCA.Common.API</code> directly.</li>
+          <li><strong>The other layers also arrive through framework packages besides API.</strong> The service hosts reference
+          <code>MMCA.Common.ServiceHost</code>, which depends on API, Aspire and Grpc
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/MMCA.Common.ServiceHost.csproj</code>). The Helpdesk Blazor
+          web host references <code>MMCA.Common.Aspire</code> and <code>MMCA.Common.Azure.Startup</code>
+          (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/MMCA.Helpdesk.UI.Web.csproj</code>) and gets API through
+          <code>MMCA.Common.UI.Web</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/MMCA.Common.UI.Web.csproj</code>). The Rationale bullet now
+          credits the framework packages a host references, not the API package alone.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="053-dual-registry-package-publishing.html">ADR-053</a> (dual-registry publishing, which the metapackage
           joins with no workflow change),
@@ -588,6 +616,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

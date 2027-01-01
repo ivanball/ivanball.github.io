@@ -301,13 +301,17 @@
           adopts the app-link half of the decision (see the 2026-10-31 entry): its web head serves the association
           documents through the same helper (<code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs</code>) and its Android
           head claims its own path prefixes
-          (<code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/Platforms/Android/MainActivity.cs</code>). Store&#39;s app links do not
-          verify yet, as far as its repo shows: <code>AndroidCertFingerprints</code> falls back to an empty array (<code>Program.cs</code>)
+          (<code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/Platforms/Android/MainActivity.cs</code>). Store&#39;s Android app links do
+          not verify yet, as far as its repo shows: <code>AndroidCertFingerprints</code> falls back to an empty array (<code>Program.cs</code>)
           and no Store configuration sets <code>AppAssociation:AndroidCertFingerprints</code> (the release script only instructs
-          adding it, <code>MMCA.Store/publish-android-release.ps1</code>), so the served <code>assetlinks.json</code> names no certificate,
-          and the <code>AppleAppId</code> fallback is still a <code>TODO-apple-team-id</code> literal (<code>Program.cs</code>). A value supplied outside
-          the repo is not determinable from source. Revised 2026-09-07 (the dispatcher rejects any route that is not
-          app-relative, so the guard is shape-based and covers an explicit intent that never passed an intent filter).
+          adding it, <code>MMCA.Store/publish-android-release.ps1</code>), so the served <code>assetlinks.json</code> names no certificate.
+          For iOS the repo holds both halves: the <code>AppleAppId</code> fallback is the app&#39;s real id, team prefix included
+          (<code>Program.cs</code>), and the iOS head declares the associated-domains entitlement for the same host
+          (<code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/Platforms/iOS/Entitlements.plist</code>). A signed device build also needs
+          the Associated Domains capability on the Apple app id and a matching provisioning profile, and neither that nor
+          a value supplied outside the repo is determinable from source. Revised 2026-09-07 (the
+          dispatcher rejects any route that is not app-relative, so the guard is shape-based and covers an
+          explicit intent that never passed an intent filter).
           Revised 2026-09-11 (the ADC-side guard is corrected: no <code>DeepLinkRouteGuard</code> type exists, the Android head
           calls the shared <code>DeepLinkDispatcher.IsAppRelativeRoute</code> directly; see Revision below). Revised 2026-09-25
           (see Revision below). Revised 2026-10-01 (see Revision below). Revised 2026-10-06: the native completion now
@@ -330,7 +334,10 @@
           Revised 2026-12-08 (see Revision below). Revised 2026-12-19: a native completion now requires an S256
           <code>code_challenge</code> (in effect since v1.347.0), so a native build that starts the flow without one no longer
           signs in; see Revision below. Revised 2026-12-24 (MMCA.Common v1.354.0): the native flow also carries a
-          second-factor code, typed on the shared completion page; see Revision (2026-12-24).</p>
+          second-factor code, typed on the shared completion page; see Revision (2026-12-24). Revised 2027-01-01:
+          MMCA.Store now names its real Apple app id and declares the iOS associated-domains entitlement, so only its
+          Android certificate fingerprint is missing from the repo, and the trade-off on early completion failures no
+          longer credits the broker with a timeout; see Revision (2027-01-01).</p>
           <h2 id="context">Context</h2>
           <p>Three mobile flows all need a URL to leave the web world and land inside the MAUI app:</p>
           <ol>
@@ -467,7 +474,11 @@
           mandatory for a native completion, so a native build that predates it is refused and
           has to be updated to sign in through a provider.</li>
           <li>Completion failures that occur before authentication properties exist cannot know the native
-          callback and still land on the web login page; the broker times out and the user retries.</li>
+          callback and still land on the web login page, inside the system browser. The broker sets no timeout:
+          the attempt stays open until it is cancelled (the user dismisses the browser, a newer attempt replaces
+          it, or the platform&#39;s launch activity resumes with no callback), which <code>SignInAsync</code> in
+          <code>MauiExternalAuthBroker.cs</code> turns into a failed result. The app&#39;s own login page (<code>Login.razor</code>) then
+          shows its generic retry message and the user retries.</li>
           </ul>
           <h2 id="revision-2026-07-28">Revision (2026-07-28)</h2>
           <p>Correction pass from an ADR audit. No decision or behavior changed; the Status section had the
@@ -848,6 +859,27 @@
           <li><strong>Anchors.</strong> The page&#39;s logic moved from <code>OAuthComplete.razor</code> to <code>OAuthComplete.razor.cs</code>, except the exchange
           call, and the proof key from <code>OAuthControllerBase</code> to <code>OAuthProofKey</code>.</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The decision, the allowlist behavior, the client flow, the proof key and
+          ADC&#39;s link sets are unchanged. Two live descriptions lagged the code.</p>
+          <ol>
+          <li><strong>MMCA.Store supplies the iOS half of its app links.</strong> The Status said the <code>AppleAppId</code> fallback was a
+          placeholder. It is now the app&#39;s real id
+          (<code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs</code>), and the iOS head declares the
+          associated-domains entitlement
+          (<code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/Platforms/iOS/Entitlements.plist</code>, wired by
+          <code>CodesignEntitlements</code> in <code>MMCA.Store.UI.csproj</code>) for the host the Android <code>PublicWebHost</code> constant names.
+          This supersedes the Apple half of item 1 of the 2026-12-06 entry. The Android half stands:
+          <code>AndroidCertFingerprints</code> still falls back to an empty array.
+          <code>MMCA.Store/Tests/Hosts/MMCA.Store.UI.Web.Tests/AppLinks/AppAssociationTests.cs</code> pins both served documents.
+          Whether iOS verifies the links on a device is not determinable from source.</li>
+          <li><strong>The broker has no timeout.</strong> The last trade-off said the broker times out when a completion never reaches
+          the native callback. <code>MauiExternalAuthBroker.SignInAsync</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/Capabilities/Auth/MauiExternalAuthBroker.cs</code>) passes
+          <code>WebAuthenticator</code> only the caller&#39;s cancellation token, and <code>SignInWithBrokerAsync</code> in
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/Login.razor</code> supplies none, so that attempt ends
+          when it is cancelled. The trade-off now says so.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -883,6 +915,7 @@
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-19">Revision (2026-12-19)</a></li>
             <li><a href="#revision-2026-12-24">Revision (2026-12-24)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             </ul>
           </nav>
         </aside>

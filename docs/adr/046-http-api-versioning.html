@@ -285,7 +285,8 @@
           Revised 2026-10-26: anchors refreshed after host <code>Program.cs</code> edits moved all seven extracted-host <code>AddCommonApiVersioning</code> call sites, no decision change.
           Revised 2026-10-28: anchors refreshed after ADC #298 moved the ADC Identity host <code>AddCommonApiVersioning</code> call site, no decision change.
           Revised 2026-11-23: the extracted service hosts now get <code>AddCommonApiVersioning</code>, <code>AddCommonOpenApi</code>, <code>MapCommonOpenApi</code> and the design-time skip from <code>MMCA.Common.ServiceHost</code> (which also pins the <code>v1</code> document to OpenAPI 3.1), keeping only their own <code>AddOpenApi()</code> call; Helpdesk still calls the versioning registration directly; anchors refreshed.
-          Revised 2026-12-06: <code>MapCommonOpenApi</code> maps the document in Development only unless <code>OpenApi:ExposeOutsideDevelopment</code> is set, not everywhere outside Production as the Decision said; anchors refreshed.</p>
+          Revised 2026-12-06: <code>MapCommonOpenApi</code> maps the document in Development only unless <code>OpenApi:ExposeOutsideDevelopment</code> is set, not everywhere outside Production as the Decision said; anchors refreshed.
+          Revised 2027-01-01: only two hosts expose the <code>ServiceInfo</code> exemplar (ADC Conference and Store Catalog), where the Decision and Rationale gave every host a subclass; version reporting covers versioned controller actions and the versioning library&#39;s own 400 rejections, not every response.</p>
           <h2 id="context">Context</h2>
           <p>The framework&#39;s REST surface is served by controllers hosted in extracted service processes behind a
           YARP gateway. As those services evolve, a response shape has to be able to change without breaking a
@@ -307,11 +308,12 @@
           (<code>Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.cs</code>) deliberately
           does <strong>not</strong> set <code>DefaultApiVersion</code>: <code>1.0</code> is already the <code>Asp.Versioning</code> library default, and the
           API explorer inherits both it and <code>AssumeDefaultVersionWhenUnspecified</code> from the versioning options,
-          so restating either one trips AV0011/AV0024. The code comment recording that omission is at
-          <code>WebApplicationBuilderExtensions.cs</code>-<code>WebApplicationBuilderExtensions.cs</code>. What the registration does set: it assumes the default
+          so restating either one trips AV0011/AV0024. The code comment recording that
+          omission opens the body of <code>AddCommonApiVersioning</code>. What the registration does set: it assumes the default
           version when a caller sends no header
           (<code>AssumeDefaultVersionWhenUnspecified = true</code>, <code>WebApplicationBuilderExtensions.cs</code>), reports
-          the supported/deprecated versions on every response (<code>ReportApiVersions = true</code>, <code>WebApplicationBuilderExtensions.cs</code>), and selects the version from an <code>api-version</code> request
+          the supported/deprecated versions on the responses of versioned controller actions and on the versioning library&#39;s own 400 rejections of an
+          unsupported or malformed version (<code>ReportApiVersions = true</code>, <code>WebApplicationBuilderExtensions.cs</code>), and selects the version from an <code>api-version</code> request
           header (<code>new HeaderApiVersionReader(&quot;api-version&quot;)</code>, <code>WebApplicationBuilderExtensions.cs</code>). The
           reader is header-based deliberately: routes and query strings stay version-free, so a caller opts
           into a newer shape by adding one header rather than changing the URL. The same call also adds
@@ -353,8 +355,9 @@
           Anonymity is not carried by the base; each sealed subclass grants it with <code>[AllowAnonymous]</code>
           (ADC&#39;s <code>ServiceInfoController.cs</code>, Store&#39;s <code>ServiceInfoController.cs</code>).</li>
           <li><strong>The class-level version attributes live on the per-service subclass.</strong> Class-level
-          routing/versioning attributes are not reliably inherited, so each host supplies a sealed subclass
-          carrying them. ADC&#39;s <code>ServiceInfoController</code> declares <code>[ApiVersion(&quot;1.0&quot;, Deprecated = true)]</code> and
+          routing/versioning attributes are not reliably inherited, so a host that exposes the
+          exemplar supplies a sealed subclass carrying them. Two hosts do today, ADC Conference and Store
+          Catalog; the other service hosts and Helpdesk serve no <code>/ServiceInfo</code>. ADC&#39;s <code>ServiceInfoController</code> declares <code>[ApiVersion(&quot;1.0&quot;, Deprecated = true)]</code> and
           <code>[ApiVersion(&quot;2.0&quot;)]</code> and sets the service name to <code>&quot;Conference&quot;</code>
           (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/ServiceInfoController.cs</code>, <code>ServiceInfoController.cs</code>); Store&#39;s mirror sets <code>&quot;Catalog&quot;</code>
           (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.API/Controllers/ServiceInfoController.cs</code>, <code>ServiceInfoController.cs</code>). <code>1.0</code> is declared deprecated so the deprecation-reporting path is
@@ -412,9 +415,10 @@
           works. Shipping <code>ServiceInfo</code> with a real, deprecated <code>1.0</code> alongside <code>2.0</code> gives the fitness
           contract something concrete to assert, the same invariant-over-discipline posture the framework
           prefers (ADR-015).</li>
-          <li><strong>Define once, adopt everywhere.</strong> Putting the whole policy behind <code>AddCommonApiVersioning</code> and the
-          exemplar behind <code>ServiceInfoControllerBase</code> means every host is versioned identically by one call
-          and one subclass, so the reader/default/reporting choices cannot drift apart between services.</li>
+          <li><strong>Define once, adopt everywhere.</strong> Putting the whole policy behind <code>AddCommonApiVersioning</code> means every
+          host is versioned identically by one call, so the reader/default/reporting choices cannot drift
+          apart between services. Keeping the exemplar in <code>ServiceInfoControllerBase</code> means a host that wants
+          the two-version proof adds one subclass; the subclass does not version the host.</li>
           </ul>
           <h2 id="trade-offs">Trade-offs</h2>
           <ul>
@@ -601,6 +605,28 @@
           bullet and the dev/CI-only trade-off are reworded to match.</li>
           <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The registration, the <code>ServiceInfo</code> exemplar, the fitness contract, the
+          <code>MMCA.Common.ServiceHost</code> composition and the committed-document gate are unchanged. Two statements about
+          how far the exemplar and the version headers reach were too broad and are corrected in place.</p>
+          <ol>
+          <li>Only two hosts expose the exemplar: ADC Conference
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/ServiceInfoController.cs</code>) and
+          Store Catalog
+          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.API/Controllers/ServiceInfoController.cs</code>), each
+          with its own <code>ServiceInfoVersioningContractTestsBase</code> subclass. The Decision said each host supplies a
+          subclass, and the Rationale said one call and one subclass version every host. The one call does
+          (<code>AddCommonApiVersioning</code>, made by <code>AddMmcaServiceHost</code> or directly by Helpdesk); the subclass only adds
+          the two-version endpoint.</li>
+          <li><code>ReportApiVersions</code> puts the version headers on the responses of versioned controller actions and on the
+          versioning library&#39;s own 400 rejections of an unsupported or malformed <code>api-version</code>, where no action
+          runs, not on every response. <code>ApiVersionReportingResultFilter.OnResultExecuting</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Caching/ApiVersionReportingResultFilter.cs</code>) is an MVC
+          result filter that returns when the endpoint has no <code>ApiVersionMetadata</code>, and endpoints mapped outside
+          MVC, such as <code>/alive</code>, declare no version.</li>
+          <li>The citation for the <code>DefaultApiVersion</code> comment names <code>AddCommonApiVersioning</code> instead of repeating
+          the file name.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p>ADR-010 (integration-event schema versioning: the asynchronous, <code>SchemaVersion</code>-carried,
           consumer-resolved axis this deliberately contrasts with; HTTP versioning here is request-time and
@@ -636,6 +662,7 @@
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

@@ -51,7 +51,10 @@ trade-offs are dropped, the Pub/Sub rejection is restated, and the CI bullet gai
 tier and the 18-test AWS floor; see Revision (2026-12-06) at the end. Revised 2026-12-08: the infrastructure
 tripwire also fails `AuditTrail:Enabled` without `AddAuditTrail` (v1.339.0), and the framework guide lists 12
 required contexts rather than nine; see Revision (2026-12-08) at the end. Revised 2026-12-18: the framework
-guide lists 13 required contexts rather than 12; see Revision (2026-12-18) at the end.
+guide lists 13 required contexts rather than 12; see Revision (2026-12-18) at the end. Revised 2027-01-01: a
+red cloud integration tier can block a merge indirectly, through the required `coverage-risk` check; the CI
+bullet names where the test floors live instead of restating them, and the build-target bullet adds the
+`.Azure` segment match; see Revision (2027-01-01) at the end.
 
 ## Context
 Before v1.255.0 the core packages carried the Azure SDKs themselves: MMCA.Common.Infrastructure,
@@ -300,7 +303,8 @@ guide states the rule (`MMCA.Common/AGENTS.md`).
   blank placeholders stays silent.
 - **The boundary is gated twice, matched on package id.** The `EnforceCloudVendorBoundary` build target
   fails a core project whose `PackageReference` is an Azure, AWS or Google Cloud package (an
-  `Azure.*`, `Microsoft.Azure.*`, `AWSSDK.*` or `Google.*` id, `FirebaseAdmin` or `Grpc.Auth`), a
+  `Azure.*`, `Microsoft.Azure.*`, `AWSSDK.*` or `Google.*` id, `FirebaseAdmin`, `Grpc.Auth`, or any id with
+  an `.Azure` segment, such as `Microsoft.Data.SqlClient.Extensions.Azure`), a
   retired MassTransit vendor transport id (still refused), or whose `ProjectReference` names an
   adapter project, `MMCA.Common.Gcp` and `MMCA.Common.Azure.Startup` included
   (`MMCA.Common/Source/Build/MMCA.Common.LayerEnforcement.targets`). `CloudVendorIsolationTestsBase`
@@ -354,11 +358,12 @@ guide states the rule (`MMCA.Common/AGENTS.md`).
   (`MMCA.Common/Source/Hosting/MMCA.Common.Aws/Messaging/AmazonSqsMessageMapping.cs`; `AmazonSqsTransport.cs`), so a fully stamped message never meets the 10-attribute cap.
 - **The adapters are exercised against real infrastructure.** The `aws-integration` CI job runs
   MMCA.Common.Aws against LocalStack through Testcontainers
-  (`MMCA.Common/.github/workflows/ci.yml`, test run with a floor of 18 tests, the
-  per-area count stated), the `gcp-integration` job runs MMCA.Common.Gcp against
-  fake-gcs-server and the Firestore emulator (floor of 14), and the
-  `azure-integration` job runs the Service Bus emulator tier (floor of 6); none
-  is a required check (`MMCA.Common/AGENTS.md`; the 13 required contexts are listed).
+  (`MMCA.Common/.github/workflows/ci.yml`), the `gcp-integration` job runs MMCA.Common.Gcp against
+  fake-gcs-server and the Firestore emulator, and the `azure-integration` job runs the Service Bus
+  emulator tier. Each job sets its floor with `--minimum-expected-tests`, counted over both target
+  frameworks together, and states the per-area count beside it. None is itself a required check
+  (`MMCA.Common/AGENTS.md`; the 13 required contexts are listed), but the required `coverage-risk` job
+  needs all three ([ADR-147](147-test-gaps-risk-ratchets-and-traceability.md)).
   The PostgreSQL tier covers a periodic password provider and the `PostgreSql` broker
   (`MMCA.Common/CHANGELOG.md`).
 
@@ -399,7 +404,11 @@ guide states the rule (`MMCA.Common/AGENTS.md`).
   that list to `[60, 600, 900]` (`AmazonSqsTransport.cs`; `BrokerTransportPolicies.cs`).
 - **The cloud integration tiers are not required checks.** A regression in MMCA.Common.Aws,
   MMCA.Common.Gcp or the Service Bus transport shows as a red `aws-integration`, `gcp-integration`
-  or `azure-integration` job without blocking a merge (`MMCA.Common/CHANGELOG.md`; `MMCA.Common/AGENTS.md`).
+  or `azure-integration` job, which does not block a merge by itself (`MMCA.Common/CHANGELOG.md`;
+  `MMCA.Common/AGENTS.md`). It can block one indirectly: the required `coverage-risk` job merges the
+  coverage reports of all three, and a red tier can leave its report incomplete or absent, which can turn
+  that check red (`MMCA.Common/.github/workflows/ci.yml`;
+  [ADR-147](147-test-gaps-risk-ratchets-and-traceability.md)).
 - **Google Cloud metrics need a collector.** `AddGoogleCloudTelemetryExporter()` ships traces and
   logs; metrics reach Google only through the Google-built OpenTelemetry Collector
   (`GoogleCloudTelemetryExporterExtensions.cs`).
@@ -629,3 +638,22 @@ tests. What moved is the count of required contexts the framework guide lists.
    three cloud tiers are still not among them (`MMCA.Common/AGENTS.md`). The Decision's CI
    bullet is corrected.
 2. The code references in this ADR were re-checked against the source.
+
+## Revision (2027-01-01)
+Re-verified against current source. The decision is unchanged: the core references no cloud SDK and
+both boundary gates still hold. What moved is the three cloud CI floors and the description of what a
+red cloud tier can block; one omission in the build-target bullet is filled.
+
+1. The `aws-integration`, `gcp-integration` and `azure-integration` floors are 48, 28 and 24 tests as of
+   2027-01-01, each counting both target frameworks together (24, 14 and 12 per framework). The AWS and
+   Azure tiers include the six shared broker conformance scenarios
+   (`MMCA.Common/.github/workflows/ci.yml`, `--minimum-expected-tests`). The Decision's CI bullet names
+   the setting instead of the numbers.
+2. The three cloud tiers are still not required checks, but the required `coverage-risk` job lists all
+   three in its `needs` and merges their reports, so a red tier can turn it red
+   (`MMCA.Common/.github/workflows/ci.yml`;
+   [ADR-147](147-test-gaps-risk-ratchets-and-traceability.md)). The Decision's CI bullet and the
+   trade-off on the cloud tiers say so.
+3. `EnforceCloudVendorBoundary` also refuses any package id with an `.Azure` segment
+   (`MMCA.Common/Source/Build/MMCA.Common.LayerEnforcement.targets`, `_ForbiddenCloudVendorRefs`). The
+   rule is not new; the Decision bullet had not named it.

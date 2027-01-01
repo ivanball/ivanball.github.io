@@ -310,7 +310,10 @@
           tier and the 18-test AWS floor; see Revision (2026-12-06) at the end. Revised 2026-12-08: the infrastructure
           tripwire also fails <code>AuditTrail:Enabled</code> without <code>AddAuditTrail</code> (v1.339.0), and the framework guide lists 12
           required contexts rather than nine; see Revision (2026-12-08) at the end. Revised 2026-12-18: the framework
-          guide lists 13 required contexts rather than 12; see Revision (2026-12-18) at the end.</p>
+          guide lists 13 required contexts rather than 12; see Revision (2026-12-18) at the end. Revised 2027-01-01: a
+          red cloud integration tier can block a merge indirectly, through the required <code>coverage-risk</code> check; the CI
+          bullet names where the test floors live instead of restating them, and the build-target bullet adds the
+          <code>.Azure</code> segment match; see Revision (2027-01-01) at the end.</p>
           <h2 id="context">Context</h2>
           <p>Before v1.255.0 the core packages carried the Azure SDKs themselves: MMCA.Common.Infrastructure,
           MMCA.Common.Aspire, MMCA.Common.API and MMCA.Common.Testing each referenced Azure packages, and
@@ -558,7 +561,8 @@
           blank placeholders stays silent.</li>
           <li><strong>The boundary is gated twice, matched on package id.</strong> The <code>EnforceCloudVendorBoundary</code> build target
           fails a core project whose <code>PackageReference</code> is an Azure, AWS or Google Cloud package (an
-          <code>Azure.*</code>, <code>Microsoft.Azure.*</code>, <code>AWSSDK.*</code> or <code>Google.*</code> id, <code>FirebaseAdmin</code> or <code>Grpc.Auth</code>), a
+          <code>Azure.*</code>, <code>Microsoft.Azure.*</code>, <code>AWSSDK.*</code> or <code>Google.*</code> id, <code>FirebaseAdmin</code>, <code>Grpc.Auth</code>, or any id with
+          an <code>.Azure</code> segment, such as <code>Microsoft.Data.SqlClient.Extensions.Azure</code>), a
           retired MassTransit vendor transport id (still refused), or whose <code>ProjectReference</code> names an
           adapter project, <code>MMCA.Common.Gcp</code> and <code>MMCA.Common.Azure.Startup</code> included
           (<code>MMCA.Common/Source/Build/MMCA.Common.LayerEnforcement.targets</code>). <code>CloudVendorIsolationTestsBase</code>
@@ -612,11 +616,12 @@
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Messaging/AmazonSqsMessageMapping.cs</code>; <code>AmazonSqsTransport.cs</code>), so a fully stamped message never meets the 10-attribute cap.</li>
           <li><strong>The adapters are exercised against real infrastructure.</strong> The <code>aws-integration</code> CI job runs
           MMCA.Common.Aws against LocalStack through Testcontainers
-          (<code>MMCA.Common/.github/workflows/ci.yml</code>, test run with a floor of 18 tests, the
-          per-area count stated), the <code>gcp-integration</code> job runs MMCA.Common.Gcp against
-          fake-gcs-server and the Firestore emulator (floor of 14), and the
-          <code>azure-integration</code> job runs the Service Bus emulator tier (floor of 6); none
-          is a required check (<code>MMCA.Common/AGENTS.md</code>; the 13 required contexts are listed).
+          (<code>MMCA.Common/.github/workflows/ci.yml</code>), the <code>gcp-integration</code> job runs MMCA.Common.Gcp against
+          fake-gcs-server and the Firestore emulator, and the <code>azure-integration</code> job runs the Service Bus
+          emulator tier. Each job sets its floor with <code>--minimum-expected-tests</code>, counted over both target
+          frameworks together, and states the per-area count beside it. None is itself a required check
+          (<code>MMCA.Common/AGENTS.md</code>; the 13 required contexts are listed), but the required <code>coverage-risk</code> job
+          needs all three (<a href="147-test-gaps-risk-ratchets-and-traceability.html">ADR-147</a>).
           The PostgreSQL tier covers a periodic password provider and the <code>PostgreSql</code> broker
           (<code>MMCA.Common/CHANGELOG.md</code>).</li>
           </ul>
@@ -659,7 +664,11 @@
           that list to <code>[60, 600, 900]</code> (<code>AmazonSqsTransport.cs</code>; <code>BrokerTransportPolicies.cs</code>).</li>
           <li><strong>The cloud integration tiers are not required checks.</strong> A regression in MMCA.Common.Aws,
           MMCA.Common.Gcp or the Service Bus transport shows as a red <code>aws-integration</code>, <code>gcp-integration</code>
-          or <code>azure-integration</code> job without blocking a merge (<code>MMCA.Common/CHANGELOG.md</code>; <code>MMCA.Common/AGENTS.md</code>).</li>
+          or <code>azure-integration</code> job, which does not block a merge by itself (<code>MMCA.Common/CHANGELOG.md</code>;
+          <code>MMCA.Common/AGENTS.md</code>). It can block one indirectly: the required <code>coverage-risk</code> job merges the
+          coverage reports of all three, and a red tier can leave its report incomplete or absent, which can turn
+          that check red (<code>MMCA.Common/.github/workflows/ci.yml</code>;
+          <a href="147-test-gaps-risk-ratchets-and-traceability.html">ADR-147</a>).</li>
           <li><strong>Google Cloud metrics need a collector.</strong> <code>AddGoogleCloudTelemetryExporter()</code> ships traces and
           logs; metrics reach Google only through the Google-built OpenTelemetry Collector
           (<code>GoogleCloudTelemetryExporterExtensions.cs</code>).</li>
@@ -892,6 +901,25 @@
           bullet is corrected.</li>
           <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The decision is unchanged: the core references no cloud SDK and
+          both boundary gates still hold. What moved is the three cloud CI floors and the description of what a
+          red cloud tier can block; one omission in the build-target bullet is filled.</p>
+          <ol>
+          <li>The <code>aws-integration</code>, <code>gcp-integration</code> and <code>azure-integration</code> floors are 48, 28 and 24 tests as of
+          2027-01-01, each counting both target frameworks together (24, 14 and 12 per framework). The AWS and
+          Azure tiers include the six shared broker conformance scenarios
+          (<code>MMCA.Common/.github/workflows/ci.yml</code>, <code>--minimum-expected-tests</code>). The Decision&#39;s CI bullet names
+          the setting instead of the numbers.</li>
+          <li>The three cloud tiers are still not required checks, but the required <code>coverage-risk</code> job lists all
+          three in its <code>needs</code> and merges their reports, so a red tier can turn it red
+          (<code>MMCA.Common/.github/workflows/ci.yml</code>;
+          <a href="147-test-gaps-risk-ratchets-and-traceability.html">ADR-147</a>). The Decision&#39;s CI bullet and the
+          trade-off on the cloud tiers say so.</li>
+          <li><code>EnforceCloudVendorBoundary</code> also refuses any package id with an <code>.Azure</code> segment
+          (<code>MMCA.Common/Source/Build/MMCA.Common.LayerEnforcement.targets</code>, <code>_ForbiddenCloudVendorRefs</code>). The
+          rule is not new; the Decision bullet had not named it.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -916,6 +944,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             </ul>
           </nav>
         </aside>

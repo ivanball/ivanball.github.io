@@ -68,6 +68,11 @@ own; see Revision (2026-12-24).
 Revised 2026-12-25 (MMCA.Common v1.356.0): the device lists show when a device signed in, not its last
 renewal, through the new `IRefreshSessionStore.GetSignInStartsAsync`, which a custom store must implement
 (Decision, the device-list bullet).
+Revised 2026-12-26 (MMCA.Common v1.357.0): a session that a lost-response recovery rotates is revoked as
+`Recovered`, which never qualifies for a further recovery; see Revision (2026-12-26).
+Revised 2027-01-01: the reuse grace covers a `Recovered` row as well as a `Rotated` one, the
+administrator's sessions service can sign an account out everywhere, and the retention sweep visits each
+tenant's own database; see Revision (2027-01-01).
 
 ## Context
 ADR-050 stores a user's refresh token as a single nullable `RefreshToken` string plus its
@@ -168,13 +173,13 @@ chained on rotation.
   device re-authenticates and the user's other devices keep working. The cases are
   argued together in the summary above the method.
 - **A rotation race inside the reuse grace revokes nothing (since 1.233.0).** A row revoked as
-  `Rotated` less than `RefreshSessions:ReuseGraceSeconds` ago (default 10, `[Range(0, 300)]`, `.../Application/Auth/RefreshSessionSettings.cs`, the trade-off argued) is a
+  `Rotated` or `Recovered` less than `RefreshSessions:ReuseGraceSeconds` ago (default 10, `[Range(0, 300)]`, `.../Application/Auth/RefreshSessionSettings.cs`, the trade-off argued) is a
   sibling request (another tab, or the same browser served by another replica) that rotated the token
   a moment ago, so instead of the family revoke it answers `409 Conflict` with
   `Auth.RefreshSuperseded` (`RefreshSupersededError`, `AuthSessionIssuer.cs`) and nothing is
   revoked, on the lookup path as on the lost rotation claim above. The predicate
-  (`IsWithinRotationGrace`) admits only the `Rotated` reason, and a row already flagged as reuse never
-  reaches it: `IsReuseSignal` fails that request alone first, however recent. A grace of `0` restores
+  (`IsWithinRotationGrace`) admits only the two rotation reasons (`RefreshSession.IsRotation`), and a row
+  already flagged as reuse never reaches it: `IsReuseSignal` fails that request alone first, however recent. A grace of `0` restores
   the original answer for every rotated row; it does not restore the family revoke for a lost claim
   whose row was signed out, cap-evicted or already swept by reuse detection, which fails alone at any
   grace (pinned by `AuthSessionIssuerReuseGraceTests.cs`). `AuthControllerBase`'s
@@ -283,12 +288,18 @@ chained on rotation.
   `FindByIdUntrackedAsync`, an `AsNoTracking` re-read for the rotation loser
   (`EFRefreshSessionStore.cs`, declared at `IRefreshSessionStore.cs`), and
   `GetRecentSignInsAsync`, the sign-in history page (`EFRefreshSessionStore.cs`, untracked). The scalar projections behind an administrator's sessions
-  view, `GetUserIdsWithLiveSessionsAsync`, `QueryUserIdsWithLiveSessions` and
-  `CountLiveSessionsByUserAsync` (`IRefreshSessionStore.cs`; `EFRefreshSessionStore.cs`), return ids, an unexecuted id query and counts
-  rather than sessions, so there is nothing to track. The read-only
+  view, `GetUserIdsWithLiveSessionsAsync`, `QueryUserIdsWithLiveSessions`,
+  `CountLiveSessionsByUserAsync` and `GetSignInStartsAsync` (`IRefreshSessionStore.cs`; `EFRefreshSessionStore.cs`, the last in
+  `EFRefreshSessionStore.SignInStarts.cs`), return ids, an unexecuted id query, counts
+  and sign-in instants rather than sessions, so there is nothing to track.
   `IUserSessionsAdministrationService`, which uses those projections and lists sessions through
-  the tracked `GetUnrevokedByUserAsync` (`UserSessionsAdministrationService.cs`), is registered
-  scoped beside the issuer (`DependencyInjection.cs`) and never revokes.
+  `SignedInDevices.ReadAsync`, a reader over the tracked `GetUnrevokedByUserAsync`
+  (`.../Application/Auth/Sessions/SignedInDevices.cs`), is registered
+  scoped beside the issuer (`DependencyInjection.cs`). Its members only read, except
+  `SignOutEverywhereAsync`, which revokes every un-revoked session of the account as `SignedOut` through
+  `RefreshSessionRevocation.RevokeAllAsync`. That member has no endpoint of its own: it serves an
+  administrative workflow that has already decided who may call it, such as the removal of a lost second
+  factor (`.../Application/Auth/Administration/TwoFactorRemovalServiceBase.cs`).
 - **The table carries five indexes**, one per question it answers: a unique index on `TokenHash`
   (`IX_RefreshSessions_TokenHash`, `RefreshSessionModelBuilderExtensions.cs`, name),
   the validation path, unique so a hash collision across users cannot validate one account's token
@@ -452,18 +463,24 @@ chained on rotation.
   `RetentionDays` defaults to 30 with `[Range(0, 3650)]`
   (`RefreshSessionSettings.cs`), swept every `CleanupIntervalHours` (default 6, `[Range(1, 168)]`). Zero disables the sweep and logs that it did
   (`IsEnabled`, `RefreshSessionCleanupService.cs`), as does `Enabled` being false.
-  Every sweep logs its count **including zero**, deliberately, because a log that speaks only when it
+  Every sweep logs its count for each database it purges, **including zero**, deliberately, because a log that speaks only when it
   deleted something gives an operator no evidence that retention is running at all (message, argued):
 
   ```text
-  Purged {Count} refresh sessions that stopped being usable more than {RetentionDays} days ago
+  Purged {Count} refresh sessions that stopped being usable more than {RetentionDays} days ago from {DataSourceName}
   ```
 
   Registration is gated on `Enabled` alone, not on `DataSourceName`
   (`.../MMCA.Common.Infrastructure/DependencyInjection.cs`): registering unconditionally would
-  start a sweep in every service of a modular host, all but one of which has no table to sweep. `DataSourceName` is used only to resolve the source at sweep time, as the fallback
-  when the entity registry has no entry (`FrameworkTableTargets.ResolveHome`, `RefreshSessionCleanupService.cs`, the same call the store makes), and a source that
-  does not map the table warns once per sweep instead of failing with a translation error.
+  start a sweep in every service of a modular host, all but one of which has no table to sweep. The setting `RefreshSessions:DataSourceName` is used to resolve the home source at sweep time, as the fallback
+  when the entity registry has no entry (`FrameworkTableTargets.ResolveHome`, `RefreshSessionCleanupService.cs`, the same call the store makes).
+  `TenantDataSourceTargets.ExpandHome`
+  (`.../Persistence/DataSources/TenantDataSourceTargets.cs`) then expands that source into the shared
+  database plus one target for each tenant that keeps its own copy of it, and the sweep purges them in
+  turn. The purge line names the database, with the tenant appended for a tenant's own copy. A failure on
+  one database is logged as an Error and the sweep goes on to the next. A database whose model does not
+  map the table gets a Warning, which names the configured setting rather than the tenant, instead of a
+  translation error.
 
 ## Rationale
 - **A credential at rest is a credential.** Hashing is what turns a database read from "mint tokens
@@ -1025,6 +1042,36 @@ A row marked `Recovered` does not qualify for a further recovery.
 `RefreshSession.IsRotation(reason)` answers for both values
 (`MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/RefreshSession.cs`). Code that lists ended sessions
 asks that method instead of comparing with `Rotated`.
+
+## Revision (2027-01-01)
+Re-verified against current source. The storage model, the hashing, the rotation claim, the cap, the
+self-service sign-out scopes and every default are unchanged; what moved is which rows the reuse grace
+covers, one member of the administrator's service, and which databases the retention sweep visits.
+Content corrected in place:
+1. **The reuse grace covers both rotation reasons (v1.357.0).** `IsWithinRotationGrace`
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/AuthSessionIssuer.cs`) asks
+   `RefreshSession.IsRotation`, so a `Recovered` row presented again inside the grace answers
+   `409 Auth.RefreshSuperseded` and revokes nothing, like a `Rotated` one. Past the grace it revokes the
+   family, as the 2026-12-26 Revision says. Pinned by `AuthSessionIssuerLostResponseRecoveryTests.cs`.
+2. **The administrator's sessions service can revoke (v1.359.0).**
+   `IUserSessionsAdministrationService.SignOutEverywhereAsync`
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/IUserSessionsAdministrationService.cs`)
+   ends every session of an account, and `TwoFactorRemovalServiceBase` calls it after it removes a lost
+   second factor. Every other member only reads. The 2026-10-21 Revision's "It never revokes" stays as
+   written and no longer describes current behavior.
+3. **The retention sweep reaches a tenant's own database (v1.355.0).** `RefreshSessionCleanupService`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/RefreshSessionCleanupService.cs`)
+   purges the shared database and then each tenant database that holds its own copy of the home source,
+   logs one count per database, and continues past a database that fails. Before, those rows were kept
+   for ever.
+4. **The store names four scalar projections.** `GetSignInStartsAsync` joins the three the shipped-store
+   bullet listed (`EFRefreshSessionStore.SignInStarts.cs`).
+5. **Two details of the sign-in history.** `SignInSummaryResponse` also carries `DeviceMetadata? Device`,
+   taken from the sign-in's newest session and null for a browser sign-in and for a view-as row
+   (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Responses/SignInSummaryResponse.cs`).
+   `LegacySignInsQuery` leaves out rows revoked as `Recovered` as well as `Rotated`; it compares the two
+   constants in the query rather than calling `IsRotation` (`EFRefreshSessionStore.cs`). The 2026-11-07
+   Amendment and the 2026-12-26 Revision stay as written.
 
 ## Related
 [ADR-050](050-jwt-refresh-token-rotation.md) (the single-column model this record replaces, and the

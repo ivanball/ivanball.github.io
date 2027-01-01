@@ -1,13 +1,14 @@
 # ADR-105: The Published Data-Residency Claim as a Build Gate
 
 ## Status
-Accepted (2026-09-01). Revised 2026-10-01 (region matching is a whole-token comparison rather than plain containment; see Revision below). Revised 2026-10-06: the gate runs only on a code diff, so a Markdown-only pull request skipped it at the time. Revised 2026-10-07: anchors refreshed after the v1.233.0 release. Revised 2026-10-21: rubric section 30 title corrected and anchors refreshed after the ADC deploy workflow, the ADC and Store privacy policies and the shipped API baseline moved. Revised 2026-10-26: anchors refreshed after the ADC deploy workflow, the ADC architecture-tests project and the shipped API baseline moved. Revised 2026-11-23: both repos now classify `PRIVACY.md` (and in Store `infra/DISASTER-RECOVERY.md`) as code, so an edit to a residency input alone runs the gate; anchors refreshed after both deploy workflows, the ADC privacy policy, `FindRepoRoot` and the shipped API baseline moved. Revised 2026-12-06: ADC's SQL region is a committed `SQL_LOCATION` literal with no repository-variable override, and its extractor asserts the override is absent and the quoted `SQL_LOCATION="` marker appears exactly once; anchors refreshed after both deploy workflows, the Store privacy policy, the Helpdesk tests project and the shipped API baseline moved. Revised 2026-12-08: anchors refreshed after the ADC deploy workflow and the shipped API baseline moved. Revised 2026-12-18: anchors refreshed after the v1.342.0 to v1.345.0 releases moved the shipped API baseline. Revised 2026-12-21: ADC's SQL moved from westus2 to eastus2, the region its apps already ran in, so its literal reads `SQL_LOCATION="eastus2"` and its denylist gains "West US 2"; anchors refreshed after the ADC deploy workflow and the ADC test moved.
+Accepted (2026-09-01). Revised 2026-10-01 (region matching is a whole-token comparison rather than plain containment; see Revision below). Revised 2026-10-06: the gate runs only on a code diff, so a Markdown-only pull request skipped it at the time. Revised 2026-10-07: anchors refreshed after the v1.233.0 release. Revised 2026-10-21: rubric section 30 title corrected and anchors refreshed after the ADC deploy workflow, the ADC and Store privacy policies and the shipped API baseline moved. Revised 2026-10-26: anchors refreshed after the ADC deploy workflow, the ADC architecture-tests project and the shipped API baseline moved. Revised 2026-11-23: both repos now classify `PRIVACY.md` (and in Store `infra/DISASTER-RECOVERY.md`) as code, so an edit to a residency input alone runs the gate; anchors refreshed after both deploy workflows, the ADC privacy policy, `FindRepoRoot` and the shipped API baseline moved. Revised 2026-12-06: ADC's SQL region is a committed `SQL_LOCATION` literal with no repository-variable override, and its extractor asserts the override is absent and the quoted `SQL_LOCATION="` marker appears exactly once; anchors refreshed after both deploy workflows, the Store privacy policy, the Helpdesk tests project and the shipped API baseline moved. Revised 2026-12-08: anchors refreshed after the ADC deploy workflow and the shipped API baseline moved. Revised 2026-12-18: anchors refreshed after the v1.342.0 to v1.345.0 releases moved the shipped API baseline. Revised 2026-12-21: ADC's SQL moved from westus2 to eastus2, the region its apps already ran in, so its literal reads `SQL_LOCATION="eastus2"` and its denylist gains "West US 2"; anchors refreshed after the ADC deploy workflow and the ADC test moved. Revised 2027-01-01: the reason for ADC's "West US 2" denylist entry is corrected, a trade-off records that `PRIVACY.md` is the only policy text the gate reads, not the pages the apps serve, Context and Decision 10 no longer say that Store publishes its residency sentence, and two statements in the 2026-12-21 revision about what the gate did during the region move are withdrawn.
 
 ## Context
-Both deployed apps publish a privacy policy at their repo root, and each has a section that tells a
+Both deployed apps keep their privacy policy at their repo root, and each has a section that tells a
 user where their personal data is stored (`MMCA.ADC/PRIVACY.md`, `MMCA.Store/PRIVACY.md`).
-That sentence is a public commitment about a named jurisdiction, and it is one of the few parts of a
-privacy policy that a reader could in principle check against reality.
+That sentence is a commitment about a named jurisdiction (a public one in ADC, whose Gateway serves
+the policy), and it is one of the few parts of a privacy policy that a reader could in principle
+check against reality.
 
 It is also the part most likely to be quietly wrong. The region a policy names is typed once, by a
 human, at the moment the policy is written. The region where the databases holding that data are
@@ -78,8 +79,8 @@ source of truth, and fails the build unless the repo's `PRIVACY.md` states that 
    and still carry a contradicting sentence beside it.
 
 7. **ADC parses its deploy workflow.** `DataResidencyTests`
-   (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Governance/DataResidencyTests.cs`, map)
-   reads `.github/workflows/deploy.yml` (file read), asserts the workflow carries
+   (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Governance/DataResidencyTests.cs`)
+   reads `.github/workflows/deploy.yml`, asserts the workflow carries
    no `SQL_LOCATION_OVERRIDE` at all, finds the `SQL_LOCATION="` marker, asserts
    it is present and that the quoted marker appears exactly once, and takes
    the letters and digits that follow it as the region. Both checks are literal string
@@ -89,14 +90,14 @@ source of truth, and fails the build unless the repo's `PRIVACY.md` states that 
    committed literal, `eastus2` since the 2026-12-21 move, is the region ADC's SQL server and
    databases land in (`MMCA.ADC/.github/workflows/deploy.yml`). Its denylist carries two
    entries, the pre-migration "central United States" claim and "West US 2", where SQL ran until the
-   move. The second is not redundant: the policy names East US 2 for the
-   application servers anyway, so the positive match alone would still pass if the database
-   sentence kept the old region.
+   move. The second is not redundant: the policy names East US 2 twice, once for the
+   databases and once in the sentence about backups and security logs made before the move, so the
+   positive match alone would still pass if the database sentence named the old region.
 
 8. **Store parses its DR runbook.** `DataResidencyTests`
-   (`MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Governance/DataResidencyTests.cs`, map) reads `infra/DISASTER-RECOVERY.md`, finds the single-region sentence by its `one region (`
+   (`MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Governance/DataResidencyTests.cs`) reads `infra/DISASTER-RECOVERY.md`, finds the single-region sentence by its `one region (`
    marker and takes the comma-terminated token that follows, asserting both the marker and the
-   terminator are present (marker, assertions). Its
+   terminator are present. Its
    denylist carries two entries, the regions belonging to the other deployment, so a policy paragraph
    copied between the two repos fails.
 
@@ -116,8 +117,8 @@ source of truth, and fails the build unless the repo's `PRIVACY.md` states that 
     through a private probe that pins the comparison helper, deliberately not collected as a test
     (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/DataResidencyTestsBaseTests.cs`),
     so it carries no residency gate of its own. The
-    base is available to any consumer; it applies to a repo that publishes a residency claim, which
-    today is the two apps with users.
+    base is available to any consumer; it applies to a repo whose `PRIVACY.md` states a residency
+    claim, which today is the two apps with users.
 
 11. **The base is frozen public API.** The type, its constructor, the `[Fact]`, the abstract `Map`
     and `ExtractDeployedRegion`, the static `ContainsRegionClaim`, and the virtual
@@ -162,6 +163,16 @@ source of truth, and fails the build unless the repo's `PRIVACY.md` states that 
   committed shell literal (`MMCA.ADC/.github/workflows/deploy.yml`) that no repository variable
   overrides, so the file is the deploy's input, but nothing compares it with the server Azure
   actually holds.
+- **It reads `PRIVACY.md`, not the page a user opens.** That file is the only policy text the gate
+  opens; its other input is the repo's infrastructure file. ADC's Gateway serves a second copy, `wwwroot/privacy.html`, at `/privacy`
+  (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/Program.cs`), and the only test that compares the two
+  copies, `PrivacyMarkdownAndPrivacyHtml_StateTheSameEffectiveDate`
+  (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Governance/LegalDocumentConsistencyTests.cs`),
+  compares their effective dates, so a stale region in the served page alone passes the build. Store's
+  Gateway serves no policy page (`MMCA.Store/Source/Hosts/MMCA.Store.Gateway/Program.cs`), and the
+  `/privacy` page in its UI is a shorter text that names no storage region
+  (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.UI/Pages/Info/StoreInfo.resx`), so there the
+  gate covers the repo document only.
 - **A whole-token match is looser than equality.** The assertion is that some whole-token occurrence
   of the region exists in the policy (`DataResidencyTestsBase.cs`, loop), so a policy
   naming several regions passes as long as one of them matches, and a match anywhere in the document counts, including in a sentence
@@ -298,6 +309,30 @@ they did. The decision, the base class and every shipped API member are unchange
 3. The published policy now names East US 2 and states that backups and security logs made before
    the move stay in another United States region until they expire.
 4. The code references in this ADR were re-checked against the source.
+
+## Revision (2027-01-01)
+Re-verified against current source. The decision, the shared base, both extractors, the committed ADC
+`SQL_LOCATION="eastus2"` literal and both denylists are unchanged; one stated reason was wrong, one
+limit was missing, and two statements in the 2026-12-21 revision do not hold.
+
+1. Decision 7 gives the current reason for ADC's "West US 2" denylist entry. In `MMCA.ADC/PRIVACY.md`
+   the sentence about the application servers says "in the same region" and does not name the region;
+   the second East US 2 mention is in the sentence about backups and security logs made before the
+   move. That second mention is what would satisfy the positive match beside a stale database region. This
+   also corrects item 2 of the 2026-12-21 revision.
+2. The 2026-12-21 statement that `DataResidencyTests` failed on the old West US 2 text before the
+   documents changed is withdrawn as unsupported: no recorded run shows that failure.
+3. The 2026-12-21 statement that the gate forced the policy edits is withdrawn too. Before the move
+   the denylist held only "central United States" and the policy already named East US 2 for the
+   application servers, so changing the literal alone would have satisfied `ContainsRegionClaim`. The
+   change that moved the region added the "West US 2" entry by hand, and that entry is what rejects
+   the old text. Nothing in this gate reads `privacy.html`. The move exposed the any-occurrence
+   weakness that Trade-offs already lists.
+4. A new trade-off records that `PRIVACY.md` is the only policy text the gate reads: the region in ADC's served
+   `privacy.html` is not checked, and Store's in-app `/privacy` page names no region. Context now
+   says the apps keep their policy at the repo root rather than publish it there, and calls the
+   residency sentence public for ADC only. Decision 10 applies the base to a repo whose `PRIVACY.md`
+   states a residency claim, not to one that publishes it.
 
 ## Related
 [ADR-009](009-resilience-and-recovery-objectives.md) (the single-region acceptance a consumer must

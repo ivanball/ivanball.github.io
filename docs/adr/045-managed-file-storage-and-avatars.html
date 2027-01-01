@@ -286,7 +286,8 @@
           Revised 2026-12-05 (MMCA.Common v1.335.0): a storage credential that cannot produce a token answers a failed Result in the Blob and S3 adapters, and the GCS client is built and validated at host start; the Decision is corrected in place.
           Revised 2026-12-06: Store&#39;s product-image check reaches <code>ImageContentSniffer</code> through <code>ProductImageContent</code>, which also accepts GIF, and the anchors are refreshed after MMCA.Common v1.338.0; see Revision (2026-12-06).
           Revised 2026-12-08: the native photo pick on Android uploads the original bytes and re-encodes on the device only above the 2 MB avatar cap or for an EXIF rotation (MMCA.Common v1.339.0), and the anchors are refreshed after the CHANGELOG sections through v1.341.0; see Revision (2026-12-08).
-          Revised 2026-12-18: the avatar processor decodes at the smallest size the codec supports natively that still covers the output square, instead of always expanding the full frame, and the anchors are refreshed after the CHANGELOG sections through MMCA.Common v1.346.0; see Revision (2026-12-18).</p>
+          Revised 2026-12-18: the avatar processor decodes at the smallest size the codec supports natively that still covers the output square, instead of always expanding the full frame, and the anchors are refreshed after the CHANGELOG sections through MMCA.Common v1.346.0; see Revision (2026-12-18).
+          Revised 2027-01-01: the production storage role is granted by an operator outside the bicep template, not by it, and ADC is the only consumer that wires managed file storage (Store keeps product images in its own database); the blob delete that follows an avatar replace or remove is scheduled regardless of request cancellation, and a scheduling fault is logged rather than thrown; see Revision (2027-01-01).</p>
           <h2 id="context">Context</h2>
           <p>The MAUI capability program (ADR-042) brought MediaPicker/camera within reach, and ADC amended
           BR-116 to include user avatar photos. That needs binary blob storage (the databases store
@@ -392,7 +393,22 @@
           internal-command processor, within its retry budget), and CDN/browser caches may serve the old URL briefly; the random suffix means the new upload never reuses the old URL, so staleness is
           bounded by cache TTLs.</li>
           <li><code>DefaultAzureCredential</code> in production means the storage account needs a data-plane role
-          (Storage Blob Data Contributor) for the app identity - a bicep-level grant, not a secret.</li>
+          (Storage Blob Data Contributor) for the app identity. That is an operator-run role grant, neither
+          a secret nor declared in the template: the deploy identity cannot write role assignments
+          (<a href="061-runtime-secret-management.html">ADR-061</a>), so <code>MMCA.ADC/infra/main.bicep</code> declares
+          the account and its containers but no grant. With per-app identities
+          <code>MMCA.ADC/scripts/security/bootstrap-identities.ps1</code> grants the role per container; with the
+          shared apps identity it is one account-scope grant. The template deploys without the grant, but
+          until it exists uploads fail with <code>FileStorage.UploadFailed</code> and deletes with
+          <code>FileStorage.DeleteFailed</code>. The DataProtection key ring that the Identity and UI hosts share
+          (<a href="069-shared-data-protection-key-ring.html">ADR-069</a>) is on the same account and needs the same
+          role, so the grant is not for avatars alone.</li>
+          <li>Managed file storage is opt-in per consumer, and ADC is the one that wires it: its Identity host
+          (avatars) and its Conference host (session materials, ADR-123) each call
+          <code>AddAzureBlobFileStorage</code>. Store keeps product-image bytes in its own database through its own
+          <code>IProductImageStorageService</code>
+          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Infrastructure/Services/ProductImageStorageService.cs</code>),
+          and Helpdesk stores no files through <code>IFileStorageService</code>.</li>
           <li>Image decoding is an application dependency, not a framework one: <code>AddInfrastructure</code> registers
           no image processor and MMCA.Common.Infrastructure takes no image library
           (<code>MMCA.Common/CHANGELOG.md</code>), and the framework accepts no advisory risk: it carries no
@@ -770,6 +786,39 @@
           <code>InternalCommandsSettings.cs</code> holds, and replace and remove schedule after <code>SaveChangesAsync</code> from the
           <code>OnMutatedAsync</code> hook.</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The storage abstraction, the three adapters and the keys they read, the
+          credential-failure and transport-failure Results, the image processor and the avatar contract are unchanged.
+          Scheduling the blob delete after a replace or remove no longer depends on the request; the Consequences now
+          say who grants the storage role and which consumer adopts managed file storage, and two file references in
+          earlier revisions are completed.</p>
+          <ol>
+          <li><strong>The storage role is not a bicep grant.</strong> <code>MMCA.ADC/infra/main.bicep</code> declares no role assignment
+          for the avatar storage account, because the deploy identity cannot write one. An operator
+          makes the grant: <code>MMCA.ADC/scripts/security/bootstrap-identities.ps1</code> assigns Storage Blob Data
+          Contributor per container when each app runs as its own identity (<code>usePerAppIdentities</code>), and
+          the shared identity takes one account-scope grant. The Consequences bullet is corrected in place.</li>
+          <li><strong>ADC is the only adopter.</strong> The Status sentence &quot;each consumer provisions its own storage account
+          and wires the upload endpoints&quot; assigns the responsibility to a consumer that adopts the
+          feature; it does not say that every consumer has. <code>AddAzureBlobFileStorage</code> is called from
+          <code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs</code> and
+          <code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs</code>, and no Store or Helpdesk host
+          calls any of the three adapter registrations. A Consequences bullet now says so.</li>
+          <li><strong>The replace and remove schedule cannot fail the request.</strong> <code>SetUserAvatarHandler</code> and
+          <code>RemoveUserAvatarHandler</code> both call <code>AvatarBlobCleanup.ScheduleAsync</code>
+          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/DeleteAvatarBlob/AvatarBlobCleanup.cs</code>),
+          which schedules with <code>CancellationToken.None</code> and logs the orphaned blob when the schedule fails
+          or throws. Each handler previously passed the request&#39;s token and logged only a failed Result, so a
+          cancelled request or a database fault surfaced as an error after the avatar change had committed,
+          with no orphan logged. The 2026-10-01 revision names the two handlers for that log and is left as recorded.
+          The cleanup of a new upload whose save failed stays in <code>SetUserAvatarHandler</code>
+          (<code>ScheduleUploadedBlobCleanupAsync</code>).</li>
+          <li><strong>The transport-failure predicate is shared.</strong> The adapters classify a transport failure through
+          <code>TransportFailure.IsTransient</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Diagnostics/TransportFailure.cs</code>), as the
+          Decision says; the per-service <code>IsTransportFailure</code> named in the 2026-10-28 revision no longer
+          exists.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -798,6 +847,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             </ul>
           </nav>
         </aside>

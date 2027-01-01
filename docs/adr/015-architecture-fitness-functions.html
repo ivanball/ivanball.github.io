@@ -343,13 +343,17 @@
           see Revision (2026-12-24). The Rationale and Related name the MassTransit ban of ADR-118 instead of the
           retired v8 pin. Revised 2026-12-26 (MMCA.Common v1.359.0): a project that switches the layer guard off must be listed
           with a reason; see Revision (2026-12-26). Revised 2026-12-28 (MMCA.Common v1.359.0): two bases compare host settings
-          with each other and with the migrations; see Revision (2026-12-28).</p>
+          with each other and with the migrations; see Revision (2026-12-28). Revised 2027-01-01: the Context names the
+          MassTransit ban instead of the retired v8 pin, the Trade-offs say which shared rules run code, what
+          the gRPC and HTTP resilience gates check and where Common-only checks live, and the map completeness base
+          and the idempotency gate are recorded with their current reach.</p>
           <h2 id="context">Context</h2>
           <p>The codebase rests on invariants that are easy to state and easy to erode by accident: clean-
           architecture layer flow (Domain depends on nothing above it), module isolation (no module reaches into
           another&#39;s internals), transport staying at the edge (no MassTransit / gRPC / Protobuf in Domain /
           Application / Shared, ADR-006/007/008), every integration event declaring a <code>SchemaVersion</code>
-          (ADR-010), every outbound client wiring resilience (ADR-009), and the MassTransit-v8 pin (ADR-016).
+          (ADR-010), every outbound client wiring resilience (ADR-009), and the MassTransit ban
+          (<a href="118-message-transport-library-policy.html">ADR-118</a>).
           &quot;Remember the rule&quot; does not survive a growing change history. Several existing ADRs already rely on
           &quot;a fitness function enforces this&quot; without an ADR that establishes the approach itself.</p>
           <h2 id="decision">Decision</h2>
@@ -421,13 +425,20 @@
           </ul>
           <h2 id="trade-offs">Trade-offs</h2>
           <ul>
-          <li>The tests assert <strong>structure / registration</strong>, not runtime behavior. ADR-009&#39;s test proves a client
-          <em>wires</em> resilience, not that its policy values are correct; parameter tuning stays a review concern.</li>
+          <li>Almost all rules in the shared library assert <strong>structure / registration</strong>, not runtime behavior. The
+          exceptions include <code>PiiConventionTestsBase</code>, which runs <code>Anonymize()</code> on a sample of each
+          anonymizable entity and compares the property values before and after, and <code>DesignTimeFactoryHostSettingsTestsBase</code>, which runs
+          each design-time factory and reads the model it builds. The ADR-009 gates are separate tests in
+          MMCA.Common. For the gRPC client path, <code>ResilienceHandlerTests</code> in <code>MMCA.Common.Grpc.Tests</code> asserts the
+          configured timeout, retry and breaker values and which failures the retry and the breaker act on. For the
+          service-defaults HTTP pipeline, <code>ServiceDefaultsRetryTests</code> in <code>MMCA.Common.Aspire.Tests</code> runs the retry
+          predicate. Whether the configured values are the right ones stays a review concern.</li>
           <li>Some rules are necessarily reflection / convention based (naming, namespace shape) and can be
           brittle; keeping them in the shared library means a fix propagates everywhere in one change.</li>
           <li>A consumer must implement <code>IArchitectureMap</code> and subclass the bases to get the gating (opt-in wiring),
-          even though the framework ships the rules. Common-only checks that cannot generalize live in
-          <code>FrameworkSanityTests</code>.</li>
+          even though the framework ships the rules. Common-only checks that cannot generalize are direct
+          tests in <code>MMCA.Common.Architecture.Tests</code>, for example <code>FrameworkSanityTests</code>, <code>PasskeysIsolationTests</code>
+          and <code>FrameworkMeterExportTests</code>.</li>
           </ul>
           <h2 id="revision-2026-08-18">Revision (2026-08-18)</h2>
           <p>Two new rule families joined the shared library, and a <strong>third enforcement layer</strong> joined the two the
@@ -1374,6 +1385,37 @@
           assemblies it loads count as measured code, so a repository with a coverage floor leaves them out of the figure.</li>
           <li><strong><code>BrowserHostTenantSettingsTestsBase</code></strong> compares the website&#39;s <code>BrowserHostTenants:Hosts</code> with the tenants of the API.</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The four enforcement layers are unchanged. Three statements in the live text
+          are corrected in place, and two dated entries are brought up to date here.</p>
+          <ol>
+          <li><strong>The Context names the MassTransit ban.</strong> There is no v8 pin to enforce: <code>DependencyVersionTestsBase</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/DependencyVersionTestsBase.cs</code>)
+          fails on any <code>MassTransit*</code> <code>PackageVersion</code> entry in <code>Directory.Packages.props</code>
+          (<a href="118-message-transport-library-policy.html">ADR-118</a>).</li>
+          <li><strong>The resilience tests check values and behavior, not only wiring.</strong> <code>ResilienceHandlerTests</code>
+          (<code>MMCA.Common/Tests/Presentation/MMCA.Common.Grpc.Tests/ResilienceHandlerTests.cs</code>) asserts the timeout,
+          retry and breaker values that <code>AddTypedGrpcClient</code> configures, pins the values themselves, and runs the
+          retry and breaker predicates. It covers the gRPC client path. The service-defaults HTTP pipeline has its
+          own gate, <code>ServiceDefaultsRetryTests</code>
+          (<code>MMCA.Common/Tests/Hosting/MMCA.Common.Aspire.Tests/Resilience/ServiceDefaultsRetryTests.cs</code>), which runs
+          its retry predicate (<a href="009-resilience-and-recovery-objectives.html">ADR-009</a>). The Trade-offs also name the
+          shared rules that do run code.</li>
+          <li><strong><code>FrameworkSanityTests</code> is not the only home of Common-only checks.</strong> It holds three layer-placement facts.
+          <code>Passkeys/PasskeysIsolationTests.cs</code> and <code>Governance/Telemetry/FrameworkMeterExportTests.cs</code> sit beside it in
+          <code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/</code>.</li>
+          <li><strong>Three apps subclass <code>ArchitectureMapCompletenessTestsBase</code>.</strong> MMCA.Helpdesk adopted it on 2026-12-28, with
+          no project listed, in place of its own standalone test
+          (<code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Layering/ArchitectureMapCompletenessTests.cs</code>).
+          This supersedes the list of adopters in item 3 of the Revision (2026-12-24), which names MMCA.ADC and
+          MMCA.Store.</li>
+          <li><strong>The idempotency gate covers conditional PUT as well as POST.</strong> Since v1.357.0
+          <code>IdempotencyConventionTestsBase</code> has a second fact,
+          <code>ConditionalPutActions_ShouldDeclare_IdempotencyIntent</code>: a PUT action with <code>[SupportsIfMatch]</code>, on itself or
+          on its controller, declares <code>[Idempotent]</code> or <code>[NonIdempotent(justification)]</code>. The reason is in the
+          Revision (2026-12-26) of <a href="017-request-idempotency.html">ADR-017</a>. This supersedes the &quot;POST only&quot; scope in the
+          Revision (2026-08-18): Section B rule families.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p>ADR-009 (resilience gate), ADR-010 (event-version gate), <a href="118-message-transport-library-policy.html">ADR-118</a> (the MassTransit ban gate), ADR-016 (the
           lockstep release cadence the public API baseline is pinned to), ADR-006/007/008 (the transport and
@@ -1424,6 +1466,7 @@
             <li><a href="#revision-2026-12-24-registered-scope-providers-two-opt-in-bases">Revision (2026-12-24): registered scope providers, two opt-in bases</a></li>
             <li><a href="#revision-2026-12-26-switching-the-layer-guard-off-is-reviewed-too">Revision (2026-12-26): switching the layer guard off is reviewed too</a></li>
             <li><a href="#revision-2026-12-28">Revision (2026-12-28)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

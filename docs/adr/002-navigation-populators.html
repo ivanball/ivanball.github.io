@@ -262,7 +262,7 @@
           <h1 id="adr-002-navigationpopulators-for-cross-container-loading">ADR-002: NavigationPopulators for Cross-Container Loading</h1>
           <h2 id="status">Status</h2>
           <p>Accepted</p>
-          <p>Revised 2026-10-06: four engines including PostgreSQL; Include support is classified by source identity on relational engines, with every Cosmos DB navigation unsupported. Revised 2026-12-06: an open-generic <code>NullNavigationPopulator&lt;&gt;</code> default replaces per-entity no-op populators, and a host-start validator fails on any unsupported navigation no populator covers. Revised 2026-12-08: anchors refreshed after the startup-validator registration moved in <code>MMCA.Common.Infrastructure/DependencyInjection.cs</code>; the decision is unchanged.</p>
+          <p>Revised 2026-10-06: four engines including PostgreSQL; Include support is classified by source identity on relational engines, with every Cosmos DB navigation unsupported. Revised 2026-12-06: an open-generic <code>NullNavigationPopulator&lt;&gt;</code> default replaces per-entity no-op populators, and a host-start validator fails on any unsupported navigation no populator covers. Revised 2026-12-08: anchors refreshed after the startup-validator registration moved in <code>MMCA.Common.Infrastructure/DependencyInjection.cs</code>; the decision is unchanged. Revised 2027-01-01: the <code>fields=</code> list trims the response after mapping or projection and is never passed to the query pipeline, so child loads still read whole entities; the 2026-12-03 revision, which capped child loads and reshaped <code>FKNavigationDescriptor</code>, is now named here.</p>
           <h2 id="context">Context</h2>
           <p>The application supports multiple database backends (SQL Server, PostgreSQL, SQLite, Cosmos DB: the <code>DataSource</code> enum at <code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IDataSourceService.cs</code>). EF Core&#39;s <code>.Include()</code> works on a relational engine (SQL Server, PostgreSQL, SQLite) when both ends live in the same physical database, and never on Cosmos DB, which is non-relational (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/Engines/CosmosDataSourceEngine.cs</code>). Navigation properties are tagged with <code>[Navigation]</code> (the attribute&#39;s <code>IsCollection</code> flag distinguishes a child collection from an FK reference). Whether a given navigation can actually be loaded via <code>Include</code> is <em>not</em> a static attribute value: it is classified at runtime by <code>NavigationMetadataProvider</code>, which asks <code>IDataSourceService.HaveIncludeSupport(declaringEntityType.FullName, targetEntityType.FullName)</code> with the two entity full names (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Services/Navigation/NavigationMetadataProvider.cs</code>, against the string overload at <code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IDataSourceService.cs</code>, which also returns false when either entity has no registered <code>DataSourceKey</code>: <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/DataSourceService.cs</code>). Include is used only when both ends resolve to the same <code>DataSourceKey</code> and that engine is relational (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/DataSourceService.cs</code>); any other navigation (every Cosmos DB navigation, same container or not, and any cross-database navigation under database-per-service) is classified <strong>unsupported</strong> and routed to manual population instead.</p>
           <h2 id="decision">Decision</h2>
@@ -315,6 +315,25 @@
           is registered through <code>services.TryAddEnumerable(...)</code> in
           <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs</code>.</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The populator, descriptor, bounded-loader and startup-validator decision
+          is unchanged. One statement in the 2026-12-03 revision no longer holds.</p>
+          <ol>
+          <li>A <code>fields=</code> projection is no longer a step of the query pipeline: <code>EntityQueryParameters</code> carries no
+          field list. <code>EntityQueryService</code> obtains the DTOs, by mapping the loaded entities or, on a list read
+          that a registered projector can serve, straight from the query, and then shapes them to the requested
+          fields through <code>QueryFieldService.ShapeCollectionData</code> (lists) or <code>QueryFieldService.ShapeData</code>
+          (single reads). A read that needs a populator always takes the mapping path, because an unsupported
+          navigation rules projection out
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.cs</code>). The
+          conclusion drawn in that revision stands: <code>NavigationLoader</code> always reads whole child entities
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Services/Navigation/NavigationLoader.cs</code>).</li>
+          <li>Status: the 2026-12-03 revision was missing from the list of revisions and is now named there. It capped
+          child loads at <code>NavigationLoader.MaxChildRowsPerLoad</code> and reshaped <code>FKNavigationDescriptor</code>:
+          <code>ParentKeySelector</code> is typed <code>Func&lt;TEntity, object?&gt;</code> and <code>TChildId</code> is constrained to <code>notnull</code>, so
+          value-type and reference-type keys read the same way; the related entity&#39;s key is selected by
+          <code>ChildKeySelector</code>; and <code>AssignAction</code> receives the one match or <code>null</code> instead of a list.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -334,6 +353,7 @@
             <li><a href="#revision-2026-12-03-bounded-child-loads-and-the-reshaped-fk-descriptor">Revision (2026-12-03): bounded child loads and the reshaped FK descriptor</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             </ul>
           </nav>
         </aside>

@@ -315,7 +315,10 @@
           the CHANGELOG entries the catalog section cites).
           Revised 2026-12-18: anchors refreshed after v1.346.0 (the exception-handler registrations, the
           sign-in lockout&#39;s move into its own partial file, and the CHANGELOG entries the catalog section
-          cites).</p>
+          cites).
+          Revised 2027-01-01: the HTTP answer of a failed <code>Result</code> is built in <code>ErrorHttpMapping.BuildFailure</code>,
+          the <code>UnhandledResultFailureFilter</code> safety net and the gRPC edge&#39;s handling of a fault without trailers
+          are recorded, and the UI client services that do not return <code>Result</code> are named.</p>
           <h2 id="context">Context</h2>
           <p>Operations at every layer fail in <em>expected</em> ways: input is invalid, a domain invariant is broken, a
           requested entity is missing, a uniqueness conflict occurs, the caller lacks permission. There are two
@@ -380,19 +383,33 @@
           </li>
           <li><p>The transport mapping lives only at the edge. <code>ApiControllerBase.HandleFailure()</code>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/ApiControllerBase.cs</code>) maps an <code>ErrorType</code> to
-          an HTTP status through a <code>FrozenDictionary</code> (<code>ErrorHttpMapping.cs</code>, resolved at <code>ApiControllerBase.cs</code>) and
-          returns an RFC 9457 ProblemDetails body carrying <strong>all</strong> errors (projection at <code>ErrorHttpMapping.cs</code>). A 429
+          an HTTP status through a <code>FrozenDictionary</code> and returns an RFC 9457 ProblemDetails body carrying <strong>all</strong>
+          errors, both in <code>ErrorHttpMapping.BuildFailure</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/ErrorHttpMapping.cs</code>), which
+          <code>OAuthControllerBase</code> also calls directly when a waiting external sign-in fails. A 429
           whose <code>TooManyRequests</code> errors, or a 503 whose <code>Unavailable</code> errors, carry a <code>RetryAfter</code> also gets a
           <code>Retry-After</code> header, the longest hint winning, in the whole rounded-up seconds the rate limiters send
-          (<code>ApiControllerBase.cs</code>, <code>SetRetryAfter</code>, the hinted type chosen by status, the header written only for a
+          (<code>ErrorHttpMapping.cs</code>, <code>SetRetryAfter</code>, the hinted type chosen by status, the header written only for a
           positive hint); any other status, or a 429 or 503 with no positive hint, sends none. <code>RetryAfter</code> is not
           projected into the <code>errors</code> array (<code>ErrorHttpMapping.cs</code>), so it travels only as that header and does not
-          round-trip through <code>ProblemDetailsResultReader</code>. gRPC does the equivalent over the wire
+          round-trip through <code>ProblemDetailsResultReader</code>. An action that hands a failed <code>Result</code> to MVC unmapped
+          (<code>return Ok(result)</code>) does not leak it as a 200: <code>UnhandledResultFailureFilter</code>, a global filter that
+          <code>AddAPI</code> registers, logs a warning and replaces the response with a ProblemDetails body titled
+          &quot;Unhandled result failure&quot;, with the most severe error&#39;s status (500 for an empty error list) and the
+          same <code>errors</code> array, but no <code>Retry-After</code> header
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/UnhandledResultFailureFilter.cs</code>).
+          gRPC does the equivalent over the wire
           (<code>GrpcResultExceptionInterceptor</code>, ADR-007) from a mirrored table (<code>Validation</code>/<code>Invariant</code> to
           <code>InvalidArgument</code>, <code>NotFound</code> to <code>NotFound</code>, <code>Conflict</code> to <code>Aborted</code>, <code>Unauthorized</code> to <code>Unauthenticated</code>,
           <code>Forbidden</code> to <code>PermissionDenied</code>, <code>UnprocessableEntity</code> to <code>FailedPrecondition</code>, <code>Unexpected</code> to
           <code>Internal</code>, <code>TooManyRequests</code> to <code>ResourceExhausted</code>, <code>Unavailable</code> to <code>Unavailable</code>:
-          <code>ResultGrpcExtensions.cs</code>), so callers keep programming against <code>Result&lt;T&gt;</code> across a process boundary.</p>
+          <code>ResultGrpcExtensions.cs</code>), so callers keep programming against <code>Result&lt;T&gt;</code> across a process boundary.
+          A gRPC fault that carries no error trailers did not come from the peer&#39;s own <code>Result</code>, so
+          <code>RpcException.ToResult</code> synthesizes one error coded <code>Grpc.{StatusCode}</code> with a fixed message, never the
+          RPC detail: <code>Unexpected</code> for <code>Unauthenticated</code>, <code>PermissionDenied</code> and <code>Unimplemented</code> (a fault in the
+          calling service&#39;s credentials or contract, which waiting does not cure), <code>Unavailable</code> for every other
+          status. The caller&#39;s own cancellation is not a failure: a <code>Cancelled</code> call whose token is cancelled
+          rethrows as an <code>OperationCanceledException</code> (<code>DecodeFailure</code>, <code>TransportError</code>).</p>
           </li>
           <li><p><strong>A failure carrying several errors takes the status of the most severe one, never of the first,
           and both edges rank it the same way.</strong> <code>Result.Combine</code> aggregates errors in evaluation order
@@ -410,13 +427,15 @@
           <p><strong>It lives in Shared rather than in one presentation package because two edges consume it.</strong> HTTP
           resolves the status from <code>ErrorTypeSeverity.MostSevere</code>
           (<code>.../MMCA.Common.API/Middleware/ErrorHttpMapping.cs</code>, called from
-          <code>ApiControllerBase.HandleFailure</code> at <code>ApiControllerBase.cs</code>) and gRPC&#39;s <code>ToRpcException</code> does
+          <code>BuildFailure</code>, which <code>ApiControllerBase.HandleFailure</code> returns) and gRPC&#39;s <code>ToRpcException</code> does
           the same (<code>.../MMCA.Common.Grpc/ResultGrpcExtensions.cs</code>, in <code>ToRpcException</code>, argued in its summary). Only the
           <em>status</em> is ranked: every error still travels in the ProblemDetails <code>errors</code> array
           (<code>ErrorHttpMapping.cs</code>) and in the gRPC trailers as <code>error-{i}-code</code> / <code>-message</code> / <code>-type</code>
           (<code>ResultGrpcExtensions.cs</code>), plus <code>-source</code> and <code>-target</code> when the error carries them; the decoder rebuilds each error through a per-type factory table
-          and reads an unknown type name as <code>Unexpected</code>. Ranking in one place is what makes
-          the two transports agree; the previous arrangement, with the table inside <code>MMCA.Common.API</code>, left gRPC classifying an
+          and reads an unknown type name as <code>Unexpected</code>. Because gRPC text metadata is printable ASCII, the encoder
+          percent-encodes as UTF-8 every other character, and <code>%</code> itself, in the code, message, source and target,
+          and the decoder reverses it; the type is written as is (<code>EscapeTrailerValue</code>).
+          Ranking in one place is what makes the two transports agree; the previous arrangement, with the table inside <code>MMCA.Common.API</code>, left gRPC classifying an
           aggregate by its first error while HTTP classified it by its worst.</p>
           </li>
           <li><p>Exceptions are reserved for the genuinely exceptional: programming errors (null-argument guards) and
@@ -487,8 +506,19 @@
           called the API, pulled the domain wording out of the ProblemDetails body, and <strong>rethrew it</strong> as a
           <code>DomainInvariantViolationException</code> for the page to catch: the pattern was inverted at the last hop,
           and every page paid for it with a <code>try</code>/<code>catch</code> around a call whose failure was entirely expected.
-          That deviation is retired. Every HTTP-typed client service in <code>MMCA.Common.UI</code> now returns
-          <code>Result</code> / <code>Result&lt;T&gt;</code>, and <code>ServiceExceptionHelper</code> is deleted rather than deprecated.</p>
+          That deviation is retired. The HTTP-typed client services in <code>MMCA.Common.UI</code> return
+          <code>Result</code> / <code>Result&lt;T&gt;</code>, and <code>ServiceExceptionHelper</code> is deleted rather than deprecated. The services that
+          do not are few, and most of them have no failure for a page to render:</p>
+          <ul>
+          <li><strong>Best-effort calls</strong> swallow their failure: <code>ApiUserPreferenceReader.GetAsync</code> answers empty preferences,
+          <code>ApiUserPreferenceWriter.SaveAsync</code> returns a plain <code>Task</code>, and <code>AuthUIService.LogoutAsync</code> signs out
+          locally whatever the server-side revoke answered.</li>
+          <li><strong>Token plumbing</strong> has its own result type: <code>DirectApiTokenRefresher</code> returns a <code>TokenAcquisition</code> (or the
+          bare token) to the session layer, not to a page.</li>
+          <li><strong>OIDC discovery still throws.</strong> <code>OidcDiscoveryUIService.DiscoverAsync</code> returns null for a 404 (no provider
+          claims the domain) and raises an <code>HttpRequestException</code> for any other failure status, which the <code>Login</code> page
+          catches (<code>.../MMCA.Common.UI/Services/Auth/OAuth/OidcDiscoveryUIService.cs</code>).</li>
+          </ul>
           <p>Two halves make a service method honestly typed, and they are deliberately separate types:</p>
           <ul>
           <li><strong><code>ProblemDetailsResultReader</code> converts a response.</strong>
@@ -533,15 +563,18 @@
           page-side lookup below replaces that text by its code whenever the page passes a localizer, and
           renders it as the message only when none is passed.</li>
           </ul>
-          <p><strong><code>OperationCanceledException</code> is the one exception that still crosses the boundary, and that is the
-          decision, not an omission.</strong> When the caller&#39;s own token is why the operation stopped, the
-          cancellation is rethrown (<code>HttpResultExecutor.cs</code>, argued): a disposed
+          <p><strong>For a call wrapped in <code>HttpResultExecutor</code>, caller cancellation is the one expected condition that still
+          crosses the boundary as an exception, and that is the decision, not an omission.</strong> When the
+          caller&#39;s own token is why the operation stopped, the cancellation is rethrown (<code>HttpResultExecutor.cs</code>, argued): a disposed
           component or a superseded grid fetch owns its own cancellation and must not have it handed back as
           an error to render. A client timeout raises the same exception type with the token <em>not</em> cancelled,
           and that one does become a failure. The token is also checked before the
           call, so an already-abandoned request never reaches the network.</p>
-          <p><strong>Pages branch; they do not catch.</strong> <code>ResultUiExtensions</code> (<code>.../MMCA.Common.UI/Common/ResultUiExtensions.cs</code>)
-          is the page-side idiom, written once so no page hand-rolls it. A page unwraps with the instance
+          <p><strong>Pages branch on a returned <code>Result</code>; they do not catch its failure.</strong> OIDC discovery returns no <code>Result</code>, so
+          <code>Login.SignInWithOrganizationAsync</code> (<code>.../MMCA.Common.UI/Pages/Auth/Login.razor.cs</code>) catches its
+          <code>HttpRequestException</code> and shows a generic error.
+          <code>ResultUiExtensions</code> (<code>.../MMCA.Common.UI/Common/ResultUiExtensions.cs</code>) is the page-side idiom,
+          written once so no page hand-rolls it. A page unwraps with the instance
           <code>Result&lt;T&gt;.TryGetValue</code> (<code>Result.cs</code>); the one <code>TryGetValue</code> left here is the overload that also hands the
           errors back on the failing branch (<code>ResultUiExtensions.cs</code>). That overload decides on <code>IsSuccess</code> and a
           non-null value, so a success carrying a null value takes its failing branch with an empty error list, where
@@ -632,9 +665,9 @@
           <code>HandleFailure()</code> or an escaped exception caught by the handler chain, the client receives an
           RFC 9457 ProblemDetails body, so consumers parse one error shape regardless of which channel
           produced it. The shared <code>requestId</code> extension is stamped by the <code>AddProblemDetails</code>
-          customization (<code>DependencyInjection.cs</code>); on a non-empty error list <code>HandleFailure</code> builds
-          its body directly and returns it through <code>StatusCode(...)</code> (<code>ApiControllerBase.cs</code>), and the shared conformance
-          base accepts either an <code>errors</code> list or a correlation id on that body
+          customization (<code>DependencyInjection.cs</code>); on a non-empty error list <code>HandleFailure</code> returns
+          the <code>ObjectResult</code> that <code>ErrorHttpMapping.BuildFailure</code> constructs directly (<code>ErrorHttpMapping.cs</code>),
+          and the shared conformance base accepts either an <code>errors</code> list or a correlation id on that body
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing/Conformance/ProblemDetailsContractTestsBase.cs</code>),
           so no test pins <code>requestId</code> on the Result channel.</li>
           <li><strong>The layer with the most expected failures had the least Result.</strong> A UI service call fails for
@@ -914,6 +947,31 @@
           <ol>
           <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source (MMCA.Common v1.364.0, <code>MMCA.Common/CHANGELOG.md</code>). The
+          Result-over-exceptions decision, the ten categories and their HTTP and gRPC mappings, severity-ranked status
+          selection and the <code>Retry-After</code> rule are unchanged; one piece of the HTTP edge moved, and four behaviors the
+          text omitted or overstated are now described.</p>
+          <ol>
+          <li>Moved: the HTTP answer of a failed <code>Result</code> (status, ProblemDetails body, <code>errors</code> array and
+          <code>Retry-After</code>) is built by <code>ErrorHttpMapping.BuildFailure</code> and its <code>SetRetryAfter</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/ErrorHttpMapping.cs</code>).
+          <code>ApiControllerBase.HandleFailure</code> keeps only the empty-list 500 and otherwise returns it, and
+          <code>OAuthControllerBase</code> calls it directly. Earlier sections that place <code>SetRetryAfter</code> in
+          <code>ApiControllerBase.cs</code> describe the earlier state.</li>
+          <li>Added: <code>UnhandledResultFailureFilter</code>, registered globally by <code>AddAPI</code>, turns a failed <code>Result</code> returned
+          unmapped by an action into a ProblemDetails response without a <code>Retry-After</code> header
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/UnhandledResultFailureFilter.cs</code>).</li>
+          <li>Added: a gRPC fault without error trailers decodes to one <code>Grpc.{StatusCode}</code> error, <code>Unexpected</code> or
+          <code>Unavailable</code> by status, and the caller&#39;s own cancellation rethrows
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Grpc/ResultGrpcExtensions.cs</code>, <code>DecodeFailure</code>,
+          <code>TransportError</code>).</li>
+          <li>Added: trailer characters outside printable ASCII, and <code>%</code> itself, are percent-encoded as UTF-8 (<code>ResultGrpcExtensions.cs</code>,
+          <code>EscapeTrailerValue</code>).</li>
+          <li>Corrected: not every HTTP-typed client service in <code>MMCA.Common.UI</code> returns <code>Result</code>. The best-effort
+          preference and sign-out calls, the token refresher and <code>OidcDiscoveryUIService.DiscoverAsync</code> do not, and
+          the last one throws on a failure status other than 404.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="007-grpc-extraction.html">ADR-007</a> (Result over the wire via gRPC, the second edge the shared severity
           ranking now serves),
@@ -950,6 +1008,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

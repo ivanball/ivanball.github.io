@@ -316,10 +316,15 @@
           replaces the removed <code>MessageBus:EndpointPrefix</code>. See the Revision (2026-12-18) at the end.</p>
           <p>Revised 2026-12-24 (MMCA.Common v1.354.0): when a handler&#39;s scope writes to several databases, the one that holds
           the inbox row is saved and committed last; and a handler&#39;s own scope has the publisher&#39;s tenant and correlation id
-          when the event is handled in the publishing process too; see Revision (2026-12-24).</p>
+          when the event is handled in the publishing process too; see Revision (2026-12-24). Revised 2027-01-01: the Store
+          consumer inventory grows (Sales also consumes <code>ProductWithdrawn</code>, Catalog also consumes
+          <code>StockAvailabilityChanged</code>, still five of seven hosts), the Context names the framework receive pipeline rather
+          than MassTransit, the startup warning is limited to broker hosts that turn the inbox off, and the Trade-offs say
+          that the inbox covers duplicates, not order.</p>
           <h2 id="context">Context</h2>
           <p>ADR-003 makes integration-event delivery <strong>at-least-once</strong>: the outbox guarantees a published event
-          is not lost, and the MassTransit broker redelivers on consumer failure. At-least-once means a
+          is not lost, and when a consumer fails, the framework receive pipeline (<code>BrokerReceivePipeline</code>)
+          retries it in process and then has the transport redeliver the message. At-least-once means a
           consumer can legitimately see the <strong>same event more than once</strong> (broker redelivery after a transient
           handler failure, a redeploy mid-consume, or a lost ack). ADR-003&#39;s answer was &quot;domain-event handlers
           must be idempotent,&quot; but that pushes the dedup burden onto every handler author and is easy to get
@@ -422,7 +427,7 @@
           the unique per-handler <code>IX_InboxMessages_MessageId_Consumer</code> the Revision (2026-11-30) introduced
           (<code>MMCA.Store/Source/Hosting/MMCA.Store.Migrations.SqlServer.Sales/Migrations/20261130203959_InboxConsumerAndOutboxDeadLetters.cs</code>; <code>MMCA.ADC/Source/Hosting/MMCA.ADC.Migrations.SqlServer.Engagement/Migrations/20261130200528_InboxConsumerAndOutboxDeadLetters.cs</code>),
           so the per-handler index, not the <code>InitialCreate</code> one, is the current schema in every service
-          database. Adoption inventory as of 2026-12-06: <strong>five of the seven service hosts consume from the
+          database. Adoption inventory as of 2027-01-01: <strong>five of the seven service hosts consume from the
           broker</strong> and so use their inbox for real, three in ADC and two in Store. ADC Identity consumes
           <code>SpeakerLinkedToUser</code>, <code>SpeakerUnlinkedFromUser</code> and <code>TicketHolderInvited</code>
           (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/IdentityBrokerConsumers.cs</code>, wired
@@ -438,10 +443,10 @@
           <code>mmca-adc-engagement</code> at <code>MMCA.ADC.Engagement.Service/appsettings.json</code>), so each event reaches
           both services. The first of the six is ADC&#39;s first <strong>self-consumption</strong> over the broker: Engagement publishes
           <code>AttendeeCheckedIn</code> and consumes it back, which is precisely the shape a redelivery would double-count,
-          so the inbox is load-bearing there rather than decorative. Store Sales consumes three events,
-          <code>ProductVariantChanged</code>, <code>ProductInfoChanged</code> and <code>CustomerErased</code>
-          (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/SalesBrokerConsumers.cs</code>, wired at <code>Program.cs</code>), and Store Catalog consumes <code>OrderFulfilled</code> and <code>CustomerErased</code> plus the
-          output-cache eviction event (<code>MMCA.Store.Catalog.Service/CatalogBrokerConsumers.cs</code>, wired at <code>Program.cs</code>), which makes Catalog both publisher and
+          so the inbox is load-bearing there rather than decorative. Store Sales consumes four events,
+          <code>ProductVariantChanged</code>, <code>ProductWithdrawn</code>, <code>ProductInfoChanged</code> and <code>CustomerErased</code>
+          (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/SalesBrokerConsumers.cs</code>, wired at <code>Program.cs</code>), and Store Catalog consumes <code>OrderFulfilled</code>, <code>CustomerErased</code> and
+          <code>StockAvailabilityChanged</code> plus the output-cache eviction event (<code>MMCA.Store.Catalog.Service/CatalogBrokerConsumers.cs</code>, wired at <code>Program.cs</code>), which makes Catalog both publisher and
           consumer of that eviction event and therefore exactly the redelivery-doubles-work shape the inbox
           guards. The remaining two hosts (<strong>ADC
           Notification</strong> and <strong>Store Identity</strong>) carry <code>EnableInbox: true</code> and the table while
@@ -500,6 +505,9 @@
           (<code>MessageId</code>, <code>Consumer</code>), under the unique <code>IX_InboxMessages_MessageId_Consumer</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.FrameworkTables.cs</code>);
           it is still message identity per handler, not payload.)</li>
+          <li><strong>Duplicates, not order.</strong> The inbox recognizes an event that was already handled, not one that
+          arrives after a newer one; ordering of event-fed data copies is recorded in
+          <a href="006-database-per-service.html">ADR-006</a>.</li>
           </ul>
           <h2 id="revision-2026-09-07">Revision (2026-09-07)</h2>
           <p>Inbox idempotency is unchanged. The names the consumer endpoints take are not (SEC-Common-53).
@@ -521,8 +529,8 @@
           <p>ADR-003 (the outbox and at-least-once delivery whose consumer side this deduplicates; handler
           idempotency is still required for the crash window), ADR-006 (the inbox lives in the consumer&#39;s own
           database), ADR-005 (<code>OutboxCleanupService</code> bounds inbox retention too), ADR-017 (the inbound-HTTP-edge
-          idempotency this mirrors at the broker-consume edge), ADR-066 (the transport selection whose
-          non-<code>InProcess</code> providers are exactly the hosts the new startup warning fires in),
+          idempotency this mirrors at the broker-consume edge), ADR-066 (the transport selection: the
+          startup warning fires only on a host with a non-<code>InProcess</code> provider that sets <code>EnableInbox=false</code>),
           <a href="087-broker-poison-message-handling.html">ADR-087</a> (second-level redelivery, which can now re-run a
           handler an hour after the original attempt: the inbox and every idempotent handler must hold across
           that gap, not only across a retry burst),
@@ -1012,6 +1020,28 @@
           under the publisher&#39;s tenant on every transport (<code>ScopedIntegrationEventHandlerBase.cs</code>). The mechanism is in
           the Revision (2026-12-24) of <a href="003-outbox-dual-dispatch.html">ADR-003</a> on v1.354.0.</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. No decision changed: the inbox still resolves ON for a broker transport, the
+          key is still (<code>MessageId</code>, <code>Consumer</code>), all seven service hosts still set <code>EnableInbox: true</code>, and the same five of
+          the seven hosts consume from the broker. What moved is the Store consumer inventory and some live-section text.</p>
+          <ol>
+          <li><strong>Store consumes two more events.</strong> Sales registers <code>ProductWithdrawn</code>, which Catalog publishes when a product
+          leaves the shop (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/SalesBrokerConsumers.cs</code>, <code>Register</code>), and
+          Catalog registers <code>StockAvailabilityChanged</code>, which Sales publishes for the shop pages&#39; in-stock flag
+          (<code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/CatalogBrokerConsumers.cs</code>, <code>Register</code>). The Decision
+          lists both, and its inventory carries today&#39;s date.</li>
+          <li><strong>The Context no longer names MassTransit.</strong> A failing consumer is retried in process by
+          <code>BrokerReceivePipeline.ConsumeWithRetryAsync</code>; once those retries are used up, <code>AfterRetriesExhausted</code> tells the
+          transport to redeliver the message after a delay, or to dead-letter it when no redelivery is left
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/BrokerReceivePipeline.cs</code>).</li>
+          <li><strong>The startup warning is for an opt-out only.</strong> The ADR-066 entry under Related said that it fires on every
+          non-<code>InProcess</code> host. <code>AddBrokerMessaging</code> registers <code>InboxDisabledWarningService</code> only when <code>IsInboxEnabled</code> is
+          false
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs</code>), which on a broker host
+          means an explicit <code>EnableInbox=false</code>.</li>
+          <li><strong>Duplicates, not order.</strong> The Trade-offs gain an entry that points to
+          <a href="006-database-per-service.html">ADR-006</a> for the ordering of event-fed data copies.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -1045,6 +1075,7 @@
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#revision-2026-12-24">Revision (2026-12-24)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             </ul>
           </nav>
         </aside>

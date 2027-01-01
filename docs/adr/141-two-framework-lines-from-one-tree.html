@@ -280,7 +280,11 @@
           build, the per-line versions and the SDK pin are updated to the current pins, MMCA.ADC&#39;s required
           checks are eleven, and anchors are refreshed.
           Revised 2026-12-30: decision 4 names the Serilog and Firebase Messaging properties of v1.361.0, and
-          the Firebase Messaging hold in the trade-offs is now a version per line.</p>
+          the Firebase Messaging hold in the trade-offs is now a version per line.
+          Revised 2027-01-01: decision 8 no longer says the second line proves the mobile head compiles on
+          <code>net10.0</code> (no CI job builds it there), decision 4 names the MCP SDK property, decision 1 records
+          MMCA.Store&#39;s copy of the switch, the conditional count is dated, and the consequences describe the
+          mobile head in the stores without a version number.</p>
           <h2 id="context">Context</h2>
           <p>.NET 11 shipped on 2026-11-10. The workspace had one target framework, <code>net10.0</code>, named once per
           repo. Three forces met on that day:</p>
@@ -310,15 +314,21 @@
           <p>An application does not multi-target. MMCA.ADC has one switch, <code>MmcaNet</code>, defaulting to <code>net11.0</code>
           and overridable by <code>-p:MmcaNet=net10.0</code> or an environment variable
           (<code>MMCA.ADC/Directory.Build.props</code>). Its hosts publish with no <code>-f</code> and each service
-          writes one committed OpenAPI document, so an application builds for exactly one framework at a time.</p>
+          writes one committed OpenAPI document, so an application builds for exactly one framework at a time.
+          MMCA.Store carries the same switch, defaulting to <code>net10.0</code>, and builds no second line in CI
+          (<code>MMCA.Store/Directory.Build.props</code>).</p>
           <p><strong>2. Version-specific code is forward-only.</strong>
-          Only <code>#if NET11_0_OR_GREATER</code> with the existing code as the <code>#else</code> branch, never <code>#if NET10_0</code>
-          (<code>Frameworks.props</code>). Retiring a framework is then: remove it from the list and delete the
-          <code>#else</code> branches. The two PRs that introduced the policy needed one conditional each
+          Only <code>#if NET11_0_OR_GREATER</code>, with the existing code as the <code>#else</code> branch where the block replaces
+          code, never <code>#if NET10_0</code> (<code>Frameworks.props</code>). A block that only adds something for <code>net11.0</code>, in
+          source or in a test, has no <code>#else</code>: the Zstandard provider in <code>WebApplicationBuilderExtensions.cs</code> and
+          the <code>CryptographicOperations.VerifyHmac</code> test in <code>KeyedHashingRuleTests.cs</code> are examples. Retiring a
+          framework is then: remove it from the list and delete the <code>#else</code> branches. The two PRs that
+          introduced the policy needed one conditional each
           (<code>MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/OpenApi/OpenApiBaselineTests.cs</code>, <code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs</code>); everything else was written in a form
-          valid on both frameworks. MMCA.Common now carries eleven such conditionals in nine files: three in
-          source (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.cs</code>, <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/Fallback/FallbackAuthorizationHandler.cs</code>) and eight in tests (seven files). The <code>Program.cs</code> block is the only one in MMCA.ADC;
-          MMCA.Store and MMCA.Helpdesk have none.</p>
+          valid on both frameworks. MMCA.Common&#39;s packaged source has such conditionals in two files
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.cs</code>, <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/Fallback/FallbackAuthorizationHandler.cs</code>);
+          the rest are in its tests. The <code>Program.cs</code> block is the only one in MMCA.ADC; MMCA.Store and
+          MMCA.Helpdesk have none.</p>
           <p><strong>3. The public API is identical on both frameworks.</strong>
           No new gate is needed for this. Every packable project except <code>MMCA.Common.UI.Maui</code> carries one
           <code>PublicAPI.Shipped.txt</code> checked by RS0016 and RS0017 at error severity
@@ -334,7 +344,9 @@
           <code>Microsoft.Extensions.*</code> packages;
           <code>MmcaMauiVersion</code> (10.0.130 / 11.0.20), <code>MmcaMauiToolkitVersion</code> (16.0.0 / 18.0.0) and
           <code>MmcaAndroidBiometricVersion</code> (1.1.0.30 / 1.1.0.33) cover the MAUI train, and
-          <code>MmcaFirebaseMessagingVersion</code> (125.0.0.1 / 125.0.2) the Android push binding. <code>MmcaEfCoreVersion</code> and
+          <code>MmcaFirebaseMessagingVersion</code> (125.0.0.1 / 125.0.2) the Android push binding. <code>MmcaMcpVersion</code>
+          (2.4.1 / 2.5.0) covers <code>ModelContextProtocol.AspNetCore</code>, because 2.5.0 needs the 11.x
+          <code>Microsoft.Extensions.*</code> packages on <code>net10.0</code> too. <code>MmcaEfCoreVersion</code> and
           <code>MmcaNpgsqlVersion</code> (decision 5), <code>MmcaExtensionsVersion</code>, <code>MmcaAspNetOAuthVersion</code> and
           <code>MmcaSerilogExtensionsVersion</code> follow the same pattern (<code>MMCA.Common/Directory.Packages.props</code>
           for <code>net10.0</code>, for <code>net11.0</code>).
@@ -361,7 +373,10 @@
           <p><strong>8. The MAUI head follows the application switch (2026-11-11).</strong>
           MMCA.ADC&#39;s mobile head targets <code>$(MmcaNet)-android</code> and the other platforms
           (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MMCA.ADC.UI.csproj</code>), so the store build comes from the
-          default <code>net11.0</code> line and the second line still proves the head compiles on <code>net10.0</code>. The head has
+          default <code>net11.0</code> line, and <code>-p:MmcaNet=net10.0</code> selects the <code>net10.0</code> targets. No CI job builds the
+          head on <code>net10.0</code>: <code>CI.slnf</code>, which <code>build-and-test-net10</code> builds, leaves the head out, and the one
+          workflow that compiles it builds <code>net11.0-android</code> only, weekly or on demand
+          (<code>MMCA.ADC/.github/workflows/maui-audit.yml</code>, <code>AUDIT_TFM</code>). The head has
           a lock file per line like every other project. The Android target API level is pinned per line,
           37 on <code>net11.0</code> and 36 on <code>net10.0</code> (<code>MMCA.ADC.UI.csproj</code>): each Android workload accepts only
           its own level, and the .NET 11 one rejects 36.0 outright (NETSDK1140). Targeting 37 for the store
@@ -371,8 +386,8 @@
           Multi-targeting is the right tool for a library, where each consumer picks an asset, and the wrong
           one for an application, where the artifact (an image, a contract file) is singular. The forward-only
           conditional makes the cost of the second line proportional to the number of places the frameworks
-          really differ: two when the policy landed, twelve conditional blocks today, eleven in MMCA.Common
-          and one in MMCA.ADC (decision 2).</p>
+          really differ: two when the policy landed, and fourteen conditional blocks as of 2027-01-01,
+          thirteen in MMCA.Common (ten of them in tests) and one in MMCA.ADC (decision 2).</p>
           <h2 id="trade-offs">Trade-offs</h2>
           <ul>
           <li>MMCA.Common&#39;s test run roughly doubles, and both repos carry more lock file content (MMCA.ADC
@@ -447,21 +462,23 @@
           <li>A lock file regeneration in MMCA.ADC is two restores, the second with <code>-p:MmcaNet=net10.0</code>.</li>
           <li>A build compiler server left running across MAUI or second-line builds can report a wall of
           Razor errors on a clean tree; <code>dotnet build-server shutdown</code> clears it.</li>
-          <li>The <code>net11.0</code> mobile head is in the stores: mobile 1.11.0 (build 111) is live
-          (<code>MMCA.ADC/Docs/ManualTestSuite/02-attendee.md</code>), and store builds from 1.11.0 on target
-          Android API 37 (<code>MMCA.ADC/Docs/ManualTestSuite/07-cross.md</code>).</li>
+          <li>The <code>net11.0</code> mobile head is in the stores (<code>MMCA.ADC/Docs/ManualTestSuite/02-attendee.md</code>), and its
+          Android build targets API 37. The head&#39;s project file carries the version of the next
+          store build (<code>ApplicationDisplayVersion</code> and <code>ApplicationVersion</code> in its Release groups,
+          <code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MMCA.ADC.UI.csproj</code>), which can be ahead of the version in
+          the stores.</li>
           <li>Open: the iOS launch on the <code>net11.0</code> head is not yet confirmed on a device, and the manual suite
           marks that step release-blocking for iOS (<code>MMCA.ADC/Docs/ManualTestSuite/07-cross.md</code>). The
-          R8 Android store build has only a partial run on a physical phone: the Play-installed 1.11.0 passed
-          its QR, share sheet and app link checks on 2026-12-07. No full walk of that build on a phone (the
-          suite&#39;s Android step, <code>07-cross.md</code>) is recorded. The head&#39;s R8 note calls the build
-          device-verified (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MMCA.ADC.UI.csproj</code>), but the change that
-          wrote it records an emulator run (API 35), not a device.
+          R8 Android store build has had only partial checks on a physical phone (QR, share sheet and app
+          links). No full walk of that build on a phone (the suite&#39;s Android step, <code>07-cross.md</code>) is
+          recorded, and the head&#39;s R8 note records a smoke test on an API 35 emulator only
+          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MMCA.ADC.UI.csproj</code>).
           The <code>runtime=net10.0</code> deploy path has not been exercised against production, and with
           decision 5 that path would now run EF Core 10 against databases migrated by EF Core 11, a
           cross-major combination no gate covers (<code>MMCA.ADC/.github/workflows/deploy.yml</code>).
           The <code>net10.0</code> line also runs no integration tier and no E2E (decision 6), so a rollback deploys a
-          line whose database and browser behavior no gate has exercised.</li>
+          line whose database and browser behavior no gate has exercised. No gate compiles the mobile head on
+          <code>net10.0</code> either (decision 8).</li>
           </ul>
           <h2 id="revision-2026-11-23">Revision (2026-11-23)</h2>
           <p>Re-verified against current source. Decisions 1 and 6 to 8 hold as written; decisions 2 to 4 hold in
@@ -572,6 +589,30 @@
           125.0.0.1 on <code>net10.0</code> and 125.0.2 on <code>net11.0</code>, each the newest version that line can take.
           MMCA.ADC no longer pins the package (<code>MMCA.ADC/Directory.Packages.props</code>).</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. Decisions 3 and 5 to 7 hold as written and decisions 1, 2 and 4
+          hold in substance; one statement in decision 8 is corrected, and the consequences are updated.</p>
+          <ol>
+          <li>Decision 8 and Consequences: the second line does not prove that the mobile head compiles on
+          <code>net10.0</code>. <code>build-and-test-net10</code> restores, builds and tests <code>MMCA.ADC.CI.slnf</code>
+          (<code>MMCA.ADC/.github/workflows/deploy.yml</code>), which does not list the head, and
+          <code>MMCA.ADC/.github/workflows/maui-audit.yml</code> builds it for <code>net11.0-android</code> only. Added to the
+          open item.</li>
+          <li>Decision 4: <code>MmcaMcpVersion</code> joins the per-line properties, 2.4.1 on <code>net10.0</code> and 2.5.0 on
+          <code>net11.0</code> (<code>MMCA.Common/Directory.Packages.props</code>).</li>
+          <li>Decision 2 and Rationale: MMCA.Common has thirteen <code>#if NET11_0_OR_GREATER</code> blocks in eleven files.
+          The two new ones are in <code>KeyedHashingRuleTests.cs</code> and <code>KeyedHashingFixtures.cs</code>
+          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/Cryptography/</code>) and have
+          no <code>#else</code> branch. With the one in MMCA.ADC the total is fourteen. Decision 2 now names the source
+          files instead of a count, and states that a block that only adds <code>net11.0</code> code, in source or in a
+          test, has no <code>#else</code>.</li>
+          <li>Decision 1: MMCA.Store has the same <code>MmcaNet</code> switch, defaulting to <code>net10.0</code>
+          (<code>MMCA.Store/Directory.Build.props</code>).</li>
+          <li>Consequences: the head in the stores is described without a version or build number. The project
+          file carries the version of the next store build, which can be ahead of the stores. The R8 note in <code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MMCA.ADC.UI.csproj</code> now
+          records an emulator smoke test, so the statement that it calls the build device-verified is
+          removed.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -594,6 +635,7 @@
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#revision-2026-12-30">Revision (2026-12-30)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             </ul>
           </nav>
         </aside>

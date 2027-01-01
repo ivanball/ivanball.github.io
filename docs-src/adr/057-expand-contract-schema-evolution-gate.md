@@ -26,7 +26,11 @@ coverage baselines only on a pull request; the 2026-11-30 per-handler inbox migr
 as an override case the INCLUDE-superset reasoning does not cover; MMCA.Helpdesk now runs the
 model-drift gate but still not the shape guard; and anchors refreshed. Revised 2026-12-08: anchors
 refreshed after the MMCA.ADC deploy workflow grew ahead of the migration and rollback steps. Revised
-2026-12-18: anchors refreshed after both deploy workflows and both CONTRIBUTING files grew.
+2026-12-18: anchors refreshed after both deploy workflows and both CONTRIBUTING files grew. Revised
+2027-01-01: a redundant index dropped with no replacement is recorded as an override case, the
+Markdown files a test reads are described as counting as code on a pull request only, and
+MMCA.Helpdesk's CI is described with six jobs, three of which apply migrations and none of which
+checks their shape.
 
 ## Context
 ADR-030 decides **who** applies a migration: every service host runs `DatabaseInitStrategy = Migrate`
@@ -105,8 +109,8 @@ Schema changes follow **expand/contract**, and a CI step enforces the contract h
   (`MMCA.Store/.github/workflows/deploy.yml`, `MMCA.ADC/.github/workflows/deploy.yml`), so a
   PR the `changes` job classifies as docs-only skips the guard entirely. That is not a hole: `code`
   starts false (`MMCA.Store/.github/workflows/deploy.yml`, `MMCA.ADC/.github/workflows/deploy.yml`)
-  and the catch-all sets it true for any changed file the earlier cases do not claim (Store, ADC). Ordinary Markdown is ignored (Store, ADC), but a Markdown file a test
-  reads sets it true (`PRIVACY.md`, `infra/OPERATIONS.md`, `Docs/ManualTestSuite/*.md`, plus
+  and the catch-all sets it true for any changed file the earlier cases do not claim (Store, ADC). Ordinary Markdown is ignored (Store, ADC), but on a `pull_request` a Markdown
+  file a test reads sets it true (`PRIVACY.md`, `infra/OPERATIONS.md`, `Docs/ManualTestSuite/*.md`, plus
   `infra/DISASTER-RECOVERY.md` in MMCA.Store) (Store, ADC). Three non-Markdown
   ops-only repo files (`.github/CODEOWNERS`, `.github/dependabot.yml`, `.gitleaks.toml`) set nothing
   (Store, ADC), and `.github/coverage-baselines/*` sets it only on a `pull_request`
@@ -128,6 +132,11 @@ Schema changes follow **expand/contract**, and a CI step enforces the contract h
   `AddColumn` operations between them). The second legitimate case is an index replaced by
   a wider composite with the same leading column, reasoned out in
   `MMCA.Store/Source/Hosting/MMCA.Store.Migrations.SqlServer.Sales/Migrations/20260725044543_AddOrderStatusAndCreatedOnIndexes.cs`.
+  A close relative is an index dropped with no replacement because an existing one already covers it:
+  `MMCA.ADC/Source/Hosting/MMCA.ADC.Migrations.SqlServer.Engagement/Migrations/20261226150351_DropPointsEntryUserIndex.cs`
+  drops `IX_PointsEntry_UserId`, and its marker argues that the unique index on
+  `(UserId, ActivityType, SubjectKey)` starts with the same column and has the same filter, so the
+  previous release's per-user read still seeks.
   The third case, named in both CONTRIBUTING files, is a drop that targets a table introduced in the same PR (`MMCA.Store/CONTRIBUTING.md`, `MMCA.ADC/CONTRIBUTING.md`): the revision a rollback returns to never read it.
   `MMCA.Store/Source/Hosting/MMCA.Store.Migrations.SqlServer.Sales/Migrations/20261027040614_HashGuestAccessToken.cs`
   stretches the same reasoning to a column and its index rather than a table, arguing that the
@@ -143,20 +152,33 @@ Schema changes follow **expand/contract**, and a CI step enforces the contract h
   (four in MMCA.ADC, three in MMCA.Store) carries a marker; the eighth, in ungated MMCA.Helpdesk,
   carries none (see the adoption paragraph below). The INCLUDE-superset reasoning above does not cover this case;
   its safety rests on the argument each marker makes.
-  Override markers sit in 15 MMCA.ADC and 11 MMCA.Store migration files today.
+  The full set of live overrides is whatever a search for `EXPAND-CONTRACT-OVERRIDE` under each repo's
+  `Source/Hosting/*/Migrations/` returns.
 
 **Adoption is partial, and deliberately so at the deployed repos only.** MMCA.ADC and MMCA.Store both
-run the gate, in identical form. **MMCA.Helpdesk does not have it**: none of its four CI jobs carries
-an expand/contract step (`changes` at `MMCA.Helpdesk/.github/workflows/ci.yml`, `build-and-test`, `template-smoke`, `postgresql-canary`). It does carry the other half
+run the gate, in identical form. **MMCA.Helpdesk does not have it**: none of its six CI jobs carries
+an expand/contract step (`changes`, `build-and-test`, `integration-tests`, `template-smoke`,
+`postgresql-canary` and `integration-canary` in `MMCA.Helpdesk/.github/workflows/ci.yml`). It does carry the other half
 of the build-time check: `build-and-test` installs `dotnet-ef` and runs the
 `has-pending-model-changes` model-drift gate over every SQL Server migrations project, commented as
 mirroring MMCA.ADC and MMCA.Store, so a model change with no migration fails there,
-while the shape of the migration is still unchecked. One job also runs migrations:
+while the shape of the migration is still unchecked. Three jobs also apply
+migrations, all of them advisory (`continue-on-error`) and skipped on a docs-only pull request. A push
+to `main` has no base ref for the `changes` job to compare with, so it counts as code and runs them.
+`integration-tests` boots the real API host, whose `DatabaseInitStrategy` is `Migrate`, so the
+migrations this repo commits are applied to throwaway SQL Server databases that the fixture drops
+afterwards
+(`MMCA.Helpdesk/Tests/Integration/MMCA.Helpdesk.Integration.Tests/Infrastructure/HelpdeskIntegrationTestFixture.cs`).
+`integration-canary` runs `build/templates/canary-integration.ps1`, which generates an app, creates its
+first migrations, adds a second business module with a first migration of its own, and runs the app's
+integration tests against SQL Server
+(`MMCA.Helpdesk/build/templates/canary-integration.ps1`).
 `postgresql-canary` installs `dotnet-ef` and then runs
 `build/templates/canary-postgresql.ps1`, which scaffolds an `InitialCreate` and applies
 it against a real PostgreSQL service container
-(`MMCA.Helpdesk/build/templates/canary-postgresql.ps1`). That proves a generated seed
-app migrates on a second engine; it says nothing about the shape of migrations this repo commits.
+(`MMCA.Helpdesk/build/templates/canary-postgresql.ps1`). Together they prove
+that the committed migrations apply to an empty database and that a generated app migrates on both
+engines; none of them says anything about whether a migration is survivable one release back.
 Helpdesk's own tree
 already carries an unmarked `DropIndex` in an `Up()` body
 (`MMCA.Helpdesk/Source/Hosting/MMCA.Helpdesk.Migrations.SqlServer.Tickets/Migrations/20260725121253_AddOutboxInboxRetentionIndexes.cs`),
@@ -378,6 +400,27 @@ and the ADR-095 bullet the Decision cites.
 
 1. The override marker counts still hold as cited (15 migration files in MMCA.ADC, 11 in MMCA.Store), and
    `MMCA.ADC/CONTRIBUTING.md` still has no in-place rebuild paragraph.
+
+## Revision (2027-01-01)
+Re-verified against current source. The decision, the five-operation regex, the marker grep, the
+`Up()`-only scan, the fail-closed diff, the merge-check placement and the revision-only rollback are
+unchanged in both repos. What moved is one override case the Decision did not record, the event
+condition on one arm of the docs-only filter, and the MMCA.Helpdesk CI picture.
+
+1. `MMCA.ADC/Source/Hosting/MMCA.ADC.Migrations.SqlServer.Engagement/Migrations/20261226150351_DropPointsEntryUserIndex.cs`
+   carries a marker for dropping `IX_PointsEntry_UserId` with no replacement, because the existing
+   unique `(UserId, ActivityType, SubjectKey)` index covers the same read. The override bullet now
+   records it beside the wider-composite case, and says how to list the live markers instead of
+   counting them.
+2. The Markdown files a test reads set `code` true only when the event is a `pull_request`, the same
+   condition as the coverage baselines (the `changes` job in `MMCA.Store/.github/workflows/deploy.yml`
+   and `MMCA.ADC/.github/workflows/deploy.yml`). The Decision bullet now says so. The guard is
+   unaffected, because `build-and-test` runs only on a `pull_request`.
+3. `MMCA.Helpdesk/.github/workflows/ci.yml` has six jobs, adding `integration-tests` and
+   `integration-canary` to the four recorded before, and three of them apply migrations rather than
+   one. `integration-tests` applies the migrations this repo commits. None of the six carries an
+   expand/contract step, so the adoption conclusion stands; the adoption paragraph now describes the
+   jobs as they are.
 
 ## Related
 ADR-030 (decides that each service self-applies its migrations at startup, which is precisely why a

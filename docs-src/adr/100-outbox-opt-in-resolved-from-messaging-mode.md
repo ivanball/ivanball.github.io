@@ -26,6 +26,8 @@ Revised 2026-12-08: anchors refreshed after the registration block moved and `Ap
 was split into partial files by concern (the outbox model configuration now sits in the `Model` and
 `FrameworkTables` partials).
 Revised 2026-12-18: anchors refreshed after the v1.343.0 release.
+Revised 2027-01-01: Decision 3 now limits the outbox fallback to a caller that supplies no
+`MessageBusSettings` options at all; options that resolve with nothing bound turn the outbox off.
 
 ## Context
 ADR-003 gives every host a transactional outbox: domain and integration events are written to
@@ -78,8 +80,10 @@ something, keep the schema, and refuse the one combination that cannot work.
    `InProcessEventBus` takes its direct-dispatch branch when the outbox is off, with no rows, no save
    and no processor to retry (`Source/Core/MMCA.Common.Infrastructure/Messaging/InProcessEventBus.cs`, branch, documented), and `DomainEventSaveChangesInterceptor` captures and
    dispatches in-process without writing rows
-   (`Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs`, flag, contract, row-writing gate, in-process else branch). Both fall back to the outbox path when no options are resolvable, so a
-   container that binds neither keeps the previous behavior. This is the same branch a context
+   (`Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs`, flag, contract, row-writing gate, in-process else branch). Both fall back to the outbox path only when they receive no
+   `IOptions<MessageBusSettings>` at all (direct construction, or a container without the options
+   services). Options that resolve with nothing bound are not that case: `Provider` defaults to
+   `InProcess`, so the outbox resolves off. This is the same branch a context
    without outbox support (Cosmos) already took, reached by a second condition rather than a new one.
 
 4. **A broker with the outbox explicitly disabled fails at startup.** `EnsureOutboxAvailableForProvider`
@@ -235,6 +239,20 @@ only for a non-`InProcess` provider with `EnableOutbox` explicitly `false`, it i
 `ConfigureOutbox` with no setting check.
 
 1. The code references in this ADR were re-checked against the source.
+
+## Revision (2027-01-01)
+Re-verified against current source. No decision, default or rationale changed: an unset `EnableOutbox` still
+resolves ON for a broker and OFF for in-process, and both write points still read `IsOutboxEnabled` with the
+`?? true` fallback. One consequence in Decision 3 was wrong.
+
+1. Decision 3 said a container that binds no options keeps the previous (outbox) behavior. The fallback in
+   `InProcessEventBus` (`Source/Core/MMCA.Common.Infrastructure/Messaging/InProcessEventBus.cs`) and
+   `DomainEventSaveChangesInterceptor`
+   (`Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs`)
+   applies only when the optional `messageBusOptions` constructor argument is null. A container with the
+   options services supplies a default `MessageBusSettings` even when no section is bound, and its
+   `Provider` is `InProcess`, so `IsOutboxEnabled` is false and events dispatch directly. Decision 3 now
+   says so.
 
 ## Related
 [ADR-003](003-outbox-dual-dispatch.md) (the outbox itself: the dual-dispatch contract, the processor,

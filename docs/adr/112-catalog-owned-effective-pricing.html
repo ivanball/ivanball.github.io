@@ -294,6 +294,9 @@
           <p>Revised 2026-12-24 (MMCA.Common v1.353.0): <code>OrderPlacement</code> applies the quoted charges and refuses a
           total the payment provider cannot charge, once for the customer and the guest checkout; see
           Revision (2026-12-24).</p>
+          <p>Revised 2027-01-01: the order quote reads Catalog&#39;s prices itself and leaves out a variant Catalog no
+          longer sells, and the three discount commands carry no query-cache marker because no Store host
+          registers the query cache; the output-cache eviction on their controllers makes an admin edit visible.</p>
           <h2 id="context">Context</h2>
           <p>MMCA.Store sells product variants, and a variant&#39;s price is one <code>Money</code> on the variant row
           (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Domain/Products/ProductVariant.cs</code>).
@@ -307,9 +310,12 @@
           unit prices from Catalog through its <code>CheckOutPreflight</code> collaborator and <code>CheckOutDomainService</code>
           copies them onto order lines
           (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/ShoppingCarts/UseCases/CheckOut/CheckOutHandler.cs</code>, <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/ShoppingCarts/UseCases/CheckOut/CheckOutPreflight.cs</code>, <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/CheckOutDomainService.cs</code>).
-          The guest checkout and the order quote use the same price fetch
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UseCases/GuestCheckout/GuestCheckOutHandler.cs</code>, <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UseCases/Quote/GetOrderQuoteHandler.cs</code>),
-          and a guest order is built through the same pricing step (<code>CheckOutDomainService.cs</code>).
+          The guest checkout uses the same price fetch, <code>CheckOutPreflight.ResolvePricesAsync</code>
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UseCases/GuestCheckout/GuestCheckOutHandler.cs</code>),
+          and a guest order is built through the same pricing step (<code>CheckOutDomainService.cs</code>). The order quote
+          asks the same Catalog method through its own <code>ReadPricesAsync</code>
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UseCases/Quote/GetOrderQuoteHandler.cs</code>):
+          checkout fails on a variant Catalog no longer sells, while the quote names it and leaves it out of the totals.
           The cart stores quantities, not money.</p>
           <p>The tempting shape is a Promotion aggregate with its own lifecycle, targets and precedence rules.
           That is a pricing engine, and it puts the question &quot;what does this cost&quot; in a third place that both
@@ -356,8 +362,9 @@
           price to charge, the list price it was struck from, and the active promotion&#39;s label
           (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Shared/Products/VariantUnitPrice.cs</code>, <code>IProductVariantService.cs</code>). The label is resolved only while its discount is in force at the
           instant asked, so an expired or not-yet-open window names nothing (<code>ProductVariantService.cs</code>).
-          <code>CheckOutPreflight</code> translates the triple into Sales&#39; own <code>OrderLinePricing</code> record at the module
-          boundary (<code>CheckOutPreflight.cs</code>, <code>OrderLinePricing.cs</code>), which is what keeps <code>Sales.Domain</code> free
+          <code>CheckOutPreflight</code>, and <code>GetOrderQuoteHandler</code> for a quote, translate the triple into Sales&#39; own
+          <code>OrderLinePricing</code> record at the module boundary (<code>CheckOutPreflight.cs</code>, <code>GetOrderQuoteHandler.cs</code>,
+          <code>OrderLinePricing.cs</code>), which is what keeps <code>Sales.Domain</code> free
           of any reference to <code>Catalog.Shared</code>. The three values land on <code>OrderLine.UnitPrice</code>,
           <code>OrderLine.ListPrice</code> and <code>OrderLine.PromotionLabel</code> (<code>OrderLine.cs</code>), guarded by
           <code>OrderInvariants.EnsureListPriceIsValid</code> (non-negative, same currency, never below the unit price)
@@ -430,9 +437,9 @@
           a sale that ends between cart-add and checkout charges the list price, with no reconciliation job.</p>
           <h2 id="trade-offs">Trade-offs</h2>
           <ul>
-          <li><strong>Cached reads lag a window boundary by up to 60 seconds.</strong> The three write commands implement
-          <code>ICacheInvalidating</code> and their controllers evict the <code>catalog:products</code> output-cache tag, so an
-          admin edit is visible at once. A window that opens or closes on the clock evicts nothing, so a
+          <li><strong>Cached reads lag a window boundary by up to 60 seconds.</strong> The controllers behind the three
+          write commands evict the <code>catalog:products</code> output-cache tag (<code>[EvictOutputCache]</code> on
+          <code>ProductsController</code> and <code>ProductVariantsController</code>), so an admin edit is visible at once. A window that opens or closes on the clock evicts nothing, so a
           cached storefront read can show the pre-boundary price until the products cache policy&#39;s 60-second TTL expires
           (<code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs</code>, comment).
           Checkout is never stale because it is a live cross-service call.</li>
@@ -573,6 +580,24 @@
           (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Checkout/OrderPlacement.cs</code>)
           does it once for both: it applies the quote, refuses a total the provider cannot charge, then adds the order. Each checkout still fetches the prices and the quote itself, and
           passes only the function that builds its order (<code>CheckOutHandler.cs</code>, <code>GuestCheckOutHandler.cs</code>). The Decision is corrected in place.</p>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The decision, the effective-price rule, the frozen columns, the
+          chargeable-total refusal, the 60-second products cache policy and the wire and event contracts are
+          unchanged. Two statements no longer described the code and are corrected in place.</p>
+          <ol>
+          <li>The order quote no longer goes through <code>CheckOutPreflight.ResolvePricesAsync</code>. <code>GetOrderQuoteHandler</code>
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UseCases/Quote/GetOrderQuoteHandler.cs</code>)
+          calls <code>IProductVariantService.GetUnitPricesAsync</code> from its own <code>ReadPricesAsync</code> and builds the
+          <code>OrderLinePricing</code> records there. The prices are the same, but a missing variant is handled
+          differently: <code>ResolvePricesAsync</code> fails the checkout, while the quote lists the variant and leaves
+          it out of the totals, so the shopper can fix the bag first. The customer and the guest checkout
+          still share <code>ResolvePricesAsync</code>.</li>
+          <li>The three discount commands (<code>SetProductDiscountCommand</code>, <code>SetProductVariantDiscountCommand</code>,
+          <code>ClearProductVariantDiscountCommand</code>) do not implement <code>ICacheInvalidating</code>. No Store code
+          registers the query cache that marker serves. An admin edit is visible at once because
+          <code>ProductsController</code> and <code>ProductVariantsController</code> carry <code>[EvictOutputCache]</code> with the products
+          tag.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <ul>
           <li><a href="006-database-per-service.html">ADR-006</a>, <a href="008-service-extraction-topology.html">ADR-008</a>: each service
@@ -614,6 +639,7 @@
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#revision-2026-12-24">Revision (2026-12-24)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

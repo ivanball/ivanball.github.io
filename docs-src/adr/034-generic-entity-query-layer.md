@@ -36,7 +36,11 @@ reads, the CSV export and the write handlers; the System.Linq.Dynamic.Core pin i
 (MMCA.Common v1.353.0): the generic reads take one request object, `fields=` trims the response and neither
 narrows the query nor loads anything, and a read that no handler runs is named and timed; see Revision
 (2026-12-24). Revised 2026-12-24 (MMCA.Common v1.354.0): a sort, filter or lookup on a member the database
-does not store answers 400; see Revision (2026-12-24): stored members.
+does not store answers 400; see Revision (2026-12-24): stored members. Revised 2027-01-01: the single request
+object is stated for the list, paged, export and by-id reads only, and the stored-member check is scoped to
+unmapped sort and filter names and to every lookup name; seven strategy classes implement
+`CanParseValue` (superseding the six of the 2026-12-06 revision), the System.Linq.Dynamic.Core pin has
+moved past the 1.8.1 named above, and the include flags are stated per action.
 ## Context
 Every module exposes many entities, and most of them need the same read and write
 surface: list, page, look up for a dropdown, fetch by id, create, delete. Hand
@@ -70,11 +74,13 @@ contract, supplied by two controller bases over a shared query pipeline.
    column with `Id` as tie-break, and `[HttpGet("changes")]` (`EntityControllerBase.cs`, gated on `SupportsChangeFeedAttribute`), a change feed of upserts and
    tombstones ordered by `(LastModifiedOn, Id)`. Both clamp the page size to `MaxPageSize` and are scoped by `GetReadSpecificationAsync`; the cursor read takes the paged
    route's `filters` dictionary but no field projection or includes, and emits no pagination
-   header. Every action hands the query service one request: an
+   header. The list, paged, export and by-id actions each hand the query service one request object: an
    `EntityListRequest`
    (`Source/Core/MMCA.Common.Application/Interfaces/Mapping/EntityListRequest.cs`) for the list,
    paged and export reads, an `EntityByIdRequest`
    (`Source/Core/MMCA.Common.Application/Interfaces/Mapping/EntityByIdRequest.cs`) for the by-id read.
+   The lookup passes the name property and a predicate, the cursor read a `KeysetPageRequest` and a
+   specification, and the change feed its `since`, cursor, page size and specification.
 
 2. **Generic write controller.**
    `AggregateRootEntityControllerBase<TEntity, TEntityDTO, TIdentifierType, TCreateRequest>`
@@ -103,7 +109,7 @@ contract, supplied by two controller bases over a shared query pipeline.
    does not carry, a sort alias included, answers 400. The property getters of a field set are cached,
    capped at `MaxCacheEntries` 512 (`QueryFieldService.cs`); once the cache is full, a new field set
    is filtered per request (rechecked under the lock). When the query service
-   has an `IEntityDTOProjector` (`EntityQueryService.cs`) and `CanProject` holds (: no
+   has an `IEntityDTOProjector` (`EntityQueryService.cs`) and `CanProject` holds (no
    unsupported includes, and no specification that asks for tracking), the list read runs
    `EntityQueryPipeline.ExecuteProjectedAsync`
    (`Source/Core/MMCA.Common.Application/Services/Query/EntityQueryPipeline.cs`), which selects
@@ -121,7 +127,7 @@ contract, supplied by two controller bases over a shared query pipeline.
    omits the field contract) resolves a `IFilterStrategy`
    (`Source/Core/MMCA.Common.Application/Services/Filtering/IFilterStrategy.cs`)
    per property CLR type from a strategy registry (string, bool, int, long, DateTime, decimal, Guid and their nullables, plus the `Email` value object through
-   `EmailFilterStrategy`; a `FrozenDictionary` declared at `QueryFilterService.cs`, entries, with one generic `NumericFilterStrategy<TNumber>` serving int, long and decimal), each strategy declaring its `SupportedOperators` (`IFilterStrategy.cs`).
+   `EmailFilterStrategy`; a `FrozenDictionary` named `BuiltInStrategies` in `QueryFilterService.cs`, with one generic `NumericFilterStrategy<TNumber>` serving int, long and decimal), each strategy declaring its `SupportedOperators` (`IFilterStrategy.cs`).
    No extra type registers: `RegisterStrategy` was removed by the Revision (2026-11-30). A
    strongly typed identifier column (ADR-115) and an enumeration column need no registration, because
    `ResolveStrategy` (`QueryFilterService.cs`) builds a `StronglyTypedIdFilterStrategy` or an
@@ -162,8 +168,10 @@ contract, supplied by two controller bases over a shared query pipeline.
    caller that omits pagination cannot trigger an unbounded full-table load.
 
 8. **Two include paths.** `includeFKs` / `includeChildren`
-   (`EntityControllerBase.cs` for the list overload, for the
-   paged overload) select navigation loading. `EntityQueryPipeline`
+   (`EntityControllerBase.cs`, on the list, paged and by-id actions) select navigation loading. Both
+   default to `false`, except `includeFKs` on the by-id action, which defaults to `true`. The export
+   action takes `includeFKs` only; a controller turns either kind of loading on for its export by
+   overriding `ExportIncludeFKs` or `ExportIncludeChildren`. `EntityQueryPipeline`
    (`EntityQueryPipeline.cs`) runs PATH 1 for source-supported includes via EF
    Core `.Include()` translated to SQL (`EntityQueryPipeline.cs`) and PATH 2
    for unsupported includes via manual `INavigationPopulator` batch loading after
@@ -182,7 +190,8 @@ contract, supplied by two controller bases over a shared query pipeline.
   not unbounded in the engine: each property is filtered only by a registered
   `IFilterStrategy` whose `SupportedOperators` are validated before the database is
   touched (`QueryFilterService.ValidateFilters`, `QueryFilterService.cs`, invoked through `Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.cs`), and a
-  sort, filter or lookup name must be a member the database stores (`EntityQueryService.Keyset.cs`),
+  sort or filter name that `DTOToEntityPropertyMap` does not cover, and every lookup name, must be a
+  member the database stores (`RequireColumn` and `ValidateFilters`, `EntityQueryService.Keyset.cs`),
   and `MaxUnboundedResultLimit` (`EntityQueryPipeline.cs`) plus the `MaxPageSize`
   clamp (`EntityControllerBase.cs`) bound the result size.
 - **Composes with manual DTO mapping (ADR-001).** Entities are projected to DTOs by
@@ -202,7 +211,7 @@ contract, supplied by two controller bases over a shared query pipeline.
   which is the boundary that decouples the two when needed.
 - **Dynamic filtering is an injection and over-fetch surface.** Arbitrary
   client-supplied property/operator/value triples are an attack surface; it is
-  bounded by validating properties, that they are stored, and operators up front
+  bounded by validating properties, that an unmapped one is stored, and operators up front
   (`QueryFilterService.ValidateFilters`, `QueryFilterService.cs`; `EntityQueryService.Keyset.cs`), routing each
   type through its registered `IFilterStrategy` rather than free-form expression
   evaluation, and capping rows with `MaxUnboundedResultLimit`
@@ -216,7 +225,7 @@ contract, supplied by two controller bases over a shared query pipeline.
   purpose-built endpoint; the query contract (filter key syntax, operators) must be
   learned once rather than read off each endpoint.
 - **Opting out means overriding the base.** All five default reads (list, paged, CSV export, lookup and by-id: `EntityControllerBase.cs`), the two
-  opt-in reads (cursor and change feed:) and the two writes
+  opt-in reads (cursor and change feed) and the two writes
   (`AggregateRootEntityControllerBase.cs`) are `virtual`, so a controller that
   needs bespoke behavior overrides the specific action rather than abandoning the base, but
   the default surface is opt-out, not opt-in. The two opt-in reads are the exception: their
@@ -575,3 +584,37 @@ filter, the answers an unknown name gets.
    statement of what it reads, so it is not checked. A lookup's name property always is.
 3. **A repository without a model answers as before.** `IReadRepository.HasNoColumn` has a default that refuses
    nothing (`Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IRepository.cs`).
+
+## Revision (2027-01-01)
+Re-verified against current source. The routes, the dynamic query contract, the pipeline bounds, the
+fail-closed export and the System.Linq.Dynamic.Core decision are unchanged. Two live statements were
+broader than the code and are narrowed, one was incomplete and is filled in, and three details of the dated sections, which keep their
+wording, are stated here as they stand now.
+
+1. **The request object covers four reads, not every action.** In
+   `Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs` the list, paged and export
+   actions pass an `EntityListRequest` and the by-id action an `EntityByIdRequest`.
+   `GetAllForLookupAsync`, `GetCursorPageAsync` and `GetChangesAsync` pass their own arguments. Decision
+   item 1 is corrected.
+2. **The stored-member check skips mapped sort and filter names.** `ValidateSortColumn` and
+   `ValidateFilters`
+   (`Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.Keyset.cs`) do not ask the
+   repository about a name found in `DTOToEntityPropertyMap`; a lookup's name property is always checked
+   (`ReadLookupAsync`, `Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.cs`).
+   Rationale and Trade-offs now agree with item 2 of the stored-members revision.
+3. **`EnumFilterStrategy` also implements `CanParseValue`**
+   (`Source/Core/MMCA.Common.Application/Services/Filtering/EnumFilterStrategy.cs`), beside the six classes
+   the Revision (2026-12-06) lists, so seven classes implement it. `EmailFilterStrategy` still takes the default.
+4. **The canonically keyed selector cache belongs to the lookup.** It is `LookupSelectorCache`, capped at
+   `MaxLookupSelectorCacheEntries`, in
+   `Source/Core/MMCA.Common.Infrastructure/Persistence/Repositories/EFReadRepository.cs`. The
+   `MaxCacheEntries` cap in `Source/Core/MMCA.Common.Application/Services/Query/QueryFieldService.cs`
+   bounds `ShapedAccessorCache`, the getters of a field set, as Decision item 3 says.
+5. **The System.Linq.Dynamic.Core version is not restated here.** The package moves with routine dependency
+   updates, and the 1.8.1 in the Status entry of 2026-12-18 is no longer the pin; the current one is in
+   `MMCA.Common/Directory.Packages.props`.
+6. **The include flags are stated per action.** In
+   `Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs`, `GetByIdAsync` also takes
+   `includeFKs` (default `true`) and `includeChildren`, and `ExportAsync` takes `includeFKs`, combined
+   with `ExportIncludeFKs`, while `ExportIncludeChildren` alone decides its child loading. Decision
+   item 8 named only the list and paged actions.

@@ -43,6 +43,7 @@ Revised 2026-12-06: the sweep now runs on one replica per interval through the b
 Revised 2026-12-08: anchors refreshed after Store split `Order` and Common split `OutboxProcessor` and `ApplicationDbContext` into partial files, plus small ADC `UploadSessionAssetHandler` moves.
 Revised 2026-12-18: the pre-commit session retirement now lives in `OrderCancellation.CancelAsync`, shared by the customer/administrator and guest cancels, and refuses a stale `If-Match` token before calling the provider; the webhook handler re-reads the session from the provider before marking an order paid; current-state anchors are refreshed. See the Revision below.
 Revised 2026-12-24 (MMCA.Common v1.353.0): `OrderPaymentRecorder` records what the provider reports for every path but the admin override, `OrderPlacement` is the one writer that places an order, the shipping label is requested after the commit with an internal command as the retry, and the stock compensation no longer goes through an in-memory restore; see Revision (2026-12-24).
+Revised 2027-01-01: an administrator can cancel a fully refunded paid order through `Order.CancelRefunded`, which raises the same `OrderCancelled` compensation without calling the provider; the sweep waits while background sweeps are held (ADR-151); the hold ceiling is stated as the usual limit with its exceptions rather than an absolute bound; and Helpdesk has the first production handler on `SafeDomainEventHandler`.
 
 ## Context
 Checkout spans a boundary no transaction covers. One writer, `OrderPlacement`, commits the order insert
@@ -73,11 +74,12 @@ or compensating action lives in its own handler. A **periodic reconciliation swe
 saga-timeout backstop for steps that depend on an external system.
 
 - **Compensation is a domain-event handler, and the one exception has to run before the commit.**
-  Both cancel commands run one shared sequence, `OrderCancellation.CancelAsync`
+  The two cancel requests a person can make before an order is paid run one shared sequence, `OrderCancellation.CancelAsync`
   (`.../Orders/UseCases/Cancel/OrderCancellation.cs`): `CancelOrderHandler` for the customer and
   the administrator (`.../Cancel/CancelOrderHandler.cs`) and `GuestCancelOrderHandler` for the guest
-  link (`.../Orders/UseCases/GuestOrders/GuestCancelOrderHandler.cs`). Each handler only finds the
-  order by its own rule, and their shared base `MutateEntityHandlerBase` saves. The sequence first
+  link (`.../Orders/UseCases/GuestOrders/GuestCancelOrderHandler.cs`). Each of the two only finds the
+  order by its own rule, and their shared base `MutateEntityHandlerBase` saves. Expiry, by the
+  per-order deadline or by the sweep, does not use the sequence. The sequence first
   refuses a stale `If-Match` token through `OrderConcurrency.EnsureCurrent`
   (`OrderCancellation.cs`), so a live session is never expired on behalf of a stale view, and ends
   with the guarded transition. Between the two it owns exactly one compensating action itself:
@@ -96,7 +98,13 @@ saga-timeout backstop for steps that depend on an external system.
   provider unreachable) is non-fatal and the cancellation proceeds, a failed status read or expire
   being logged at Warning (`OrderCancellation.cs`). It sits in the command rather than a
   saga step because a saga step runs *after* the commit and could only discover the money once the
-  order was already `Cancelled` and a manual refund was the only remedy left. Everything that
+  order was already `Cancelled` and a manual refund was the only remedy left. A separate command covers
+  the order after its refund: `CancelRefundedOrderHandler`
+  (`.../Orders/UseCases/CancelRefunded/CancelRefundedOrderHandler.cs`) lets an administrator cancel a
+  `Paid` order whose whole payment the provider has already returned. It calls no provider and does not
+  use the shared sequence: `Order.CancelRefunded` (`.../Domain/Orders/Order.Cancellation.cs`) refuses an
+  order that is not paid or not fully refunded, and otherwise raises the same `OrderCancelled` with
+  `OrderCancellationReason.Refunded`, so the stock returns through the same handler. Everything that
   compensates after the fact is still its own handler: restoring stock is
   `OrderCancelledSagaHandler`, a step of the order process that derives
   `ProcessDomainEventHandlerBase<OrderCancelled, Order, OrderIdentifierType>`
@@ -148,9 +156,14 @@ saga-timeout backstop for steps that depend on an external system.
   `LogAndRethrow` writes one error line and always returns `false`, so the exception keeps
   propagating, with `OperationCanceledException` excluded because a host shutdown is not a delivery
   failure (`MMCA.Common/.../DomainEvents/SafeDomainEventHandler.cs`, the filter, `LogAndRethrow`). What it standardizes is
-  the log line, not a swallow. No production handler in the four repos derives from it today: its
-  only subclass is the test double in its own unit tests
-  (`MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/DomainEvents/SafeDomainEventHandlerTests.cs`).
+  the log line, not a swallow. Its one production subclass in the four repos is Helpdesk's
+  `NotifyRequesterOfStatusChangeHandler`
+  (`MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Application/Tickets/DomainEventHandlers/NotifyRequesterOfStatusChangeHandler.cs`),
+  which sends the requester an on-screen message when a ticket's status changes and lets a failed send
+  propagate, so the outbox, when it is on, can run the event again. The outbox is on under a broker
+  transport or when `MessageBus:EnableOutbox` is true; with it off, a handler failure is logged at Error
+  and nothing retries it
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs`, `IsOutboxEnabled`).
   A handler whose work is a pure side effect and must not force a redelivery therefore owns that
   decision alone: `OrderPaymentFailedSagaHandler` implements
   `IDomainEventHandler<OrderPaymentFailed>` directly (`OrderPaymentFailedSagaHandler.cs`) and
@@ -208,8 +221,9 @@ saga-timeout backstop for steps that depend on an external system.
   of the customer's cancellation email
   (`.../LifecycleEmails/SendOrderCancelledEmailInternalCommandHandler.cs`); the stock restoration does not
   depend on it. `Cancelled` rather than `PaymentFailed` because `PaymentFailed` is retryable
-  (`PaymentReconciliationService.cs`), so such an order keeps its stock through its retry window, but no
-  longer than the hold ceiling: past it the pass expires the order whatever its window says, and a retry is
+  (`PaymentReconciliationService.cs`), so such an order keeps its stock through its retry window, but
+  normally not past the hold ceiling: once past it, the order is expired by the next cycle that runs and
+  selects it, whatever its window says (the Trade-offs give the exceptions), and a retry is
   refused because `Order.CanOpenPaymentSession` fails (`Order.Checkout.cs`, called at
   `.../Orders/UseCases/CreateCheckoutSession/CreateCheckoutSessionHandler.cs`). Expiry runs before
   reconciliation in the cycle, but the order no longer decides correctness: an order the reconciliation pass
@@ -249,11 +263,14 @@ never kills the loop, and every wait through `TimeProvider`
 an opt-in one-replica-per-interval gate: a subclass that returns a `CycleLock` (virtual, `null` by default) runs a cycle only while it holds that lock on `CycleLockKey`,
 taken at the start of each cycle with a time-to-live of one `Interval`, so another replica that
 wakes inside that window skips; a lock store that cannot be reached runs the cycle anyway
-(`CycleTurn`, the acquire, the fail-open catch, the skip). `PaymentReconciliationService` derives from it
-(`PaymentReconciliationService.cs`) and overrides only the four parts that are its own:
+(`CycleTurn`, the acquire, the fail-open catch, the skip). Before it tries for that lock, each cycle waits while
+`BackgroundWorkKinds.Sweeps` is held, when the subclass returns a `WorkHold` (virtual, `null` by default;
+[ADR-151](151-holding-background-work-back-after-a-restore.md)). `PaymentReconciliationService` derives from it
+(`PaymentReconciliationService.cs`) and overrides only the five parts that are its own:
 `Interval`, read from configuration (`PaymentReconciliationService.cs`); `CycleLock`, the
 injected `IDistributedLock` (overridden, remarks), so one replica asks
-Stripe per interval; `IsEnabled`, which
+Stripe per interval; `WorkHold`, the injected `IBackgroundWorkHold`, so that after a database restore
+the sweep can be made to wait, cancelling no order, until the hold is lifted; `IsEnabled`, which
 checks only the reconciliation toggle and logs its own reason before refusing to run, since a missing
 Stripe secret key is `[Required]` and validated on start so the host never runs without one
 (`PaymentReconciliationService.cs`); and `ExecuteCycleAsync`, which delegates to the
@@ -262,8 +279,8 @@ internally visible `ReconcileOnceAsync` so one cycle is testable without the tim
 `LogCycleFailure` (`PeriodicBackgroundService.cs`), so a failed cycle logs the base's generic
 Error line. It is the base class's **only** subclass outside
 MMCA.Common. Inside the framework the base also carries Common's own periodic jobs
-(`.../Persistence/Outbox/Administration/OutboxCleanupService.cs`, `.../Persistence/Auth/RefreshSessionCleanupService.cs`, `.../Persistence/InternalCommands/Administration/InternalCommandCleanupService.cs`, `.../Persistence/Auth/PermissionGrantRefreshService.cs`, `.../Notifications/NotificationCleanupService.cs`, `.../Messaging/Transports/PostgreSql/PostgreSqlDeadLetterCleanupService.cs`) and the test double in its own unit tests
-(`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Scheduling/PeriodicBackgroundServiceTests.cs`).
+(`.../Persistence/Outbox/Administration/OutboxCleanupService.cs`, `.../Persistence/Auth/RefreshSessionCleanupService.cs`, `.../Persistence/InternalCommands/Administration/InternalCommandCleanupService.cs`, `.../Persistence/Auth/PermissionGrantRefreshService.cs`, `.../Notifications/NotificationCleanupService.cs`, `.../Messaging/Transports/PostgreSql/PostgreSqlDeadLetterCleanupService.cs`) and the test doubles in its unit tests
+(under `Scheduling/` and `Hosting/Background/` in `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests`).
 
 **Adoption is one module.** This pattern lives in MMCA.Store's Sales module only: the two saga
 handlers and the one reconciliation sweep above. MMCA.ADC and MMCA.Helpdesk have no compensating saga
@@ -311,15 +328,23 @@ is the framework's stated answer to cross-boundary consistency, not because it i
   webhook could not, because it goes through the same `Result`-returning methods (ADR-013).
 
 ## Trade-offs
-- **Inconsistency is bounded, not eliminated.** Between the cancellation commit and the compensation
+- **Inconsistency is normally bounded, not eliminated.** Between the cancellation commit and the compensation
   commit, stock is held against a cancelled order. Between a dropped webhook and the sweep, an order
   sits in `PaymentInitiated` with stock held for up to the stuck age plus one poll interval (30 plus
   10 minutes at the shipped defaults), and an order that never reaches Stripe at all is cancelled by
   its own scheduled deadline as the window closes, or by the expiry pass up to one poll interval
   later when that deadline was never written. An order that keeps failing payment, or whose
-  session stays open, holds its stock no longer than the hold ceiling (240 minutes at the shipped
-  default) plus one poll interval. That window is the price of not having a
-  distributed transaction.
+  session stays open, is normally cancelled within one poll interval of the hold ceiling (240 minutes
+  at the shipped default). Those times assume a sweep that runs and a provider that answers. An order
+  holds its stock for longer when the provider reports its session paid but `PaymentProof` refuses the
+  payment (no time limit: it waits for an operator), when a payment was taken and is still settling,
+  when the session's status cannot be read (the order waits for the next cycle, even past the
+  ceiling), when handling that order throws, for example on its save (the sweep logs it, skips it and
+  tries again in a later cycle), when more orders are due than one batch
+  takes, or while the sweep is disabled or held (`PaymentReconciliationService.cs`,
+  `ReconcileStripeSessionsAsync`, `ExpireStrandedUnpaidOrdersAsync`, `ReconcileOrderAsync`,
+  `IsPastHoldAndUnpaid`, `QueryStrandedOrderIdsAsync`, `IsEnabled`,
+  `WorkHold`). That window is the price of not having a distributed transaction.
 - **Compensation is best-effort per line, and names what it could not restore.** The step skips an
   order line whose `InventoryItem` row is missing, but the skip is not silent: it collects the
   unmatched variant ids and logs them at Warning naming each one
@@ -747,6 +772,40 @@ code around them so that each decision has one place. Paths below are under
    through the atomic `IncrementAsync` (`Orders/Saga/OrderCancelledSagaHandler.cs`). The marker
    bullet and two trade-offs are rewritten around it.
 
+## Revision (2027-01-01)
+
+Re-verified against current source. The marker, the redelivery path, the sweep's two passes and the
+single transaction that places an order are unchanged. What changed: a refunded order has its own way
+to be cancelled, the sweep can be held after a restore, the hold ceiling is described with its
+exceptions, and the packaged handler base has a production user.
+
+1. **A fully refunded order can be cancelled.** `CancelRefundedOrderHandler`
+   (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UseCases/CancelRefunded/CancelRefundedOrderHandler.cs`)
+   calls `Order.CancelRefunded`
+   (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/Order.Cancellation.cs`), which
+   accepts only a `Paid` order whose whole payment was refunded. The endpoint is
+   `OrderFulfillmentController.CancelRefundedAsync`, behind `SalesPermissions.OrdersManage`. The
+   `OrderCancelled` event carries `OrderCancellationReason.Refunded`, which selects its own email
+   wording (`SendOrderCancelledEmailInternalCommandHandler.cs`); `OrderCancelledSagaHandler` does not
+   look at the reason, so the stock returns as for any other cancellation. The compensation bullet
+   records it.
+2. **The sweep can be held.** `PaymentReconciliationService` overrides `WorkHold`, and
+   `PeriodicBackgroundService.RunLoopAsync` waits before each cycle while
+   `BackgroundWorkKinds.Sweeps` is held
+   ([ADR-151](151-holding-background-work-back-after-a-restore.md)). The loop paragraph lists the
+   override.
+3. **The hold ceiling is not an absolute bound.** The bounded-inconsistency trade-off now names
+   cases in which an order holds its stock past the ceiling, and the sweep bullet calls the ceiling
+   the normal limit.
+4. **`SafeDomainEventHandler` has a production subclass.** Helpdesk's
+   `NotifyRequesterOfStatusChangeHandler` derives from it. The redelivery bullet no longer says that
+   only a test double does.
+5. **The order of steps in `OrderPlacement`.** The Revision (2026-12-24) lists the stock decrement before
+   the save. `OrderPlacement.WriteAsync` builds the order, applies the charges, checks that the total can
+   be charged, starts the payment window and saves, and only then decrements the stock, because the
+   stock history names the store-generated order id. It then counts a guest's open orders again and
+   arms the deadline. All of it is one transaction, so a refused decrement rolls the order back.
+
 ## Related
 ADR-003 (the outbox delivery and retry this leans on for compensation redelivery; this record says
 what the redelivered handler must do), ADR-006 (which accepts "no cross-database transaction" as a
@@ -761,4 +820,6 @@ per-order unpaid-order deadline is scheduled on), [ADR-086](086-process-manager-
 the choreography decided here: resolved for state that fits one aggregate by ADR-143, and still
 deferred, with its shape and trigger, for state that fits no aggregate, with this record's
 reconciliation sweep remaining underneath it), [ADR-143](143-process-manager-primitive.md) (the
-behaviour-only process-manager bases Store's unpaid-order deadline and stock compensation ride).
+behaviour-only process-manager bases Store's unpaid-order deadline and stock compensation ride),
+[ADR-151](151-holding-background-work-back-after-a-restore.md) (the hold, off by
+default, that an operator can set to keep the sweep from running after a restore).

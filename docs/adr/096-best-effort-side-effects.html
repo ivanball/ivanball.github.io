@@ -287,7 +287,10 @@
           Revised 2026-12-18: three Store Catalog actions add a method-level <code>[EvictOutputCache]</code> for the
           product-image tag, so a successful request to one of them makes two eviction-helper calls,
           seventeen ADC Conference controllers are recorded as adopters of the same attribute, and anchors are
-          refreshed.</p>
+          refreshed. Revised 2027-01-01: adoption is sixteen call sites with Store&#39;s stock-availability eviction
+          broadcast, a seventh post-commit handler that keeps its own token, the framework&#39;s hand-rolled swallowed
+          prefix and tag evictions of cached query results and responses are five with
+          <code>EntityCacheInvalidator</code>, and two ADC controllers, not one, add a method-level <code>[EvictOutputCache]</code>.</p>
           <h2 id="context">Context</h2>
           <p>A command that has already committed often has follow-up work attached to it: evict the output-cache
           entries the write invalidated, broadcast the new state to a live channel, send the notification the
@@ -347,14 +350,15 @@
           reasoning); the ADC submit and moderation broadcasts take the parameter&#39;s default for
           the same reason (<code>.../SubmitQuestionHandler.cs</code> and <code>.../ModerateQuestionHandler.cs</code>, where each call closes with no token argument), while
           the three ADC domain-event handlers pass their own <code>cancellationToken</code> (<code>.../SessionQuestionUpvoteChangedHandler.cs</code>, <code>.../LivePollVoteChangedHandler.cs</code> and <code>.../SessionQuestionSubmittedPointsHandler.cs</code>), as
-          do the two ADC Conference integration-event handlers (<code>.../UserDeletedSpeakerErasureHandler.cs</code> and <code>.../UserRegisteredHandler.cs</code>) and Store&#39;s review-anonymization handler
-          (<code>.../Reviews/IntegrationEventHandlers/CustomerErasedHandler.cs</code>), and the hosted bookmark
+          do the two ADC Conference integration-event handlers (<code>.../UserDeletedSpeakerErasureHandler.cs</code> and <code>.../UserRegisteredHandler.cs</code>) and two Store integration-event handlers
+          (<code>.../Reviews/IntegrationEventHandlers/CustomerErasedHandler.cs</code> and
+          <code>.../Products/IntegrationEventHandlers/StockAvailabilityChangedHandler.cs</code>), and the hosted bookmark
           eviction processor passes its <code>stoppingToken</code> (<code>.../Caching/BookmarkCacheEvictionProcessor.cs</code>),
           as does the live-channel drain worker (<code>.../Live/LiveChannelPublishProcessor.cs</code>, passed on to
           the helper).
-          Those six handlers are post-commit work too (the Conference handlers save at
+          Those seven handlers are post-commit work too (the Conference handlers save at
           <code>.../UserDeletedSpeakerErasureHandler.cs</code> and <code>.../UserRegisteredHandler.cs</code>, the Store
-          handler at <code>CustomerErasedHandler.cs</code>, before their calls), and none records a reason for
+          handlers at <code>CustomerErasedHandler.cs</code> and <code>StockAvailabilityChangedHandler.cs</code>, before their calls), and none records a reason for
           keeping its own token, so this rule is followed by the framework sites and the two ADC broadcasts,
           not by every post-commit caller.</li>
           <li><strong>The contract is pinned by tests.</strong> <code>BestEffortTests</code> covers the transparent success path, token
@@ -363,7 +367,7 @@
           and argument validation
           (<code>MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Services/Resilience/BestEffortTests.cs</code>).</li>
           </ul>
-          <p>Adoption today is <strong>fifteen call sites</strong>: nine in ADC (seven in Engagement, two in Conference), four
+          <p>Adoption today is <strong>sixteen call sites</strong>: nine in ADC (seven in Engagement, two in Conference), five
           in Store, and two in the framework (its own eviction helper and the post-sign-in password rehash). The
           ADC Engagement seven are the
           live-channel drain worker, whose operation name is the prefix <code>live-channel-publish:</code> plus the work
@@ -386,20 +390,25 @@
           (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Users/IntegrationEventHandlers/UserDeletedSpeakerErasureHandler.cs</code>, after <code>SaveChangesAsync</code>). The other is raised after a registering user is linked to a
           matching speaker, right after the save that commits the link together with its <code>SpeakerLinkedToUser</code>
           outbox row
-          (<code>.../Users/IntegrationEventHandlers/UserRegisteredHandler.cs</code>, the operation name, after <code>SaveChangesAsync</code>, the outbox note). The Store four are a checkout display label, <code>checkout-customer-name</code>, resolved by the
+          (<code>.../Users/IntegrationEventHandlers/UserRegisteredHandler.cs</code>, the operation name, after <code>SaveChangesAsync</code>, the outbox note). The Store five are a checkout display label, <code>checkout-customer-name</code>, resolved by the
           checkout preflight outside the transaction so an unreachable Identity leaves the name null instead of
           failing an otherwise valid checkout
           (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/ShoppingCarts/UseCases/CheckOut/CheckOutPreflight.cs</code>, the operation name, the outside-the-transaction reasoning);
           two inventory label fetches sharing the operation name <code>inventory-catalog-labels</code>, so a Catalog service
           that drops out leaves rows with whatever labels they had
           (<code>.../Inventory/UseCases/Create/CreateInventoryItemHandler.cs</code>, the operation name, <code>.../Inventory/UseCases/BulkSet/BulkSetInventoryHandler.cs</code>, the operation name);
-          and the post-save eviction broadcast
+          the post-save eviction broadcast
           <code>review-anonymize-cache-evict-broadcast</code> raised after a customer erasure anonymizes reviews, where a
           broker fault must not fail an erasure that has already committed
-          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Reviews/IntegrationEventHandlers/CustomerErasedHandler.cs</code>, call, after <code>SaveChangesAsync</code>). Three of those four are pre-commit reads
+          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Reviews/IntegrationEventHandlers/CustomerErasedHandler.cs</code>, call, after <code>SaveChangesAsync</code>);
+          and the post-save eviction broadcast <code>stock-availability-cache-evict-broadcast</code>, raised after Catalog
+          stores the per-variant availability that Sales announces and only when something a shopper sees
+          changed, where a page that stays stale until its cache entry expires is not worth failing the message
+          for
+          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Products/IntegrationEventHandlers/StockAvailabilityChangedHandler.cs</code>, <code>HandleScopedAsync</code>, after <code>SaveChangesAsync</code>). Three of those five are pre-commit reads
           rather than post-commit follow-ups (the preflight lookup; the create fetch, which runs before
-          <code>base.PersistAsync</code> on the create path at <code>CreateInventoryItemHandler.cs</code> and before
-          <code>SaveChangesAsync</code> on the restore path; and the bulk fetch before <code>SaveChangesAsync</code>
+          <code>SaveChangesAsync</code> on both the create path (<code>PersistAsync</code>) and the restore path (<code>RestoreAsync</code>) of
+          <code>CreateInventoryItemHandler.cs</code>; and the bulk fetch before <code>SaveChangesAsync</code>
           at <code>BulkSetInventoryHandler.cs</code>): the
           contract is about what a failure is allowed to do to the caller, not about where in the handler the
           work sits. The framework&#39;s first site is its post-sign-in password rehash, <code>password-rehash</code>, which
@@ -432,9 +441,12 @@
           those three makes two <code>TryEvictTagsAsync</code> calls, and every other successful write makes one. ADC
           Conference applies the attribute on seventeen controllers: fifteen at class level (for example
           <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Sessions/SessionsController.cs</code>),
-          one of which adds a method-level instance (<code>.../Categories/CategoryItemsController.cs</code>),
+          two of which add a method-level instance on their delete action naming the session and speaker tags
+          (<code>.../Categories/CategoryItemsController.cs</code> and <code>.../Categories/ConferenceCategoriesController.cs</code>),
           and two at method level only (<code>.../Events/EventsController.cs</code>, <code>.../Events/EventLifecycleController.cs</code>).</p>
-          <p>Three cache-eviction swallows inside the framework stay hand-rolled. They are not the only
+          <p>Five prefix or tag evictions of cached query results and cached responses inside the framework
+          swallow their failure by hand: one in the output-cache eviction handler, two in the caching command decorator and two in
+          <code>EntityCacheInvalidator</code>. The count is of eviction attempts, not catch blocks. They are not the only
           hand-rolled best-effort catch-alls there: the session-cookie revoke
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/CookieSessionEnder.cs</code>), the
           in-process publish of committed outbox rows
@@ -443,7 +455,16 @@
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/PushNotifications/UseCases/Send/DeliverPushNotificationPageInternalCommandHandler.cs</code>)
           and the distributed-lock release
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Concurrency/RedisDistributedLock.cs</code>) each
-          suppress CA1031 and log without the helper, and this record does not inventory those. The framework&#39;s own
+          suppress CA1031 and log without the helper. Other cache removals, of other data or
+          of a single entry, have their own filtered swallows, which need no suppression: the feature-flag override snapshot
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/FeatureFlags/FeatureFlagAdministrationService.cs</code>, <code>InvalidateAsync</code>),
+          the deleted-user marker cleared by an unlock
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/UserAdministrationServiceBase.cs</code>, <code>ClearMarkerAsync</code>)
+          and the two-level cache&#39;s own self-heal, which drops an entry it could not read, a cached query result
+          included
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/HybridCacheService.cs</code>, <code>SelfHealAsync</code>).
+          These are examples: this record does not inventory the swallows outside those prefix and tag
+          evictions. The framework&#39;s own
           <code>OutputCacheEvictionHandler</code> hand-rolls the same swallow-log-count shape against
           <code>cache.eviction.failed</code> on the <code>MMCA.Common.OutputCache</code> meter
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Caching/OutputCacheEvictionHandler.cs</code>): it is
@@ -461,7 +482,7 @@
           (<code>OutputCacheEvictionHandler.cs</code>), where the helper rethrows only the caller&#39;s own cancellation and
           swallows any other (<code>BestEffort.cs</code>); and it logs a Debug line on each successful eviction
           (<code>OutputCacheEvictionHandler.cs</code>).</p>
-          <p>The other two are in the caching command decorator, in the same Application package as the helper.
+          <p>Two more are in the caching command decorator, in the same Application package as the helper.
           It hand-rolls the post-commit invalidation of an <code>ICacheInvalidating</code> command&#39;s prefix
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/CachingCommandDecorator.cs</code>)
           and a delayed second invalidation, each a <code>CA1031</code>-suppressed catch-all that logs a
@@ -469,7 +490,20 @@
           as a follow-up task assigned and not awaited by the decorator, the detached shape this
           record&#39;s awaited rule rejects. The helper&#39;s own summary names the decorator as its model for passing
           <code>CancellationToken.None</code> (<code>BestEffort.cs</code>), and no reason for not reusing the helper is
-          recorded in source or in any record.</p>
+          recorded in source or in any record. The immediate attempt has one further branch: an
+          <code>ArgumentException</code>, a prefix the cache rejects because it does not end at a <code>:</code> boundary, is a bug in
+          the command, so it is logged at <strong>Error</strong>, swallowed, and gets no follow-up
+          (<code>LogMisconfiguredCachePrefix</code>).</p>
+          <p>The last two are in <code>EntityCacheInvalidator</code>, which evicts one entity&#39;s cached reads for code that runs
+          outside the command pipeline, such as an integration-event consumer or a scheduled job
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/EntityCacheInvalidator.cs</code>). It
+          has the decorator&#39;s two-pass shape: an immediate eviction and a delayed, detached second one
+          (<code>ReInvalidateAfterDelayAsync</code>), each a <code>CA1031</code>-suppressed catch-all that logs a Warning and counts no
+          metric. The immediate eviction runs under the caller&#39;s token and rethrows only the caller&#39;s own
+          cancellation, the same rule as the helper&#39;s; the delayed one passes <code>CancellationToken.None</code>. It has no counterpart
+          to the decorator&#39;s Error branch: every other failure of the immediate eviction is a Warning, and the
+          follow-up is still scheduled. Its
+          remarks say it is best effort as the decorator is, and give no reason for not reusing the helper.</p>
           <p>Store&#39;s <code>AddVariantHandler</code> used to be the second hand-rolled case, and it now shows what the contract
           says to do when a side effect is too important to swallow: stop swallowing it. It no longer catches
           anything and no longer publishes inline. After <code>SaveChangesAsync</code> populates the database-generated
@@ -520,8 +554,8 @@
           filtered catch such as <code>catch (Exception ex) when (...)</code>, so that form needs no suppression at all
           (<code>OutputCacheEvictionHandler.cs</code>). Sonar S2221 (catch specific exceptions) is set only to
           suggestion (<code>MMCA.Common/.editorconfig</code>). Neither steers anyone to the helper; the helper is a
-          convention backed by review. The only inventory is a search, which is how the fifteen call sites
-          and the three hand-rolled framework cache-eviction swallows above were enumerated.</li>
+          convention backed by review. The only inventory is a search, which is how the sixteen call sites
+          and the five hand-rolled prefix and tag eviction swallows above were enumerated.</li>
           <li><strong>The Warning carries the operation name and the exception, nothing else.</strong> No entity id, no
           correlation payload beyond the ambient scope. <code>SubmitQuestionHandler</code> records that cost explicitly:
           the question id is one log line earlier, not in the best-effort warning
@@ -720,6 +754,38 @@
           reaches the helper through the framework&#39;s own <code>TryEvictTagsAsync</code>.</li>
           <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. No decision or rationale changed: the helper&#39;s Warning, counter and
+          cancellation rule read as before, and all seven Store Catalog controllers still evict both catalog tags
+          through a class-level attribute. The adoption inventory grows by one, the hand-rolled eviction inventory
+          grows by two and states its scope, and two descriptions are corrected.</p>
+          <ol>
+          <li>Adoption is sixteen call sites, not fifteen: nine in ADC, five in Store and two in the framework
+          (Helpdesk has none). Store Catalog adds <code>stock-availability-cache-evict-broadcast</code>, raised after the
+          handler saves the availability Sales announced and only when a visible value changed
+          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Products/IntegrationEventHandlers/StockAvailabilityChangedHandler.cs</code>, <code>HandleScopedAsync</code>). Three of the five Store sites are pre-commit
+          reads.</li>
+          <li>That handler passes its own <code>cancellationToken</code> after its save with no recorded reason, so the
+          Decision&#39;s post-commit bullet counts seven handlers that keep their own token, not six.</li>
+          <li><code>EntityCacheInvalidator</code> hand-rolls two more swallows, an immediate eviction and a delayed one
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/EntityCacheInvalidator.cs</code>,
+          <code>InvalidateAsync</code> and <code>ReInvalidateAfterDelayAsync</code>), so the count is five, not three. The count now
+          covers attempts to evict cached query results or responses by prefix or by tag only; swallowed
+          removals of other data or of a single entry
+          (<code>FeatureFlagAdministrationService.cs</code>, <code>UserAdministrationServiceBase.cs</code>, <code>HybridCacheService.cs</code>)
+          are named as examples and not inventoried. The caching command decorator&#39;s Error-level branch for a
+          prefix the cache rejects, which <code>EntityCacheInvalidator</code> does not have, is now described
+          (<code>CachingCommandDecorator.cs</code>, <code>InvalidateAsync</code>).</li>
+          <li>The create-path label fetch no longer precedes a <code>base.PersistAsync</code> call: the <code>PersistAsync</code> override
+          stamps the labels, adds the row, announces availability and then saves. With no transaction open, the
+          scheduler behind the announcement already saves the row together with its internal command
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/InternalCommandScheduler.cs</code>, <code>ScheduleCoreAsync</code>), and the labels are stamped before either save
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Inventory/UseCases/Create/CreateInventoryItemHandler.cs</code>). The fetch is still pre-commit.</li>
+          <li>Two of the fifteen ADC Conference controllers with a class-level <code>[EvictOutputCache]</code> add a
+          method-level instance, not one: <code>ConferenceCategoriesController</code> does so on <code>DeleteAsync</code>, as
+          <code>CategoryItemsController</code> does
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Categories/ConferenceCategoriesController.cs</code>).</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="024-push-notifications.html">ADR-024</a> (push delivery failure is non-fatal and recorded rather than
           raised, one of the local leniencies this policy generalizes),
@@ -760,6 +826,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

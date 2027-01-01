@@ -294,7 +294,11 @@
           second CSP header (the Helpdesk head does not), and the composed UI pipeline runs response compression
           right after the security headers outside Development; anchors refreshed.
           Revised 2026-12-26 (MMCA.Common v1.358.0): the static baseline names <code>img-src &#39;self&#39; data:</code>. Without it the
-          QR code of the two-factor setup was blocked on a host that uses the default policy.</p>
+          QR code of the two-factor setup was blocked on a host that uses the default policy.
+          Revised 2027-01-01: the emailed password-reset link carries its token in the URL fragment, so
+          <code>no-referrer</code> protects the OAuth completion code and the query-string fallback of the reset page, not
+          the normal reset link; since MMCA.Common v1.357.0 the middleware also puts back, as the response starts,
+          any security header that was cleared further down the pipeline, so an error page keeps them.</p>
           <h2 id="context">Context</h2>
           <p>Every client-facing host (the YARP Gateway and the Blazor UI web host in each app) must stamp the same
           hardened HTTP response headers: <code>X-Content-Type-Options</code>, <code>X-Frame-Options</code>, <code>Referrer-Policy</code>,
@@ -678,6 +682,34 @@
           <code>AddCommonSecurityHeaders</code> (<code>.../Hosting/BlazorWebHostExtensions.cs</code>), still the only CSP registration in
           that folder.</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The headers, their defaults, the credential path prefixes and the
+          emitted policies are unchanged. One reason given in the 2026-09-07 revision is narrowed, and a change in
+          how the middleware applies the headers is recorded.</p>
+          <ol>
+          <li><strong>The emailed reset link does not put its token in a <code>Referer</code> header.</strong> Item 1 of the 2026-09-07
+          revision says both credential pages carry a single-use secret in a URL that <code>no-referrer</code> keeps out
+          of <code>Referer</code>. The reset email builds its link as <code>&lt;ResetUrl&gt;#email=...&amp;token=...</code>
+          (<code>ComposeResetLink</code> in
+          <code>MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ForgotPassword/ForgotPasswordHandlerBase.cs</code>),
+          and a browser never sends a URL fragment to a server or includes it in <code>Referer</code>. The page reads the
+          fragment after its first render and scrubs it from the address bar
+          (<code>OnAfterRenderAsync</code> in <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/ResetPassword.razor</code>).
+          <code>no-referrer</code> still matters in two cases: the same page accepts <code>email</code> and <code>token</code> as query
+          parameters as a fallback, and <code>/auth/oauth-complete</code> receives its code as a query parameter
+          (<code>BuildSuccessRedirectUrl</code> in
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/OAuthControllerBase.cs</code>). That code is the
+          framework&#39;s own single-use completion code, which the page exchanges for the tokens, not the
+          provider&#39;s authorization code. <code>no-store</code> applies to both pages as before.</li>
+          <li><strong>An error page keeps the security headers.</strong> The exception handler clears every response header
+          before it re-executes to the error page. Since MMCA.Common v1.357.0, <code>InvokeAsync</code> resolves the
+          headers once per request (<code>ResolveHeaders</code>, so the CSP nonce is the same value both times), sets them
+          before the rest of the pipeline runs, and registers a <code>Response.OnStarting</code> callback that adds back
+          any that are missing (<code>ApplyMissing</code>, all in
+          <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Security/SecurityHeaders.cs</code>). Only missing headers are
+          added: a value that a downstream component set on purpose stays. The credential paths&#39; cache headers
+          keep their own callback, which overwrites a weaker downstream value.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p>ADR-019 (rate limiting, the other always-on edge protection living in the same Aspire layer), ADR-022
           (browser session-cookie auth, the other browser-edge security control), ADR-008 (the gateway topology
@@ -709,6 +741,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

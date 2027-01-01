@@ -278,7 +278,12 @@
           store. Revised 2026-12-18: the rate-limit trade-off names the service-side global limiter as the only per-user
           bound, with each gateway&#39;s per-client-IP edge limiter in front of it. Revised 2026-12-24 (MMCA.Common
           v1.353.0): the framework ships the profile&#39;s download and delete buttons, and both apps place them; see
-          Revision (2026-12-24). The implementation shipped in the MMCA.Common &quot;enterprise capability wave&quot; release. It
+          Revision (2026-12-24). Revised 2027-01-01: Store places a delete button of its own beside the framework&#39;s
+          download button, over the same framework account client, and the framework button keeps the device off the push list when it cannot tell
+          whether the account was erased; the adoption, section-contract and controller-base rationale text is corrected
+          (the exported document and its tests changed with the adoption, Store&#39;s peer contracts are keyed by customer
+          id, and Helpdesk has an Identity module but no export endpoint).
+          The implementation shipped in the MMCA.Common &quot;enterprise capability wave&quot; release. It
           is opt-in: an app subclasses <code>ExportUserDataHandlerBase</code> and registers its own <code>IUserDataExportSection</code>
           implementations, and the shipped controller base is subclassed and routed by the app. Nothing changes for a
           host that does not. One section ships with the framework: <code>AddInfrastructure</code> registers
@@ -432,11 +437,12 @@
           (<a href="015-architecture-fitness-functions.html">ADR-015</a>). It is recorded as a follow-up so the gap stays
           visible rather than being forgotten.</p>
           <h3 id="adoption-in-the-lockstep-sweep">Adoption in the lockstep sweep</h3>
-          <p>ADC and Store rebased their existing handlers onto the base as thin subclasses with identical public
-          surface and untouched unit tests: the <code>AuthenticationServiceBase</code> hoist playbook (hoist with
-          behavior-preserving hooks, the consumer becomes a subclass, the tests do not move). Each then replaced
-          its hand-written action with a <code>UsersDataExportController</code> subclass on the same URL space, so the
-          published path did not move. ADC&#39;s Engagement section already carries the check-in and points data added
+          <p>ADC and Store rebased their existing handlers onto the base as thin subclasses that keep the route and
+          the <code>User.ExportForbidden</code> ownership error. The document did not stay the same: in the framework
+          envelope the account fields sit under <code>subject</code> instead of at the root, the named per-module section
+          properties are entries in the <code>sections</code> array, and a format version is added. Each app&#39;s handler and
+          integration tests were rewritten for the new shape. Each then replaced its hand-written
+          action with a <code>UsersDataExportController</code> subclass on the same URL space, so the published path did not move. ADC&#39;s Engagement section already carries the check-in and points data added
           by <a href="072-qr-badge-check-in-and-points.html">ADR-072</a>
           (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Shared/Exports/UserEngagementExportDTO.cs</code>), so it re-registers that projection as an <code>IUserDataExportSection</code> rather than adding data. ADC
           implements three sections, Engagement, Notifications and Conference
@@ -446,7 +452,10 @@
           Store two, Sales and Catalog
           (<code>MMCA.Store/.../Identity.Application/Users/UseCases/ExportUserData/SalesUserDataExportSection.cs</code>, <code>CatalogUserDataExportSection.cs</code>), both registered in
           <code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.API/IdentityModule.cs</code>.
-          MMCA.Helpdesk has no Identity module and does not adopt.</p>
+          MMCA.Helpdesk has an Identity module
+          (<code>MMCA.Helpdesk/Source/Modules/Identity/MMCA.Helpdesk.Identity.API/IdentityModule.cs</code>) but does not adopt:
+          it has no export handler, controller or section of its own. <code>AddInfrastructure</code> still registers the
+          framework&#39;s <code>SignInSessions</code> section there, and nothing reads it.</p>
           <h2 id="rationale">Rationale</h2>
           <ul>
           <li><strong>The two halves of a handler have different owners.</strong> The ownership gate, the aggregate load, the
@@ -462,17 +471,25 @@
           <li><strong>Sections generalize a contract both apps already wrote.</strong> ADC&#39;s <code>IUserEngagementExportService</code>,
           <code>IUserNotificationExportService</code> and <code>IUserConferenceExportService</code> and Store&#39;s
           <code>IUserSalesExportService</code> and <code>IUserCatalogExportService</code> are the same shape with different nouns:
-          one per-user read keyed by the user id, returning that module&#39;s slice of the document (four return a
+          one read for one person, returning that module&#39;s slice of the document (four return a
           single per-module export DTO; <code>IUserNotificationExportService</code> returns a list of
           <code>UserNotificationExportItemDTO</code> rows, <code>MMCA.ADC/Source/Modules/Notification/MMCA.ADC.Notification.Shared/UserNotifications/IUserNotificationExportService.cs</code>).
+          The peer&#39;s key is its own. ADC&#39;s three take the user id. Store&#39;s two take the customer id, because Sales
+          and Catalog key their data by it, and the Sales one also takes an optional guest contact email. The user
+          id belongs to <code>IUserDataExportSection</code>, and each Store section resolves the linked customer from it: an
+          account with no customer gets a complete, empty section without a call to the peer, and the email is
+          passed only when the account has confirmed it (<code>SalesUserDataExportSection.cs</code>,
+          <code>CatalogUserDataExportSection.cs</code>).
           Naming the shape once means a new store of personal data is registered rather than wired into a handler, and a peer that gets
           extracted into a service changes only which implementation is registered.</li>
           <li><strong>A format version costs one field and buys the ability to change the envelope.</strong> The envelope now
           belongs to the framework and will move on a framework release, so a reader that can name the contract
           it received is the difference between an evolvable document and a frozen one.</li>
-          <li><strong>An abstract base is what a NuGet-delivered endpoint can be when the query type is app-owned.</strong> MVC
-          does not scan package assemblies, and the usual answer is an application-part registration, but a
-          concrete controller in the framework assembly cannot name (or construct) each app&#39;s
+          <li><strong>An abstract base is what a NuGet-delivered endpoint can be when the query type is app-owned.</strong> Discovery
+          is not the obstacle: a host that references <code>MMCA.Common.API</code> usually finds its concrete controllers
+          already, and <code>AddNotificationControllers</code> only makes that dependency explicit
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Notifications/DependencyInjection.cs</code>). The obstacle is
+          the type: a concrete controller in the framework assembly cannot name (or construct) each app&#39;s
           <code>ExportUserDataQuery</code>. Shipping the action, the attributes and the file delivery on a base whose one
           abstract member is the query factory keeps the endpoint absent for a host that did not subclass, and
           costs the adopter a class declaration and one expression.</li>
@@ -654,6 +671,35 @@
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs</code>), so the apps no longer
           ship an export or delete-account client of their own.</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The decision, the handler base, the section extension point, the
+          degradation contract and the controller base are unchanged. The delete half of the client moved after the
+          2026-12-24 revision, and four statements in the live sections did not match source.</p>
+          <ol>
+          <li><strong>Store has its own delete button.</strong> <code>YourDataCard.razor</code> places the framework&#39;s <code>DownloadMyDataButton</code>
+          and Store&#39;s <code>DeleteAccountButton</code>
+          (<code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.UI/Pages/Users/Profile/DeleteAccountButton.razor.cs</code>).
+          It follows the framework button&#39;s steps, uses its texts and deletes through the same
+          <code>IAccountUIService</code>. The difference is that it shows the server&#39;s own message when an order stops the
+          deletion: <code>AccountDeletionErrorCodes.OpenOrder</code> (a paid order has not
+          shipped, or a payment is in progress) or <code>OrdersNotChecked</code> (the
+          orders could not be checked). ADC places both framework buttons, the download in
+          <code>LegalAndDataCard.razor</code> and the delete in <code>Profile.razor</code>.</li>
+          <li><strong>A failed delete is not always a refusal.</strong> <code>DeleteMyAccountButton</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Account/DeleteMyAccountButton.razor.cs</code>)
+          registers the device again only when the failure shows that the account survives. When the error type is
+          <code>Unexpected</code>, <code>Unavailable</code>, <code>Unauthorized</code> or <code>NotFound</code> (<code>IsOutcomeUnknown</code>), the account may already
+          be erased, so the button shows a warning and leaves the device off the push list. A cancelled call
+          leaves it off too. An account that survived registers again at the next start. Store&#39;s button
+          applies the same rule after it checks the two order codes, which always mean that nothing was erased.</li>
+          <li><strong>Adoption.</strong> The sweep did not leave the consumers&#39; surface and tests untouched: the exported document
+          moved to the framework envelope in both apps and the tests moved with it. The route and the
+          <code>User.ExportForbidden</code> error stayed. MMCA.Helpdesk now has an Identity module and still has no export
+          endpoint.</li>
+          <li><strong>Rationale.</strong> The per-module contracts are not all keyed by the user id: Store&#39;s <code>IUserSalesExportService</code>
+          and <code>IUserCatalogExportService</code> take the customer id. The controller base is abstract because the query
+          type is app-owned, not because MVC fails to find controllers in a package.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="005-soft-delete-vs-erasure.html">ADR-005</a> (the erasure half of the same privacy obligation, whose
           <code>IAnonymizable</code> opt-in and <code>[Pii]</code> guard are this contract&#39;s mirror: one erases what the other copies),
@@ -693,6 +739,7 @@
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#revision-2026-12-24">Revision (2026-12-24)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

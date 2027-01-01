@@ -22,6 +22,7 @@ Revised 2026-10-28: the points awarder awards nothing to an erased account and t
 Revised 2026-11-23: the Engagement service registers six broker consumers through `EngagementBrokerConsumers.Register` (`UserRegistered` and `UserEmailVerified` joined for ticket linking), the `UserDeleted` consumer also runs a ticket erasure handler that anonymizes ticket holder fields and clears the link, the GDPR export also carries `tickets`, the duplicate-key detector's text fallback is described as running for every link the error number did not classify, and anchors are refreshed.
 Revised 2026-12-06: the `Engagement.Points` flag now stops the ledger as well as the surface (the awarder writes nothing with the game off and the room response reports points paused), both self-service check-ins require a verified participant while `Engagement:RequireVerifiedParticipant` is on (the default), the room check-in code is optional and a wrong or required-but-missing one answers `RoomCodeRejected`, `PointsEntry` raises no domain event, only the two batch handlers raise the feedback events, the duplicate-key detector classifies SQLite and PostgreSQL by code and runs its text fallback on every link the code did not classify (its type summary still says otherwise for a coded non-SQL-Server link), four of the controller's six POST actions carry `[Idempotent]`, and anchors are refreshed.
 Revised 2026-12-18: `GET my-badge` reads an existing badge through a query and mints only when there is none and the caller is not in a read-only "View as" session, the `engagement:checkin:manage` requests are checked again by the authorization decorator, the check-in and points controllers refuse machine clients, the self-service flags can be flipped at runtime by a stored override, and anchors are refreshed.
+Revised 2027-01-01: the Conference aggregates raise the two feedback events through their own `SubmitFeedbackAnswer` method (the two batch handlers only call it, on the create path), the leaderboard display name is read through MMCA.Common's shared `FindDisplayName`, which skips a blank claim, and the controller's documentation of the points pause names both of its causes.
 
 ## Context
 ADC wanted two conference-day capabilities that turn out to be one mechanism. Organizers want to know
@@ -127,7 +128,7 @@ two badge reissues are `[NonIdempotent]`, because each call rotates the credenti
 
 The room response tells the attendee whether this check-in earns points
 (`RecordRoomCheckInHandler.cs`, `EarnsPoints` and `PointsPaused`, documented at
-`CheckInsController.cs`, which names only the `Points:SessionCheckIn` case of the pause).
+`CheckInsController.cs`).
 `PointsPaused` is true when `PointsSwitch.GetAwardAsync` answers 0
 for a session check-in (`RecordRoomCheckInHandler.cs`): `Points:SessionCheckIn` configured to 0 or
 below, or the whole points game switched off through the `Engagement.Points` flag
@@ -260,11 +261,13 @@ linking rather than points.
 
 The two feedback events are new to the Conference module
 (`.../Conference.Shared/Sessions/IntegrationEvents/SessionFeedbackSubmitted.cs`, `.../Conference.Shared/Events/IntegrationEvents/EventFeedbackSubmitted.cs`) and are raised on the
-**answer-create path only**, never on the BR-107 upsert-update path. Two handlers raise them, the
-two batch paths, and the create-path-only rule holds at both:
-`BatchAddSessionQuestionAnswersHandler.cs` and `BatchAddEventQuestionAnswersHandler.cs`,
-each of which emits one feedback event per newly created answer
-(`BatchAddSessionQuestionAnswersHandler.cs`, `BatchAddEventQuestionAnswersHandler.cs`).
+**answer-create path only**, never on the BR-107 upsert-update path. The aggregates raise them:
+`Session.SubmitFeedbackAnswer` (`.../Conference.Domain/Sessions/Session.Feedback.cs`) and
+`Event.SubmitFeedbackAnswer` (`.../Conference.Domain/Events/Event.Feedback.cs`) each add the answer and,
+when that succeeds, raise one event for it. Their only callers are the two batch handlers,
+`BatchAddSessionQuestionAnswersHandler.cs` and `BatchAddEventQuestionAnswersHandler.cs`, which call them
+for a new answer only; a changed answer goes through `UpdateSessionQuestionAnswer` or
+`UpdateEventQuestionAnswer`, which announce no feedback.
 No single-answer add handler exists. One feedback form therefore produces one event per newly
 created answer row, and the shared subject key collapses them to one award.
 
@@ -275,7 +278,9 @@ keyed by session rather than by question.
 ### The leaderboard is opt-in, and opting in is a row
 `LeaderboardOptIn` (`.../Engagement.Domain/Points/LeaderboardOptIn.cs`) holds `UserId` and a
 `DisplayName` snapshot, resolved server-side from the caller's token claims rather than accepted from the
-request body (`SetLeaderboardParticipationHandler.cs`, the three claim lookups; the request carries only `Participate`, `.../Engagement.Shared/Points/SetLeaderboardParticipationRequest.cs`, dispatched at `SetLeaderboardParticipationHandler.cs`).
+request body (`ResolveDisplayName` in `SetLeaderboardParticipationHandler.cs`, which reads the name through MMCA.Common's
+`FindDisplayName`, `MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs`: `ClaimTypes.Name`, then `name`, then
+`unique_name`, a blank value counting as absent; the request carries only `Participate`, `.../Engagement.Shared/Points/SetLeaderboardParticipationRequest.cs`, dispatched at `SetLeaderboardParticipationHandler.cs`).
 Opting out soft-deletes the row (`LeaveAsync`, `active.Delete()`) and rejoining
 reactivates it (`JoinAsync`, the reactivation, the BR-135 pattern), so nobody's name is on the board without a
 live opt-in. A concurrent opt-out that loses the rowversion check to an identical one is a success,
@@ -693,6 +698,26 @@ correct or complete content in place.
    `Admin/Engagement/FeatureFlags` (`AdminFeatureFlagsController.cs`). The Rationale now says a
    self-service surface can be turned off either way.
 5. The code references in this ADR were re-checked against the source.
+
+## Revision (2027-01-01)
+Re-verified against current source. The opaque credential, the scoped `CheckIn` aggregate, the ledger index,
+the once-per-time-slot rule, the create-path-only feedback award and the opt-in leaderboard are unchanged.
+Items 1 to 3 correct content in place.
+
+1. **The aggregates raise the feedback events.** `Session.SubmitFeedbackAnswer`
+   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Sessions/Session.Feedback.cs`) and
+   `Event.SubmitFeedbackAnswer` (`.../Conference.Domain/Events/Event.Feedback.cs`) raise
+   `SessionFeedbackSubmitted` and `EventFeedbackSubmitted` after a successful add. The two batch handlers
+   are their only callers and call them for new answers only, so there is still one event per newly
+   created answer. This supersedes item 6 of the 2026-12-06 revision, which named the handlers as the
+   ones that raise the events.
+2. **The leaderboard name lookup is shared.** `SetLeaderboardParticipationHandler.ResolveDisplayName` calls
+   `FindDisplayName` (`MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs`) instead of holding its own
+   three claim lookups. A blank claim counts as absent and the next claim type is tried; the join fails
+   with `Points.DisplayNameUnavailable` only when none of the three carries a name.
+3. The documentation of `PointsPaused` on `CheckInsController.RecordRoomCheckInAsync` names both causes,
+   `Points:SessionCheckIn` at 0 and the `Engagement.Points` flag off. This supersedes the note in item 2
+   of the 2026-12-06 revision that it names only the first.
 
 ## Related
 [ADR-071](071-barcode-scanning-and-qr-display.md) (the framework halves this consumes: the QR component on

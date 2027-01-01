@@ -6,21 +6,21 @@
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0e151f" media="(prefers-color-scheme: dark)">
   <title>ADR-149: Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery) · MMCA · Ivan Ball-llovera</title>
-  <meta name="description" content="A key-strength floor enforced at start-up, outside Development. JwtSettings.MinimumRsaKeySizeBits (Jwt:MinimumRsaKeySizeBits) defaults to 3072 and…">
+  <meta name="description" content="A key-strength check at start-up, with the RSA size floor enforced outside Development. JwtSettings.MinimumRsaKeySizeBits (Jwt:MinimumRsaKeySizeBits)…">
   <link rel="canonical" href="https://ivanball.github.io/docs/adr/149-crypto-agility-for-token-signing.html">
   <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
   <link rel="alternate" type="application/rss+xml" title="Ivan Ball-llovera: deep dives on enterprise .NET" href="https://ivanball.github.io/feed.xml">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="Ivan Ball-llovera">
   <meta property="og:title" content="ADR-149: Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)">
-  <meta property="og:description" content="A key-strength floor enforced at start-up, outside Development. JwtSettings.MinimumRsaKeySizeBits (Jwt:MinimumRsaKeySizeBits) defaults to 3072 and…">
+  <meta property="og:description" content="A key-strength check at start-up, with the RSA size floor enforced outside Development. JwtSettings.MinimumRsaKeySizeBits (Jwt:MinimumRsaKeySizeBits)…">
   <meta property="og:url" content="https://ivanball.github.io/docs/adr/149-crypto-agility-for-token-signing.html">
   <meta property="og:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <meta property="og:image:alt" content="Ivan Ball-llovera, Principal Software Architect">
   <meta property="og:locale" content="en_US">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="ADR-149: Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)">
-  <meta name="twitter:description" content="A key-strength floor enforced at start-up, outside Development. JwtSettings.MinimumRsaKeySizeBits (Jwt:MinimumRsaKeySizeBits) defaults to 3072 and…">
+  <meta name="twitter:description" content="A key-strength check at start-up, with the RSA size floor enforced outside Development. JwtSettings.MinimumRsaKeySizeBits (Jwt:MinimumRsaKeySizeBits)…">
   <meta name="twitter:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Platform","item":"https://ivanball.github.io/platform.html"},{"@type":"ListItem","position":2,"name":"Reference","item":"https://ivanball.github.io/docs/index.html"},{"@type":"ListItem","position":3,"name":"Architecture Decision Records","item":"https://ivanball.github.io/docs/adr/index.html"},{"@type":"ListItem","position":4,"name":"149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)","item":"https://ivanball.github.io/docs/adr/149-crypto-agility-for-token-signing.html"}]}</script>
   <script>(function(){try{var t=localStorage.getItem('mmca-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);if(localStorage.getItem('mmca-rail')==='hidden')document.documentElement.setAttribute('data-rail','hidden');if(localStorage.getItem('mmca-cites')==='shown')document.documentElement.setAttribute('data-cites','shown');}catch(e){}})();</script>
@@ -269,7 +269,9 @@
           (2026-12-06), and the deploy-time JWKS rotation guard and the boundary with
           <a href="150-authenticated-origin-on-background-hops.html">ADR-150</a> are recorded. Revised 2026-12-25 (MMCA.Common
           v1.356.0): the start-up check also refuses a key it cannot read, and an EC key that is not on P-384 fails in every
-          environment.</p>
+          environment. Revised 2027-01-01: the start-up check&#39;s scope is stated per key: only the <code>Jwt</code> keys the signing algorithm
+          reads are measured, the current JWKS key only while publishing is enabled, and an unset signing key or an
+          additional key that is missing its material or does not load fails in every environment.</p>
           <h2 id="context">Context</h2>
           <p>The NSA advisory of 2026-12-02 set a 3072-bit interim floor for classical RSA. Both production Identity
           hosts signed RS256 with a 2048-bit key at the time (measured 2026-12-03). Three forces shaped the answer:</p>
@@ -287,18 +289,29 @@
           </ul>
           <h2 id="decision">Decision</h2>
           <ol>
-          <li><strong>A key-strength floor enforced at start-up, outside Development.</strong> <code>JwtSettings.MinimumRsaKeySizeBits</code>
+          <li><strong>A key-strength check at start-up, with the RSA size floor enforced outside Development.</strong> <code>JwtSettings.MinimumRsaKeySizeBits</code>
           (<code>Jwt:MinimumRsaKeySizeBits</code>) defaults to 3072 and cannot be configured below 2048
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/JwtSettings.cs</code>, <code>[Range(2048, int.MaxValue)]</code>). <code>JwtKeyStrengthValidator</code> measures the signing and validation keys
+          that <code>Jwt:SigningAlgorithm</code> reads (the RSA pair for RS256 and PS256, the EC pair for ES384, none for HS256)
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Auth/JwtKeyStrengthValidator.cs</code>) and
-          <code>JwksKeyStrengthValidator</code> every JWKS key, the additional ones included, against the same floor
+          <code>JwksKeyStrengthValidator</code> the current JWKS key while <code>Jwks:Enabled</code> is true, and every additional key
+          whether or not publishing is enabled, against the same floor
           (<code>.../Startup/Auth/JwksKeyStrengthValidator.cs</code>). The measure is <code>JwtKeyMaterial.StrengthShortfall</code>:
           an RSA modulus below the floor, or an EC key not on P-384
-          (<code>MMCA.Common/Source/Build/Auth/JwtKeyMaterial.cs</code>). A configured key that cannot be read (a placeholder, a
-          damaged PEM or a key of the other type) is a finding too, while an unset key is not checked. In Development an
-          RSA shortfall or an unreadable key logs one warning; elsewhere it fails options validation and the host does
-          not start. An EC key that is not on P-384 fails in every environment, because ES384 cannot use it
-          (<code>JwtKeyStrengthValidator.cs</code>).
+          (<code>MMCA.Common/Source/Build/Auth/JwtKeyMaterial.cs</code>). A measured key that cannot be parsed (a placeholder, a
+          damaged PEM or a key of the other type) is a finding too. In Development an RSA shortfall on any key, or an
+          unparsable <code>Jwt</code> key or current JWKS key, logs a warning; elsewhere it fails options validation and the host
+          does not start. An EC key that is not on P-384 fails in every environment, because ES384 cannot use it
+          (<code>JwtKeyStrengthValidator.cs</code>). Two more failures apply in every environment: a signing key left unset for
+          its algorithm (<code>JwtSettings.Validate</code>), and a <code>Jwks:AdditionalKeys</code> entry with no key material for its
+          algorithm, or whose key does not load (<code>JwksSettings.Validate</code>,
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/JwksSettings.cs</code>).
+          Start-up does not catch an unset <code>Jwt</code> validation key, which fails when the bearer options are first built
+          (<code>BuildValidationParameters</code>,
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.Authentication.cs</code>).
+          Nor does it catch a current JWKS key with no material: an unset key or an empty file at
+          <code>Jwks:RsaPublicKeyPath</code> publishes an empty key set, and a file there that cannot be read fails at the first
+          use of the key set (<code>RsaJwksProvider.BuildKeySet</code>, <code>JwksKeyStrengthValidator.ReadIfPresent</code>).
           The floor may drop to 2048 only as a temporary override while an older public key is still configured
           for a rotation (step 2 below), and it returns to 3072 when that key is removed.</li>
           <li><strong>Rotation by <code>kid</code>, with the outgoing public key published beside the new one.</strong> Identity signs with
@@ -335,9 +348,10 @@
           </ol>
           <h2 id="rationale">Rationale</h2>
           <ul>
-          <li><strong>The floor in code survives every environment.</strong> A host that starts proves its keys meet the floor, so a
-          new environment cannot be provisioned with a 2048-bit key by accident. Development stays permissive so a
-          local key or test fixture never blocks a developer, and the framework&#39;s own test keys are 3072-bit
+          <li><strong>The floor in code survives every environment.</strong> A host that signs with an RSA key starts outside
+          Development only when that key meets the configured floor, so a new environment cannot be provisioned
+          with a 2048-bit signing key by accident. Development tolerates a short RSA key or a placeholder <code>Jwt</code> key
+          with a warning, so a fresh clone starts, and the framework&#39;s own test keys are 3072-bit
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing/Support/JwtTokenGenerator.cs</code>, <code>.../MMCA.Common.Testing.Aspire/Preconditions/EphemeralRsaKeyPair.cs</code>).</li>
           <li><strong>The override is bound to the reason for it.</strong> The 2048 floor is set in the same Bicep condition that
           publishes the previous key, so it cannot outlive the rotation that needs it.</li>
@@ -433,6 +447,29 @@
           symmetric key (<code>OriginSigner.cs</code>), not the token keys.</li>
           <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The decision, the key-size floor, the <code>kid</code> rotation wiring and the
+          derived discovery are unchanged. Decision 1 now states which keys the start-up check covers, what it does not
+          catch, and where Development is not permissive; the first Rationale item is narrowed to match. Production state
+          (the served keys, the edge TLS measurements) is live state and is not re-measured here.</p>
+          <ol>
+          <li><strong>An additional key that does not load fails in Development too.</strong> <code>JwksSettings.Validate</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/JwksSettings.cs</code>) refuses an entry with no key
+          material, or whose key cannot be loaded, without looking at the environment. The Development warning
+          covers an unparsable <code>Jwt</code> key or current JWKS key, and an RSA key below the floor.</li>
+          <li><strong>The current JWKS key is checked only while publishing is enabled.</strong> <code>JwksKeyStrengthValidator.Validate</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Auth/JwksKeyStrengthValidator.cs</code>) skips it when
+          <code>Jwks:Enabled</code> is false and always checks the additional keys. An unreadable file at the current key&#39;s
+          <code>Jwks:RsaPublicKeyPath</code> is left to the loader, which fails at first use; an empty one publishes an empty
+          key set (<code>RsaJwksProvider.BuildKeySet</code>).</li>
+          <li><strong>Only the <code>Jwt</code> keys the algorithm reads are measured.</strong> <code>JwtKeyStrengthValidator.Validate</code> checks the RSA
+          pair under RS256 and PS256, the EC pair under ES384 and nothing under HS256, so a placeholder RSA key on
+          an HS256 host does not stop it.</li>
+          <li><strong>An unset signing key and an unset validation key fail at different times.</strong> <code>JwtSettings.Validate</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/JwtSettings.cs</code>) refuses an unset signing key at
+          start-up in every environment. It does not ask for the validation key, which <code>BuildValidationParameters</code>
+          refuses when the bearer options are first built.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="004-authentication-dual-fetch.html">ADR-004</a> (JWKS and discovery validation),
           <a href="050-jwt-refresh-token-rotation.html">ADR-050</a> (refresh-token rotation and lifetime),
@@ -459,6 +496,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

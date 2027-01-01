@@ -58,42 +58,55 @@ and trusted-caller secret (ADR-019), the text on the printed `mmca-module` host 
 to `builder.AddModuleHost` from `ModuleLoader.DiscoverAndRegister`, and the seed measurements were
 re-taken at MMCA.Helpdesk `140cd08` (13 projects, 217 files, 18,860 lines, 57 pins) with the web
 host and template anchors re-pointed.
+Revised 2027-01-01: the pack holds five templates (`mmca-page` joined), `mmca-app` takes options
+that add or remove whole capabilities, so a default scaffold is smaller than the seed, the shipped
+Azure recipe turns origin signing on in a deployment, `template-smoke` builds five cases beside a
+third generation path (`integration-canary`), and the seed measurements were re-taken at
+MMCA.Helpdesk `d431c2c`.
 
 ## Context
 
 [Build by hand](../guides/common-BUILD-BY-HAND.md) is accurate and complete, and phases 1 through 6 of it are
-transcription work (`common-BUILD-BY-HAND.md`). Its own instruction for the load-bearing parts is "copy
-`MMCA.Helpdesk/Directory.Build.props`", "copy MMCA.ADC's `.editorconfig` verbatim", "copy the relevant rows
-from MMCA.ADC/Directory.Packages.props". That walkthrough was the whole of [Getting
+transcription work (`common-BUILD-BY-HAND.md`). Its own instruction for the load-bearing parts is to copy
+them from MMCA.Helpdesk: `Directory.Build.props`, the `.editorconfig` verbatim, and the relevant rows of
+`Directory.Packages.props`. That walkthrough was the whole of [Getting
 Started](../guides/common-GETTING-STARTED.md) when this decision was taken; Getting Started is now the
 six-step `dotnet new install MMCA.Templates` path (`common-GETTING-STARTED.md`) and the by-hand transcription
 moved to its own guide.
 
-Measured against MMCA.Helpdesk, the deliberately minimal seed, a brand-new app on the framework
-starts by hand-creating **13 projects, 217 files, and 18,860 lines** before a line of its own
-business logic. The method, re-run on 2026-12-18 at MMCA.Helpdesk `140cd08` and stated here so the
-figures can be reproduced rather than trusted: every tracked file under `Source/` and `Tests/` (210
-files: 206 text files carrying 17,810 lines, plus four PNG icons under the web host's
-`wwwroot/icons/` that count as files but not as lines), plus the seven root build files below (1,050 lines). Those
-seven are an 804-line `.editorconfig`, a 100-line `Directory.Packages.props` carrying 57 pins,
-a 70-line `Directory.Build.props`, a 7-line `Directory.Build.targets` that imports the local-source
-swap from MMCA.Common's `build/LocalSource/MMCA.Common.LocalSource.targets`
-(`Directory.Build.targets`), a 9-line `global.json`, a 26-line `nuget.config`, and the 34-line
-solution file. Under `Source/` and `Tests/` sit the module
-project set, the vertical slice, the migrations project and its design-time factory, two hosts, the
-Aspire AppHost, three `.resx` pairs, and the architecture map with its fitness subclasses.
+Measured against MMCA.Helpdesk, the seed, a hand-built app with every capability the seed carries is
+**22 projects, 336 files, and 32,852 lines** before a line of its own business logic. That is the
+seed's full shape, not a default scaffold: with no option passed, `mmca-app` leaves out nine of those
+projects (the seven of the Identity module and its tests, the Identity migrations project and the
+integration-test project) and generates 13. The method, re-run on 2027-01-01 at MMCA.Helpdesk
+`d431c2c` and stated here so the figures can be reproduced rather than trusted: every tracked file
+under `Source/` and `Tests/` (329 files: 325 text files carrying 31,779 lines, plus four PNG icons
+under the UI host's `wwwroot/icons/` that count as files but not as lines), plus the seven root build
+files below (1,073 lines). Those seven are an 804-line `.editorconfig`, a 102-line
+`Directory.Packages.props` carrying 59 pins, a 75-line `Directory.Build.props`, a 7-line
+`Directory.Build.targets` that imports the local-source swap from MMCA.Common's
+`build/LocalSource/MMCA.Common.LocalSource.targets`, a 9-line `global.json`, a 26-line
+`nuget.config`, and the 50-line `MMCA.Helpdesk.slnx` (the integration-test project sits in a
+solution of its own, `MMCA.Helpdesk.Integration.slnx`). Under `Source/` and `Tests/` sit two module
+project sets (Tickets and Identity), the vertical slices, a migrations project with its design-time
+factory for each module, two hosts, the Aspire AppHost, six `.resx` pairs, and the architecture map
+with its fitness subclasses.
 
-Several of those lines are load-bearing and quiet about it. `AddApplicationDecorators()` must be the
-last DI call. The AppHost must `WaitFor` the SQL server and not the database resource. A missing
-AppHost `launchSettings.json` presents as a hang. A module absent from `IArchitectureMap` silently
-stops being covered by the layering and isolation rules (ADR-015).
+Several of those lines are load-bearing, and a hand-built copy can get them wrong quietly. A handler
+registered after the application decorators would run without them, so the seed composes through
+`AddMmcaApplicationPipeline`, which applies the decorators last and seals the collection: a framework
+handler registration made after it throws (`MMCA.Common.Application/DependencyInjection.cs`). A missing
+AppHost `launchSettings.json` presents as a hang. A module absent from `IArchitectureMap` is covered by
+none of the layering and isolation rules (ADR-015), which is silent unless the solution also carries
+`ArchitectureMapCompletenessTests`, as the seed and every generated app do: it compares the module
+projects on disk with the map and fails on a missing one.
 
 The framework is published credential-free on nuget.org (ADR-053), so the distance between "read the
 guide" and "have a green solution" is now the adoption bottleneck rather than access.
 
 ## Decision
 
-Ship a `dotnet new` template pack, **`MMCA.Templates`**, containing four templates:
+Ship a `dotnet new` template pack, **`MMCA.Templates`**, containing five templates:
 
 | Short name | Generates |
 |---|---|
@@ -101,19 +114,22 @@ Ship a `dotnet new` template pack, **`MMCA.Templates`**, containing four templat
 | `mmca-module` | a new business module: five layer projects, both test projects, a migrations project |
 | `mmca-command` | one write-side vertical slice (command record, validator, handler); no cache-invalidation test file, since the app's reflection-based cache-invalidation tests cover the command on arrival |
 | `mmca-query` | one read-side vertical slice (cacheable query record + handler) |
+| `mmca-page` | one Blazor page for an existing module, in the pattern its required `--pattern` names (`list`, `detail`, `edit`, `report` or `task`), with its resources and its component test; it edits no existing file and prints the API client methods, the module reference and the links to add |
 
 **The template content is the MMCA.Helpdesk reference application itself, staged at pack time.**
 `.template.config/` lives at that repo's root; `build/templates/stage.ps1` copies the tree, drops
 the files belonging to the seed's own repo rather than to a generated app, and lays a small overlay
-on top. No copy of the solution exists anywhere else. Everything else (renaming `MMCA.Helpdesk` to
-the adopter's name, `Tickets` to their module, `Ticket` to their aggregate) is `dotnet new` doing
-symbol replacement at instantiation.
+on top. No copy of the solution exists anywhere else. Renaming (`MMCA.Helpdesk` to the adopter's
+name, `Tickets` to their module, `Ticket` to their aggregate) is `dotnet new` doing symbol
+replacement at instantiation. The shape flags and the options below work differently: `template.json`
+excludes or renames whole files on a condition, and staging turns marker regions in shared files into
+conditional text, adding the replacement text a region needs when its capability is left out.
 
 The pack is published from MMCA.Helpdesk on a `templates-vX.Y.Z` tag, under its own nuget.org
 trusted-publishing policy.
 
-**One thing the scaffold deliberately does not hand over**, because a rename or a shape flag
-invalidates it and no fixed value is correct for every generated name:
+**One analyzer fixup the scaffold deliberately leaves to the adopter**, because a rename or a shape
+flag invalidates it and no fixed value is correct for every generated name:
 
 - **Declaration order, and one constructor shape.** An app namespace sorts above `MMCA.Common.*` for
   `Contoso.Support` and below it for `Zeta.App`. `SA1210` has no notion of blank-line-separated
@@ -156,9 +172,28 @@ file path, writes the live contract as paste-ready literals on the next run
 (`IntegrationEventContractTestsBase.cs`), and the README gives the adopter that same
 variable with a paste-ready command (`README.md`).
 
-**What the seed carries is what a generated app starts with.** Beyond the module, the hosts and
-the fitness map, the seed adopts the opt-in capabilities listed here, so a generated app arrives
-with each already wired. The web host's opt-in block calls `AddAuditTrail`, `AddScheduledJobs` and
+**The seed is the full shape, and options on `mmca-app` decide how much of it a generated app
+keeps.** Each is declared in `MMCA.Helpdesk/.template.config/template.json`.
+
+| Option | Effect |
+|---|---|
+| `--sign-in` | keeps the Identity module, its database and migrations project, and the sign-in pages, and puts the first module's endpoints behind `[Authorize]` |
+| `--broker` | keeps the message broker: RabbitMQ or the Service Bus emulator locally, Azure Service Bus in the deploy recipe |
+| `--notifications` | keeps the SignalR hub and the UI listener; implies `--sign-in` |
+| `--integration-tests` | keeps the integration-test project, its own solution file and its workflow |
+| `--no-tenancy` | removes multi-tenancy, `AddMultiTenancy` included |
+| `--no-webhooks` | keeps the webhook wiring and sets `Webhooks:Enabled` to false |
+| `--no-spanish` | removes the Spanish resources and the culture switching |
+
+The first four are off by default, so a default scaffold carries none of those capabilities.
+`--integration-tests` needs SQL Server, and `--sign-in`, `--broker` and `--notifications` need SQL
+Server plus the AppHost; on any other shape the option is ignored and `dotnet new` prints a note
+saying so. A SQL Server scaffold also carries an Azure deploy recipe (`infra/` and
+`.github/workflows/deploy.yml`), which the other two engines leave out.
+
+**What every default scaffold starts with.** Beyond the module, the hosts and the fitness map, the
+seed adopts the opt-in capabilities listed here, and a default scaffold arrives with each already
+wired. The web host's opt-in block calls `AddAuditTrail`, `AddScheduledJobs` and
 `AddMultiTenancy` (`Source/Hosts/MMCA.Helpdesk.Web/Program.cs`), beside the following.
 One strongly typed identifier, the ticket comment id
 (`Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Shared/Tickets/TicketCommentId.cs`), registered
@@ -181,13 +216,16 @@ excludes the audit-history and webhook-subscription controllers
 (`templates/mmca-module/.template.config/template.json`), so a second module does not
 declare a second copy of either.
 
-The seed's AppHost adds two more that a generated app inherits, since no template file rewrites them.
-It signs the origin of every background row the web host drains
+The seed's AppHost adds two more that a generated app inherits; no option changes their wiring while
+the AppHost is there. It signs the origin of every background row the web host drains
 (`Source/Hosting/MMCA.Helpdesk.AppHost/Program.cs`), so a generated app runs with signing on
-locally, and signing stays off in a deployment until it supplies its own key
-([ADR-150](150-authenticated-origin-on-background-hops.md)). And it hands one generated
+locally ([ADR-150](150-authenticated-origin-on-background-hops.md)). And it hands one generated
 trusted-caller secret to both hosts, so the API meters the UI host's anonymous
-calls per visitor ([ADR-019](019-rate-limiting.md)). `--no-aspire` drops the AppHost, and with it
+calls per visitor ([ADR-019](019-rate-limiting.md)). A deployment through the shipped recipe has
+signing on as well: `deploy.yml` generates both secrets when the vault does not hold them, and
+`infra/main.bicep` gives the API app the key with `MessageBus__OriginSigning__Mode` set to `Enforce`
+(both under `build/templates/overlay/mmca-app/`). Signing stays off only in a deployment made without
+the recipe, until that deployment supplies a key. `--no-aspire` drops the AppHost, and with it
 both settings and the three test files that assume them
 (`MMCA.Helpdesk/.template.config/template.json`).
 
@@ -235,34 +273,52 @@ engine-specific provider, so a SQL-Server-shaped module dropped into a SQLite ap
 not the seed's own build. The
 seed builds in local-source mode against `MMCA.Common@main`; a generated app builds in package mode
 against a released version, and a source-mode build can pass where package-mode Release fails on an
-analyzer. The smoke generates three solutions whose names share no substring with the seed
-(`smoke.ps1`): two module shapes (one `--flat --no-status --no-owner` with a `--title`
-rename, one fully default) plus one solution shape (`--database sqlite --no-aspire`, which is also
-the only case that drops the AppHost). Each is swept for residual `Helpdesk` /
-`Ticket` tokens, built package-mode, and tested. Two of the three then add a **second** module
-through that generated app's own `build/add-module.ps1`, launched in a child pwsh so the run proves
-the exit code an adopter would see (`smoke.ps1`). The SQLite case proves the engine reaches
-the second module and is thin on purpose (`smoke.ps1`); the first case proves the wire-ups.
-That script performs all seven printed wire-ups plus the frozen-contract append and the first
-migration, and the smoke asserts the result on the files rather than on the script's output, wire-up
-by wire-up (`smoke.ps1`), including the migration and a rerun that must fail at
-the preflight before editing anything.
+analyzer. The smoke generates, builds and tests five solutions whose names share no substring with
+the seed (the `$cases` list in `smoke.ps1`):
+
+| Case | Shape |
+|---|---|
+| `Contoso.Support` | `--flat --no-status --no-owner`, a `--title` rename, `--no-webhooks --no-spanish --no-tenancy --integration-tests` |
+| `Zeta.Warehouse` | the defaults plus `--integration-tests` |
+| `Nordic.Books` | `--database sqlite --no-aspire` with a two-word `--child`, plus the four add-on options, all ignored on this shape; the only case without the AppHost |
+| `Harbor.Freight` | `--sign-in --broker --notifications` with a `--title` rename |
+| `Lumen.Desk` | `--notifications --no-status --no-owner`, where sign-in is implied rather than passed |
+
+Each is swept for residual `Helpdesk` / `Ticket` tokens, built package-mode, and tested; further
+option shapes are generated and swept without a build. Every case but `Zeta.Warehouse` also adds a
+**second** module through that generated app's own `build/add-module.ps1`, launched in a child pwsh so
+the run proves the exit code an adopter would see (`smoke.ps1`). The SQLite case proves the engine
+reaches the second module and is thin on purpose, the two sign-in cases prove that the script detects
+sign-in, and the first case proves the wire-ups: the smoke asserts most of them on the files rather
+than on the script's output, and checks that a rerun fails at the preflight before editing anything.
+Two host edits, the `AddModuleHost` and `AddStronglyTypedIds` entries, have no file assertion of
+their own. The first migration is asserted only where `dotnet-ef` is installed, which the
+`template-smoke` job does not do; in CI that step runs in the `integration-canary` job below.
 
 A second generation path sits beside it: the `postgresql-canary` job (`ci.yml`) runs
 `build/templates/canary-postgresql.ps1` (`ci.yml`) against a `postgres:17` service container,
 generating with `--database postgresql`, building and testing package-mode, then scaffolding and
 applying the first migration on a real server and asserting the schema it left behind. The smoke
 proves the template's SQL Server and SQLite shapes; the canary is the only path that proves a
-generated PostgreSQL app against the engine rather than against a compiler. Both jobs sit outside the
-required check, which is `build-and-test` (`MMCA.Helpdesk/AGENTS.md`); the canary also carries
-`continue-on-error: true` (`ci.yml`), so a red canary reports without failing the run.
+generated PostgreSQL app against the engine rather than against a compiler.
+
+A third path, the `integration-canary` job, runs `build/templates/canary-integration.ps1`: it
+generates an app with `--integration-tests --sign-in --no-tenancy --notifications`, adds a second
+module, and runs the generated integration tests against a real SQL Server, which the smoke only
+compiles. All three jobs sit outside the required check, which is `build-and-test`
+(`MMCA.Helpdesk/AGENTS.md`), as does `integration-tests`, which runs the seed's own integration tier
+and generates nothing. Both canaries and `integration-tests` also carry `continue-on-error: true`
+(`ci.yml`), so a red one reports without failing the run.
 
 ## Rationale
 
 **Deriving from the seed rather than maintaining a template tree** is the whole design. A
-hand-maintained copy of a 13-project solution drifts within one release, and drift in a scaffold is
-invisible until an adopter's first build fails. Because the seed is the template, the app whose CI
-keeps it green is exactly what adopters receive.
+hand-maintained copy of 22 projects drifts within one release, and drift in a scaffold is
+invisible until an adopter's first build fails. Because the seed is the template, the application code
+adopters receive comes from an app whose own CI keeps it green. Two parts do not: the overlay files,
+and the text that replaces a capability an option leaves out (the `without-*` folders under
+`build/templates/`). The seed never compiles that replacement text, so the generated apps in
+`template-smoke` are its check.
 
 **A template pack rather than a workspace script.** A PowerShell generator under `Tools/` would have
 been faster to write and is useless to anyone outside this workspace. The framework is public and
@@ -293,10 +349,12 @@ silently: the output still compiles, it just carries someone else's domain vocab
   cannot patch existing files. For a solution generated by `mmca-app` that is no longer manual: the
   overlay ships `build/add-module.ps1` (`build/templates/overlay/mmca-app/build/add-module.ps1`, declared `copyOnly` at `MMCA.Helpdesk/.template.config/template.json` and exempted from the
   smoke's rename sweeps at `smoke.ps1`), which runs
-  `dotnet new mmca-module` and then performs all seven, plus an eighth the printed list does not
-  carry (the new module's integration event joins `ExpectedContract`, so a second module does not
-  turn the adopter's next test run red: `build/add-module.ps1`), plus the first migration, on the
-  same code path CI exercises. Its host step appends the new module's Shared assembly to the
+  `dotnet new mmca-module` and then performs all seven, the first migration included, on the same
+  code path CI exercises. It also makes three edits the printed list does not carry: the new module's
+  integration event joins `ExpectedContract`, so a second module does not turn the adopter's next
+  test run red; the events its handlers consume join `Hosting/BrokerConsumers.cs`; and the module
+  joins the `modules` list in `infra/main.bicepparam`. Each is skipped when the solution does not
+  have the file it edits. Its host step appends the new module's Shared assembly to the
   `AddStronglyTypedIds` list in the web host's `Program.cs`, anchored on the seed's existing entry,
   skipped when already present, and harmless for a `-Flat` module that declares no wrapper
   (`build/templates/overlay/mmca-app/build/add-module.ps1`). The manual path survives only for a solution the template did not
@@ -308,10 +366,13 @@ silently: the output still compiles, it just carries someone else's domain vocab
 - **`release-templates.yml`'s filename is load-bearing.** Trusted publishing is keyless OIDC pinned
   to owner, repository, and workflow filename, with no API-key fallback, so renaming that file
   breaks publishing silently. Same property as the MMCA.Common release workflow (ADR-053).
-- **The generated app's test count is not pinned, and shape flags move it.** The scaffold
-  hands over the whole fitness map: all 28 sealed subclasses in
-  `Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs` reach a generated app,
-  `IntegrationEventContractTests` included, and it is frozen on its own event rather than
+- **The generated app's test count is not pinned, and options move it.** The scaffold hands over the
+  seed's fitness rules, both those in
+  `Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs` and those in the
+  files beside it, less the ones about a capability the app does not have: for example
+  `TranslationCompletenessTests` goes with `--no-spanish` and `TenantScopeConventionTests` with
+  `--no-tenancy`. The seed's own registration snapshot (`Registrations/`) never ships.
+  `IntegrationEventContractTests` always does, and it is frozen on the app's own event rather than
   the seed's, so it passes on arrival. The two standalone layout rules under
   `Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Layout/` reach it as well, since no
   `template.json` or `stage.ps1` exclusion names them: `FolderWidthTests` (`FolderWidthTests.cs`)
@@ -319,10 +380,11 @@ silently: the output still compiles, it just carries someone else's domain vocab
   under `Source/` over 400 lines with no baseline. The seed side is pinned: its CI runs the solution with a
   solution-wide floor of `--minimum-expected-tests 235` (`.github/workflows/ci.yml`), about 95
   percent of the 248 tests its rationale comment documents for a measured `main` run
-  (`ci.yml`). A generated app that turns off shape axes runs fewer than the seed, and no gate
-  pins its figure: `smoke.ps1` and `canary-postgresql.ps1` all pass
+  (`ci.yml`). A generated app that leaves capabilities out runs fewer than the seed, and no gate pins
+  its figure: `smoke.ps1` and `canary-postgresql.ps1` run its solution with
   `--minimum-expected-tests 1`, as does the generated app's own CI
-  (`build/templates/overlay/mmca-app/.github/workflows/ci.yml`). The cost
+  (`build/templates/overlay/mmca-app/.github/workflows/ci.yml`). The one higher floor is a loose one:
+  the advisory `canary-integration.ps1` asks for at least 100 tests from the one shape it generates. The cost
   of shipping the freeze is that staging has to keep finding the class: `stage.ps1` throws when
   the match count is not exactly one, so renaming or reshaping that subclass fails the pack rather
   than shipping an unfrozen contract behind a README that promises a frozen one.
@@ -537,6 +599,53 @@ is corrected.
    `global.json` 9, `nuget.config` 26, `MMCA.Helpdesk.slnx` 34), for 217 files and 18,860 lines.
    The 13 projects are unchanged. The Context text now says so.
 4. The code references in this ADR were re-checked against the source.
+
+## Revision (2027-01-01)
+
+Re-verified against current source. The decision stands: the template pack is still staged from the
+seed, the staged analyzer delta and the wire-contract guard are unchanged, `mmca-module` still prints
+seven wire-ups, and `build-and-test` is still the one required check. What changed is the size of the
+pack and of the seed: a fifth template, options that keep or drop whole capabilities, a deploy recipe,
+and wider CI coverage of generated apps.
+
+1. The pack holds a fifth template, `mmca-page`, staged from the seed's own pages
+   (`build/templates/stage.ps1`, `templates/mmca-page/.template.config/template.json`). The Decision
+   table now lists it.
+2. `mmca-app` declares `--sign-in`, `--broker`, `--notifications`, `--integration-tests`,
+   `--no-tenancy`, `--no-webhooks` and `--no-spanish` (`.template.config/template.json`). The seed
+   carries every capability and a default scaffold leaves the first four out, so the Decision text no
+   longer says that a generated app starts with whatever the seed carries. It also says how options
+   work (conditional files and marker regions, not symbol replacement), and the Rationale names the
+   parts of a generated app that the seed's own build does not compile.
+3. A SQL Server scaffold ships an Azure deploy recipe that turns origin signing on
+   (`build/templates/overlay/mmca-app/infra/main.bicep`, `.github/workflows/deploy.yml` beside it).
+   The Decision text had said signing stays off in a deployment until the adopter supplies a key;
+   that now holds only without the recipe.
+4. `template-smoke` builds five cases rather than three, four of which add a second module
+   (`build/templates/smoke.ps1`), and the `integration-canary` job is a third generation path
+   (`.github/workflows/ci.yml`, `build/templates/canary-integration.ps1`). The latter floors the
+   generated app's run at 100 tests. The Decision and Trade-offs text now say so.
+5. `build/add-module.ps1` makes three edits beyond the printed list rather than one: the broker
+   consumer declarations and the deploy recipe's module list joined the contract append. The
+   Trade-offs text now says so, and counts the first migration among the seven printed steps, where
+   the template puts it. The Decision text now also says which wire-ups `smoke.ps1` does not assert
+   on the files, and that the migration step runs in CI only in `integration-canary`.
+6. Three Context traps were corrected. The seed composes through `AddMmcaApplicationPipeline`, which
+   seals the collection, rather than calling `AddApplicationDecorators()` last. The sentence on
+   waiting for the SQL server and not the database is gone, because `WithSQLServerDataSource` itself
+   waits on the database resource (`MMCA.Common.Aspire.Hosting/Extensions.cs`). And a module missing
+   from the map fails `ArchitectureMapCompletenessTests`
+   (`Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Layering/ArchitectureMapCompletenessTests.cs`).
+   The by-hand guide's copy instructions now read as the guide does, naming MMCA.Helpdesk.
+7. The Trade-offs text no longer counts the sealed subclasses in `ArchitectureTests.cs`: fitness
+   rules also live in the files beside it, and options drop some of them.
+8. The seed measurements were re-taken at MMCA.Helpdesk `d431c2c` with the same method: 329 files
+   under `Source/` and `Tests/` (325 text files with 31,779 lines, plus the four PNG icons), plus
+   1,073 lines across the seven root build files (`.editorconfig` 804, `Directory.Packages.props`
+   102 with 59 `PackageVersion` entries, `Directory.Build.props` 75, `Directory.Build.targets` 7,
+   `global.json` 9, `nuget.config` 26, `MMCA.Helpdesk.slnx` 50), for 336 files and 32,852 lines. The
+   project count is 22 rather than 13; a default scaffold still has 13. The Context and Rationale
+   text now say so.
 
 ## Related
 [ADR-019](019-rate-limiting.md) (the anonymous limit the trusted-caller secret makes per visitor),

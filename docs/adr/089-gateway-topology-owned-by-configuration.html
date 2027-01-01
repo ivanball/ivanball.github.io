@@ -298,7 +298,12 @@
           one (a trace-header stamp and two header removals) and align with the header-only transforms ADR-088
           accepts, the Context and section 2 limit the single-owner rule to the path-prefix-to-cluster mapping,
           and anchors are refreshed after the <code>GatewaySettings</code>, Store AppHost and bicep edits that
-          moved them.</p>
+          moved them. Revised 2027-01-01: ADC&#39;s auth-tight summary now says three routes and agrees with its
+          table, so the Rationale&#39;s live example of an ungated comment is ADC&#39;s conference label, which says
+          controllers where it counts path prefixes; and the Rationale and Trade-offs now state correctly what
+          the build checked before (the path syntax and the forwarder settings variable, but not the service
+          name or a shadowing route) and how each configuration mistake fails (503 for an unknown cluster id, a
+          failed start for a malformed path).</p>
           <h2 id="context">Context</h2>
           <p>Before this record, both gateways built their route table by hand, in code. ADC made 26
           <code>MapForwarder</code> calls and Store made 10. Neither host called <code>AddReverseProxy</code> or <code>LoadFromConfig</code>, and neither <code>appsettings.json</code> had
@@ -459,13 +464,12 @@
           matching neither. The argument for configuration is not aesthetic: a hand-maintained list of calls
           produces exactly this, and adding discipline has already been tried. The gate that replaced the
           hand-typed list closes the code-versus-test half of that and not the comment half: a comment is
-          still an ungated description of the table, and it is drifting now. ADC&#39;s <code>RouteMapTests</code> summary
-          of its auth-tight set reads &quot;The only two routes that carry a tighter named rate-limiter policy&quot;
-          (<code>MMCA.ADC/Tests/Hosts/MMCA.ADC.Gateway.Tests/RouteMapTests.cs</code>) above an array of three
-          patterns, <code>/Auth/login</code>, <code>/Auth/register</code> and <code>/Auth/token</code>, matching the three
-          auth-tight routes in configuration
-          (<code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json</code>); the test pins the
-          three, and nothing pins the word &quot;two&quot;. The route-count descriptions agree with their tables.
+          still an ungated description of the table. ADC&#39;s <code>RouteMapTests</code> summary of its auth-tight set
+          called three patterns (<code>/Auth/login</code>, <code>/Auth/register</code> and <code>/Auth/token</code>) &quot;the only two routes&quot;
+          until it was corrected by hand on 2026-12-22. It now reads &quot;The only three routes&quot;
+          (<code>MMCA.ADC/Tests/Hosts/MMCA.ADC.Gateway.Tests/RouteMapTests.cs</code>) and matches the three auth-tight
+          routes in configuration (<code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json</code>); the test pins
+          the three routes, and nothing pins the word. The route-count descriptions agree with their tables.
           Store&#39;s <code>RouteMapTests</code> summary calls its theory data &quot;The
           eighteen routes the ReverseProxy section declares&quot;
           (<code>MMCA.Store/Tests/Hosts/MMCA.Store.Gateway.Tests/RouteMapTests.cs</code>) above a table of 18
@@ -475,26 +479,34 @@
           (<code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json</code>, interleaved with identity and
           engagement entries): 18 entries follow the label directly, and the other four sit
           under the upload comment, the feature-flag comment that also covers the
-          audit-history route and the MCP comment, so the label counts
-          controllers rather than routes. Store&#39;s gateway comment describing the <code>ReverseProxy</code> section as
-          &quot;eighteen routes, three clusters&quot; (<code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/Program.cs</code>)
+          audit-history route and the MCP comment. The label&#39;s 18 is therefore the number of path
+          prefixes listed directly under it, not of routes, and not of controllers as it says:
+          <code>/Events</code>, <code>/Rooms</code>, <code>/Sessions</code> and
+          <code>/Speakers</code> are each served by more than one controller
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers</code>), so the label is the live
+          example of a counted comment that no test corrects. Store&#39;s gateway
+          comment describing the <code>ReverseProxy</code> section as &quot;eighteen routes, three clusters&quot;
+          (<code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/Program.cs</code>)
           agrees with its table of 18 routes
           (<code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json</code>), and ADC&#39;s &quot;Five clusters&quot;
           comment (<code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/Program.cs</code>) with its five. Store&#39;s comment
           agrees because it was corrected by hand as the table grew; ADC&#39;s has read &quot;Five clusters&quot; since
           it was written and agrees because the cluster count has not moved. Neither is held there by
           anything: the gate pins the table, never the prose describing it, so the gap stays open, as the
-          auth-tight summary shows.</li>
-          <li><strong>A route table is data, and data belongs in configuration.</strong> Nothing in a forwarder registration is
-          a decision the compiler can check anyway: the path is a string, the destination is a string, the
-          cluster name is a string. Writing them as C# buys a build step and no verification.</li>
+          conference label shows.</li>
+          <li><strong>A route table is data, and data belongs in configuration.</strong> The decision in a forwarder
+          registration is which path goes to which service, and no build can check it: the path and the
+          destination are both strings. Writing them as C# bought a check of the path&#39;s syntax and of the
+          settings variable a call passed (see the Trade-offs), never of whether the mapping was right.</li>
           <li><strong>Naming the AppHost and bicep as address books prevents the wrong fix.</strong> The instinct on hearing
           &quot;the route table is duplicated&quot; is to unify the AppHost, bicep and the gateway. That would put path
           prefixes into deployment templates, which is the actual multiple-descriptions problem this record is
           trying not to create.</li>
-          <li><strong>Configuration without a test would be worse than code.</strong> A typo in a cluster name was a compile
-          error before and is a runtime 502 now. The gate is what makes the trade net-positive, which
-          is why it is part of the decision and not a follow-up.</li>
+          <li><strong>Configuration without a test would be worse than code.</strong> A misspelled service name was a run-time
+          failure before, because every <code>MapForwarder</code> destination was a string literal, and it still is.
+          Configuration adds a second name to get wrong, the route&#39;s cluster id: YARP loads a route whose
+          cluster does not exist and answers its requests with a 503. The gate is what makes the trade
+          net-positive, which is why it is part of the decision and not a follow-up.</li>
           <li><strong>Per-destination policy belongs beside the destination.</strong> An HTTP version policy that lives in the
           argument list of one of 26 calls is invisible; the same policy on the cluster is one line under the
           service it describes, and ADR-012&#39;s profiles become readable as configuration rather than inferable
@@ -504,10 +516,18 @@
           </ul>
           <h2 id="trade-offs">Trade-offs</h2>
           <ul>
-          <li><strong>The compiler stopped helping.</strong> A misspelled cluster reference, a malformed path pattern or a route
-          that shadows another is a runtime failure, discovered as a 404 or a 502, where the previous code would
-          not have built. The route-map test is the only thing standing in that gap, so its coverage is now
-          load-bearing in a way it never was.</li>
+          <li><strong>The build checks less than it did.</strong> It never checked a destination name or noticed a route
+          that shadows another: both were strings in a <code>MapForwarder</code> call that compiled either way. It did
+          check two things that JSON leaves unchecked. A malformed path pattern failed the build, because
+          <code>MapForwarder</code> marks its pattern parameter as route syntax, ASP.NET Core&#39;s route analyzer reports a
+          bad one as ASP0017, and both repositories treat warnings as errors. A call that passed a shared
+          <code>ForwarderRequestConfig</code> variable had that reference compiled, and a cluster id in JSON has no such
+          check. The mistakes now surface at run time in different ways. A route naming an unknown cluster
+          answers 503, a malformed path pattern fails YARP&#39;s configuration validation so the host does not
+          start, and a shadowed route sends its requests to the wrong route, and so possibly to the wrong
+          cluster or under the wrong rate-limit or body-size policy. Only the malformed pattern
+          announces itself, so the route-map test is what stands in the gap for the other two, and its
+          coverage is now load-bearing in a way it never was.</li>
           <li><strong>Configuration in <code>appsettings.json</code> still ships with the image.</strong> Route changes remain a deploy;
           what disappears is the C# edit and the rebuild reasoning, not the release. Calling the table
           &quot;configuration&quot; invites the assumption that it can be changed live, and it cannot unless a future
@@ -696,6 +716,38 @@
           (<code>MMCA.ADC/infra/main.bicep</code>; <code>MMCA.Store/infra/main.bicep</code>).</li>
           <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. No decision changed: both gateways still call
+          <code>AddReverseProxy().LoadFromConfig(...)</code> with <code>AddMmcaGateway</code> and
+          <code>AddServiceDiscoveryDestinationResolver</code>, the tables still hold 45 ADC routes over five clusters and
+          18 Store routes over three, and the HTTP version policy is still declared per cluster. Two groups of
+          statements in the Rationale and Trade-offs were corrected.</p>
+          <ol>
+          <li>ADC&#39;s <code>RouteMapTests</code> summary of its auth-tight set now reads &quot;The only three routes&quot;
+          (<code>MMCA.ADC/Tests/Hosts/MMCA.ADC.Gateway.Tests/RouteMapTests.cs</code>, <code>AuthTightRoutePatterns</code>), so the
+          2026-12-06 revision&#39;s live example no longer holds. The Rationale keeps it as a past example that
+          was corrected by hand. The live example is now the conference label in the same file, &quot;17 REST
+          controllers + SessionSelection&quot;: its 18 counts the path prefixes listed directly under it,
+          while <code>EventsController</code>
+          and <code>EventLifecycleController</code>, for instance, share the <code>/Events</code> prefix. Earlier text said the
+          label counts controllers.</li>
+          <li>The Rationale said a typo in a cluster name was a compile error before this decision and a 502
+          after it, and the Trade-offs said the previous code would not have built with a misspelled
+          cluster, a malformed path or a shadowing route. The earlier <code>MapForwarder</code> calls took the
+          destination as a string literal, so a misspelled service name and a shadowing route both compiled.
+          The malformed-path part of the old claim was right: <code>MapForwarder</code> declares its pattern parameter
+          with <code>[StringSyntax(&quot;Route&quot;)]</code>, so ASP.NET Core&#39;s route analyzer reports a bad pattern as ASP0017,
+          and <code>TreatWarningsAsErrors</code> (<code>Directory.Build.props</code> in both repositories) makes that a build
+          failure. That check is lost with the move to JSON, and the Trade-offs now record it.
+          With YARP 2.3.0, the version both consumers pin (<code>MMCA.ADC/Directory.Packages.props</code>,
+          <code>MMCA.Store/Directory.Packages.props</code>), a route whose cluster id matches no cluster loads and
+          answers 503 (<code>ProxyPipelineInitializerMiddleware</code>), and a malformed path is rejected by
+          <code>PathValidator</code>, which fails the initial configuration load and so the host start. Both passages
+          are corrected, and the Rationale no longer says that writing routes as C# bought no verification
+          at all. The conclusion is unchanged: the route-map test is what makes the configuration table
+          safe.</li>
+          <li>The code references in this ADR were re-checked against the source.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="008-service-extraction-topology.html">ADR-008</a> (amended: the Gateway keeps the route-to-service map it
           was given, now expressed as configuration rather than as forwarder registrations),
@@ -738,6 +790,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

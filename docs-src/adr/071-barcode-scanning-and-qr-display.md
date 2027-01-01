@@ -21,7 +21,9 @@ exception, and the scanner, package and check-in anchors are refreshed. Revised 
 continuous session is recorded as applying the same `RepeatScanFilter` as the default body, and the
 package anchors are refreshed. Revised 2026-12-18: `MMCA.Common.UI` is recorded as multi-targeting
 `net10.0` and `net11.0`, the licensing rationale no longer cites a live MassTransit pin, and the
-package anchors are refreshed.
+package anchors are refreshed. Revised 2027-01-01: the QRCoder version is no longer restated in the
+packaging paragraph (the pin moved to 1.10.0), and the payloads `QrCodeImage` encodes are recorded as
+web page URLs, a two-factor provisioning URI and badge credentials.
 
 ## Context
 ADC's badge check-in feature ([ADR-072](072-qr-badge-check-in-and-points.md)) needs two things that
@@ -128,7 +130,7 @@ scanning ships as an ADR-042 capability whose native half is opt-in per head.**
 - **Supported means Android or iOS.** `IsSupported` gates on `DeviceInfo.Current.Platform`;
   Windows and Mac Catalyst heads keep the null behavior even after opting in.
 
-Packaging follows ADR-042 exactly: `QRCoder` 1.9.0 is a `MMCA.Common.UI` dependency and
+Packaging follows ADR-042 exactly: `QRCoder` is a `MMCA.Common.UI` dependency and
 `ZXing.Net.Maui.Controls` 0.10.4 (MIT) a `MMCA.Common.UI.Maui` one, both pinned in
 `MMCA.Common/Directory.Packages.props`, and the MAUI package keeps its
 windows-job build and pack.
@@ -174,7 +176,8 @@ windows-job build and pack.
   they run on the main thread inside the scan path.
 - **`QrCodeImage` has no error surface.** There is no `try`/`catch` around the encode, so a payload too
   large for the chosen version and error-correction combination propagates out of `OnParametersSet`
-  rather than degrading to a message. The intended payloads are short opaque tokens, so the failure mode
+  rather than degrading to a message. The intended payloads are short (an absolute web page URL, the
+  two-factor provisioning URI, or ADC's opaque badge credential), so the failure mode
   is a programming error rather than a data condition, but the component does not say so at runtime.
 - **A null fallback still masks a missing registration.** This is ADR-042's recorded trade-off, and here
   it is functional rather than decorative: a MAUI head that forgets `UseCommonBarcodeScanner` gets the
@@ -293,6 +296,20 @@ the Rationale are corrected.
    the license-boundary pattern with no current instance. The licensing argument for ZXing is
    unaffected.
 3. The code references in this ADR were re-checked against the source.
+
+## Revision (2027-01-01)
+Re-verified against current source. No decision or rationale changed, and ZXing.Net.Maui.Controls stays at
+0.10.4; the QRCoder version moved and the payload description in the Trade-offs is corrected.
+1. The Packaging paragraph no longer restates the QRCoder version, which
+   `MMCA.Common/Directory.Packages.props` owns. The pin is 1.10.0 as of this date, moved from 1.9.0 in
+   v1.351.0. It is still a `MMCA.Common.UI` dependency, and `QrCodeImage` still encodes through the managed
+   `PngByteQRCode` path.
+2. The no-error-surface trade-off no longer calls every payload an opaque token. `QrCodeButton`
+   (`Components/Sharing/QrCodeButton.razor`) and ADC's speaker page (`SpeakerQr.razor.cs`) encode absolute web
+   page URLs, `TwoFactorEnrollmentPanel` (`Pages/Auth/TwoFactor/TwoFactorEnrollmentPanel.razor`) encodes
+   `Setup.ProvisioningUri`, and only ADC's badge page (`MyBadge.razor.cs`, `BadgePayload.Format`) encodes a
+   bare opaque credential (the URL on ADC's room page, `ConferenceRoutePaths.RoomCheckInLink`, carries a
+   check-in code in its query). `Encode` still has no `try`/`catch`, so the trade-off itself stands.
 
 ## Related
 [ADR-042](042-device-capability-abstraction.md) (the capability pattern this extends: contract in

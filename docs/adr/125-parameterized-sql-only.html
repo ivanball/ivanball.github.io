@@ -261,7 +261,7 @@
           <p class="eyebrow doc-kicker">Architecture Decision Record</p>
           <h1 id="adr-125-parameterized-sql-only-enforced-by-a-fitness-gate">ADR-125: Parameterized SQL Only, Enforced by a Fitness Gate</h1>
           <h2 id="status">Status</h2>
-          <p>Accepted (2026-09-19). Revised 2026-10-01: citations refreshed and MMCA.Helpdesk counted as the fourth subclassing repo. Revised 2026-10-06: the relational limit is now a conditional registration that fails at container validation, not a <code>NotSupportedException</code> on the first statement. Revised 2026-10-07: the Cosmos-default failure is an unresolved-service error raised at startup only where the container is validated on build (Development under the default builder) and otherwise on first resolution, and the CHANGELOG anchors are refreshed after the v1.233.0 release. Revised 2026-10-21: the source comments now state the same Development-build versus first-resolution timing the ADR does, the <code>SET IDENTITY_INSERT</code> exemption is described as the SQL Server explicit-key insert dialect with a best-effort toggle-off on the failure path, and anchors are refreshed after v1.250.0. Revised 2026-10-26: anchors refreshed after v1.261.0. Revised 2026-10-28: anchors refreshed after v1.265.1. Revised 2026-11-23: the <code>SET IDENTITY_INSERT</code> call site states its reasoning in a plain comment with no <code>S2077</code> suppression, MMCA.ADC takes the base scan unchanged (Notification is now a mapped module), and anchors are refreshed after v1.315.0. Revised 2026-12-06: the Common allow-list reason now names the <code>CA2100</code> suppression on <code>SaveChangesAsync</code>, so the ADR no longer calls it stale, and anchors are refreshed after v1.338.0. Revised 2026-12-08: anchors refreshed after v1.341.0. Revised 2026-12-18: the trade-off on the textual scan now says the testing package ships its own IL reader, which this rule does not use, and the CHANGELOG anchors are refreshed after v1.346.0.</p>
+          <p>Accepted (2026-09-19). Revised 2026-10-01: citations refreshed and MMCA.Helpdesk counted as the fourth subclassing repo. Revised 2026-10-06: the relational limit is now a conditional registration that fails at container validation, not a <code>NotSupportedException</code> on the first statement. Revised 2026-10-07: the Cosmos-default failure is an unresolved-service error raised at startup only where the container is validated on build (Development under the default builder) and otherwise on first resolution, and the CHANGELOG anchors are refreshed after the v1.233.0 release. Revised 2026-10-21: the source comments now state the same Development-build versus first-resolution timing the ADR does, the <code>SET IDENTITY_INSERT</code> exemption is described as the SQL Server explicit-key insert dialect with a best-effort toggle-off on the failure path, and anchors are refreshed after v1.250.0. Revised 2026-10-26: anchors refreshed after v1.261.0. Revised 2026-10-28: anchors refreshed after v1.265.1. Revised 2026-11-23: the <code>SET IDENTITY_INSERT</code> call site states its reasoning in a plain comment with no <code>S2077</code> suppression, MMCA.ADC takes the base scan unchanged (Notification is now a mapped module), and anchors are refreshed after v1.315.0. Revised 2026-12-06: the Common allow-list reason now names the <code>CA2100</code> suppression on <code>SaveChangesAsync</code>, so the ADR no longer calls it stale, and anchors are refreshed after v1.338.0. Revised 2026-12-08: anchors refreshed after v1.341.0. Revised 2026-12-18: the trade-off on the textual scan now says the testing package ships its own IL reader, which this rule does not use, and the CHANGELOG anchors are refreshed after v1.346.0. Revised 2027-01-01: the one allow-listed file is now <code>UnitOfWorkSaver.cs</code>, which took over the <code>SET IDENTITY_INSERT</code> statements from <code>DbContextFactory.cs</code>; the raw-overload trap is described as an interpolated string literal rather than a <code>FormattableString</code> argument; the vacuous-scan guard is limited to a scan that finds no directory at all; and the scan covers more projects, because the MMCA.ADC and MMCA.Store maps now attribute every module&#39;s Contracts project and the MMCA.Helpdesk map adds the Identity module.</p>
           <h2 id="context">Context</h2>
           <p>The supported way to read data is the repository plus specification contract
           (<a href="055-repository-and-specification-contract.html">ADR-055</a>), and LINQ answers almost everything. It does
@@ -274,9 +274,9 @@
           <code>string</code>, so a statement built by concatenating a caller-supplied value into a <code>WHERE</code> clause compiles
           and runs, which makes injection a code-review question rather than a build failure, and every distinct
           value produces its own statement text, so the server cannot reuse a plan. The interpolated half takes
-          a <code>FormattableString</code> and turns every hole into a command parameter. Worse, handing a
-          <code>FormattableString</code> to a raw overload compiles too and silently loses the parameters, which is exactly
-          the mistake a reviewer skims past
+          a <code>FormattableString</code> and turns every hole into a command parameter. Worse, an interpolated string
+          literal passed to a raw overload binds to its <code>string</code> parameter with the values already inlined, so
+          the parameters are silently lost, which is exactly the mistake a reviewer skims past
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Cqrs/RawSqlConventionTestsBase.cs</code>).
           Two call sites that look identical, opposite safety, and the difference is three letters.</p>
           <p>The framework also runs on four engines (<a href="018-polyglot-persistence.html">ADR-018</a>), and one of them has no SQL
@@ -321,26 +321,28 @@
           access to <code>FromSqlRaw</code>, <code>SqlQueryRaw</code>, <code>ExecuteSqlRaw</code> or <code>ExecuteSqlRawAsync</code>, skipping
           whole-line comment lines. The failure message names the four members, says why they are
           unsafe, and names the replacements, so the test output is the instruction.</li>
-          <li><strong>A vacuous scan is a failure, not a pass.</strong> If the map declares no modules or the project folders
-          moved, the run finds no directories and the test fails with an explanation and a pointer to the
-          override, so the gate cannot quietly stop checking anything.</li>
+          <li><strong>A fully vacuous scan is a failure, not a pass.</strong> If the scan finds no directory at all (the map
+          declares no modules, or no project folder matches a mapped name), the test fails with an explanation
+          and a pointer to the override. The guard checks the directory list as a whole and nothing below it: in
+          the default scan, one mapped project whose folder no longer carries the expected name drops out without
+          a failure while the others are still found, and directories that hold no <code>.cs</code> file to read pass.</li>
           <li><strong>Scope is every project a module owns, not just its Application layer.</strong> The default scan walks the
           repo&#39;s <code>Source/</code> tree for each project name the map attributes to a business module,
           because a raw statement is as dangerous in a module&#39;s Infrastructure as in its Application.</li>
           <li><strong><code>AllowedFiles</code> is an adoption ratchet, and today it holds one entry across four repos.</strong> The base declares
-          it empty and skips a file whose name is listed. MMCA.Common lists exactly one file, <code>DbContextFactory.cs</code>,
+          it empty and skips a file whose name is listed. MMCA.Common lists exactly one file, <code>UnitOfWorkSaver.cs</code>,
           with the reason inline
           (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Cqrs/RawSqlConventionTests.cs</code>): the <code>SET IDENTITY_INSERT</code> statement has no parameterized form, because a T-SQL identifier cannot be a command
           parameter, and the schema and table names are read off EF model metadata rather than caller input
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/DbContextFactory.cs</code>,
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/UnitOfWorkSaver.cs</code>,
           the OFF statement built and run, or run best-effort through <code>TryToggleOffAsync</code> when the save fails, both
           built from the identity group&#39;s schema and table). The statement comes from the engine&#39;s explicit-key insert
-          dialect (selected in <code>DbContextFactory.cs</code>, passed in and received by the call site&#39;s method), and SQL
-          Server is the one engine that implements it
+          dialect (selected in <code>UnitOfWorkSaver.SaveChangesAsync</code> and passed down to
+          <code>SaveExplicitKeyGroupsAsync</code>, which runs the statement), and SQL Server is the one engine that implements it
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/Engines/SQLServerDataSourceEngine.cs</code>).
-          The call site restates the same reasoning in a plain comment above the ON statement (<code>DbContextFactory.cs</code>),
+          The call site restates the same reasoning in a plain comment above the ON statement (<code>UnitOfWorkSaver.cs</code>),
           with no analyzer suppression on the method that issues it. The same reasoning appears a third time as a
-          <code>CA2100</code> suppression on <code>SaveChangesAsync</code> (<code>DbContextFactory.cs</code>), the method that selects the dialect,
+          <code>CA2100</code> suppression on <code>SaveChangesAsync</code> (<code>UnitOfWorkSaver.cs</code>), the method that selects the dialect,
           rather than on the method that runs the statement, and the allow-list reason names that <code>CA2100</code> suppression
           on <code>SaveChangesAsync</code> as the matching one (<code>RawSqlConventionTests.cs</code>). MMCA.ADC declares no override, so it
           inherits the empty list
@@ -357,7 +359,8 @@
           (<code>RawSqlConventionTests.cs</code>), on the grounds that the one place shipping a raw-SQL surface is
           the one place that must not leave a concatenated statement lying around as the example. MMCA.ADC
           takes the base scan unchanged (<code>RawSqlConventionTests.cs</code>); its map attributes the thin
-          Notification module&#39;s three layers to a module, so the default scan already covers it
+          Notification module&#39;s Application, Shared, API and Contracts projects to a module, so the default
+          scan already covers it
           (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/AdcArchitectureMap.cs</code>). MMCA.Store
           takes the base scan unchanged too
           (<code>RawSqlConventionTests.cs</code>), and so does MMCA.Helpdesk
@@ -406,10 +409,11 @@
           (<code>RawSqlConventionTestsBase.cs</code>). A match inside a string literal or a trailing comment is
           a false positive that has to be parked in <code>AllowedFiles</code>, and the regex names exactly four EF members, so concatenated SQL reaching the database some other way (raw ADO.NET, a micro-ORM, a
           stored procedure body) is not matched at all.</li>
-          <li><strong><code>AllowedFiles</code> matches on file name, not path</strong>. Exempting <code>DbContextFactory.cs</code> exempts
+          <li><strong><code>AllowedFiles</code> matches on file name, not path</strong>. Exempting <code>UnitOfWorkSaver.cs</code> exempts
           every file with that name inside the scanned directories, which is a wider hole than the entry reads.</li>
-          <li><strong>The default scan covers module code only</strong>. Host and service projects, migrations
-          projects and test projects are outside it unless a subclass widens it. MMCA.Common&#39;s subclass
+          <li><strong>The default scan covers module code only</strong>. A project the map does not attribute to a module (the
+          service hosts, gateways, AppHosts and migrations projects) and every test project are outside it
+          unless a subclass widens it. MMCA.Common&#39;s subclass
           replaces the scan with exactly two framework projects, <code>MMCA.Common.Application</code> and
           <code>MMCA.Common.Infrastructure</code>
           (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Cqrs/RawSqlConventionTests.cs</code>),
@@ -549,6 +553,36 @@
           the same limits; the bullet now says so.</li>
           <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The decision, the <code>FormattableString</code>-only contract, the conditional
+          relational registration and its timing, the fitness base&#39;s scan, the one-entry size of the <code>AllowedFiles</code>
+          ratchet and every consumer subclass are unchanged. The exempted file changed, the three application maps
+          grew, and two statements were inaccurate and are corrected in place.</p>
+          <ol>
+          <li>The one allow-listed file is <code>UnitOfWorkSaver.cs</code>
+          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Cqrs/RawSqlConventionTests.cs</code>). The
+          <code>SET IDENTITY_INSERT</code> statements, the dialect selection, the best-effort <code>TryToggleOffAsync</code>, the plain
+          comment above the ON statement and the <code>CA2100</code> suppression on <code>SaveChangesAsync</code> all live in
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/UnitOfWorkSaver.cs</code>;
+          <code>DbContextFactory</code> delegates its save to that class and issues no raw SQL. The reason for the exemption
+          is unchanged.</li>
+          <li>The Context section said that a <code>FormattableString</code> passed to a raw overload compiles and loses its
+          parameters. Every raw overload takes a <code>string</code>, so a <code>FormattableString</code> argument does not bind. The
+          trap is an interpolated string literal, which binds as a <code>string</code> with its values already inlined. The
+          failure message in <code>RawSqlConventionTestsBase.cs</code> describes that trap; the class documentation in the
+          same file still states the <code>FormattableString</code> version and is left for a source change.</li>
+          <li>The vacuous-scan guard is one check that the whole directory list is not empty
+          (<code>ModuleCode_UsesParameterizedSqlOnly</code> in <code>RawSqlConventionTestsBase.cs</code>). It does not notice a single
+          mapped project that matches no folder, or directories with no <code>.cs</code> file to read, so the Decision
+          bullet no longer says the gate cannot quietly stop checking anything.</li>
+          <li>The default scan reads more projects, because the maps attribute more of them to a module. MMCA.ADC
+          (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/AdcArchitectureMap.cs</code>) and MMCA.Store
+          (<code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/StoreArchitectureMap.cs</code>) declare every
+          module&#39;s Contracts project, and MMCA.Helpdesk
+          (<code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/HelpdeskArchitectureMap.cs</code>)
+          declares the five layers of its Identity module. Those Contracts projects sit beside the service hosts
+          under <code>Source/Services/</code>, so the Trade-offs bullet on scope now names the projects that stay outside.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="055-repository-and-specification-contract.html">ADR-055</a> (the repository plus specification path this
           escape hatch sits beside, and the reason the hatch stays narrow),
@@ -585,6 +619,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

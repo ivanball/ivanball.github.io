@@ -276,7 +276,10 @@
           <code>AuthenticationServiceBase</code> was split into partial files by concern. Revised 2026-12-18: deleting a passkey
           needs the same recent sign-in as registering one, and startup validation refuses an http origin outside
           loopback and an origin outside the relying party. Revised 2026-12-25 (MMCA.Common v1.356.0): a passkey sign-in
-          applies the confirmed-address rule a password sign-in applies (Decision 7).</p>
+          applies the confirmed-address rule a password sign-in applies (Decision 7). Revised 2027-01-01: Decision 7
+          separates the sign-in refusals: a refused assertion answers <code>AssertionFailed</code> and a spent or unknown
+          challenge answers <code>Passkeys.ChallengeInvalid</code>, both logged, while the account checks after the assertion
+          log nothing in the framework.</p>
           <h2 id="context">Context</h2>
           <p>A password plus a TOTP code is phishable: a convincing proxy page collects both and replays them
           within the code&#39;s window. The only passwordless path the framework offered was the emailed sign-in
@@ -380,8 +383,14 @@
           mint; <code>AuthClaimTypes.cs</code>), so the token pair, the refresh session and the sign-in history are
           the ones every other sign-in produces. A passkey is possession plus the authenticator&#39;s own user
           verification, so it satisfies the second factor itself, which is why it skips the second-factor
-          challenge <code>IssueTokensAsync</code> would run (<code>AuthenticationServiceBase.AlternateSignIn.cs</code>). Failures answer one vague <code>AssertionFailed</code> to the caller and log the specific reason as a
-          Warning with no key material (<code>PasskeyService.cs</code>).</li>
+          challenge <code>IssueTokensAsync</code> would run (<code>AuthenticationServiceBase.AlternateSignIn.cs</code>). A refused
+          assertion (malformed, unknown credential, bad signature, counter) answers one vague <code>AssertionFailed</code>
+          and logs the specific reason as a Warning with no key material; an unknown, expired or already used
+          challenge answers <code>Passkeys.ChallengeInvalid</code>, also logged as a Warning (<code>PasskeyService.cs</code>,
+          <code>CompleteSignInAsync</code> and <code>VerifyAssertionAsync</code>; <code>PasskeyErrors.cs</code>). After the assertion verifies,
+          a missing or service account answers <code>AssertionFailed</code>, and the login-candidate and confirmed-address
+          refusals answer their own errors; <code>SignInWithPasskeyAsync</code> logs none of these
+          (<code>AuthenticationServiceBase.AlternateSignIn.cs</code>).</li>
           <li><strong>Registration and deletion need a recent interactive sign-in, judged by <code>auth_time</code>.</strong> Every
           interactive sign-in that opens a session stamps <code>auth_time</code> (Unix seconds), and a refresh carries it UNCHANGED
           (<code>AuthClaimTypes.cs</code>; carried at <code>AuthenticationServiceBase.Sessions.cs</code>, stamped at
@@ -449,7 +458,8 @@
           <li><strong>One gated table migration where enabled,</strong> on the Identity database only.</li>
           <li><strong>Login protection does not meter passkey failures by account.</strong> Login protection is keyed by email,
           which a discoverable sign-in does not carry before the assertion, so failures are metered per IP by
-          the <code>auth-ip</code> policy and logged as Warnings instead (<code>PasskeyService.cs</code>).</li>
+          the <code>auth-ip</code> policy instead, and a refused assertion or challenge is logged as a Warning
+          (<code>PasskeyService.cs</code>).</li>
           <li><strong>A token minted before the claim shipped cannot register or delete a passkey</strong> until its holder
           signs in again, because it has no <code>auth_time</code> (<code>PasskeyStepUp.cs</code>).</li>
           <li><strong>An app with external logins must override <code>HasExternalLoginAsync</code>,</strong> or the last-passkey rule
@@ -590,6 +600,21 @@
           lists it.</li>
           <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The order of the passkey sign-in checks and the <code>mfa=passkey</code> mint
+          through <code>IssueTokensCoreAsync</code> are unchanged. What changed is how this ADR describes a refused sign-in:
+          it said every failure answers <code>AssertionFailed</code> and is logged.</p>
+          <ol>
+          <li><strong>Sign-in refusals do not all answer or log alike.</strong> <code>CompleteSignInAsync</code> answers
+          <code>Passkeys.ChallengeInvalid</code> for an unknown, expired or already used challenge and <code>AssertionFailed</code>
+          for a refused assertion, and logs both as Warnings
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Passkeys/PasskeyService.cs</code>;
+          <code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Passkeys/PasskeyErrors.cs</code>).
+          <code>SignInWithPasskeyAsync</code> then answers <code>AssertionFailed</code> for a missing or service account and passes
+          on the login-candidate and confirmed-address errors, without logging any of them
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.AlternateSignIn.cs</code>).
+          Decision 7 and Trade-offs now say so.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="036-external-oauth-login.html">ADR-036</a> (the exchange-code burn the challenge store copies),
           <a href="050-jwt-refresh-token-rotation.html">ADR-050</a> (the rotation that carries <code>mfa</code> and <code>auth_time</code>),
@@ -621,6 +646,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

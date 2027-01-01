@@ -44,6 +44,7 @@ Revised 2026-11-23: the Azure Service Bus transport can sign in to a namespace w
 Revised 2026-12-06: MassTransit is gone (v1.316.0), so the retry, PostgreSQL, emulator-fixture and Alternatives text now describes the framework's own transports and shared receive pipeline ([ADR-118](118-message-transport-library-policy.md) Amendment 2026-11-23); RabbitMQ redelivers through delay queues without a plugin; and both templates declare the Service Bus topology with `ProvisionTopology=false`, so the per-service rules carry `Send` + `Listen` without `Manage` and ADC grants Data Sender and Data Receiver. Which broker runs where is unchanged. See Revision (2026-12-06) at the end.
 Revised 2026-12-08: the AppHost note the trade-offs cited as drifted now matches the helper, so the stale-comment examples are two ADC Bicep notes, Engagement's and Notification's, that still say the transport creates topology and the rule carries `Manage`; anchors refreshed after later ADC and Store template, workflow and AppHost edits. See Revision (2026-12-08) at the end.
 Revised 2026-12-18: the emulator and cross-service jobs are required checks on ADC pull requests, so a Service Bus regression blocks the merge in ADC, while in Store it blocks a deploy only once the newest proof is past the 5-day window; the freshness gates accept any run that has both jobs green; `ProvisionTopology=false` and the origin-signing key are recorded among the settings that differ in production; and the emulator tier is scoped to the consumers beside Common's own non-required one. See Revision (2026-12-18) at the end.
+Revised 2027-01-01: a broker host must configure `Application:Namespace`, the prefix of every topic, or registration fails, and every service of one application shares the value; Helpdesk's transport is described as a configuration choice, since its host also registers the Azure Service Bus adapter and the app template's deploy recipe selects it. See Revision (2027-01-01) at the end.
 ## Context
 ADR-003 decides that integration events leave an aggregate through the outbox and are published by
 `OutboxProcessor` via `IMessageBus`, and it settles the *dispatch* question ("in-process for the
@@ -76,6 +77,17 @@ carry a dedicated test tier for the transport that only production uses.
   broker value it replaces `IMessageBus` with `BrokerMessageBus` and `IEventBus` with
   `BrokerEventBus`, so the outbox becomes the only delivery channel. No application or
   domain code names a transport.
+- **A broker host must name its application.** Every topic is prefixed with `Application:Namespace`
+  (`BrokerTopology.TopicFor`,
+  `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Broker/BrokerTopology.cs`), so two
+  applications on one broker never publish onto each other's topics. For any provider but
+  `InProcess`, `AddBrokerMessaging` throws at registration when the key is blank
+  (`EnsureApplicationNamespaceConfigured`, `DependencyInjection.Messaging.cs`): the fallback is the
+  host's own application name, which differs per service, so publishers and consumers would sit on
+  different topics and lose events without an error. Every service of one application therefore sets
+  the same value: `adc` in the `appsettings.json` of ADC's four services, `store` in that of
+  Store's three, and `helpdesk` from Helpdesk's AppHost
+  (`MMCA.Helpdesk/Source/Hosting/MMCA.Helpdesk.AppHost/Program.cs`).
 - **Local development defaults to RabbitMQ, wired by the AppHost.** `AddMessageBroker()` provisions
   the RabbitMQ container with the management plugin
   (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/Extensions.cs`), and the
@@ -271,10 +283,14 @@ carry a dedicated test tier for the transport that only production uses.
 Adoption differs by repo. ADC and Store select a broker on every extracted service, local and
 production alike. MMCA.Helpdesk selects one locally for its single monolith host: its AppHost picks the
 broker on `HELPDESK_BROKER` and attaches it to that host
-(`MMCA.Helpdesk/Source/Hosting/MMCA.Helpdesk.AppHost/Program.cs`). The host calls
-`AddBrokerMessaging` as a step of its application pipeline
-(`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs`), and started without the AppHost it has no
-`MessageBus:Provider` and stays on `InProcess`, so the transport is an AppHost choice, not a code one.
+(`MMCA.Helpdesk/Source/Hosting/MMCA.Helpdesk.AppHost/Program.cs`). The host registers
+the Azure Service Bus adapter (`AddAzureServiceBusTransport`) and calls `AddBrokerMessaging` as a step
+of its application pipeline (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs`). Started without
+the AppHost it has no `MessageBus:Provider` and stays on `InProcess`, so the transport is a
+configuration choice, not a code one. The deploy recipe the app template gives a generated app makes the
+same choice in Bicep: with the broker option it sets `MessageBus__Provider=AzureServiceBus`, the
+namespace and managed identity pair, and `Application__Namespace`
+(`MMCA.Helpdesk/build/templates/overlay/mmca-app/infra/main.bicep`).
 
 ## Rationale
 - **The transport is a deployment fact, so it lives at the deployment edge.** The broker
@@ -702,6 +718,34 @@ tier gates in ADC, and three statements are made more exact.
    `[1.316.0]`).
 5. The code references in this ADR were re-checked against the source. The Engagement and Notification notes
    in ADC's Bicep (`MMCA.ADC/infra/main.bicep`) are stale.
+
+## Revision (2027-01-01)
+Re-verified against current source. Which broker runs where, the named transport selector, the shared
+receive pipeline, the declared Service Bus topology with its `Send` + `Listen` rules, and the emulator
+tier with its gates are unchanged. One registration requirement was missing from the Decision, and the
+Helpdesk adoption text was incomplete.
+
+1. **The application namespace is recorded.** Since `[1.316.0]` (`MMCA.Common/CHANGELOG.md`),
+   `AddBrokerMessaging` throws for any broker provider when `Application:Namespace` is blank
+   (`EnsureApplicationNamespaceConfigured`,
+   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs`). A new
+   Decision bullet states the rule, the reason and where ADC, Store and Helpdesk set the value.
+2. **Helpdesk's transport is configuration, not an AppHost-only choice.** The host registers
+   `AddAzureServiceBusTransport` (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs`), and the app
+   template's deploy recipe selects `AzureServiceBus` with a managed identity sign-in
+   (`MMCA.Helpdesk/build/templates/overlay/mmca-app/infra/main.bicep`). That recipe belongs to generated
+   apps. Started without the AppHost, the Helpdesk host still runs `InProcess`.
+3. **Amazon SQS redelivery and header behavior.** This replaces only the redelivery and header statements
+   in point 3 of the 2026-10-24 revision; its registration and adoption facts still hold. With nothing
+   configured, the transport takes the shared default `[60, 600, 3600]` (`DefaultRedeliveryIntervalsSeconds`,
+   `MessageBusSettings.cs`) shortened to the 900-second cap, which gives `[60, 600, 900]`. A longer
+   configured interval is shortened too instead of failing registration (`BuildRedeliveryIntervals`,
+   `BrokerTransportPolicies.cs`). Every header travels in one message attribute, `mmca-headers`
+   (`HeadersAttribute`,
+   `MMCA.Common/Source/Hosting/MMCA.Common.Aws/Messaging/AmazonSqsMessageMapping.cs`).
+4. **The Engagement and Notification notes in ADC's Bicep are no longer stale.** The notes that the
+   2026-12-08 and 2026-12-18 revisions call stale now say the topology is declared in the template and each rule
+   needs only `Send` and `Listen` (`MMCA.ADC/infra/main.bicep`).
 
 ## Related
 ADR-003 (the outbox that feeds `IMessageBus`; this ADR picks the transport underneath it),

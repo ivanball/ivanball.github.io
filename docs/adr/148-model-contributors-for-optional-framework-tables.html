@@ -271,17 +271,22 @@
           five-file partial class split by concern since v1.340.0, so the size text gives the current files and the
           partial-classes alternative now records that split (contributors still own every optional table&#39;s mapping).
           Revised 2026-12-18: the steps for the next optional framework table now name the hand-listed tests that go
-          with it, and the context size is restated at v1.346.0.</p>
+          with it, and the context size is restated at v1.346.0. Revised 2027-01-01: the Context now says which databases each optional table joins (the change
+          trail joins every relational source) and how the v1.323.0 gates were resolved, the context is described as
+          six partial files without line counts, and the design-time text records that one ADC test registers its own
+          contributors; the decision is unchanged.</p>
           <h2 id="context">Context</h2>
           <p>Nine framework features own an optional table: the job store, the change trail, refresh sessions,
           stored permission grants, view-as grants, feature-flag overrides, passkeys, machine clients and webhook
-          subscriptions. Each table must appear only in the model of the database its feature names, and only
-          when the host turned the feature on, so that every other database&#39;s model and migrations stay
-          byte-identical.</p>
+          subscriptions. Each table must appear only when the host turned the feature on, and only in the databases
+          that feature uses, so that every other model and its migrations stay byte-identical. Seven of the nine
+          join the one source their <code>DataSourceName</code> setting names, and the job store joins the <code>Default</code> source.
+          The change trail joins every relational source, because a trail row commits in the same transaction as
+          the change it describes and a transaction does not span databases.</p>
           <p>Up to MMCA.Common v1.323.0 each of them was wired into <code>ApplicationDbContext</code> by hand. The context held
-          one <code>_xxxTableEnabled</code> field per feature, resolved in <code>OnConfiguring</code> through one <code>Resolve*Gate</code> method
-          per feature (six of them, at <code>ApplicationDbContext.cs</code> in that release, called),
-          one <code>if (_xxxTableEnabled) Configure*(modelBuilder)</code> branch per feature in <code>OnModelCreating</code>, and a
+          one <code>_xxxTableEnabled</code> field per feature, resolved in <code>OnConfiguring</code> (six through a <code>Resolve*Gate</code>
+          method; the job store, the change trail and the refresh sessions inline),
+          one mapping step per feature in <code>OnModelCreating</code> behind a check of that field, and a
           nine-bit <code>ModelGateMask</code> that the model cache key read so that differently opted-in hosts in one process
           did not share a cached model. <code>DesignTimeDbContextHelper</code> repeated the same per-feature
           wiring for <code>dotnet ef</code>. The file was 1222 lines at v1.323.0. Every new optional table therefore edited
@@ -317,9 +322,9 @@
           (<code>ApplicationDbContext.Model.cs</code>) runs the <code>BeforeEntityPasses</code> set, the three entity
           passes, the outbox, inbox and internal-command tables, then the
           <code>AfterEntityPasses</code> set, through one loop (<code>ApplyModelContributors</code>). The context
-          is a <code>public abstract partial class</code> (<code>ApplicationDbContext.cs</code>) in five files split by concern:
-          <code>ApplicationDbContext.cs</code> (198 lines), <code>.Model.cs</code> (240), <code>.FrameworkTables.cs</code> (226),
-          <code>.QueryFilters.cs</code> (163) and <code>.SaveChanges.cs</code> (326), 1153 lines in all at v1.346.0.</p>
+          is a <code>public abstract partial class</code> (<code>ApplicationDbContext.cs</code>) in six files split by concern:
+          <code>ApplicationDbContext.cs</code>, <code>.Model.cs</code>, <code>.FrameworkTables.cs</code>, <code>.QueryFilters.cs</code>, <code>.SaveChanges.cs</code> and
+          <code>.Logging.cs</code>.</p>
           <h3 id="which-feature-registers-which-contributor">Which feature registers which contributor</h3>
           <p>Each contributor is registered as a singleton by the call that turns its feature on, so the registration
           is the opt-in:</p>
@@ -379,8 +384,8 @@
           </tbody></table></div>
           <p>All paths are under <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/</code>. The three <code>AddInfrastructure</code>
           contributors are registered unconditionally and decide in <code>AppliesTo</code> from their settings (for example
-          <code>RefreshSessions:Enabled</code> and <code>RefreshSessions:DataSourceName</code>, bound at <code>.../DependencyInjection.cs</code>
-          and named beside the registration).
+          <code>RefreshSessions:Enabled</code> and <code>RefreshSessions:DataSourceName</code>, bound by <code>AddInfrastructure</code> in
+          <code>.../DependencyInjection.cs</code> beside the registration).
           <code>TryAddEnumerable</code> keeps a repeated <code>AddX</code> from registering a contributor twice; the feature-flag call
           uses its contributor&#39;s descriptor as its own &quot;already registered&quot; marker
           (<code>.../DependencyInjection.FeatureFlags.cs</code>).</p>
@@ -402,8 +407,11 @@
           adds its own through <code>DesignTimeDbContextOptions.ModelContributors</code> and <code>AddModelContributor(...)</code>
           (<code>.../Design/DesignTimeDbContextOptions.cs</code>), constructed over the same settings it binds at
           runtime, because a contributor registered at runtime but missing at design time makes the scaffolded
-          migrations and the running model disagree. No consumer registers a contributor of its own
-          today.</p>
+          migrations and the running model disagree. No consumer&#39;s production or migrations code registers a
+          contributor of its own today. One ADC test does: <code>DeleteBehaviorConventionTests</code>
+          (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Domain/DeleteBehaviorConventionTests.cs</code>) passes
+          <code>AddModelContributor</code> one contributor type per service that maps nothing, so that the type alone keeps the
+          four services&#39; models apart in the model cache.</p>
           <h3 id="relational-engines-only">Relational engines only</h3>
           <p>Cosmos DB never runs the base model pipeline, so <code>OnConfiguring</code> resolves no contributors there and the
           Cosmos cache key is never split by them (<code>ApplicationDbContext.Model.cs</code>; <code>IModelContributor.cs</code>).</p>
@@ -427,7 +435,7 @@
           flag to <code>DesignTimeDbContextOptions</code>, an <code>AddContributorWhen</code> line to the helper&#39;s explicit list and a
           regenerated golden (see Consequences); at design time a host table needs only
           <code>AddModelContributor(...)</code>, beside its runtime registration.</li>
-          <li><strong>The gate lives with the feature.</strong> Which database a table belongs to is the feature&#39;s setting, and
+          <li><strong>The gate lives with the feature.</strong> Which databases a table belongs to is the feature&#39;s decision, and
           <code>AppliesTo</code> sits beside the mapping it gates, instead of a <code>Resolve*Gate</code> method in a file that has to
           know every feature&#39;s settings type.</li>
           <li><strong>The cache key cannot fall out of step.</strong> The mask was a second list of the same nine features that
@@ -465,12 +473,12 @@
           partial class cannot span assemblies. The context is a partial class today
           (<code>ApplicationDbContext.cs</code>), but split by concern since v1.340.0 (model assembly, framework
           tables, query filters, save pipeline; <code>MMCA.Common/CHANGELOG.md</code>), a moves-only change to file
-          layout. No partial file maps an optional table: <code>ApplicationDbContext.FrameworkTables.cs</code> holds the
+          layout; <code>ApplicationDbContext.Logging.cs</code>, added in v1.353.0, holds only <code>CreateLogger</code>. No partial file maps an optional table: <code>ApplicationDbContext.FrameworkTables.cs</code> holds the
           always-mapped outbox, inbox and internal-command tables, and every optional
           table&#39;s mapping and gate still arrive through a contributor.</li>
           <li><strong>EF <code>IEntityTypeConfiguration</code> assembly scanning</strong> (weighed 2026-11-30). Scanning would find the
-          mappings without a registration, but a configuration class cannot express the per-source gate (the
-          table belongs in one database and only when the feature is enabled), cannot choose a phase relative to
+          mappings without a registration, but a configuration class cannot express the per-source gate (most
+          of these tables belong in one database, and each only when its feature is enabled), cannot choose a phase relative to
           the soft-delete and tenant passes, and would put every scanned table into every source&#39;s model.
           Revisit if EF adds a per-model gate to configuration discovery.</li>
           </ul>
@@ -555,6 +563,28 @@
           is a save interceptor and not a change to how optional tables are mapped.</li>
           <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The decision, the phase order, the cache key, the nine contributors, their
+          phases and their registering calls are unchanged. What changed is the description of where each table
+          belongs, of the v1.323.0 wiring and of the context&#39;s files, and the scope of the consumer statement.</p>
+          <ol>
+          <li>The Context no longer says that every optional table belongs to one database named by its feature. Seven
+          contributors compare the source name with their <code>DataSourceName</code> setting.
+          <code>ScheduledJobModelContributor.AppliesTo</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Scheduling/ScheduledJobModelContributor.cs</code>)
+          compares it with <code>DataSourceKey.DefaultName</code>, and <code>AuditTrailModelContributor.AppliesTo</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailModelContributor.cs</code>)
+          checks <code>AuditTrail:Enabled</code> only, so the change trail is mapped in every relational source. The
+          Rationale and the assembly-scanning alternative are worded to match.</li>
+          <li>The Context now says that six of the nine v1.323.0 gates had a <code>Resolve*Gate</code> method and that
+          <code>OnConfiguring</code> resolved the other three inline. Some of the field checks sat in <code>OnModelCreating</code> and
+          the others at the top of the <code>Configure*</code> method it called.</li>
+          <li>The Decision lists six partial files and no longer gives line counts. The sixth,
+          <code>ApplicationDbContext.Logging.cs</code> (v1.353.0), holds <code>CreateLogger</code>, which gives the classes that
+          coordinate contexts a logger. It maps no table, so the rejected partial-file alternative stands.</li>
+          <li>The design-time statement is limited to production and migrations code, because the ADC
+          <code>DeleteBehaviorConventionTests</code> registers four contributors that map nothing (its <code>OwnModel</code> types).</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="006-database-per-service.html">ADR-006</a> (one context class per engine, which this record keeps),
           <a href="018-polyglot-persistence.html">ADR-018</a> (why Cosmos DB is out of scope),
@@ -582,6 +612,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

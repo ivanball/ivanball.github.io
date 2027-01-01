@@ -81,6 +81,7 @@ Amended 2026-12-28 (MMCA.Common v1.359.0): a log line keeps no value a database 
 Revised 2026-12-08: the Google Cloud exporter's token service bounds the host start's wait for its first token at 10 seconds before the fetch carries on in the background, and the live-section anchors are refreshed after `OutboxProcessor` and `AuthenticationServiceBase` were split into partial files and `Extensions.cs` and `MMCA.ADC/infra/main.bicep` moved. See Revision (2026-12-08) at the end.
 Revised 2026-12-18: the meter chain carries fourteen subscriptions (thirteen `MMCA.Common.*` plus `Polly`) now that `MMCA.Common.Mcp` and `MMCA.Common.OriginSigning` are subscribed, `MMCA.Common.Auth` carries four counters, `DbUpdateExceptionHandler` logs an expected conflict at Warning, `AddCommonSerilog` removes the default console provider, Store has a sign-in-counter alert behind a switch, and the live-section anchors are refreshed. See Revision (2026-12-18) at the end.
 Revised 2026-12-24 (MMCA.Common v1.353.0): a generic read that no handler runs is named and timed too, in the SQL comment, in `cqrs.query.duration` and in the profiler, and the CQRS bullet of the Decision is corrected in place; see Revision (2026-12-24).
+Revised 2027-01-01: the live sections now separate the two sampling cases (on a host with the Azure Monitor exporter the distro's sampler replaces the `ParentBased` one, and a missing or invalid ratio leaves its rate-limited default, not sample-all), say which cost knobs fail toward keeping data and which toward dropping it, name the four exporter gates, and state that production drops the ASP.NET Core, `HttpClient` and `System.Runtime` meter families while the distro's own standard metrics and performance counters stay outside the knobs. See Revision (2027-01-01) at the end.
 
 ## Context
 The framework is a modular monolith whose modules extract into standalone services (ADR-008), so
@@ -107,7 +108,8 @@ captures it.
 
 ## Decision
 Standardize telemetry in the shared Aspire service defaults, add framework-specific instrumentation
-for the CQRS and outbox paths, and expose cost knobs with fail-safe defaults.
+for the CQRS and outbox paths, and expose cost knobs whose defaults each fail in a deliberate
+direction (see Rationale).
 
 - **One shared telemetry baseline on every host.** `ConfigureOpenTelemetry`
   (`Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs`) wires OpenTelemetry logging with formatted
@@ -220,23 +222,26 @@ for the CQRS and outbox paths, and expose cost knobs with fail-safe defaults.
   production deployments set `Telemetry__DisableAspNetCoreMetrics` to `true`
   (`MMCA.ADC/infra/main.bicep`, `MMCA.Store/infra/main.bicep`), so neither
   exports the ASP.NET Core meter family, and both set the `HttpClient` and runtime knobs to `true`
-  as well (`MMCA.ADC/infra/main.bicep`; `MMCA.Store/infra/main.bicep`).
+  as well (`MMCA.ADC/infra/main.bicep`; `MMCA.Store/infra/main.bicep`). The two deployment-level
+  cuts beside these knobs, Live Metrics off and a longer metric export interval, are recorded in
+  [ADR-098](098-aspire-orchestration-not-testing-or-dashboards.md).
 
 - **Head-based sampling as a cost knob, off by default.** `Telemetry:TracesSampleRatio`
-  (`Extensions.Telemetry.cs`, parsed by `TryGetTraceSampleRatio` at `Extensions.Telemetry.cs`, which reads the key at `Extensions.Telemetry.cs`) is unset by default, so a host samples everything and behavior does not
-  change. A deployed host sets a ratio in
+  (`Extensions.Telemetry.cs`, parsed by `TryGetTraceSampleRatio` at `Extensions.Telemetry.cs`, which reads the key at `Extensions.Telemetry.cs`) is unset by default, so a host without the Azure Monitor exporter samples every root trace. Such a host sets a ratio in
   the open interval (0,1) to keep that fraction of traces; the value wraps a `TraceIdRatioBasedSampler`
   in a `ParentBasedSampler` (`Extensions.Telemetry.cs`) so a sampled-in request keeps its whole
-  trace across service boundaries. A key that is absent, unparseable, or outside (0,1) falls back to
-  sample-all (`Extensions.Telemetry.cs`), so a typo can never silently drop all telemetry.
-  Under Azure Monitor the same ratio governs: the distro installs its own trace sampler, which
+  trace across service boundaries. On a host without the Azure Monitor exporter, a key that is absent,
+  unparseable, or outside (0,1) sets no sampler (`Extensions.Telemetry.cs`), so a typo drops no root
+  trace; a span whose remote parent was not sampled still follows that parent.
+  Under Azure Monitor the same ratio governs, through a different sampler: the distro installs its own trace sampler, which
   replaces the host's, so `AddAzureMonitorExporter()` makes one parameterless `UseAzureMonitor()`
   call (the overload that binds the distro's own `AzureMonitor` configuration section, `MMCA.Common/Source/Hosting/MMCA.Common.Azure.Startup/AzureMonitorExporterExtensions.cs`)
   and applies its own settings afterwards with `PostConfigure<AzureMonitorOptions>`:
   when a ratio parsed it sets `SamplingRatio` and clears `TracesPerSecond`, a
-  fixed-percentage sampler in place of the distro's rate-limited default; with no ratio configured
-  the distro's default stands (documented, pinned by
-  `MMCA.Common/Tests/Hosting/MMCA.Common.Azure.Startup.Tests/Telemetry/AzureMonitorSamplerPrecedenceTests.cs`).
+  fixed-percentage sampler in place of the distro's rate-limited default (the ratio reaching the
+  resolved sampler is pinned for root traces by
+  `MMCA.Common/Tests/Hosting/MMCA.Common.Azure.Startup.Tests/Telemetry/AzureMonitorSamplerPrecedenceTests.cs`);
+  with no valid ratio the distro's default stands, which drops traces above its rate limit.
   The same `PostConfigure` switches off the distro's trace-based log sampler
   (`EnableTraceBasedLogsSampler = false`, documented), so a log record is
   exported whether or not the trace it was written in was sampled: sampling stays trace-only and
@@ -265,9 +270,9 @@ for the CQRS and outbox paths, and expose cost knobs with fail-safe defaults.
   (called once per dispatched message at `OutboxProcessor.Dispatch.cs`, declared at
   `OutboxProcessor.Dispatch.cs`; a message a lease renewal found re-claimed (lost) is skipped before that call, `OutboxProcessor.Dispatch.cs`) under an
   explicit parent context restored from the message's stored trace id, span id and trace flags and
-  marked remote (`OutboxProcessor.Dispatch.cs`), so the parent-based sampler
-  follows the producer's sampling decision; span started at
-  `OutboxProcessor.Dispatch.cs`, so it is never a child of the poll span. A
+  marked remote (`OutboxProcessor.Dispatch.cs`), so it is never a child of the poll span and a
+  parent-based sampler follows the producer's sampling decision. That sampler is the one a host
+  without the Azure Monitor exporter runs (see the sampling bullet above). A
   message that stored no trace or span id gets no `OutboxProcess` span at all
   (`OutboxProcessor.Dispatch.cs`).
 
@@ -321,21 +326,33 @@ for the CQRS and outbox paths, and expose cost knobs with fail-safe defaults.
 
 ## Rationale
 - **Instrument only where auto-instrumentation is blind.** The CQRS RED histograms and the outbox
-  dead-letter counter cover the two framework-owned hot paths; everything else (HTTP, runtime) rides
-  the free auto-instrumentation, so the custom surface stays small.
+  dead-letter counter cover the two framework-owned hot paths, and the other meters in
+  `FrameworkMeterNames` cover framework mechanisms that auto-instrumentation cannot see either
+  (idempotency, the scheduler, the broker, internal commands, sign-in and the rest). HTTP and runtime
+  signals need no custom code. Both production deployments drop the ASP.NET Core, `HttpClient` and
+  `System.Runtime` meter families, so there HTTP detail comes from sampled traces. The Azure Monitor
+  distro's own standard metrics and performance counters are separate, on by default in the distro,
+  and no knob here touches them.
 - **RED at the decorator, not in every handler.** The CQRS pipeline already wraps every handler in a
   logging decorator (ADR-014), so recording duration and outcome there makes metrics a byproduct of a
   pipeline layer that exists, with no per-handler discipline (the invariant-over-discipline posture, ADR-015).
 - **A single correlation id with a W3C fallback.** Whether or not a client supplies
   `X-Correlation-ID`, one id stitches the logs of a request together and matches the trace, which is
   what an operator needs first when a distributed call goes wrong.
-- **Cost knobs default to safe.** Sampling, poll-span filtering, and the ASP.NET Core, `HttpClient` and runtime
-  metric toggles are the levers a FinOps owner reaches for (COST.md), and all fail toward keeping data:
-  sampling is off unless configured, an out-of-range ratio is ignored, only idle poll spans are
-  dropped, and a metric family drops only on an explicit boolean `true` (a typo keeps it on).
+- **Each cost knob fails in a deliberate direction.** These are the levers a FinOps owner reaches for
+  ([common-COST.md](../guides/common-COST.md)). The ASP.NET Core, `HttpClient` and runtime metric
+  toggles fail toward keeping data: a family drops only on an explicit boolean `true`, so a typo keeps
+  it on. Streams judged to be noise fail toward dropping: outbox and internal-command poll spans are
+  always dropped, probe spans are dropped unless `Telemetry:FilterProbeTelemetry` is an explicit
+  `false`, and Polly's two duration histograms are dropped unless
+  `Telemetry:EnablePollyDurationMetrics` is an explicit `true`. An absent or invalid sample ratio keeps
+  every root trace on a host without the Azure Monitor exporter, and leaves the distro's rate-limited
+  default in force on a host with it.
 - **`ParentBased` keeps distributed traces coherent.** An extracted-service deployment (ADR-008) needs
   a sampled-in request to stay sampled end to end; a per-hop random sampler would shred cross-service
-  traces.
+  traces. This is the sampler of a host without the Azure Monitor exporter. With that exporter the
+  distro's sampler replaces it, and the framework's tests cover only its share of root traces, so this
+  record makes no claim about how that sampler treats a parent's decision.
 
 ## Trade-offs
 - **Custom instrumentation carries a maintenance cost.** The Aspire package has no reference to
@@ -358,10 +375,16 @@ for the CQRS and outbox paths, and expose cost knobs with fail-safe defaults.
   alone, by design (that signal is metrics and the dead-letter counter, not spans).
 - **Cross-service trace continuity depends on stored ids and the parent decision.** A linked
   `OutboxProcess` trace only reconnects when the producer captured the trace and span ids on the
-  message; `ParentBased` sampling that dropped the originating trace also drops the linked span.
-- **Exporters and sampling are opt-in per host.** A host that sets neither exporter variable emits to
-  nothing, and a misconfigured ratio fails toward sample-all (higher cost) rather than toward silence:
-  the intended bias, but it means a cost surprise is possible where a data gap is not.
+  message; where the `ParentBased` sampler is in force, dropping the originating trace also drops the
+  linked span.
+- **Exporters are opt-in per host, and a lost sample ratio costs something different on each.** There
+  are four exporter gates: `OTEL_EXPORTER_OTLP_ENDPOINT`, `APPLICATIONINSIGHTS_CONNECTION_STRING`,
+  `GoogleCloudTelemetry:ProjectId` and `AwsTelemetry:Region`. A host that sets none of them emits to
+  nothing, without an error; a vendor gate set without its adapter call fails startup
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Integrations/HostIntegrationTripwire.cs`). A missing
+  or misconfigured ratio keeps every root trace, a cost surprise, on a host without the Azure Monitor
+  exporter. On a host with it the distro's rate-limited default applies, so traces above the limit are
+  dropped and a data gap is possible.
 
 ## Revision (2026-08-18)
 Two meters and one hop.
@@ -591,8 +614,8 @@ telemetry signals in the same Aspire defaults), ADR-114 (the durable internal-co
 meter, activity source and poll-span filtering this pipeline carries), ADR-120 (the governed chat
 client whose `MMCA.Common.AI` meter these defaults now subscribe),
 [ADR-150](150-authenticated-origin-on-background-hops.md) (origin signing on background hops, whose
-verification counter these defaults export), and COST.md (the FinOps companion that records
-span-filtering and sampling as cost levers).
+verification counter these defaults export), and [common-COST.md](../guides/common-COST.md) (the FinOps companion
+that records span-filtering and sampling as cost levers).
 
 ## Amended (2026-09-11): the Polly meter
 A ninth meter, one cost knob, and one log level.
@@ -1117,3 +1140,37 @@ A host changes nothing: the meter is the one it already exports. A chart or an a
 now counts more reads, so filter on the `read:` prefix to keep the two kinds apart. The tag stays small,
 with five fixed operations per entity. The decorators still do not run on these reads,
 which [ADR-034](034-generic-entity-query-layer.md) owns.
+
+## Revision (2027-01-01)
+Re-verified against current source. The telemetry baseline, the instruments, the cost knobs, poll-span
+filtering and the exporters are unchanged. The live sections described sampling and the knob defaults more
+broadly than the code supports; they are corrected in place.
+
+1. **`ParentBased` and keeping every root trace describe a host without the Azure Monitor exporter.**
+   `AddAzureMonitorExporter()`
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Azure.Startup/AzureMonitorExporterExtensions.cs`) brings the
+   distro's own sampler, which replaces the `ParentBasedSampler` from `ConfigureOpenTelemetry`
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs`). It sets `SamplingRatio` only
+   when `TryGetTraceSampleRatio` accepts the value, so a missing or invalid ratio leaves the distro's
+   rate-limited default and can drop traces. Every deployed (container-app) host of ADC and Store calls
+   this exporter, and both deployments set a valid ratio (`traceSampleRatioEnv` in `MMCA.ADC/infra/main.bicep` and
+   `MMCA.Store/infra/main.bicep`). The statement in the Revision (2026-12-06) that the parent-based sampler
+   follows the producer's decision holds only for a host without that exporter.
+2. **Not every knob fails toward keeping data.** The three `Telemetry:Disable*Metrics` toggles do
+   (`IsInstrumentationDisabled`). The probe filter (`IsProbeTelemetryFilterEnabled`) and Polly's duration
+   histograms (`IsInstrumentationEnabled`) fail toward dropping, and the poll filter
+   (`OutboxPollFilterProcessor`) has no knob.
+3. **Four exporter gates, not two.** The Trade-offs now name the OTLP, Azure Monitor, Google Cloud and AWS
+   gates, and the startup failure `HostIntegrationTripwire` raises when a vendor gate is set without its
+   adapter call.
+4. **Production drops three meter families.** The Rationale said HTTP and runtime signals ride the free
+   auto-instrumentation; both deployments turn all three toggles on, which drops the ASP.NET Core,
+   `HttpClient` and `System.Runtime` meters (`ConfigureMetrics`, `ConfigureAspNetCoreMetrics`). The Azure
+   Monitor distro's standard metrics and performance counters (`EnableStandardMetrics`,
+   `EnablePerformanceCounters`, both on by default) are not among those meters, and neither the adapter nor
+   either deployment turns them off. The Rationale also now acknowledges the framework meters beyond CQRS and the
+   outbox.
+5. **Two pointers.** The cost-knob bullet links
+   [ADR-098](098-aspire-orchestration-not-testing-or-dashboards.md) for the Live Metrics and export-interval
+   settings, and the FinOps companion is linked at its real location,
+   [common-COST.md](../guides/common-COST.md).

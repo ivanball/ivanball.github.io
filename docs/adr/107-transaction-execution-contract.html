@@ -304,7 +304,9 @@
           Revision (2026-12-24): commit order.
           Revised 2026-12-26 (MMCA.Common v1.358.0): transactions start asynchronously, and a start that fails no longer leaves
           the scope marked as transactional; see Decision item 1.
-          Revised 2026-12-28 (MMCA.Common v1.359.0): <code>IConflictRetry</code> refuses to start inside an open unit; see Related.</p>
+          Revised 2026-12-28 (MMCA.Common v1.359.0): <code>IConflictRetry</code> refuses to start inside an open unit; see Related.
+          Revised 2027-01-01: the direct-caller list gains the framework&#39;s <code>TwoFactorRemovalServiceBase</code> and Store&#39;s three
+          inventory handlers; see Revision (2027-01-01).</p>
           <h2 id="context">Context</h2>
           <p>Explicit transactional writes in this workspace funnel through one method, with the two framework exceptions
           described below. <code>IUnitOfWork.ExecuteInTransactionAsync</code>
@@ -506,17 +508,25 @@
           (<code>.../Infrastructure/Persistence/Auth/EFRefreshSessionStore.cs</code>), its permission-role edit unit
           (<code>.../Infrastructure/Auth/Administration/PermissionRoleEditUnit.cs</code>), its process-manager step base
           <code>ProcessDomainEventHandlerBase</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/ProcessManagers/ProcessDomainEventHandlerBase.cs</code>) and its
-          webhook fan-out (<code>.../Application/Webhooks/Delivery/WebhookFanOutHandler.cs</code>); ADC&#39;s <code>AuthenticationService</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/ProcessManagers/ProcessDomainEventHandlerBase.cs</code>), its
+          webhook fan-out (<code>.../Application/Webhooks/Delivery/WebhookFanOutHandler.cs</code>) and its second-factor removal base
+          <code>TwoFactorRemovalServiceBase</code> (<code>.../Application/Auth/Administration/TwoFactorRemovalServiceBase.cs</code>, whose
+          <code>RemoveAsync</code> runs the audit-trail record, the removal and the sign-out of every session as one unit; Store
+          derives it in <code>TwoFactorRemovalService.cs</code>); ADC&#39;s <code>AuthenticationService</code>
           for both registration and external login
-          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.cs</code>), ADC&#39;s
+          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.cs</code> and its partial
+          file <code>AuthenticationService.ExternalLogin.cs</code>), ADC&#39;s
           <code>RefreshFromSessionizeHandler</code> (<code>RefreshFromSessionizeHandler.cs</code>), <code>DeleteSessionHandler</code> and
           <code>DeleteEventHandler</code> (<code>DeleteSessionHandler.cs</code>, <code>DeleteEventHandler.cs</code>, which open the transaction
           themselves because the shared CRUD delete command is not <code>ITransactional</code>), ADC&#39;s <code>SessionScoringRunner</code>
           (<code>SessionScoringRunner.cs</code>, in a scope of its own), and Store&#39;s <code>OrderPlacement</code>
           (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Checkout/OrderPlacement.cs</code>), which writes
-          the order for both <code>CheckOutHandler</code> and <code>GuestCheckOutHandler</code>, and
-          <code>UserRegisteredHandler</code> (<code>UserRegisteredHandler.cs</code>). Store&#39;s <code>OrderCancelledSagaHandler</code> reaches the method
+          the order for both <code>CheckOutHandler</code> and <code>GuestCheckOutHandler</code>,
+          <code>UserRegisteredHandler</code> (<code>UserRegisteredHandler.cs</code>) and the three inventory handlers <code>SetInventoryHandler</code>,
+          <code>IncreaseInventoryHandler</code> and <code>DecreaseInventoryHandler</code> (<code>SetInventoryHandler.cs</code>,
+          <code>IncreaseInventoryHandler.cs</code>, <code>DecreaseInventoryHandler.cs</code>). Each of the three opens the transaction after the
+          remote product-variant check, so the stock, its history line and, when the item crosses in or out of stock, the
+          internal command that publishes its availability commit together. Store&#39;s <code>OrderCancelledSagaHandler</code> reaches the method
           through the framework base it derives (<code>OrderCancelledSagaHandler.cs</code>) rather than calling it itself, and
           MMCA.Helpdesk has no direct caller.</p>
           </li>
@@ -567,7 +577,7 @@
           on <code>BuildOrderAsync</code> explain why the order is built inside the unit, once per attempt
           (<code>CheckOutHandler.cs</code>), and those on <code>OrderPlacement</code> why a commit failure is not retried
           (<code>OrderPlacement.cs</code>, citing this record for the behavior MMCA.Common shipped in v1.135.0,
-          <code>MMCA.Common/CHANGELOG.md</code>, and that Store consumes at v1.353.0, <code>MMCA.Store/Directory.Packages.props</code>).
+          <code>MMCA.Common/CHANGELOG.md</code>).
           <code>OrderPlacement</code> takes a function that builds the order, not an order, which steers a checkout to build it
           inside the unit. That is discipline, not enforcement: nothing checks that a new handler keeps its commit
           dependencies inside the delegate.</li>
@@ -772,6 +782,24 @@
           rule now: a context that tracks an inbox row goes after every other one, in the save loop
           (<code>UnitOfWorkSaver.cs</code>) and in the commit (<code>TransactionRunner.cs</code>). The row tells a redelivery to skip
           the handler, so it must not be durable before the handler&#39;s other databases are. The rest keep their creation order.</p>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The re-entrant, retriable, commit-once, ambiguity and deferred-dispatch
+          rules and every <code>ITransactional</code> count are unchanged; the direct-caller list in Decision item 12 grew.</p>
+          <ol>
+          <li>The framework has a fifth direct caller. <code>TwoFactorRemovalServiceBase.RemoveAsync</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/TwoFactorRemovalServiceBase.cs</code>, since
+          v1.359.0) records the removal on the audit trail, disables the second factor and signs the account out everywhere
+          inside one unit, so a removal that cannot be recorded does not happen. Store derives it
+          (<code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/Administration/TwoFactorRemovalService.cs</code>);
+          ADC does not.</li>
+          <li>Store has five direct callers, adding <code>SetInventoryHandler</code>, <code>IncreaseInventoryHandler</code> and
+          <code>DecreaseInventoryHandler</code> (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Inventory/UseCases/</code>,
+          <code>Set</code> and <code>Adjust</code>). What commits with the stock is the scheduled internal-command row, not the announcement
+          itself. <code>StockAvailabilityAnnouncer</code> logs a failed schedule result and does not fail the stock change.</li>
+          <li>ADC&#39;s external-login call is cited in its own partial file, <code>AuthenticationService.ExternalLogin.cs</code>.</li>
+          <li>The retry-contract trade-off no longer states which MMCA.Common version Store consumes. The pin is in
+          <code>MMCA.Store/Directory.Packages.props</code>.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="014-cqrs-decorator-pipeline.html">ADR-014</a> (the Transactional decorator that is the main caller, and whose
           2026-07-19 revision decided the failed-<code>Result</code> rollback this record implements),
@@ -817,6 +845,7 @@
             <li><a href="#revision-2026-12-22">Revision (2026-12-22)</a></li>
             <li><a href="#revision-2026-12-24">Revision (2026-12-24)</a></li>
             <li><a href="#revision-2026-12-24-commit-order-mmcacommon-v13540">Revision (2026-12-24): commit order (MMCA.Common v1.354.0)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

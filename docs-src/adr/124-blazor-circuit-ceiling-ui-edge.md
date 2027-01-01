@@ -28,7 +28,10 @@ after authentication and authorization in the composed pipeline, and that the se
 under the same-origin proxy prefix) is redirected to `/login?error=oauth_throttled` (prefixed by
 `OAuth:UIBaseUrl` when configured) instead of answering 429, and anchors refreshed against Common v1.341.0. Revised
 2026-12-18: outside Development the composed pipeline runs response compression between the security headers
-and the limiter, and anchors refreshed against Common v1.346.0.
+and the limiter, and anchors refreshed against Common v1.346.0. Revised 2027-01-01: a refused circuit leaves
+its page non-interactive and the refusal itself reports nothing to the browser, neither the reconnect dialog
+nor the unhandled-error bar; only page loads that start on the Server runtime open a circuit, not every one; and the
+`/hubs` exemption mirrors the bypass ADC's Gateway configures, not a Gateway default.
 
 ## Context
 [ADR-019](019-rate-limiting.md) layers rate limiting, and [ADR-088](088-gateway-edge-responsibilities.md)
@@ -42,9 +45,10 @@ statement in ADC's head at `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs`
 Two properties of this origin make that gap expensive rather than cosmetic.
 
 **A page load here is not a cheap request.** Under [ADR-056](056-blazor-render-mode-strategy.md)'s
-Interactive Auto strategy the first render is always a Server circuit, so every page load opens one and
-each open circuit holds live render state for as long as the connection lives
-(`MMCA.Common.UI.Web/Hardening/BoundedCircuitHandler.cs`).
+Interactive Auto strategy a visit made before the WebAssembly bundle is in the browser runs on a Server
+circuit, so each such page load opens one, and each open circuit holds live render state for as long as the
+connection lives (`MMCA.Common.UI.Web/Hardening/BlazorCircuitLimitSettings.cs`). A returning visitor's session
+runs on WebAssembly and holds no circuit, but a scripted client never has to make that move.
 An unauthenticated loop over the page and negotiate endpoints therefore accumulates server memory, not
 just request volume, and the container it accumulates in is typically 0.25 vCPU / 0.5 GiB
 (`MMCA.Common.UI.Web/Hardening/BlazorCircuitLimitSettings.cs`; ADC's UI container doubles to 0.5 vCPU /
@@ -133,7 +137,9 @@ host owns, in both ADC and Store, using one framework kit.
   them and each is served with an ETag for almost nothing. A file extension alone exempts nothing:
   a path such as `/missing.png` that maps to no static asset renders the not-found page and is counted like any
   page route, and proxied API traffic is counted whatever its last segment looks like. The default
-  exempt list also carries `/hubs`, mirroring the Gateway's own bypass list, so a host that ever fronts a
+  exempt list also carries `/hubs`, mirroring the bypass ADC's Gateway configures
+  (`GatewayRateLimiting:BypassPathPrefixes` in `MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json`; the
+  framework's Gateway limiter has no `/hubs` default), so a host that ever fronts a
   SignalR hub on this origin is covered by declaration rather than by accident, and the same hub
   traffic arriving through the proxy is exempt at `{SameOriginApiProxy:PathPrefix}/hubs`, with
   the prefix read through the proxy's own options so the limiter and the proxy cannot disagree (v1.232.0, `MMCA.Common/CHANGELOG.md`). Because these are the kit's defaults, both hosts exempt
@@ -214,9 +220,10 @@ host owns, in both ADC and Store, using one framework kit.
 - **`CircuitHandler` is the documented extension point that sees a circuit open and close**, which is why the
   count lives there rather than in middleware or in `CircuitOptions`
   (`MMCA.Common.UI.Web/Hardening/BoundedCircuitHandler.cs`).
-- **Throwing is the framework's own refusal vocabulary here.** The client sees the standard Blazor reconnect UI
-  rather than a crashed page, and the count is decremented before the throw so a refusal never leaks a permit
-  (`MMCA.Common.UI.Web/Hardening/BoundedCircuitHandler.cs`).
+- **Throwing is the framework's own refusal vocabulary here.** The circuit does not start, so the prerendered
+  page stays on screen without becoming interactive (ASP.NET Core's `CircuitHost` ends the circuit when a
+  handler throws). The count is decremented before the throw so a refusal never leaks a permit
+  (`OnCircuitOpenedAsync` in `MMCA.Common.UI.Web/Hardening/BoundedCircuitHandler.cs`).
 - **The ceilings are abuse ceilings, not capacity plans.** 200 active circuits per replica is derived from the
   container the host runs in (0.25 vCPU / 0.5 GiB, roughly 300 MiB left for circuit state against a MudBlazor
   render tree of a few hundred kilobytes up to about a megabyte), and it sits far above real demand because
@@ -247,8 +254,12 @@ host owns, in both ADC and Store, using one framework kit.
   the same coin: a host that needs a different shape, not just a different number, has no local copy to bend
   and must change the framework.
 - **A refusal is an exception on a framework contract**, so the diagnostic is a Warning log rather than a typed
-  result a caller can branch on, and the user-facing signal is the standard Blazor reconnect UI rather than a
-  message the app controls (`MMCA.Common.UI.Web/Hardening/BoundedCircuitHandler.cs`).
+  result a caller can branch on (`MMCA.Common.UI.Web/Hardening/BoundedCircuitHandler.cs`). The user-facing
+  signal is weak: the page is visible and its plain links are ordinary anchors, but its interactive controls do
+  not respond, and nothing says the site is full. The refusal itself reports nothing to the browser. The
+  generic unhandled-error bar (`#blazor-error-ui`,
+  `MMCA.Common/Source/Presentation/MMCA.Common.UI/Layout/MainLayout.razor`) appears only if the page calls the
+  ended circuit again, and the reconnect dialog only if the still-open connection drops first.
 - **Fail-open on an unresolvable client IP is a deliberate hole.** A caller the host cannot attribute takes the
   no-limiter partition, which is the right call for an in-process `TestServer` and is a gap if anything else ever
   reaches this host without a remote address (`MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs`).
@@ -442,6 +453,32 @@ static-asset exemptions, fail-open, the sign-in redirect, both hosts' configurat
    exception handler and the status-code re-execute. The Decision's placement bullet now says so, and
    Related names the compression registration shared with the service hosts.
 2. The code references in this ADR were re-checked against the source.
+
+## Revision (2027-01-01)
+Re-verified against current source. The three layers, their defaults, the `/_blazor` carve-out, the exemption
+rules, the refusal by exception and the permit accounting are unchanged, and both consumers now pin
+`MMCA.Common.UI.Web` 1.364.0 (`MMCA.ADC/Directory.Packages.props`, `MMCA.Store/Directory.Packages.props`).
+Three statements are corrected (items 1 to 3).
+
+1. The refusal of a circuit does not itself show the Blazor reconnect dialog, or any other message. The circuit
+   does not start, so the prerendered page stays non-interactive, and ASP.NET Core marks the circuit's client
+   disconnected before it would send the error, so no `JS.Error` reaches the browser. Two later events can
+   show something. If the page calls the ended circuit again, the server answers with `JS.Error`, and Blazor
+   shows the unhandled-error bar, `#blazor-error-ui`, whose text `MMCA.Common.UI` owns
+   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Layout/MainLayout.razor`), and skips the reconnect handler.
+   If the still-open connection drops first, the reconnect dialog both hosts render does appear
+   (`<ReconnectModal />`, `MMCA.ADC.UI.Web/Components/App.razor`, `MMCA.Store.UI.Web/Components/App.razor`).
+   This comes from reading the ASP.NET Core code, not from a run at the ceiling. The Rationale bullet on
+   throwing and the Trade-offs bullet on the refusal now say so.
+2. Not every page load opens a Server circuit. Under Interactive Auto a returning visitor's session runs on
+   WebAssembly and holds none (`MMCA.Common.UI.Web/Hardening/BlazorCircuitLimitSettings.cs`,
+   `MaxActiveCircuits`). The case for the ceiling stands, because a scripted client can keep opening circuits.
+   The Context now says so.
+3. `/hubs` is not a default of the framework's Gateway limiter: `GatewayRateLimitingSettings.BypassPathPrefixes`
+   is empty by default (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayRateLimitingSettings.cs`),
+   ADC's Gateway configures `/hubs` (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json`) and Store's
+   configures `/Payments` (`MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json`). The Decision's
+   exemptions bullet now names ADC's Gateway.
 
 ## Related
 [ADR-019](019-rate-limiting.md) (the layered rate-limiting posture this adds a layer to),

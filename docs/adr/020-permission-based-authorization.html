@@ -303,7 +303,9 @@
           per controller while no generic rule flags a new one, and the Decision names ADC Engagement&#39;s
           grant registration and Store&#39;s three-map token composition.
           Revised 2026-12-23 (MMCA.Common v1.352.0): a changed role also reaches the menu and the page gates of an open
-          app at its next token refresh (ADR-051, Revision 2026-12-23).</p>
+          app at its next token refresh (ADR-051, Revision 2026-12-23).
+          Revised 2027-01-01: Store defines twelve permissions (<code>ReportsView</code> added in Sales), and the Decision
+          names the non-<code>perm:</code> policies the framework registers itself.</p>
           <h2 id="context">Context</h2>
           <p>The default answer in ASP.NET Core is pure role-based access control (RBAC): an endpoint declares
           <code>[Authorize(Policy = &quot;RequireOrganizer&quot;)]</code> against a named policy that calls <code>RequireRole(...)</code>, and a
@@ -340,7 +342,12 @@
           (<code>RequireAuthenticatedUser()</code> + a <code>PermissionRequirement</code>) the first time it is requested, so there
           is no per-permission named-policy registration. Every non-<code>perm:</code> policy name falls through to
           <code>DefaultAuthorizationPolicyProvider</code> (<code>PermissionPolicyProvider.cs</code>), so a policy a host
-          registers itself still resolves the usual way; the framework registers none.</li>
+          registers itself still resolves the usual way. The framework&#39;s own named policies resolve through the
+          same path, and none is keyed to a role name: <code>AddUIShared</code> registers the notification and two-factor
+          page policies and one <code>page-perm:{permission}</code> policy per permission a page declares
+          (<code>MMCA.Common.UI/DependencyInjection.cs</code>, <code>PagePermissionPolicyConfigurator</code>), and the opt-in
+          <code>AddServiceTokenAuthentication</code> registers <code>InternalCallerPolicy</code> and <code>ServiceCallerPolicy</code>
+          (<code>MMCA.Common.Grpc/Authentication/ServiceTokenServiceCollectionExtensions.cs</code>).</li>
           <li><strong>Two grant sources.</strong> <code>PermissionAuthorizationHandler</code> succeeds when the principal carries the
           permission directly (an explicit <code>AuthClaimTypes.Permission</code> claim, <code>&quot;permission&quot;</code>) <strong>or</strong> holds a
           role the registry grants it (roles gathered from <code>ClaimTypes.Role</code>, <code>&quot;role&quot;</code>, or <code>&quot;roles&quot;</code> so it
@@ -379,7 +386,7 @@
           because <code>All</code> lists only the capabilities ADC itself defines; the module&#39;s grant map hands <code>Organizer</code> the
           module set plus those four by name and the framework&#39;s <code>AdministrationPermissions.ViewAuditTrail</code>
           (<code>IdentityPermissionGrants.cs</code>, applied from <code>MMCA.ADC.Identity.API/DependencyInjection.cs</code>). MMCA.Store
-          defines eleven of its own across three modules: six in Catalog (<code>CatalogPermissions.cs</code>), three in Sales
+          defines twelve of its own across three modules: six in Catalog (<code>CatalogPermissions.cs</code>), four in Sales
           (<code>SalesPermissions.cs</code>) and two in Identity (<code>IdentityPermissions.cs</code>, listed in <code>All</code>; a third constant,
           <code>RolesManage</code>, aliases the framework&#39;s <code>ManageRoles</code> and stays out of <code>All</code>), each module granting its whole
           set plus the framework&#39;s <code>AdministrationPermissions.ViewAuditTrail</code> to its own <code>Admin</code> role constant from a
@@ -714,6 +721,31 @@
           <h2 id="revision-2026-12-23">Revision (2026-12-23)</h2>
           <p>No authorization rule changed. The statement that a role change is visible at the next refresh was true for
           the API only; the user interface kept the old role until a restart. It now holds for both.</p>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The decision, the grant model and the two grant sources are
+          unchanged. Store&#39;s permission count grew by one, and the Decision no longer says the framework registers
+          no named policy. The earlier dated revisions keep their text as written.</p>
+          <ol>
+          <li>MMCA.Store defines twelve permissions, not eleven: <code>ReportsView</code> (<code>sales:reports:view</code>,
+          <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Shared/Authorization/SalesPermissions.cs</code>) joins the
+          other three Sales permissions in <code>All</code>, so <code>SalesPermissionGrants.Apply</code> grants it to <code>Admin</code> with no
+          change to the grant map. It gates both layers: <code>[HasPermission]</code> on the actions of
+          <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/Controllers/Reports/SalesFiguresController.cs</code>, the
+          <code>Permission</code> of <code>GetSalesFiguresQuery</code>, <code>[HasPagePermission]</code> on the <code>SalesFigures.razor</code> page, and that
+          page&#39;s menu entry in <code>SalesUIModule</code>.</li>
+          <li>The fall-through in <code>PermissionPolicyProvider.GetPolicyAsync</code> is unchanged, and
+          <code>AddAuthorizationPolicies</code> still registers no named policy, but other framework registrations do:
+          <code>AddUIShared</code> (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs</code>) registers two
+          <code>NotificationPageRequirement</code> policies and the <code>TwoFactorPageRequirement</code> policy, and its
+          <code>PagePermissionPolicyConfigurator</code> adds the <code>page-perm:</code> policies recorded on 2026-11-04;
+          <code>AddServiceTokenAuthentication</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Authentication/ServiceTokenServiceCollectionExtensions.cs</code>)
+          registers <code>InternalCallerPolicy</code> and <code>ServiceCallerPolicy</code>.</li>
+          <li><code>MultiFactorAuthorizationSettings</code>, which item 4 of the 2026-11-23 revision places in
+          <code>MMCA.Common.API</code>, is at
+          <code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/TwoFactor/MultiFactorAuthorizationSettings.cs</code>, the
+          path the role-vocabulary paragraph cites.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p>ADR-004 (the authenticated principal and claims this keys on, including the optional <code>permission</code>
           claim), ADR-008 (each extracted service authorizes independently, so the registry is wired per
@@ -744,6 +776,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-23">Revision (2026-12-23)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

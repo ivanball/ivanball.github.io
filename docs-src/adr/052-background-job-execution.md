@@ -28,7 +28,13 @@ revision), and anchors refreshed after the
 tallies per key (one slot per poll or question, the newest tally wins, `DropOldest` only as the last
 resort at capacity 1024) and promises no delivery order, so the Decision, Rationale and Trade-offs
 no longer claim plain `DropOldest` or single-reader ordering, and the "unchanged" in the supersede sentence
-holds for ownership, not behavior.
+holds for ownership, not behavior. Revised 2027-01-01:
+the Decision's shutdown flush (complete the queue, drain within a budget, log what is
+abandoned) is scoped to the live-channel drain, since the bookmark eviction drain only stops on the
+stopping token; the Related entry for ADR-025 no longer calls it the only other hosted-service use; the
+earlier statement that no Engagement command implements `ITransactional` is corrected (three ticket
+roster commands do, the four enqueuing commands do not); and the two-registration rule is scoped to a
+queue that exposes an interface.
 
 ## Context
 Some requests trigger work that cannot run inside the request: an AI scoring pass over an event's
@@ -61,14 +67,18 @@ broker (ADR-008) are for, and this ADR does not compete with them.
 In-process background work runs as a **bounded queue plus a single-reader hosted drain**. Nothing
 starts an untracked `Task` from a request.
 
-- **A bounded `Channel<T>` per job kind**, registered as a singleton, with the concrete type and its
-  interface both resolving to the **one** instance (`TryAddSingleton<TQueue>()` plus
-  `TryAddSingleton<IQueue>(sp => sp.GetRequiredService<TQueue>())`). Registering them separately
-  would give producers a queue nobody drains.
+- **A bounded `Channel<T>` per job kind**, registered as a singleton, so producers and the drain share
+  the **one** instance. A queue that producers reach through an interface (the live-channel queue)
+  registers both types against it (`TryAddSingleton<TQueue>()` plus
+  `TryAddSingleton<IQueue>(sp => sp.GetRequiredService<TQueue>())`), because registering them
+  separately would give producers a queue nobody drains. The bookmark eviction signal has no
+  interface, so its one concrete registration is enough.
 - **A `BackgroundService` drain per queue**, `SingleReader`, consuming with a `WaitToReadAsync`
-  plus `TryRead` loop on the stopping token. Because it is a hosted service the host owns the work:
-  shutdown completes the queue, cancels the loop, and drains what is still queued within a bounded
-  budget, logging whatever it abandons. The drain resolves scoped services through
+  plus `TryRead` loop on the stopping token. Because it is a hosted service the host owns the work
+  and shutdown cancels the loop. What happens to an item still queued then is a per-drain choice: the
+  live-channel drain completes its queue and drains what is left within a bounded budget, logging
+  whatever it abandons, while the bookmark eviction drain just stops, because a pending eviction is
+  covered by the cache entry's own time to live. The drain resolves scoped services through
   `IServiceScopeFactory` per item, since it is itself a singleton.
 - **The full mode encodes what the work is worth.**
   - *Ephemeral* work uses `BoundedChannelFullMode.DropOldest`: under backpressure the freshest
@@ -152,7 +162,7 @@ this relies on),
 ADR-008 (the broker, for cross-service work),
 ADR-014 (the transactional decorator whose commit boundary post-commit work attaches to),
 ADR-039 (live channel push, the ephemeral instance of this pattern),
-ADR-025 (startup warm-up, the other hosted-service use in the framework).
+ADR-025 (startup warm-up, another hosted-service use in the framework).
 
 ## Revision (2026-08-23)
 **The decision is unchanged: post-commit work is still enqueued only once the write is durable.**
@@ -416,3 +426,41 @@ now say so. The dated revisions above keep their text as written.
    Status sentence is left as written, as the Status rules require; this revision is the record.
 5. The code references in this ADR were re-checked against the source. The Engagement queue and eviction-signal
    registrations and the two hosted services are unchanged.
+
+## Revision (2027-01-01)
+Re-verified against current source. **The post-commit rule, the two implementations and their full modes, and
+the expensive half (a durable internal command) are unchanged.** What changed is the text: the Decision stated
+one drain's shutdown behavior and one queue's registration shape as if every instance had them, and a
+Related entry was out of date. The dated revisions above keep their text as written.
+
+1. **Only the live-channel drain flushes at shutdown.** `LiveChannelPublishProcessor` overrides `StopAsync`
+   (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Infrastructure/Live/LiveChannelPublishProcessor.cs`)
+   to complete the queue, cancel the worker, drain what is left within `ShutdownDrainBudget` and log the
+   count it abandons. `BookmarkCacheEvictionProcessor`
+   (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Infrastructure/Caching/BookmarkCacheEvictionProcessor.cs`)
+   has no such override: its `ExecuteAsync` returns when the stopping token is cancelled, without completing
+   the signal, draining it or logging, and a request still pending is covered by the time to live of
+   Conference's cached bookmark counts. The Decision bullet now says which drain does what;
+   [ADR-121](121-ephemeral-in-process-work-queue.md) already attributes the flush to the live drain.
+2. **"No Engagement command implements `ITransactional`" is false for the whole module, and still holds for
+   the four enqueuing commands.** The Revision (2026-08-23) and the Revision
+   (2026-08-31), each in its point 3, state it for the whole module.
+   Three ticket roster commands, `DeleteTicketRosterCommand`, `LinkExistingAccountsCommand` and
+   `StartTicketRosterImportCommand`
+   (under `MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/Tickets/UseCases/`), do implement it.
+   None of them enqueues on the live channel, and none of the four commands that do (close poll, open poll,
+   submit question, moderate question) implements the marker, so for those four `SaveChangesAsync` is still
+   the commit and the conclusion of both revisions stands.
+3. **Startup warm-up is one of several hosted services in the framework.** `OutboxProcessor`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs`) and
+   `InternalCommandProcessor`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandProcessor.cs`)
+   are others, so the Related entry for ADR-025 now reads "another" rather than "the other".
+4. **Only the live-channel queue has the two-registration shape.** `LiveChannelPublishQueue` is registered as
+   itself and as `ILiveChannelPublishQueue`, both resolving to one instance
+   (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/DependencyInjection.cs`).
+   `BookmarkCacheEvictionSignal` implements no interface and is registered in the same file as a concrete
+   singleton only; its producer, `UserSessionBookmarkCacheEvictionHandler`
+   (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/UserSessionBookmarks/DomainEventHandlers/UserSessionBookmarkCacheEvictionHandler.cs`),
+   injects the concrete type. The first Decision bullet now states the shared instance as the rule and the
+   second registration as what an interface requires.

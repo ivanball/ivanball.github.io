@@ -1,7 +1,7 @@
 # ADR-050: JWT Access Tokens with a Single Rotating Refresh Token and Reuse Detection
 
 ## Status
-**Superseded by [ADR-097](097-multi-device-refresh-sessions.md) (2026-09-01).** Originally Accepted (2026-07-21, storage model recorded as superseded 2026-08-26). Revised 2026-10-01: three statements corrected against source. Revised 2026-10-06: the body's "Today" citations now point at `AuthSessionIssuer`, where the refresh workflow's rotation, reuse revocation and lifetime guard live. Revised 2026-10-07: the body's "Today" parentheticals now record the rotation grace window, under which a token rotated moments ago is answered 409 with nothing revoked instead of revoking the user's sessions. The body below is retained as the historical record (its present-tense citations re-verified against current source on 2026-10-07) of the rotation, reuse-detection and sliding-expiry policy this record decided, which ADR-097 keeps and generalizes to a per-user family of per-device sessions hashed at rest; read ADR-097 for what ships today. Its storage, revocation, claim and single-session details no longer describe the code: refresh tokens are gone from `IAuthUser` (`Source/Core/MMCA.Common.Domain/Auth/IAuthUser.cs`), `UpdateRefreshToken` and `RevokeRefreshToken` are gone from that interface and from both app `User` aggregates, so no production type declares them; neither Domain analyzer ledger mentions them any more (the unshipped ledger holds only `#nullable enable`, `Source/Core/MMCA.Common.Domain/PublicAPI.Unshipped.txt`, and the shipped `IAuthUser` entries list only the type, `IsServiceAccount`, `PasswordHash` and `PasswordSalt`, `PublicAPI.Shipped.txt`), so the removal record survives only in Common's changelog (`MMCA.Common/CHANGELOG.md`). The only callable copies left are on a Common test double (`MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Users/UserUseCaseTestDoubles.cs`), which is not dead code: `DeleteUserHandlerBaseTests.cs` still calls `UpdateRefreshToken` on it. Beyond that, the user id rides the standard `sub` claim rather than a `user_id` claim (`Source/Core/MMCA.Common.Infrastructure/Auth/TokenService.cs`), the one-token-per-user model is replaced by a per-user family of per-device sessions (`Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs`), and revocation on an account-state change moved out of the aggregates into the shared user-administration base. Locking an account revokes every live refresh session (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/UserAdministrationServiceBase.cs`), and Store's lock is its `IsActive` deactivation (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/Administration/UserAdministrationService.cs`, `IsLocked`). Changing a role revokes nothing: `SetRolesAsync` saves and logs only (`UserAdministrationServiceBase.cs`), the new role reaches the next refresh because the refresh path mints from the stored role (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/RefreshSessionRevocation.cs`), and an access token already issued keeps its claims until it expires. The aggregate transitions themselves carry no refresh state (ADC's aggregate overrides no `Delete()`, inheriting the base soft delete at `MMCA.Common/Source/Core/MMCA.Common.Domain/Entities/AuditableBaseEntity.cs`, and its `Anonymize()` is at `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs`; Store `MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Domain/Users/User.cs`). Revised 2026-10-21: behavior and defaults are unchanged. Revised 2026-10-26: a token presented on a row already revoked as `ReuseDetected` now fails that request alone instead of revoking the user's live sessions again (Common #612, v1.261.0). Revised 2026-10-28: a zero or negative `RefreshTokenExpirationDays` now fails host startup instead of silently reverting to the seven-day default (Common v1.247.0), so the Trade-offs bullet and the Decision's sliding-expiry bullet are corrected. Revised 2026-11-02: opt-in lost-response recovery (Common v1.273.0) can rotate a never-presented successor instead of revoking the family; see Revision below. Revised 2026-12-06: the body now records that login and registration issue through a private core path while the protected `IssueTokensAsync` (ADC's external login) runs a second-factor challenge first, that `ITokenService.RefreshTokenLifetime` has no interface default, that a recovery attempt whose successor was itself just rotated answers 409 with nothing revoked, and that ADC's `User` no longer overrides `Delete()` (it inherits the base soft delete). Revised 2026-12-08: `AuthenticationServiceBase` was split into partial files, and the rotation bullet's false pointer to `RevokeTokenAsync` is removed.
+**Superseded by [ADR-097](097-multi-device-refresh-sessions.md) (2026-09-01).** Originally Accepted (2026-07-21, storage model recorded as superseded 2026-08-26). Revised 2026-10-01: three statements corrected against source. Revised 2026-10-06: the body's "Today" citations now point at `AuthSessionIssuer`, where the refresh workflow's rotation, reuse revocation and lifetime guard live. Revised 2026-10-07: the body's "Today" parentheticals now record the rotation grace window, under which a token rotated moments ago is answered 409 with nothing revoked instead of revoking the user's sessions. The body below is retained as the historical record (its present-tense citations re-verified against current source on 2026-10-07) of the rotation, reuse-detection and sliding-expiry policy this record decided, which ADR-097 keeps and generalizes to a per-user family of per-device sessions hashed at rest; read ADR-097 for what ships today. Its storage, revocation, claim and single-session details no longer describe the code: refresh tokens are gone from `IAuthUser` (`Source/Core/MMCA.Common.Domain/Auth/IAuthUser.cs`), `UpdateRefreshToken` and `RevokeRefreshToken` are gone from that interface and from both app `User` aggregates, so no production type declares them; neither Domain analyzer ledger mentions them any more (the unshipped ledger holds only `#nullable enable`, `Source/Core/MMCA.Common.Domain/PublicAPI.Unshipped.txt`, and the shipped `IAuthUser` entries list only the type, `IsServiceAccount`, `PasswordHash` and `PasswordSalt`, `PublicAPI.Shipped.txt`), so the removal record survives only in Common's changelog (`MMCA.Common/CHANGELOG.md`). The only callable copies left are on a Common test double (`MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Users/UserUseCaseTestDoubles.cs`), which is not dead code: `DeleteUserHandlerBaseTests.cs` still calls `UpdateRefreshToken` on it. Beyond that, the user id rides the standard `sub` claim rather than a `user_id` claim (`Source/Core/MMCA.Common.Infrastructure/Auth/TokenService.cs`), the one-token-per-user model is replaced by a per-user family of per-device sessions (`Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs`), and revocation on an account-state change moved out of the aggregates into the shared user-administration base (account lock) and the shared delete handler (account erasure, `MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/DeleteUser/DeleteUserHandlerBase.cs`). Locking an account revokes every live refresh session (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/UserAdministrationServiceBase.cs`), and Store's lock is its `IsActive` deactivation (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/Administration/UserAdministrationService.cs`, `IsLocked`). Changing a role revokes nothing: `SetRolesAsync` saves and logs only (`UserAdministrationServiceBase.cs`), the new role reaches the next refresh because the refresh path mints from the stored role (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/RefreshSessionRevocation.cs`), and an access token already issued keeps its claims until it expires. The aggregate transitions themselves carry no refresh state (ADC's aggregate overrides no `Delete()`, inheriting the base soft delete at `MMCA.Common/Source/Core/MMCA.Common.Domain/Entities/AuditableBaseEntity.cs`, and its `Anonymize()` is at `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs`; Store `MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Domain/Users/User.cs`). Revised 2026-10-21: behavior and defaults are unchanged. Revised 2026-10-26: a token presented on a row already revoked as `ReuseDetected` now fails that request alone instead of revoking the user's live sessions again (Common #612, v1.261.0). Revised 2026-10-28: a zero or negative `RefreshTokenExpirationDays` now fails host startup instead of silently reverting to the seven-day default (Common v1.247.0), so the Trade-offs bullet and the Decision's sliding-expiry bullet are corrected. Revised 2026-11-02: opt-in lost-response recovery (Common v1.273.0) can rotate a never-presented successor instead of revoking the family; see Revision below. Revised 2026-12-06: the body now records that login and registration issue through a private core path while the protected `IssueTokensAsync` (ADC's external login) runs a second-factor challenge first, that `ITokenService.RefreshTokenLifetime` has no interface default, that a recovery attempt whose successor was itself just rotated answers 409 with nothing revoked, and that ADC's `User` no longer overrides `Delete()` (it inherits the base soft delete). Revised 2026-12-08: `AuthenticationServiceBase` was split into partial files, and the rotation bullet's false pointer to `RevokeTokenAsync` is removed.
 
 Note (2026-09-03): the body bullet on account deactivation and erasure described shipped code when this
 record was written (ADC revoked in `Delete()` and `Anonymize()`, Store in `Deactivate()` and
@@ -21,6 +21,10 @@ Note (2026-09-25): four corrections re-verified against current source. Both app
 
 Revised 2026-12-24 (MMCA.Common v1.354.0): `IssueTokensAsync` takes a second-factor code and runs the challenge
 under the sign-in lockout; see Revision (2026-12-24).
+Revised 2027-01-01: account erasure is recorded as revoking and anonymizing the user's refresh sessions from
+the shared delete handler, and a successor rotated by lost-response recovery is recorded as revoked with the
+reason `Recovered`, which counts as a rotation for the grace window but never qualifies for a recovery of its
+own.
 
 ## Context
 Identity issues two credentials on every successful sign-in: a short-lived, stateless JWT access
@@ -89,25 +93,32 @@ with a token mismatch triggering revocation.
   the opt-in lost-response recovery (`RefreshSessionSettings.LostResponseRecoveryMinutes`, default 0, `RefreshSessionSettings.cs`) a row past the grace also escapes the family revoke when its
   never-presented successor is rotated in its place (`AuthSessionIssuer.cs`), or when that
   successor was itself rotated within the grace, which answers the same 409 with nothing revoked
-  (conditions in `FindRecoverableSuccessorAsync`). A
+  (conditions in `FindRecoverableSuccessorAsync`). Recovery revokes that successor as `Recovered` rather
+  than `Rotated`. Both reasons count as a rotation for the grace window (`RefreshSession.IsRotation`), but
+  only a `Rotated` row can be recovered, so a `Recovered` row presented past the grace revokes the family. A
   token that loses the atomic rotation claim branches the same three ways on a re-read of its row: lost
   to a sign-out, a cap eviction or a reuse sweep of that same row, only that request fails
   (`AuthSessionIssuer.cs`); rotated inside the grace, the 409 with nothing revoked; otherwise the whole live family is revoked. A row revoked by sign-out, sign-out-everywhere, a password change, eviction by the session cap, or already swept by an earlier
   reuse event (`ReasonReuseDetected`, excluded from `IsReuseSignal` at `AuthSessionIssuer.cs`)
-  fails only that request and leaves the user's other sessions live, `AuthSessionIssuer.cs`; a row carrying a successor hash, or revoked for any reason other than `SignedOut`, `SessionCapExceeded` or `ReuseDetected` (`Rotated`, `AccountDeleted` at
+  fails only that request and leaves the user's other sessions live, `AuthSessionIssuer.cs`; a row carrying a successor hash, or revoked for any reason other than `SignedOut`, `SessionCapExceeded` or `ReuseDetected` (`Rotated`, `Recovered`, `AccountDeleted` at
   `Source/Core/MMCA.Common.Domain/Auth/RefreshSession.cs`, an unrecognized reason, or none), is a
   reuse signal.)
 - **Explicit revocation and account-state changes clear the same slot.** `RevokeTokenAsync` loads the
   user and revokes the stored token on demand (today `AuthenticationServiceBase.Sessions.cs`, delegating to `sessionIssuer.SignOutAsync`). Both apps also
-  revoked on account deactivation and erasure, so those transitions immediately ended the refresh chain:
-  ADC in `Delete()` and `Anonymize()`, Store in `Deactivate()` and `Anonymize()`. That half stopped
-  applying on 2026-08-26 (see the Status note): the remaining transitions leave refresh state untouched
+  revoked inside the aggregate on account deactivation and erasure, so those transitions immediately ended
+  the refresh chain: ADC in `Delete()` and `Anonymize()`, Store in `Deactivate()` and `Anonymize()`. The
+  aggregates stopped doing so on 2026-08-26 (see the Status note): their transitions leave refresh state untouched
   today (ADC's aggregate no longer overrides `Delete()`, so it inherits the base soft delete, `MMCA.Common/Source/Core/MMCA.Common.Domain/Entities/AuditableBaseEntity.cs`, which carries no
   refresh state; its `Anonymize()` is at
   `MMCA.ADC/.../Identity.Domain/Users/User.cs`, Store
   `MMCA.Store/.../Identity.Domain/Users/User.cs`), and the revocation on an account lock now runs in
-  the shared `UserAdministrationServiceBase.SetLockedAsync` instead (`UserAdministrationServiceBase.cs`);
-  a role change revokes nothing.
+  the shared `UserAdministrationServiceBase.SetLockedAsync` instead (`UserAdministrationServiceBase.cs`).
+  Account erasure revokes the sessions from the application layer rather than the aggregate: the shared `DeleteUserHandlerBase.HandleAsync`
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/DeleteUser/DeleteUserHandlerBase.cs`), which
+  both apps' `DeleteUserHandler` derives from, calls `RefreshSessionRevocation.RevokeAndAnonymizeAllAsync`
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/RefreshSessionRevocation.cs`). That revokes every
+  un-revoked session as `AccountDeleted` and anonymizes every session row, in the same save as the erasure.
+  A role change revokes nothing.
 - **Both apps inherit the workflow through a sealed subclass.** ADC's `AuthenticationService`
   (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.cs`, `IAuthSessionIssuer` taken and forwarded to the base) and Store's
   (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/AuthenticationService.cs`, taken, forwarded) both pass `IAuthSessionIssuer` into the base constructor and
@@ -352,6 +363,30 @@ one, a locked account is refused before the code is looked at, a wrong code coun
 new session's token carries the `mfa` claim for the factor that verified
 (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.SignInGates.cs`). The flow
 that brings the code is [ADR-036](036-external-oauth-login.md)'s.
+
+## Revision (2027-01-01)
+Re-verified against current source. The decision, the superseded status, the lifetime defaults, the rotation
+grace default and the refresh path's delegation to `AuthSessionIssuer` are unchanged. What changed is the
+reason a recovered successor is revoked with, and the body now records what account erasure does to sessions.
+
+1. **Account erasure revokes and anonymizes the user's sessions.** The aggregates still touch no refresh
+   state, but the administrative lock is not the only place revocation runs. `DeleteUserHandlerBase.HandleAsync`
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/DeleteUser/DeleteUserHandlerBase.cs`) calls
+   `RefreshSessionRevocation.RevokeAndAnonymizeAllAsync`
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/RefreshSessionRevocation.cs`) before its save: every
+   un-revoked row is revoked as `AccountDeleted`, and every row, revoked ones included, is anonymized. ADC's and
+   Store's `DeleteUserHandler` both derive from it and pass it the `IRefreshSessionStore`. The shared
+   handler does this since MMCA.Common v1.245.0. The Status paragraph and the Decision's revocation bullet
+   now say so; the 2026-09-03 note, which names only the lock, is completed by this item.
+2. **A recovered successor is revoked as `Recovered`.** Since MMCA.Common v1.357.0
+   (`MMCA.Common/CHANGELOG.md`), `AuthSessionIssuer.RotateAsync`
+   (`Source/Core/MMCA.Common.Application/Auth/Sessions/AuthSessionIssuer.cs`) marks the never-presented successor
+   that lost-response recovery rotates with `RefreshSession.ReasonRecovered`
+   (`Source/Core/MMCA.Common.Domain/Auth/RefreshSession.cs`). `IsWithinRotationGrace` accepts either rotation
+   reason through `RefreshSession.IsRotation`, which widens item 1 of the 2026-10-07 revision.
+   `FindRecoverableSuccessorAsync` still requires `Rotated`: a `Recovered` token never reached its client, so
+   whoever presents it past the grace is a second holder, and the family is revoked. `Recovered` is therefore a
+   reuse signal too, and the Decision's reuse parenthetical now lists it.
 
 ## Related
 ADR-004 (the stateless RS256/JWKS access token this refresh flow reissues, and the algorithm pinning

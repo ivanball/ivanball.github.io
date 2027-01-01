@@ -21,6 +21,7 @@ Revised 2026-12-06: delivery is recorded as an asynchronous keyset-paged interna
 Revised 2026-12-08: the framework password-reset and email-confirmation workflows are recorded as only scheduling an ADR-114 internal command inline and sending in the scheduled run, where a failed send propagates and the row is retried and dead-lettered (password reset no longer swallows a failed send), the Store guest order-received notifier as the one remaining swallow-on-failure email call site and as skipping a send its hourly per-recipient throttle refuses, and anchors refreshed.
 Revised 2026-12-18: inbox durability is recorded as bounded by a retention sweep (90 days by default), the send command as requiring the `notifications:manage` permission in the handler pipeline, hub connections as optionally closing when their access token expires (on in ADC), the ADC ticket-invitation email as an app-level durable send, and anchors refreshed.
 Revised 2026-12-24 (MMCA.Common v1.354.0): a host serves the framework's notification controllers only when it registered the services they take; see Revision (2026-12-24).
+Revised 2027-01-01: live sends are recorded as tenant-addressed when tenancy is on and a tenant is resolved (a broadcast then reaches only that tenant's connections), the Rationale as no longer claiming that a crash can never leave a pushed notification without an inbox row, and two email call sites outside ADR-114 as added: the framework second-factor removal notice, which swallows a failed send, and the Store staff alerts, which send again on the next run.
 ## Context
 The framework needs to deliver user-facing notifications (an organizer broadcasting a schedule change,
 a per-user alert). Two delivery models each fail on their own. A pure real-time push over a WebSocket
@@ -102,7 +103,11 @@ recipient policy both behind abstractions.
   that never calls the opt-in does nothing on send. `AddPushNotifications(configuration)`
   (`MMCA.Common.Infrastructure`) swaps in `SignalRPushNotificationSender`, which fans messages out
   through `IHubContext<NotificationHub>` to a user, a batched list of users (100 per batch), or all
-  clients. The hub (`NotificationHub`) is `[Authorize]` and is mapped with `MapNotificationHub()`
+  clients. With tenancy on and a tenant resolved in the sending scope, it addresses each user by tenant and
+  user id, and a broadcast goes to that tenant's group, which the hub joins each connection to from
+  the tenant claim of its principal (`OnConnectedAsync` in `NotificationHub.cs`); `Clients.All` is the target
+  only when there is no tenant. ADR-073 owns the tenant-and-user address; ADR-039 owns the tenant group
+  and the broadcast to it. The hub (`NotificationHub`) is `[Authorize]` and is mapped with `MapNotificationHub()`
   (`MMCA.Common.API`); the Blazor client wraps it in `NotificationHubService` (`MMCA.Common.UI`). The
   hub is no longer notification-only: it also carries an ephemeral live-channel role, exposing
   `JoinChannel` / `LeaveChannel` group management (`JoinChannelAsync` at `NotificationHub.cs`, `LeaveChannelAsync`, the hub-method names declared) and a `ReceiveChannelEvent`
@@ -181,9 +186,11 @@ recipient policy both behind abstractions.
 - **Each channel covers the other's failure mode.** The inbox holds each delivered row for offline
   users until the retention window closes; the push gives connected users immediacy. Saving a page's
   inbox rows before pushing, inside
-  that page's transactional unit, means a crash before commit rolls the page back for a retry rather
-  than leaving a pushed notification with no inbox row, and a failed push never takes the inbox rows
-  with it. Keeping the sender calls out of the request's transaction means a large audience neither
+  that page's transactional unit, means a failed inbox write stops the page before anything is pushed,
+  and a failed push never takes the inbox rows with it. It does not make the two atomic: the push
+  leaves before the page commits, so a crash in between rolls the rows back after connected users have
+  seen the notification. The retry writes the rows and pushes again; if the page is dead-lettered
+  instead, those users have no inbox row until it is requeued. Keeping the sender calls out of the request's transaction means a large audience neither
   holds one long transaction open nor makes the caller wait for the fan-out.
 - **Null-default transport keeps it transport-at-the-edge.** Defaulting `IPushNotificationSender` to a
   no-op means application code calls the same handler whether or not a host wires SignalR, matching
@@ -256,7 +263,9 @@ events, this carries user-facing notifications), ADR-004 (the `/hubs` `access_to
 a browser client connecting to the gateway directly relies on), ADR-008 (extraction: ADC runs a dedicated `MMCA.ADC.Notification.Service` built on
 these boundaries), ADR-014 (the pipeline whose authorization decorator enforces the send command's
 permission), ADR-015 (the fitness rule behind the delivery page command's
-`[AuthorizationNotRequired]` declaration), ADR-012 (that Notification service is now a mixed-endpoint host: its default endpoint
+`[AuthorizationNotRequired]` declaration), ADR-073 (the tenancy model that owns how a live send is
+addressed by tenant and user), ADR-039 (the live-channel record, which owns the hub's tenant group, the
+broadcast to it and its reserved group prefix), ADR-012 (that Notification service is now a mixed-endpoint host: its default endpoint
 stays Profile-B `Http1AndHttp2` for the SignalR WebSocket/HTTP/1.1 path, and since 2026-07-09 it also
 serves an inbound `Http2`-only h2c gRPC edge on a dedicated named endpoint per ADR-039), ADR-022 (the
 browser-edge auth context the UI client runs in), ADR-044 (the optional OS-level native-push channel
@@ -632,3 +641,47 @@ notification services used to map the inbox and sender routes, answer 500 on the
 and promise them in its OpenAPI document. The routes now exist only where they can be served
 (Decision). The registrations are read once the host is built, so `AddNotificationApplicationServices` may come
 before or after `AddAPI`. A host that does serve notifications sees no change.
+
+## Revision (2027-01-01)
+Re-verified against current source. The two-channel decision, the paged delivery walk, the
+transport abstraction, the opt-in sender-scoped dedup, the WebSockets-only hub client, the backplane
+and the email primitive itself are unchanged. What moved is one behavior the record did not carry
+(tenant addressing of live sends), one Rationale claim that was too strong, and two email call
+sites added on 2026-12-28.
+
+1. **Live sends are addressed by tenant.** With tenancy on and a tenant resolved in its scope,
+   `SignalRPushNotificationSender` qualifies every user address with the tenant and sends a broadcast
+   to the tenant's group instead of `Clients.All`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/Push/SignalRPushNotificationSender.cs`,
+   `BroadcastTarget`; addresses built by `TenantDeliveryAddress`). `NotificationHub` adds each connection to
+   that group when it opens, from the tenant claim of its principal
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/NotificationHub.cs`, `OnConnectedAsync`).
+   On a multi-tenant host a user send with no resolved tenant uses the bare user id, which matches
+   no tenant's connection. A single-tenant host sees no change. The Decision now says so, and
+   Related names ADR-073 for the user address and ADR-039 for the tenant group and broadcast.
+2. **The inbox-before-push order does not survive every crash.** The page command is
+   `ITransactional`, so the inbox save in `DeliverAsync`
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/PushNotifications/UseCases/Send/DeliverPushNotificationPageInternalCommandHandler.cs`)
+   is still uncommitted when the live leg runs. A crash between the push and the commit therefore
+   leaves a pushed notification with no inbox row until a retry commits, and the retry pushes again.
+   The Rationale is corrected; the per-page guarantee in the Decision (live at-least-once, inbox
+   exactly-once) already matched.
+3. **The framework has a swallow-on-failure email site.** `TwoFactorRemovalServiceBase` tells a person that an
+   administrator removed their second factor
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/TwoFactorRemovalServiceBase.cs`, `NotifyAsync`).
+   It sends inline after the removal commits, without the caller's cancellation token, and on any
+   failure logs the exception type only and returns false, which the response to the administrator
+   carries: the removal has happened and must not be reported as failed. There is no retry. Store derives
+   from it
+   (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/Administration/TwoFactorRemovalService.cs`).
+   The 2026-12-08 item 3 reading that the Store guest order-received notifier is the one remaining
+   swallow site is superseded; that notifier itself is unchanged.
+4. **Store Sales also emails its staff, outside ADR-114.** `StaffAlertMailer`
+   (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/StaffAlerts/StaffAlertMailer.cs`) sends the
+   overdue-order and low-stock alerts (`OverdueOrderAlert`, `LowStockAlert`) for the hourly
+   `StaffAlertsJob`, which is off by default (`StaffAlertsSettings.Enabled`) and on in production
+   (`MMCA.Store/infra/main.bicep`, `StaffAlerts__Enabled`). Its failure policy is a third
+   one: the send is not caught, so the job fails, and the orders or items are marked as reported only
+   after every recipient's mail is accepted. The next run therefore sends the alert again to all
+   recipients: a repeated alert is accepted, a lost one is not. The earlier count of seven
+   `IEmailSender` call sites in Sales is superseded by this addition.

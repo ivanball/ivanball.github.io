@@ -281,7 +281,8 @@
           Revised 2026-10-28: the points awarder awards nothing to an erased account and the leaderboard join refuses an erased account up front, and anchors are refreshed.
           Revised 2026-11-23: the Engagement service registers six broker consumers through <code>EngagementBrokerConsumers.Register</code> (<code>UserRegistered</code> and <code>UserEmailVerified</code> joined for ticket linking), the <code>UserDeleted</code> consumer also runs a ticket erasure handler that anonymizes ticket holder fields and clears the link, the GDPR export also carries <code>tickets</code>, the duplicate-key detector&#39;s text fallback is described as running for every link the error number did not classify, and anchors are refreshed.
           Revised 2026-12-06: the <code>Engagement.Points</code> flag now stops the ledger as well as the surface (the awarder writes nothing with the game off and the room response reports points paused), both self-service check-ins require a verified participant while <code>Engagement:RequireVerifiedParticipant</code> is on (the default), the room check-in code is optional and a wrong or required-but-missing one answers <code>RoomCodeRejected</code>, <code>PointsEntry</code> raises no domain event, only the two batch handlers raise the feedback events, the duplicate-key detector classifies SQLite and PostgreSQL by code and runs its text fallback on every link the code did not classify (its type summary still says otherwise for a coded non-SQL-Server link), four of the controller&#39;s six POST actions carry <code>[Idempotent]</code>, and anchors are refreshed.
-          Revised 2026-12-18: <code>GET my-badge</code> reads an existing badge through a query and mints only when there is none and the caller is not in a read-only &quot;View as&quot; session, the <code>engagement:checkin:manage</code> requests are checked again by the authorization decorator, the check-in and points controllers refuse machine clients, the self-service flags can be flipped at runtime by a stored override, and anchors are refreshed.</p>
+          Revised 2026-12-18: <code>GET my-badge</code> reads an existing badge through a query and mints only when there is none and the caller is not in a read-only &quot;View as&quot; session, the <code>engagement:checkin:manage</code> requests are checked again by the authorization decorator, the check-in and points controllers refuse machine clients, the self-service flags can be flipped at runtime by a stored override, and anchors are refreshed.
+          Revised 2027-01-01: the Conference aggregates raise the two feedback events through their own <code>SubmitFeedbackAnswer</code> method (the two batch handlers only call it, on the create path), the leaderboard display name is read through MMCA.Common&#39;s shared <code>FindDisplayName</code>, which skips a blank claim, and the controller&#39;s documentation of the points pause names both of its causes.</p>
           <h2 id="context">Context</h2>
           <p>ADC wanted two conference-day capabilities that turn out to be one mechanism. Organizers want to know
           who actually attended which session, which the schedule cannot tell them: a bookmark is an intention and
@@ -380,7 +381,7 @@
           two badge reissues are <code>[NonIdempotent]</code>, because each call rotates the credential.</p>
           <p>The room response tells the attendee whether this check-in earns points
           (<code>RecordRoomCheckInHandler.cs</code>, <code>EarnsPoints</code> and <code>PointsPaused</code>, documented at
-          <code>CheckInsController.cs</code>, which names only the <code>Points:SessionCheckIn</code> case of the pause).
+          <code>CheckInsController.cs</code>).
           <code>PointsPaused</code> is true when <code>PointsSwitch.GetAwardAsync</code> answers 0
           for a session check-in (<code>RecordRoomCheckInHandler.cs</code>): <code>Points:SessionCheckIn</code> configured to 0 or
           below, or the whole points game switched off through the <code>Engagement.Points</code> flag
@@ -541,11 +542,13 @@
           linking rather than points.</p>
           <p>The two feedback events are new to the Conference module
           (<code>.../Conference.Shared/Sessions/IntegrationEvents/SessionFeedbackSubmitted.cs</code>, <code>.../Conference.Shared/Events/IntegrationEvents/EventFeedbackSubmitted.cs</code>) and are raised on the
-          <strong>answer-create path only</strong>, never on the BR-107 upsert-update path. Two handlers raise them, the
-          two batch paths, and the create-path-only rule holds at both:
-          <code>BatchAddSessionQuestionAnswersHandler.cs</code> and <code>BatchAddEventQuestionAnswersHandler.cs</code>,
-          each of which emits one feedback event per newly created answer
-          (<code>BatchAddSessionQuestionAnswersHandler.cs</code>, <code>BatchAddEventQuestionAnswersHandler.cs</code>).
+          <strong>answer-create path only</strong>, never on the BR-107 upsert-update path. The aggregates raise them:
+          <code>Session.SubmitFeedbackAnswer</code> (<code>.../Conference.Domain/Sessions/Session.Feedback.cs</code>) and
+          <code>Event.SubmitFeedbackAnswer</code> (<code>.../Conference.Domain/Events/Event.Feedback.cs</code>) each add the answer and,
+          when that succeeds, raise one event for it. Their only callers are the two batch handlers,
+          <code>BatchAddSessionQuestionAnswersHandler.cs</code> and <code>BatchAddEventQuestionAnswersHandler.cs</code>, which call them
+          for a new answer only; a changed answer goes through <code>UpdateSessionQuestionAnswer</code> or
+          <code>UpdateEventQuestionAnswer</code>, which announce no feedback.
           No single-answer add handler exists. One feedback form therefore produces one event per newly
           created answer row, and the shared subject key collapses them to one award.</p>
           <p><code>QuestionAsked</code> rides the existing in-module <code>SessionQuestionChanged</code> domain event, filtered to
@@ -554,7 +557,9 @@
           <h3 id="the-leaderboard-is-opt-in-and-opting-in-is-a-row">The leaderboard is opt-in, and opting in is a row</h3>
           <p><code>LeaderboardOptIn</code> (<code>.../Engagement.Domain/Points/LeaderboardOptIn.cs</code>) holds <code>UserId</code> and a
           <code>DisplayName</code> snapshot, resolved server-side from the caller&#39;s token claims rather than accepted from the
-          request body (<code>SetLeaderboardParticipationHandler.cs</code>, the three claim lookups; the request carries only <code>Participate</code>, <code>.../Engagement.Shared/Points/SetLeaderboardParticipationRequest.cs</code>, dispatched at <code>SetLeaderboardParticipationHandler.cs</code>).
+          request body (<code>ResolveDisplayName</code> in <code>SetLeaderboardParticipationHandler.cs</code>, which reads the name through MMCA.Common&#39;s
+          <code>FindDisplayName</code>, <code>MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs</code>: <code>ClaimTypes.Name</code>, then <code>name</code>, then
+          <code>unique_name</code>, a blank value counting as absent; the request carries only <code>Participate</code>, <code>.../Engagement.Shared/Points/SetLeaderboardParticipationRequest.cs</code>, dispatched at <code>SetLeaderboardParticipationHandler.cs</code>).
           Opting out soft-deletes the row (<code>LeaveAsync</code>, <code>active.Delete()</code>) and rejoining
           reactivates it (<code>JoinAsync</code>, the reactivation, the BR-135 pattern), so nobody&#39;s name is on the board without a
           live opt-in. A concurrent opt-out that loses the rowversion check to an identical one is a success,
@@ -974,6 +979,26 @@
           self-service surface can be turned off either way.</li>
           <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The opaque credential, the scoped <code>CheckIn</code> aggregate, the ledger index,
+          the once-per-time-slot rule, the create-path-only feedback award and the opt-in leaderboard are unchanged.
+          Items 1 to 3 correct content in place.</p>
+          <ol>
+          <li><strong>The aggregates raise the feedback events.</strong> <code>Session.SubmitFeedbackAnswer</code>
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Sessions/Session.Feedback.cs</code>) and
+          <code>Event.SubmitFeedbackAnswer</code> (<code>.../Conference.Domain/Events/Event.Feedback.cs</code>) raise
+          <code>SessionFeedbackSubmitted</code> and <code>EventFeedbackSubmitted</code> after a successful add. The two batch handlers
+          are their only callers and call them for new answers only, so there is still one event per newly
+          created answer. This supersedes item 6 of the 2026-12-06 revision, which named the handlers as the
+          ones that raise the events.</li>
+          <li><strong>The leaderboard name lookup is shared.</strong> <code>SetLeaderboardParticipationHandler.ResolveDisplayName</code> calls
+          <code>FindDisplayName</code> (<code>MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs</code>) instead of holding its own
+          three claim lookups. A blank claim counts as absent and the next claim type is tried; the join fails
+          with <code>Points.DisplayNameUnavailable</code> only when none of the three carries a name.</li>
+          <li>The documentation of <code>PointsPaused</code> on <code>CheckInsController.RecordRoomCheckInAsync</code> names both causes,
+          <code>Points:SessionCheckIn</code> at 0 and the <code>Engagement.Points</code> flag off. This supersedes the note in item 2
+          of the 2026-12-06 revision that it names only the first.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="071-barcode-scanning-and-qr-display.html">ADR-071</a> (the framework halves this consumes: the QR component on
           <code>/my-badge</code> and the scanner capability behind <code>/check-in</code>),
@@ -1012,6 +1037,7 @@
             <li><a href="#revision-2026-12-01">Revision (2026-12-01)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

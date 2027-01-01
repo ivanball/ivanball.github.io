@@ -13,6 +13,7 @@ Amended 2026-12-01: the loader adds no per-module `modules.{name}.json` configur
 Amended 2026-12-05: `IModule.RegisterDisabledStubs` is removed, so a disabled module registers nothing and a contract an enabled module still resolves is the host's to register (a remote client); the conformance base drops its stub assertion and the consumers delete their `Disabled*` stubs (owner decision Q1 A). See the Revision (2026-12-05) at the end.
 Revised 2026-12-06: the loader fails startup on two modules or two seeders sharing a name and warns on a seeder that names no module, the module host fails startup when every discovered module is disabled (so a module rename in a single-module host fails startup rather than warning), all eight modules subclass the conformance base, the remaining stub language in the Context, Decision, Rationale and Trade-offs is corrected, and anchors are refreshed.
 Revised 2026-12-18: the superseded stub Trade-off names the four deleted Store stub classes instead of citing files that no longer exist, and anchors are refreshed.
+Revised 2027-01-01: MMCA.Helpdesk runs two modules (`Identity` and `Tickets`) in its one host, which validates the tokens it issues itself, so the inventory, the seeder and conformance lists and the rename trade-off are corrected; Store Sales publishes a second contract, `ICustomerOpenOrderService`, which Store Identity consumes over an undeclared gRPC edge whose failure refuses an account deletion.
 
 ## Context
 The framework's headline claim is that an application is built as a modular monolith and later
@@ -28,8 +29,8 @@ host finds it, in what order registrations run, what "disabled" does to the cont
 dependent resolves when its peer is not in the process. That mechanism is what makes the ADR-008
 sentence true, and it had no decision record of its own. This ADR is that record.
 
-Composition has to answer for the monolith case as well as the extracted one. MMCA.Helpdesk runs a
-single module in a single host; Store and ADC run one module per service host today, and the same
+Composition has to answer for the monolith case as well as the extracted one. MMCA.Helpdesk runs
+two modules, `Identity` and `Tickets`, in a single host; Store and ADC run one module per service host today, and the same
 module code ran in a combined host before extraction. One contract has to cover all three without
 the module code knowing which shape it is running in.
 
@@ -80,7 +81,7 @@ absence (amended 2026-12-05: stub registrations are removed).
   Store (`MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs`, `MMCA.Store.Identity.Service/Program.cs`, `MMCA.Store.Sales.Service/Program.cs`) and
   ADC (`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs`, `MMCA.ADC.Conference.Service/Program.cs`, `MMCA.ADC.Engagement.Service/Program.cs`, `MMCA.ADC.Notification.Service/Program.cs`) each name the single assembly of the one module
   that host enables, so an extracted service's scan surface equals its own module. Helpdesk names its
-  one module assembly to `AddModuleHost`
+  two module assemblies, `TicketsModule`'s and `IdentityModule`'s, to `AddModuleHost`
   (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs`) and runs
   `moduleHost.RegisterModules` inside a `Register` step of its `AddMmcaApplicationPipeline` call,
   and the
@@ -132,8 +133,8 @@ absence (amended 2026-12-05: stub registrations are removed).
   that order is still correct. Helpdesk composes by hand without `AddMmcaServiceHost`: it calls
   `AddModuleHost` itself (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs`), makes its
   own `AddForwardedJwtBearer` call when `Authentication:JwtBearer:Authority` is set,
-  otherwise registering bare `AddAuthentication` plus `AddAuthorizationPolicies` (the
-  branch the issuer-less seed takes by default), and runs `moduleHost.RegisterModules` inside its own
+  otherwise calling `AddCommonAuthentication` (the default branch: the host's own `Identity`
+  module signs people in, so the host validates the tokens it issues), and runs `moduleHost.RegisterModules` inside its own
   `AddMmcaApplicationPipeline` call. Every
   Store and ADC service host calls it on that branch, one citation each: Store
   Catalog (`MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs`), Identity
@@ -222,9 +223,12 @@ absence (amended 2026-12-05: stub registrations are removed).
 
 The module inventory is small and explicit. **MMCA.Store has three:** `CatalogModule` (leaf, `MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.API/CatalogModule.cs`), `IdentityModule`
 (leaf, `MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.API/IdentityModule.cs`) and `SalesModule`, which declares `["Catalog", "Identity"]` with
-`RequiresDependencies = true` and publishes one cross-module contract of its own,
-`IUserSalesExportService`
-(`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/SalesModule.cs`, dependencies, strictness).
+`RequiresDependencies = true`
+(`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/SalesModule.cs`) and publishes two
+cross-module contracts of its own, both consumed by Identity: `IUserSalesExportService` for the
+data-subject export and `ICustomerOpenOrderService`, which account deletion asks whether the customer
+still has an order that needs its delivery details
+(`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/DependencyInjection.cs`).
 Store has two data-subject export edges into Identity, Sales and Catalog, which is why Store's
 `IdentityModule.Register` adds both `AddUserDataExportSection<SalesUserDataExportSection>()` and
 `AddUserDataExportSection<CatalogUserDataExportSection>()`
@@ -235,11 +239,16 @@ Store has two data-subject export edges into Identity, Sales and Catalog, which 
 `NotificationModule` (`["Identity"]`, strict, `MMCA.ADC/Source/Modules/Notification/MMCA.ADC.Notification.API/NotificationModule.cs`).
 No module in either app registers a stub: `IModule` has no member for one
 (`MMCA.Common/Source/Core/MMCA.Common.Application/Modules/IModule.cs`).
-**MMCA.Helpdesk has exactly one, `TicketsModule`**: the single-module seed, a leaf that overrides
-neither defaulted member and ships no `IModuleSeeder`, and is enabled
-by the one host with `"Tickets": { "Enabled": true }`
-(`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/appsettings.json`). Seeders exist for five of
-the eight modules (Store Catalog, Identity, Sales; ADC Identity, Conference).
+**MMCA.Helpdesk has two:** `TicketsModule`
+(`MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.API/TicketsModule.cs`) and
+`IdentityModule`
+(`MMCA.Helpdesk/Source/Modules/Identity/MMCA.Helpdesk.Identity.API/IdentityModule.cs`), both leaves
+that override neither defaulted member, and both enabled in the one host's `Modules` section
+(`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/appsettings.json`). Seeders exist for Store Catalog,
+Identity and Sales, ADC Identity and Conference, and Helpdesk Identity, whose `IdentityModuleSeeder`
+creates the first administrator
+(`MMCA.Helpdesk/Source/Modules/Identity/MMCA.Helpdesk.Identity.API/Seeding/IdentityModuleSeeder.cs`);
+ADC Engagement, ADC Notification and Helpdesk Tickets ship none.
 
 The per-service configuration is where "the monolith with one module enabled" becomes literal. Store
 Catalog enables `Catalog` and disables both peers with no remote declarations
@@ -332,21 +341,25 @@ those undeclared edges.
   Conference export clients and Engagement's ticket-invitation client
   (`MMCA.ADC.Identity.API/IdentityModule.cs` versus
   `MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs`). Store Identity consumes
-  the Sales and Catalog export services while its `IdentityModule` declares no `Dependencies` at all
-  (`MMCA.Store.Identity.API/IdentityModule.cs` versus
-  `MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs`). Neither the
+  the Sales and Catalog export services and Sales' open-order check while its `IdentityModule`
+  declares no `Dependencies` at all (`MMCA.Store.Identity.API/IdentityModule.cs` versus
+  `MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs`). The open-order edge is the
+  one of the three that is not best effort: when Sales gives no answer, `DeleteUserHandler` refuses to
+  delete an account linked to a customer
+  (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/UseCases/DeleteUser/DeleteUserHandler.cs`). Neither the
   topological sort nor the `RequiresDependencies` check knows about those edges. Nothing derives
   `Dependencies` from the interfaces a module actually resolves. What is pinned is the declaration
   against a written expectation: `ModuleConformanceTestsBase<TModule>` asserts `Name`, `Dependencies` and
   `RequiresDependencies` (read through the `IModule` interface, so a leaf module is checked against
   the framework defaults too)
   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Layering/ModuleConformanceTestsBase.cs`, facts).
-  That turns a silent edit of a declaration into a red test. It is opt-in per module, and all eight
-  modules subclass it: Store Catalog, Identity and Sales
+  That turns a silent edit of a declaration into a red test. It is opt-in per module, and every
+  module in the three applications subclasses it: Store Catalog, Identity and Sales
   (`MMCA.Store/Tests/Modules/Sales/MMCA.Store.Sales.API.Tests/SalesModuleTests.cs`, the other two), the four ADC modules (each, for example
   `MMCA.ADC/Tests/Modules/Conference/MMCA.ADC.Conference.API.Tests/ConferenceModuleTests.cs`) and
-  Helpdesk Tickets
-  (`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Tickets/TicketsModuleTests.cs`).
+  Helpdesk Tickets and Identity
+  (`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Tickets/TicketsModuleTests.cs`,
+  `MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Identity/IdentityModuleTests.cs`).
 - **Nothing at startup proves a declared remote dependency is wired.** `RemoteDependencies` only
   relaxes the strictness check (`ModuleLoader.cs`); it does not look for the typed gRPC
   client the host is expected to register after discovery. The loader carries no
@@ -363,11 +376,12 @@ those undeclared edges.
   is therefore not a silent failure mode (two modules or two seeders whose names differ only by case
   fail startup naming both types, `ModuleLoader.cs`), but a rename is: renaming a module
   without updating every dependent's `Dependencies` list and every host's `Modules` section yields a
-  module treated as disabled. In a single-module host, which is every Store, ADC and Helpdesk host
+  module treated as disabled. In a single-module host, which is every Store and ADC service host
   today, that fails startup because no discovered module is enabled
-  (`ModuleHostContext.cs`); in a host with other enabled modules it leaves a Degraded
-  health check and log lines. A seeder left on the old name logs a Warning that it will never run
-  (`ModuleLoader.cs`).
+  (`ModuleHostContext.cs`); in a host with another enabled module, such as Helpdesk's, that
+  check passes and the signals are a Degraded health check and log lines, while the renamed module's
+  controllers stay mapped without its services (the next bullet). A seeder left on the old name logs
+  a Warning that it will never run (`ModuleLoader.cs`).
 - **Controller filtering does not read "disabled" the way the loader does.** The provider builds its
   disabled set from the entries **present** in the `Modules` section whose `Enabled` is false
   (`ModuleControllerFeatureProvider.cs`), while the loader treats a module missing from that
@@ -377,7 +391,7 @@ those undeclared edges.
   (`ModuleControllerFeatureProvider.cs`). Store's hosts enumerate their whole module set and
   pin each disabled peer to `"Enabled": false`
   (`MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/appsettings.json`), and the Helpdesk
-  seed has only the one module to list
+  seed lists both of its modules
   (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/appsettings.json`). Each ADC host lists only its
   own module and pins no peer
   (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/appsettings.json`), so it leans on the
@@ -676,6 +690,37 @@ with undeclared gRPC edges are unchanged. One superseded Trade-off cited deleted
    tense. No `Disabled*` class remains under `MMCA.Store/Source/`. The consuming section is at
    `MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/UseCases/ExportUserData/SalesUserDataExportSection.cs`.
 2. The code references in this ADR were re-checked against the source.
+
+## Revision (2027-01-01)
+Re-verified against current source. `IModule`, the loader, the strictness rules, the composed
+service-host call and the controller filter are unchanged, and five modules still consume a peer over
+gRPC without declaring it. Helpdesk has a second module, and Store Sales publishes a second contract.
+
+1. **Helpdesk runs two modules in one host.** `IdentityModule`
+   (`MMCA.Helpdesk/Source/Modules/Identity/MMCA.Helpdesk.Identity.API/IdentityModule.cs`) joins
+   `TicketsModule`, also as a leaf with only `Name` and `Register`. The host names both assemblies to
+   `AddModuleHost` (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs`) and enables both in its
+   `Modules` section (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/appsettings.json`). The Context,
+   the Decision and the controller-filter Trade-off say so.
+2. **The Helpdesk host is its own token issuer by default.** With no
+   `Authentication:JwtBearer:Authority` it calls `AddCommonAuthentication`, no longer bare
+   `AddAuthentication` plus `AddAuthorizationPolicies`
+   (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs`).
+3. **A rename does not fail startup in Helpdesk.** `ThrowWhenNoModuleIsEnabled` throws only when every
+   discovered module is disabled
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/ModuleHostContext.cs`), so the Trade-off
+   on names limits that outcome to the Store and ADC service hosts.
+4. **Helpdesk Identity has a seeder and a conformance test**: `IdentityModuleSeeder`
+   (`MMCA.Helpdesk/Source/Modules/Identity/MMCA.Helpdesk.Identity.API/Seeding/IdentityModuleSeeder.cs`)
+   and `IdentityModuleTests`
+   (`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Identity/IdentityModuleTests.cs`).
+   The live text lists the modules by name instead of counting them.
+5. **Store Sales publishes `ICustomerOpenOrderService`** beside `IUserSalesExportService`
+   (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/DependencyInjection.cs`), and the Store
+   Identity host wires `AddSalesOpenOrderClient`
+   (`MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs`), a third undeclared edge of
+   `IdentityModule`. `DeleteUserHandler` fails closed on it
+   (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/UseCases/DeleteUser/DeleteUserHandler.cs`).
 
 ## Related
 ADR-008 (the extraction topology that consumes this model: "Each service is the monolith with one

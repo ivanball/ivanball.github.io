@@ -297,7 +297,8 @@
           anonymous traffic outside the hub paths per client address by default (300 a minute), that infrastructure
           traffic bypasses it and that the seven service hosts turn that window off, and the Blazor host pipeline is
           scoped to the ADC and Store UI hosts because Helpdesk&#39;s UI host composes its own chain. See Revision
-          (2026-12-18).</p>
+          (2026-12-18). Revised 2027-01-01: the ADC UI host is recorded as running the Blazor host pipeline on both
+          target frameworks, and the rate-limit bullet no longer calls the step comment stale.</p>
           <h2 id="context">Context</h2>
           <p>In ASP.NET Core, middleware order is behavior, not style: a rate limiter placed before authentication
           partitions every request as anonymous, an HTTPS redirect placed in front of a gRPC call breaks the
@@ -351,9 +352,7 @@
           <li><strong>Authentication before rate limiting, and the code says why.</strong> The <code>RateLimiting</code> step runs after
           authentication on purpose: the global partition keys on the authenticated principal, so an unpopulated
           <code>HttpContext.User</code> would make every request look anonymous and the per-user cap would never engage (comment
-          at <code>MiddlewarePipelineBuilder.cs</code>, ADR-019; the same comment still says anonymous traffic outside the hub
-          paths goes down a <code>NoLimiter</code> branch, which the code below no longer does by default). The global partition
-          first exempts infrastructure traffic, authenticated or not: <code>/health</code>, <code>/alive</code>, <code>/.well-known</code> and routed
+          at <code>MiddlewarePipelineBuilder.cs</code>, ADR-019). The global partition first exempts infrastructure traffic, authenticated or not: <code>/health</code>, <code>/alive</code>, <code>/.well-known</code> and routed
           gRPC endpoints get <code>NoLimiter</code> (<code>Startup/WebApplicationBuilderExtensions.RateLimiting.cs</code>). The remaining
           anonymous requests take their own branch, <code>AnonymousPartition</code>
           (<code>Startup/WebApplicationBuilderExtensions.AnonymousRateLimiting.cs</code>, called from
@@ -475,7 +474,7 @@
           call it: the gateways compose a much thinner chain (<code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/Program.cs</code>, <code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/Program.cs</code>), and the ADC and Store UI hosts run the
           framework&#39;s own Blazor host pipeline instead, <code>UseMmcaBlazorWebPipeline</code>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs</code>; ADC
-          <code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs</code>, on the net10.0 <code>#else</code> branch, Store <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs</code>), which reuses two pieces of this
+          <code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs</code>, Store <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs</code>), which reuses two pieces of this
           pipeline through public methods. The first is the forwarded-headers posture, opened first via
           <code>UseCommonUiForwardedHeaders()</code> (<code>BlazorWebHostExtensions.cs</code>), which applies the same
           <code>CommonForwardedHeaders.Create()</code> options the <code>ForwardedHeaders</code> step uses
@@ -753,6 +752,21 @@
           trade-off and the security-headers trade-off now say so.</li>
           <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The nineteen-step order, the six <code>Build()</code> invariants and the eight call
+          sites hold as written; one statement about the rate-limit step comment and one about the ADC UI host changed.</p>
+          <ol>
+          <li><strong>The rate-limit step comment matches the code.</strong> The comment on the <code>RateLimiting</code> step
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Pipeline/MiddlewarePipelineBuilder.cs</code>,
+          <code>CreateDefault()</code>) says the global partition keys on the authenticated principal and meters anonymous
+          traffic per client address; it does not mention a <code>NoLimiter</code> branch. The rate-limit bullet no longer
+          calls it out of date.</li>
+          <li><strong>The ADC UI host runs <code>UseMmcaBlazorWebPipeline</code> on both target frameworks.</strong> Both branches of the
+          <code>NET11_0_OR_GREATER</code> conditional in <code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs</code> call it. They
+          differ only in that the net10.0 branch also passes a <code>DevelopmentPipeline</code> delegate
+          (<code>UseWebAssemblyDebugging()</code>), which .NET 11 does not need. The Scope paragraph no longer limits the call
+          to net10.0.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="014-cqrs-decorator-pipeline.html">ADR-014</a> (the in-process sibling: one fixed decorator order for commands
           and queries), <a href="019-rate-limiting.html">ADR-019</a> (depends on forwarded headers before the limiter and on the
@@ -788,6 +802,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

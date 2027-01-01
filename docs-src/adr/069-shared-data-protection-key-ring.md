@@ -42,7 +42,9 @@ tripwire is gone. See Revision (2026-12-06). Revised 2026-12-08: code references
 unpersisted key ring logs one startup Warning outside Development, Store's own key-ring access alert and ADC's
 per-app identity switch-on are recorded, and ADC's alert also covers anonymous reads. See Revision
 (2026-12-18). Revised 2026-12-22: `USE_PER_APP_IDENTITIES` is `true` for Store as well; the Decision's
-production note is corrected in place.
+production note is corrected in place. Revised 2027-01-01: MMCA.Helpdesk's two hosts make the call as well,
+inert in the seed itself, and the Azure deploy recipe its application template ships gives each host its own
+ring; the adoption record and the "five hosts" trade-off are corrected in place. See Revision (2027-01-01).
 
 ## Context
 ASP.NET Core's DataProtection default keeps the key ring **in memory, per process**. That is correct
@@ -219,7 +221,7 @@ The bullets up to the AWS one describe the Azure adapter, the one both deployed 
   (`MMCA.Common/Source/Hosting/MMCA.Common.Gcp/MMCA.Common.Gcp.csproj`, pinned at
   `Directory.Packages.props`), so a host references only the cloud it runs on.
 
-**Both consumers have now adopted it (2026-08-13).** MMCA.Store originally had no call site and no
+**Both deployed consumers have now adopted it (2026-08-13).** MMCA.Store originally had no call site and no
 `DataProtection` configuration anywhere in the repo, even though its UI, Identity and Sales container
 apps also run at `maxReplicas: 2` (`MMCA.Store/infra/main.bicep` UI host, Identity
 service, Sales service). Three Store hosts now call `AddAzureDataProtection()`, each inside
@@ -268,6 +270,32 @@ diverges from ADC in three ways worth recording:
 The framework side needed no change for any of the three: each delta was one call site plus
 infrastructure, against a capability that already shipped in the package Store consumes.
 
+**MMCA.Helpdesk makes the call too, and an app generated from it can be a scaled-out adopter.** Both
+hosts call `AddAzureDataProtection()` after `AddServiceDefaults()` and `AddAzureMonitorExporter()`, with
+`AddAzureKeyVaultConfiguration()` first: the API host (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs`),
+whose webhook signing secrets are protected with the ring, and the UI host
+(`MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs`), for circuit and antiforgery data and,
+where sign-in is included (as in the seed), the access-token session cookie that
+`AddServerAuthSessionCookie` protects (`Hosting/SignInHosting.cs` in the same project). The seed sets no
+`DataProtection:BlobStorageUri`, so there the call does nothing. The `mmca-app` template's
+Azure deploy recipe (`MMCA.Helpdesk/build/templates/overlay/mmca-app/infra/main.bicep`) does set it:
+
+- **One ring per host.** `api-keys.xml` and `ui-keys.xml` sit in one private `dataprotection` container on
+  a storage account with public blob access, shared-key access and public network access all off. The
+  recipe sets no `DataProtection:ApplicationName`, so each host's discriminator is its own application name.
+- **Replicas.** In a default scaffold both hosts scale to `maxReplicas` (default 2), the UI behind sticky
+  ingress, so each needs its shared ring. Only an app generated with the opt-in `notifications` option
+  (default `false`, `MMCA.Helpdesk/.template.config/template.json`) pins the API to one replica, through
+  `apiMaxReplicas`.
+- **The grant is out of band here too.** The operator's `bootstrap.ps1`
+  (`MMCA.Helpdesk/build/templates/overlay/mmca-app/infra/bootstrap.ps1`) gives the identity both apps run as
+  Storage Blob Data Contributor on the storage account.
+- **Gate 2 is left to the app's owner.** The recipe sets no `DataProtection:KeyVaultKeyUri`, so each host
+  logs the startup Warning above (`DEPLOYMENT.md` beside the template).
+
+The recipe targets Azure SQL only: a scaffold on SQLite or PostgreSQL leaves it out
+(`MMCA.Helpdesk/.template.config/template.json`) and supplies its own ring when it scales out.
+
 ## Rationale
 - **The key ring is the smallest thing that has to be shared.** Sticky sessions would paper over the
   symptom while making a replica restart a mass sign-out, and a shared cache would put auth keys in a
@@ -314,8 +342,9 @@ infrastructure, against a capability that already shipped in the package Store c
   that mints or stores a DataProtection payload, as Store's Identity and Sales services now do.
 - **Startup now depends on a credential resolving in the adopting hosts.** In Azure that is the
   user-assigned identity named by `AZURE_CLIENT_ID`; a missing or wrong identity turns a key-ring read
-  into a startup-time failure on each of the five hosts that opt in (ADC Identity and UI; Store UI,
-  Identity and Sales).
+  into a startup-time failure on each host whose blob URI is set: in ADC and Store the five that opt in
+  (ADC Identity and UI; Store UI, Identity and Sales), and both hosts of an app deployed with the
+  `mmca-app` recipe.
 - **A shared blob plus a shared discriminator means shared keys by design.** ADC's Identity service and
   UI host both use the discriminator `MMCA.ADC`, which is what makes their cookies mutually
   decryptable; Store instead gives each host its own blob and discriminator. A future app that should
@@ -617,6 +646,21 @@ identity switch-on, plus anchors.
    `USE_PER_APP_IDENTITIES` is `true` for ADC and not set for Store
    (`MMCA.ADC/.github/workflows/deploy.yml`); both template defaults stay `false`.
 5. The code references in this ADR were re-checked against the source.
+
+## Revision (2027-01-01)
+Re-verified against current source. The decision, both Azure gates and the ADC and Store adoption are
+unchanged. What changed is the adoption record, which named only those two consumers.
+
+1. **MMCA.Helpdesk is recorded.** Its API host (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs`)
+   and UI host (`MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs`) both call
+   `AddAzureDataProtection()`, which does nothing in the seed because no blob URI is set.
+2. **The application template's deploy recipe sets gate 1 on both hosts.**
+   `MMCA.Helpdesk/build/templates/overlay/mmca-app/infra/main.bicep` wires `DataProtection__BlobStorageUri`
+   to one blob per host. Both hosts scale to two replicas by default; the opt-in `notifications` option
+   pins the API to one. The Decision gains a paragraph on it. Whether any generated app is
+   deployed is not determinable from source.
+3. **Corrected in place:** the Trade-offs' "each of the five hosts that opt in" now names the five as the
+   ADC and Store count and adds the hosts of an app deployed with that recipe.
 
 ## Related
 ADR-022 (the browser session cookies whose decryption this makes replica-independent, together with

@@ -43,6 +43,8 @@ scope provider's scope in their own load, in which case the PUT skips its check,
 paragraph names Store Sales' three inventory update handlers among the eight kept.
 Revised 2026-12-24 (MMCA.Common v1.353.0): each mutate hook has one version, the one that takes the
 mutation context, and `MutateAsync` is abstract; see Revision (2026-12-24).
+Revised 2027-01-01: the adoption paragraph names Store Sales' low-stock level update, an
+`AddEntityUpdateVerb` verb that the framework handler serves with no module subclass.
 
 ## Context
 ADR-034 records the read side of the generic resource layer and stops one verb short. Its
@@ -303,7 +305,10 @@ Ship the generic write side as four additive pieces plus a registration helper.
   (`.../Inventory/UseCases/Adjust/IncreaseInventoryHandler.cs`, base),
   `DecreaseInventoryHandler` (`.../Adjust/DecreaseInventoryHandler.cs`, base) and
   `SetInventoryHandler` (`.../Inventory/UseCases/Set/SetInventoryHandler.cs`, base). That
-  makes eight kept update handlers in all. An
+  makes eight kept update handlers in all. Sales' fourth `AddEntityUpdateVerb` verb over
+  `InventoryItem`, the low-stock level (`InventoryItemLowStockLevelRequest` with `SetLowStockLevelApplier`,
+  `.../Inventory/UseCases/LowStock/SetLowStockLevelApplier.cs`), has no module subclass: it moves no
+  stock, so the framework's verb-discriminated `UpdateEntityHandler` serves it as it is. An
   aggregate whose lifecycle is guarded rather than plain CRUD keeps its own handlers, and no
   migration is asked of anyone.
 - **A gated read cannot live on a `[PublicCachedReads]` controller.** The attribute matches an
@@ -696,3 +701,19 @@ override exactly one of the pair. That second version is removed.
 3. **What a consumer does.** Add `MutationContext context` before the `CancellationToken` (last, on
    `LogMutated`) in every override. `UpdateEntityHandler` and its siblings take the same parameter, so
    a subclass that overrides `MutateAsync` and calls the base passes it on.
+
+## Revision (2027-01-01)
+
+Re-verified against current source. No decision changed: the generic commands, the mutate workflow and
+the registration helpers behave as recorded. What moved is the adoption record.
+
+1. **Store Sales registers a low-stock level verb that no module handler keeps.** Beside the
+   increase, decrease and absolute-set verbs, `AddEntityUpdateVerb` closes the command over
+   `InventoryItemLowStockLevelRequest` with `SetLowStockLevelApplier`
+   (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/DependencyInjection.cs`). The
+   module declares no `UpdateEntityHandler` subclass for it, so the framework handler runs the verb.
+   `InventoryItemsController.SetLowStockLevelAsync` exposes it at `PUT {id}/lowstocklevel` as a
+   conditional write through `HandleConditionalCommandAsync`
+   (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/Controllers/InventoryItemsController.cs`).
+   The count of kept update handlers stays at eight. The Trade-offs adoption paragraph now names the
+   verb.

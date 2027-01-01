@@ -23,7 +23,10 @@ lease trade-off now describe lease renewal while a job runs (v1.282.0) and the o
 per-job failure guard (v1.331.0), and no longer claim that an occurrence can never run twice or that
 start lag is bounded by one polling interval. Revised 2026-12-26 (MMCA.Common v1.358.0): an expression
 or a job name longer than its column stops only its own job, where it used to stop every job of the host, and the
-scheduler can be held back after a restore ([ADR-151](151-holding-background-work-back-after-a-restore.md)). The implementation lands in the MMCA.Common "enterprise capability wave" release
+scheduler can be held back after a restore ([ADR-151](151-holding-background-work-back-after-a-restore.md)).
+Revised 2027-01-01: the settings paragraph now says which scheduler settings stop the host at boot (a cron
+override and a Cosmos `DataSource` do not), and the interval-sweep subsection no longer counts the
+audit-trail purge among the `PeriodicBackgroundService` subclasses. The implementation lands in the MMCA.Common "enterprise capability wave" release
 and is opt-in: a host calls `AddScheduledJobs(configuration)` and sets `Scheduler:Enabled`. Until it does,
 the framework creates no table and starts no runner.
 
@@ -145,8 +148,12 @@ job that must run for every window is not served by this scheduler.
 `LeaseSeconds` (default 300) and `DataSource`, the engine of the Default database the runner claims from
 (default `SQLServer`; `.../Infrastructure/Scheduling/SchedulerSettings.cs`), through the mandatory
 `AddOptions<T>().Bind(...).ValidateDataAnnotations().ValidateOnStart()` chain of
-[ADR-070](070-fail-fast-configuration-contract.md), so a malformed scheduler section stops the host at boot
-rather than at 03:00.
+[ADR-070](070-fail-fast-configuration-contract.md). A value of one of those four settings that does not
+convert to its type, or a `PollingIntervalSeconds` or `LeaseSeconds` outside its `[Range]`, stops the host at
+boot rather than at 03:00.
+Nothing else in the section is checked there: a malformed `Scheduler:Jobs:{Name}:Cron` parks its own job when
+the runner first syncs (see Trade-offs), and `DataSource` accepts `CosmosDB`, which its documentation rules out
+because the table is relational.
 
 `SchedulerMetrics` (`.../Infrastructure/Scheduling/SchedulerMetrics.cs`) follows the same conventions as
 `OutboxMetrics` (`.../Persistence/Outbox/Processing/OutboxMetrics.cs`) under
@@ -189,8 +196,8 @@ host restarts (`SchedulerSettings.cs`).
 model diverges from the runtime model and `dotnet ef` breaks for every consumer.
 
 ### Interval sweeps run on one replica
-Not every recurring job moves to the scheduler. The framework's own retention purges stay
-`PeriodicBackgroundService` subclasses, and the "every replica" problem the Context names is answered in
+Not every recurring job moves to the scheduler. The audit-trail purge runs on it (next subsection), while the
+framework's interval sweeps listed below stay `PeriodicBackgroundService` subclasses, and the "every replica" problem the Context names is answered in
 that base class instead: a subclass that returns a `CycleLock` runs a cycle only while it holds that
 `IDistributedLock` on `CycleLockKey`
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Hosting/Background/PeriodicBackgroundService.cs`). The lock is taken with
@@ -444,6 +451,23 @@ entries are left as written.
    case. Normal lag is about a second, and a long job or failing cycles can exceed any interval
    (`SchedulerMetrics.cs`).
 5. The code references in this ADR were re-checked against the source.
+
+## Revision (2027-01-01)
+Re-verified against current source. No decision, rationale, trade-off, default or adoption statement changed.
+Two statements in the Decision were broader than the code.
+
+1. **Boot validation covers part of the `Scheduler` section, not all of it.** The Decision said a malformed
+   section stops the host at boot. `SchedulerSettings`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Scheduling/SchedulerSettings.cs`) carries `[Range]` on
+   `PollingIntervalSeconds` (1 to 3600) and `LeaseSeconds` (10 to 3600) and no other validation, so the host
+   stops only on those two ranges or on an `Enabled`, `PollingIntervalSeconds`, `LeaseSeconds` or `DataSource`
+   value that does not convert to its type. A cron override is parsed by the running host
+   (`SyncRegistrationsAsync`, `ScheduledJobRunner.Registrations.cs`) and a bad one parks its job, as the cron
+   trade-off already said. A Cosmos `DataSource` is not rejected at boot.
+2. **The audit-trail purge is not an interval sweep.** The subsection "Interval sweeps run on one replica" said
+   the framework's own retention purges stay `PeriodicBackgroundService` subclasses. `AuditTrailCleanupJob`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailCleanupJob.cs`) is an
+   `IScheduledJob`; the subsection's `PeriodicBackgroundService` statement now covers only the sweeps it lists.
 
 ## Related
 [ADR-003](003-outbox-dual-dispatch.md) (the outbox whose claim-lease idiom and smart wait this reuses

@@ -69,6 +69,10 @@ Revised 2026-12-18: anchors refreshed after the ADC Conference, Store Catalog, S
 hosts moved their pipeline registration lines.
 Revised 2026-12-24 (MMCA.Common v1.354.0): `RegistrationGraphSnapshot` refuses a composition in which a singleton
 holds a scoped service. See the Revision (2026-12-24) at the end.
+Revised 2027-01-01: the `IRequiresMfa` step-up gate recorded on 2026-09-19 is gone since MMCA.Common
+v1.324.0, so `AuthorizationGate` checks permissions only; the Decision now says that a returned failure
+leaves the cache intact while a thrown exception still evicts, and that the markers sit on the command
+or query, not the handler. See the Revision (2027-01-01) at the end.
 
 ## Context
 Commands and queries share cross-cutting concerns: validation, transactions, cache invalidation,
@@ -106,13 +110,14 @@ v1.324.0)).
     together with the profiler's services and middleware.
 - **The order is load-bearing and hard-coded** (not config-driven): validation runs *before* the
   transaction opens (an invalid command never touches the DB), cache invalidation runs *outside* the
-  transaction boundary (a rolled-back command does not evict valid cache), logging wraps the whole
+  transaction boundary (a command that returns a failure does not evict valid cache; one that throws
+  still evicts, because its write may have committed before the throw), logging wraps the whole
   pipeline to time it, and the short-circuit guards run first (on commands the view-as guard ahead of
   the feature gate, on queries the feature gate).
 - **Decoration is opt-in per concern** via marker interfaces: `ITransactional`, `ICacheInvalidating`
-  (with `CachePrefix`), `IQueryCacheable` (with `CacheKey` + `CacheDuration`). A handler that
-  implements none simply skips that decorator's work, so messages pay only for the concerns they
-  declare.
+  (with `CachePrefix`), `IQueryCacheable` (with `CacheKey` + `CacheDuration`). The
+  decorators test the command or query object, not the handler: one that implements none simply skips
+  that decorator's work, so messages pay only for the concerns they declare.
 - Handlers, validators, and mappers are auto-registered by convention (module handler scanning, driven
   by `ModuleLoader.DiscoverAndRegister` in the service hosts, or `ScanModuleApplicationServices<TMarker>()`
   directly); `AddApplicationDecorators()` MUST be called **last**, after every module's concrete handlers
@@ -401,7 +406,8 @@ timeout decorators return for an expired budget), ADR-003 (handlers raise domain
 that the outbox drains after `SaveChanges`; its 2026-07-19 revision pairs with this one), ADR-020 (the
 `IPermissionRegistry` and role-to-permission model the Authorization decorator consumes: this is its
 pipeline-side surface beside the `[HasPermission]` controller attribute), ADR-041 (the
-`MMCA.Common.Cqrs` meter the two new counters join), ADR-031 (the feature gate that stays outermost so
+`MMCA.Common.Cqrs` meter the two new counters join), ADR-031 (the feature gate that stays outside
+Authorization on both chains, outermost on queries and second to the view-as guard on commands, so
 a disabled feature does not reveal which permission guards it), ADR-026 (the caching substrate the
 Authorization decorator is deliberately placed outside of), ADR-058 (the runtime conformance suites a
 consumer subclasses; the decorator-order base is one of them).
@@ -789,3 +795,33 @@ with a scoped service, directly or through another registration, and names each 
 integration event handler is a singleton, for example: it takes `IServiceScopeFactory` and opens a scope per call.
 `ScopedCaptureCheck.Find` (`ScopedCaptureCheck.cs`) runs the same check without a snapshot. A registration written
 as a factory or an instance is not looked into.
+
+## Revision (2027-01-01)
+Re-verified against current source. The decision, both execution orders, the caching opt-in and the sealed
+composition path are unchanged. One gate recorded in an earlier Revision no longer exists, and three
+statements in the live sections are corrected.
+
+1. **There is no `IRequiresMfa` step-up gate.** MMCA.Common v1.324.0 removed the marker and the branch it
+   drove (`MMCA.Common/CHANGELOG.md`, [1.324.0] section; ADR-116 Revision (2026-11-30)).
+   `AuthorizationGate.Evaluate`
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/AuthorizationGate.cs`) checks
+   `IRequiresPermission` only. The Revision (2026-09-19) text on the second gate, its
+   `Authorization.MultiFactorRequired` denial from the pipeline and the step-up denials in
+   `cqrs.authorization.denied.count` is superseded: that counter holds permission denials only. The `mfa`
+   claim and `ClaimsPrincipalExtensions.HasMultiFactor`
+   (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs`) remain, so a host that
+   needs a step-up checks it in the API or the UI.
+2. **A thrown exception evicts the cache; a returned failure does not.** The Decision said a rolled-back
+   command does not evict valid cache, which holds only for a returned failure `Result`.
+   `CachingCommandDecorator.HandleAsync`
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/CachingCommandDecorator.cs`)
+   catches any exception, evicts the command's prefix, schedules the delayed second eviction and rethrows
+   unchanged. A command that is not `ITransactional` can throw from a post-save hook after its write
+   committed, and skipping the eviction there would leave stale entries until their TTL. When the throw
+   did roll the write back, the eviction costs one cache miss. This applies to an `ICacheInvalidating`
+   command with a non-empty `CachePrefix`, in a host that called `AddQueryCaching()`.
+3. **The markers sit on the message.** The Decision said "a handler that implements none"; the decorators
+   test the command or query object (for example `TransactionalCommandDecorator.cs` and
+   `TimeoutBudget.cs`, beside the file above).
+4. **The feature gate is outermost on queries only.** The ADR-031 entry under Related now says that it is
+   second to `ViewAsCommandDecorator` on commands. It sits outside Authorization on both chains.

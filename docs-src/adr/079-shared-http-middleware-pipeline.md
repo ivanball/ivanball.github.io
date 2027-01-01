@@ -37,7 +37,8 @@ Revision (2026-12-08). Revised 2026-12-18: the rate-limit bullet records that th
 anonymous traffic outside the hub paths per client address by default (300 a minute), that infrastructure
 traffic bypasses it and that the seven service hosts turn that window off, and the Blazor host pipeline is
 scoped to the ADC and Store UI hosts because Helpdesk's UI host composes its own chain. See Revision
-(2026-12-18).
+(2026-12-18). Revised 2027-01-01: the ADC UI host is recorded as running the Blazor host pipeline on both
+target frameworks, and the rate-limit bullet no longer calls the step comment stale.
 
 ## Context
 In ASP.NET Core, middleware order is behavior, not style: a rate limiter placed before authentication
@@ -95,9 +96,7 @@ composing its own.
 - **Authentication before rate limiting, and the code says why.** The `RateLimiting` step runs after
   authentication on purpose: the global partition keys on the authenticated principal, so an unpopulated
   `HttpContext.User` would make every request look anonymous and the per-user cap would never engage (comment
-  at `MiddlewarePipelineBuilder.cs`, ADR-019; the same comment still says anonymous traffic outside the hub
-  paths goes down a `NoLimiter` branch, which the code below no longer does by default). The global partition
-  first exempts infrastructure traffic, authenticated or not: `/health`, `/alive`, `/.well-known` and routed
+  at `MiddlewarePipelineBuilder.cs`, ADR-019). The global partition first exempts infrastructure traffic, authenticated or not: `/health`, `/alive`, `/.well-known` and routed
   gRPC endpoints get `NoLimiter` (`Startup/WebApplicationBuilderExtensions.RateLimiting.cs`). The remaining
   anonymous requests take their own branch, `AnonymousPartition`
   (`Startup/WebApplicationBuilderExtensions.AnonymousRateLimiting.cs`, called from
@@ -219,7 +218,7 @@ Scope is REST and gRPC service hosts. The Blazor UI hosts and the YARP gateways 
 call it: the gateways compose a much thinner chain (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/Program.cs`, `MMCA.Store/Source/Hosts/MMCA.Store.Gateway/Program.cs`), and the ADC and Store UI hosts run the
 framework's own Blazor host pipeline instead, `UseMmcaBlazorWebPipeline`
 (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs`; ADC
-`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs`, on the net10.0 `#else` branch, Store `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs`), which reuses two pieces of this
+`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs`, Store `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs`), which reuses two pieces of this
 pipeline through public methods. The first is the forwarded-headers posture, opened first via
 `UseCommonUiForwardedHeaders()` (`BlazorWebHostExtensions.cs`), which applies the same
 `CommonForwardedHeaders.Create()` options the `ForwardedHeaders` step uses
@@ -490,6 +489,21 @@ of the Blazor host pipeline changed.
    (`MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs`), `UseCommonSecurityHeaders()` and `UseCommonRequestLocalization()`. The Scope paragraph, the retired-costs
    trade-off and the security-headers trade-off now say so.
 4. The code references in this ADR were re-checked against the source.
+
+## Revision (2027-01-01)
+Re-verified against current source. The nineteen-step order, the six `Build()` invariants and the eight call
+sites hold as written; one statement about the rate-limit step comment and one about the ADC UI host changed.
+
+1. **The rate-limit step comment matches the code.** The comment on the `RateLimiting` step
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Pipeline/MiddlewarePipelineBuilder.cs`,
+   `CreateDefault()`) says the global partition keys on the authenticated principal and meters anonymous
+   traffic per client address; it does not mention a `NoLimiter` branch. The rate-limit bullet no longer
+   calls it out of date.
+2. **The ADC UI host runs `UseMmcaBlazorWebPipeline` on both target frameworks.** Both branches of the
+   `NET11_0_OR_GREATER` conditional in `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs` call it. They
+   differ only in that the net10.0 branch also passes a `DevelopmentPipeline` delegate
+   (`UseWebAssemblyDebugging()`), which .NET 11 does not need. The Scope paragraph no longer limits the call
+   to net10.0.
 
 ## Related
 [ADR-014](014-cqrs-decorator-pipeline.md) (the in-process sibling: one fixed decorator order for commands

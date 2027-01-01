@@ -19,6 +19,8 @@ password-changed event, so neither consumer does and the rehash-is-not-a-change 
 interface contract; `AuthenticationServiceBase` was split into partial files. Revised 2026-12-18: the CPU
 evidence in Context and Rationale is attributed to the 2026-10-03 rehearsal that recorded it instead of to the
 venue, the note that the burn method's remarks were out of date is removed because they now match the code.
+Revised 2027-01-01: MMCA.Helpdesk now stores passwords in its own Identity module and does not implement
+`IPasswordRehashableUser`, so two of the three consuming apps opt in to the sign-in upgrade.
 
 ## Context
 ADR-102 recorded PBKDF2-HMAC-SHA512 with a 32-byte salt, a 64-byte digest and a compile-time
@@ -119,17 +121,26 @@ sign-in.
   credential and a service account all take that branch (`AuthenticationServiceBase.Login.cs`, `CanSignInWithPassword`), so each costs the same as a wrong password against a
   current-format record. The burn method's own remarks say the same
   (`AuthenticationServiceBase.Login.cs`).
-- **Both consuming apps opt in, without a domain event.** ADC's `User` implements
+- **ADC and Store opt in, without a domain event; Helpdesk does not opt in.** ADC's `User` implements
   `IPasswordRehashableUser`
   (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs`); its `RehashPassword` validates the new hash and salt with the same `UserInvariants` checks and
   raises no event; ADC's `ChangePassword` raises none either, and MMCA.ADC
   declares no `UserPasswordChanged` event.
   Store's `User` does the same
-  (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Domain/Users/User.cs`, `RehashPassword`, invariants); its `ChangePassword` raises no domain event either, and MMCA.Store declares no `UserPasswordChanged` event. MMCA.Helpdesk holds no password material: no `.cs` file under its `Source/` references
-  `PasswordHash` or `IPasswordHasher`.
-- **No schema migration.** Both consumers map `PasswordHash` without a maximum length, as
+  (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Domain/Users/User.cs`, `RehashPassword`, invariants); its `ChangePassword` raises no domain event either, and MMCA.Store declares no `UserPasswordChanged` event.
+  MMCA.Helpdesk's `User`
+  (`MMCA.Helpdesk/Source/Modules/Identity/MMCA.Helpdesk.Identity.Domain/Users/User.cs`) stores a
+  `PasswordHash` and `PasswordSalt` and implements `IPasswordChangeableUser` but not
+  `IPasswordRehashableUser`. Its `IdentityAuthenticationService`
+  (`MMCA.Helpdesk/Source/Modules/Identity/MMCA.Helpdesk.Identity.Application/Users/Authentication/IdentityAuthenticationService.cs`)
+  derives from `AuthenticationServiceBase<User>`, so its sign-ins verify through the same path and
+  `RehashPasswordIfNeededAsync` returns without rehashing. The app's hashes are written by the
+  current hasher, in the versioned format at 210,000, so the missing opt-in matters only when the
+  work factor next changes. Its `ChangePassword` raises no domain event.
+- **No schema migration.** All three consumers map `PasswordHash` without a maximum length, as
   `varbinary(max)`
-  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Infrastructure/Persistence/EntityConfiguration/UserConfiguration.cs`, `MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Infrastructure/Persistence/EntityConfiguration/UserConfiguration.cs`),
+  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Infrastructure/Persistence/EntityConfiguration/UserConfiguration.cs`, `MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Infrastructure/Persistence/EntityConfiguration/UserConfiguration.cs`,
+  `MMCA.Helpdesk/Source/Modules/Identity/MMCA.Helpdesk.Identity.Infrastructure/Persistence/EntityConfiguration/UserConfiguration.cs`),
   so a 69-byte value lands in the same column as a 64-byte one.
 - **One shared password strength definition, applied by the framework's validators.** `PasswordComplexity`
   (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/PasswordComplexity.cs`) defines the bounds as 8
@@ -155,9 +166,12 @@ sign-in.
   which checks `Evaluate`
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Auth/ChangePasswordCard.razor.cs`). The
   rule is still not a gate every hash passes: the sign-in rehash hashes the already-verified
-  plaintext with no strength check (`AuthenticationServiceBase.Login.cs`), and the seeder hashes seed
-  passwords unvalidated
+  plaintext with no strength check (`AuthenticationServiceBase.Login.cs`), and the framework's seeder base
+  hashes seed passwords unvalidated
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Seeding/IdentityModuleDbSeederBase.cs`).
+  Helpdesk's own `FirstAdministratorSeeder`
+  (`MMCA.Helpdesk/Source/Modules/Identity/MMCA.Helpdesk.Identity.Infrastructure/Persistence/Seeding/FirstAdministratorSeeder.cs`)
+  does run `StrongPasswordRules` on the configured password before hashing it.
 - **The format, the counts and the upgrade are pinned by tests.**
   `PasswordHasherSecurityTests` pins `210_000`, `600_000`, 32, 64, 69 and `0x01`
   (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Auth/PasswordHasherSecurityTests.cs`);
@@ -196,7 +210,7 @@ sign-in.
 - **A rehash is not a password change.** The interface contract keeps a re-derivation of the same
   password apart from a real change, so it raises no password-changed event and triggers nothing a
   change would, such as revoking sessions or notifying the owner (`IPasswordRehashableUser.cs`).
-  Neither consuming app's `ChangePassword` raises such an event today, so the separate opt-in method
+  No consuming app's `ChangePassword` raises such an event today, so the separate opt-in method
   is what keeps a future handler on a real change from firing on a rehash.
 
 ## Trade-offs
@@ -212,7 +226,10 @@ sign-in.
   (`AuthenticationServiceBase.Registration.cs`).
 - **The upgrade is opt-in.** An app whose `User` does not implement `IPasswordRehashableUser` keeps
   its legacy hashes indefinitely (`IPasswordRehashableUser.cs`), as does any custom hasher that
-  does not override `NeedsRehash` (`IPasswordHasher.cs`).
+  does not override `NeedsRehash` (`IPasswordHasher.cs`). Helpdesk is in that position: it has no
+  600,000-iteration records, but it also has no change-password or reset flow (its `ChangePassword` is
+  called only at registration and by `FirstAdministratorSeeder`), so a later work-factor change would
+  leave its stored hashes at 210,000 indefinitely unless the app adds the opt-in or such a flow.
 - **The first sign-in after the change costs two derivations.** A legacy account verifies at 600,000
   (`AuthenticationServiceBase.Login.cs`) and is then hashed at 210,000, plus one extra
   save. Every later sign-in costs one derivation at 210,000.
@@ -376,6 +393,27 @@ is restated from what the repository records, and one note about an out-of-date 
    so the bullet no longer says they describe the larger factor. The comment fix is recorded at
    `MMCA.Common/CHANGELOG.md`.
 3. The code references in this ADR were re-checked against the source.
+
+## Revision (2027-01-01)
+Re-verified against current source. The format, the counts, the bounds, the sign-in upgrade and the
+current-factor burn are unchanged; MMCA.Helpdesk now stores passwords, and it does not opt in to the upgrade.
+
+1. Decision's consumer bullet no longer says MMCA.Helpdesk holds no password material. Its `User`
+   (`MMCA.Helpdesk/Source/Modules/Identity/MMCA.Helpdesk.Identity.Domain/Users/User.cs`) stores
+   `PasswordHash` and `PasswordSalt` and implements `IPasswordChangeableUser` but not
+   `IPasswordRehashableUser`, so `RehashPasswordIfNeededAsync`
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Login.cs`) returns
+   early for it. The bullet now names ADC and Store as the apps that opt in, and Trade-offs' opt-in
+   bullet records what that means for Helpdesk at the next work-factor change: with no change-password
+   or reset flow in the app, its stored hashes would keep their old count.
+2. Decision's schema bullet covers three consumers: Helpdesk's `UserConfiguration`
+   (`MMCA.Helpdesk/Source/Modules/Identity/MMCA.Helpdesk.Identity.Infrastructure/Persistence/EntityConfiguration/UserConfiguration.cs`)
+   also maps `PasswordHash` without a maximum length. Rationale's rehash bullet says no consuming
+   app's `ChangePassword` raises a password-changed event, which now includes Helpdesk's.
+3. Decision's strength bullet separates the framework's unvalidated seeder base from Helpdesk's
+   `FirstAdministratorSeeder`
+   (`MMCA.Helpdesk/Source/Modules/Identity/MMCA.Helpdesk.Identity.Infrastructure/Persistence/Seeding/FirstAdministratorSeeder.cs`),
+   which applies `StrongPasswordRules` before it hashes.
 
 ## Related
 [ADR-102](102-pbkdf2-only-password-hashing.md) (the superseded record: the single PBKDF2 path, the

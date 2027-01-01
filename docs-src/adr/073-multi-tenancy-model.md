@@ -76,6 +76,10 @@ addressed by tenant and user, and `IEntityCacheInvalidator` evicts a cached read
 pipeline under the same tenant key scope as the caching decorators; see the Revision (2026-12-21) at the end.
 Revised 2026-12-24 (MMCA.Common v1.354.0): a scope that an event handler opens has the saver's tenant when the event is
 handled in the process that raised it, as it already had in a background delivery; see Revision (2026-12-24).
+Revised 2027-01-01: direct `ICacheService` entries are no longer described as safe without a tenant prefix (the
+account-level ones are keyed by email or user id and carry no tenant), and the Decision names the output-cache
+policy as a second tenant-aware cache layer, the background sweeps that run per tenant, and the all-tenants
+members of `ITenantContext`; see Revision (2027-01-01).
 
 ## Context
 MMCA.Common already partitions data along two axes and neither of them is a tenant. ADR-006 partitions by
@@ -130,8 +134,9 @@ three of which are text, so a `TenantIdentifierType` alias would add a conversio
 boundaries and buy nothing. A tenant is never a key this system generates the way an entity identifier is.
 
 ### `ITenantContext` mirrors `ICorrelationContext`, one scope means one tenant
-`ITenantContext` (Application) exposes `TenantId`, `IsResolved`, and `SetTenant`, mirroring
-`ICorrelationContext` in shape and lifetime. The scoped `TenantContext` implementation makes `SetTenant`
+`ITenantContext` (Application) exposes `TenantId`, `IsResolved`, and `SetTenant`, plus `IsAllTenants` and
+`SetAllTenants()` for a scope declared to see every tenant, mirroring `ICorrelationContext` in shape and
+lifetime. The scoped `TenantContext` implementation makes `SetTenant`
 idempotent for the same value and **throws on a different value**: a scope that has already answered
 queries for tenant A must not start answering them for tenant B, so the invariant is enforced, not advised.
 
@@ -253,6 +258,12 @@ soft-delete-inclusive read drops cannot diverge between two of them. The reposit
 for a soft-delete-inclusive read to cross tenants.
 
 ### Background work drains and migrates per tenant
+These background processors and retention sweeps work per `(source, tenant?)` target: the outbox, the
+internal-command queue, and the audit-trail, view-as grant, notification and refresh-session cleanups. Each opens
+one scope per target through `CreateTenantScope`, except that the audit-trail cleanup sweeps a shared target on the
+job's own scope and opens one only for a tenant's own database
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailCleanupJob.cs`,
+`PurgeTargetAsync`). The outbox shows the mechanism.
 `OutboxProcessor` and `OutboxCleanupService` enumerate `(source, tenant?)` pairs from `TenancySettings`
 (`TenantDataSourceTargets.Expand`, `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/TenantDataSourceTargets.cs`, reached through the two-argument `FrameworkTableTargets.Relational` overload (`FrameworkTableTargets.cs`), which
 `OutboxProcessor.GetOutboxTargets` (`OutboxProcessor.cs`) and `OutboxCleanupService.GetRelationalTargets` (`OutboxCleanupService.cs`) call: one shared target per
@@ -295,13 +306,18 @@ and a target that names it; one that works for all of them passes a target with 
 `SetAllTenants()` on that scope (`TenantDataSourceTargets.cs`). The helper is in
 `MMCA.Common.Infrastructure`, so such a handler belongs in the module's Infrastructure project or behind an interface.
 
-### Cache isolation lives in the decorators
+### Cache isolation lives above `ICacheService`
 `ICacheService` is a singleton and cannot observe scoped state, so tenant awareness goes one layer up:
 `CachingQueryDecorator` and `CachingCommandDecorator` take `ITenantContext` and prefix the cache key, the
 invalidation prefix, and the stripe lock with `t:{tenantId}:` when a tenant is resolved. Doing it in both
 decorators is what makes read isolation and invalidation isolation symmetric; doing it in one would let
-tenant A's write evict tenant B's entry or fail to evict its own. Direct `ICacheService` consumers (login
-counters, OAuth state, idempotency records) are keyed by subject already and are unchanged.
+tenant A's write evict tenant B's entry or fail to evict its own. The HTTP output cache is a separate store with
+its own rule: `PublicEndpointOutputCachePolicy`
+(`MMCA.Common/Source/Presentation/MMCA.Common.API/Caching/PublicEndpointOutputCachePolicy.cs`) adds the resolved
+tenant to the entry's vary-by values under the key `t`. A direct `ICacheService` consumer builds its own
+key, and nothing adds a tenant to it (see Trade-offs). `EntityCacheInvalidator` is one that scopes its prefix itself,
+through the `TenantCacheKey.Scope` the decorators use
+(`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/EntityCacheInvalidator.cs`).
 `AddMultiTenancy(configuration)` additionally validates on start that every override names a source that
 exists, so a typo fails the host rather than silently routing a tenant to the default database.
 
@@ -309,8 +325,9 @@ exists, so a typo fails the host rather than silently routing a tenant to the de
 MMCA.ADC and MMCA.Store are single-tenant production applications, so adding a tenant filter and a
 `TenantId` column to their aggregates is scope creep with real deploy risk (two production deployments,
 migrations on every source) for a capability neither product sells. MMCA.Helpdesk is the reference demo:
-its Tickets entities implement `ITenantEntity`, it is configured with two tenants, and one of them gets a
-per-tenant database override, so the runnable seed exercises both halves of this record.
+`Ticket`, `TicketComment` and the Identity module's `User` implement `ITenantEntity`, it is configured with two
+tenants, and one of them gets a per-tenant database override for the `Default` source (the Identity database
+stays shared), so the runnable seed exercises both halves of this record.
 
 ## Rationale
 - **A query filter is the only place the rule cannot be forgotten.** Per-handler `Where` clauses are
@@ -334,7 +351,7 @@ per-tenant database override, so the runnable seed exercises both halves of this
   override changes where a source points, not what a source is, so the entity registry, the model cache,
   the migrations assembly, and the per-source outbox all keep working unchanged.
 - **A live accessor removes an ordering hazard rather than documenting it.**
-- **The decorator is where the cache knows about scope.** Pushing tenancy into `ICacheService` would mean
+- **The layer above the cache is where scope is known.** Pushing tenancy into `ICacheService` would mean
   a singleton reaching for scoped state, which is exactly the shape that produces cross-request bleed.
 
 ## Trade-offs
@@ -382,9 +399,22 @@ per-tenant database override, so the runnable seed exercises both halves of this
 - **DB-per-tenant multiplies operational surface.** Each override adds a migration pass at startup and its
   own connection pool, so both scale with tenant count, and the per-tenant connection strings live in
   configuration, making the tenant roster a deployment artifact rather than data.
-- **Cache isolation stops at the decorator.** Code resolving `ICacheService` directly gets no tenant
-  prefix. Today's direct consumers are subject-scoped (login counters, OAuth state, idempotency records)
-  so they are safe by accident of their key shape, not by a rule that would catch the next one. The
+- **A direct cache or counter consumer gets no tenant prefix automatically.** The key it passes to
+  `ICacheService` or `ICounterStore` is whatever it builds, and no rule requires a tenant in it. Some examples
+  follow; the list is not complete. The OAuth exchange entries are keyed by a one-time code, which no two tenants
+  share. Account-level entries are not separated that way. Login protection keeps its failure counts and lockout
+  markers in `ICounterStore`
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/ICounterStore.cs`) and its lockout flag and
+  expiry in `ICacheService`, under keys with no tenant
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.Lockout.cs`).
+  `AccountScope` keys by a hash of the email address alone, so where one address may hold an account in each
+  tenant, as in Helpdesk, those accounts always share that count and lockout. `NetworkScope` adds a hash of the
+  client network when the address is usable, so they share that one only for failures from the same
+  network, or from no usable address. The deleted-user marker
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SoftDeletedUserCache.cs`, `KeyFor`) and the
+  idempotency record of a signed-in caller
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyFilter.cs`, `BuildCacheKey`) use the
+  user id, which is distinct across tenants only while they share one Identity database. The
   decorators also prefix only when a tenant is resolved
   (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/TenantCacheKey.cs`) and
   never consult `IsAllTenants`, so an all-tenants scope and an unresolved scope share the unprefixed
@@ -825,3 +855,32 @@ an event handler opens while its event is handled in the process that raised it.
    the whole process, so their load withdraws the published origin and a tenant's database never fills them
    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/PermissionGrantCache.cs`, `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/FeatureFlags/FeatureFlagOverrideSnapshot.cs`).
 6. The anchors of the background-work section are refreshed.
+
+## Revision (2027-01-01)
+Re-verified against current source. The isolation model (two named filters composed by AND, one cached model per
+source, the separate write interceptor, DB-per-tenant routing behind the same `DataSourceKey`) is unchanged. One
+statement about the cache was wrong, and four descriptions were incomplete.
+
+1. **Direct cache entries are not all safe without a tenant.** The Decision and the Trade-offs said that direct
+   `ICacheService` consumers are keyed by subject and therefore safe. The login counters, one of the examples
+   given, are in `ICounterStore` rather than `ICacheService` (only the lockout flag and its expiry are cache
+   entries), and both are keyed by a hash of the email address, plus the client network in one scope, with no tenant
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.Lockout.cs`,
+   `EmailIdentity.KeySegment`), and Helpdesk allows one account per address in each tenant (the unique index on
+   `Email` and `TenantId` in its `UserConfiguration.cs`). The Trade-offs bullet now gives examples
+   of keys that are separated and keys that are not, and the Decision names `EntityCacheInvalidator` as a direct
+   consumer that scopes its own prefix.
+2. **The output cache is tenant-aware on its own.** `PublicEndpointOutputCachePolicy` varies each entry by the
+   resolved tenant
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Caching/PublicEndpointOutputCachePolicy.cs`). An unresolved
+   tenant adds nothing to the key. The Decision's cache section now names it.
+3. **More than the outbox runs per tenant.** `CreateTenantScope` is also called by the internal-command
+   processors, cleanup and administration, `OutboxAdministration`, `AuditTrailCleanupJob`,
+   `ViewAsGrantRetention`, `NotificationCleanupService` and `RefreshSessionCleanupService`
+   (`AuditTrailCleanupJob` only for a tenant's own database). The Decision's background-work section now says so.
+4. **`ITenantContext` is described in full.** The Decision now lists `IsAllTenants` and `SetAllTenants()`
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/ITenantContext.cs`), which the Revision
+   (2026-11-30) introduced.
+5. **Helpdesk's tenant-owned entities include its accounts.** `User` in the Identity module implements
+   `ITenantEntity` beside `Ticket` and `TicketComment`, and the per-tenant override covers the `Default` source
+   only (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/appsettings.json`).

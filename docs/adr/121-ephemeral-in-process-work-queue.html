@@ -270,7 +270,8 @@
           Revised 2026-10-28: the moderation handler&#39;s queue writes (one unconditional event write plus a Pending-count write only for an approved or dismissed Pending question, not one write per branch), with the live poll close and moderation handler anchors refreshed.
           Revised 2026-11-23: the <code>ITransactional</code> premise narrowed to the four enqueuing commands (the ticket roster commands in Engagement do implement it), with the scoring trigger, scoring handler, queue registration, drain processor registration, upvote handler and live poll open handler anchors refreshed.
           Revised 2026-12-06: the live queue coalesces tallies latest-wins (one slot per key, resolved by the drain), <code>DropOldest</code> becomes the last resort for a stuck drain, and the Rationale no longer claims ordering (no delivery order is promised; clients drop a stale tally by <code>TalliedAtTicks</code>), with queue, drain, scoring and handler anchors refreshed.
-          Revised 2026-12-18: anchors refreshed after ADC&#39;s MMCA.Common v1.343.0 bump moved the ticket roster commands.</p>
+          Revised 2026-12-18: anchors refreshed after ADC&#39;s MMCA.Common v1.343.0 bump moved the ticket roster commands.
+          Revised 2027-01-01: the post-save ordering trade-off names the shapes that can actually break it (an enqueue inside <code>CreateUnderClaimAsync</code> ahead of its save, or in a base-class handler&#39;s <code>MutateAsync</code> override), Related counts live channel push as one of two instances of the pattern, and the scoring handler&#39;s removed cache evict is recorded.</p>
           <h2 id="context">Context</h2>
           <p>ADR-052 ran two different kinds of work through one mechanism: ephemeral broadcasts that must not
           put a gRPC round trip on the hot path of a vote, and an AI scoring pass that takes minutes and issues
@@ -469,10 +470,14 @@
           broadcast given a key would be silently folded away. The queue cannot tell the two apart except
           by the key, which the producers take from the two key helpers
           (<code>ILiveChannelPublishQueue.cs</code>).</li>
-          <li><strong>One post-save ordering is remembered rather than enforced.</strong> The three base-class handlers cannot
-          express the wrong order, but <code>SubmitQuestionHandler</code> can: an edit that lifted its enqueue above the
-          <code>CreateUnderClaimAsync</code> call (<code>SubmitQuestionHandler.cs</code>) would broadcast a question that
-          may never have persisted, and no test or analyzer catches that shape.</li>
+          <li><strong>The post-save ordering is a convention, not a guarantee.</strong> <code>MutateEntityHandlerBase</code> gives three
+          of the handlers a post-save hook, so the right place is the obvious one, but it does not rule out
+          the wrong one: each holds the queue and overrides <code>MutateAsync</code>, which the base runs before the
+          save, so an enqueue placed there compiles and broadcasts state that may never persist.
+          <code>SubmitQuestionHandler</code> has no hook to lean on, and the same mistake there is an enqueue inside
+          <code>CreateUnderClaimAsync</code>, ahead of <code>SaveChangesAsync</code> (<code>SubmitQuestionHandler.cs</code>). Only
+          <code>OpenLivePollHandler</code> has a test that asserts the save comes before the enqueue
+          (<code>OpenLivePollHandlerTests</code>); for the other three no test or analyzer catches the shape.</li>
           <li><strong>Choosing this over ADR-114 is a per-job judgement.</strong> Putting must-run work on a <code>DropOldest</code>
           channel loses it silently, and putting a broadcast through a durable command pays a row, a poll
           interval and a lease for something worth less than the write.</li>
@@ -602,12 +607,38 @@
           <ol>
           <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The decision and rationale are unchanged, and so is the
+          <code>SubmitQuestionHandler</code> rule (the enqueue stays below the <code>CreateUnderClaimAsync</code> call); what changed is one
+          trade-off, one Related entry and a fact the 2026-10-01 revision records.</p>
+          <ol>
+          <li>The remembered-ordering trade-off names the mistake that is reachable. Lifting the enqueue above the
+          <code>CreateUnderClaimAsync</code> call in <code>HandleAsync</code> does not compile, because the question it enqueues comes out
+          of that call&#39;s result. Enqueuing the new question inside <code>CreateUnderClaimAsync</code>, between
+          <code>SessionQuestion.Create</code> and <code>SaveChangesAsync</code>, does compile
+          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/SessionQuestions/UseCases/Submit/SubmitQuestionHandler.cs</code>),
+          and <code>SubmitQuestionHandlerTests</code> neither checks the save-then-enqueue order nor covers a failing save.
+          The trade-off also no longer says the three <code>MutateEntityHandlerBase</code> handlers cannot express the wrong
+          order: an enqueue in their <code>MutateAsync</code> override runs before the base saves
+          (<code>MutateCoreAsync</code> in
+          <code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Crud/MutateEntityHandlerBase.cs</code>), and only
+          <code>OpenLivePollHandlerTests</code> asserts the order.</li>
+          <li>Related no longer calls ADR-039 the one instance of this pattern. Two drains are registered,
+          <code>LiveChannelPublishProcessor</code> and <code>BookmarkCacheEvictionProcessor</code>
+          (<code>AddModuleEngagementInfrastructure</code> in
+          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Infrastructure/DependencyInjection.cs</code>), as the
+          Decision already states.</li>
+          <li>The scoring handler no longer evicts a cache, before the claim or after the pass: its remarks say that the
+          only response carrying scores is the permission-gated organizer dashboard, which is never output-cached
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/DecisionSupport/ScoreEventSessions/ScoreEventSessionsInternalCommandHandler.cs</code>).
+          The evict that the 2026-10-01 revision describes is gone.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="114-internal-commands-durable-job-queue.html">ADR-114</a> (the durable, leased, retrying queue that owns
           expensive and must-run work),
           <a href="108-distributed-lock-primitive.html">ADR-108</a> (the cross-replica claim that replaced this record&#39;s
           per-replica dedup),
-          ADR-039 (live channel push, the one instance of this pattern),
+          ADR-039 (live channel push, one of the two instances of this pattern),
           ADR-003 (the outbox, and the post-commit domain-event deferral the first enqueue shape relies on),
           ADR-014 (the transactional decorator whose commit boundary post-commit work attaches to),
           ADR-025 (startup warm-up, one of several framework hosted services alongside the outbox and
@@ -637,6 +668,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

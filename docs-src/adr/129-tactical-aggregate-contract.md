@@ -1,7 +1,7 @@
 # ADR-129: The Tactical Aggregate Contract
 
 ## Status
-Accepted (2026-10-01). Revised 2026-10-21: anchors refreshed after the ADC `Speaker` aggregate moved its child-access call sites. Revised 2026-10-26: anchors refreshed after the framework aggregate base and the Helpdesk `Ticket`, ADC `Speaker` and Store `Product` aggregates moved their child-access and `Result.Combine` lines. Revised 2026-11-23: MMCA.Common now runs the full entity suite over its own aggregates through a framework-as-module map, and the existence of a soft-delete cascade to an aggregate's children is recorded as fitness-gated, with a test subclassed in all four repos; anchors refreshed. Revised 2026-12-06: the Store `internal` `SetXxx` wrappers are now attributed to the command handlers that call them (no navigation populator calls them), the ADC `Speaker` example no longer cites a `SetItems` call it does not make, the cascade trade-off gains the grandchild limit, and anchors refreshed. Revised 2026-12-08: anchors refreshed for the `AggregateConventionTestsBase` no-public-constructor fact and its rule body. Revised 2026-12-18: anchors refreshed after the Helpdesk v1.343.0 adoption moved the `TicketInvariants` lines.
+Accepted (2026-10-01). Revised 2026-10-21: anchors refreshed after the ADC `Speaker` aggregate moved its child-access call sites. Revised 2026-10-26: anchors refreshed after the framework aggregate base and the Helpdesk `Ticket`, ADC `Speaker` and Store `Product` aggregates moved their child-access and `Result.Combine` lines. Revised 2026-11-23: MMCA.Common now runs the full entity suite over its own aggregates through a framework-as-module map, and the existence of a soft-delete cascade to an aggregate's children is recorded as fitness-gated, with a test subclassed in all four repos; anchors refreshed. Revised 2026-12-06: the Store `internal` `SetXxx` wrappers are now attributed to the command handlers that call them (no navigation populator calls them), the ADC `Speaker` example no longer cites a `SetItems` call it does not make, the cascade trade-off gains the grandchild limit, and anchors refreshed. Revised 2026-12-08: anchors refreshed for the `AggregateConventionTestsBase` no-public-constructor fact and its rule body. Revised 2026-12-18: anchors refreshed after the Helpdesk v1.343.0 adoption moved the `TicketInvariants` lines. Revised 2027-01-01: Store now exempts two aggregates from the cascade rule (`Category` and the Sales `InventoryItem`), and the reviewed `AggregatesWithoutCreatePath` exemption from the factory rule is recorded.
 
 ## Context
 Every entity in the four repos is written the same way: a sealed class over a framework base, a
@@ -46,7 +46,11 @@ of `Result.Combine` are framework members and a convention every repo follows, n
   (`ArchitectureRules.Entities.cs`), so a broken filter fails instead of checking nothing.
 - **Construction is factory-only.** Every aggregate root needs a public static `Create` with at least
   one overload returning `Result<TSelf>` (`ArchitectureRules.Entities.cs`), and no public
-  instance constructor. The `Result<T>` rule also reaches every concrete type in Domain
+  instance constructor. A root the application never creates can be listed by full name in the virtual
+  `AggregatesWithoutCreatePath` (on `EntityConventionTestsBase` and `AggregateConventionTestsBase`,
+  empty by default). The exemption covers a missing `Create` only: a listed root whose `Create` has the
+  wrong return type still fails, and an entry that has a valid `Create` or names no aggregate root fails
+  as stale. No repo lists an aggregate there. The `Result<T>` rule also reaches every concrete type in Domain
   and Shared that exposes a `Create`; a type with no `Create` is unaffected, and other
   construction sugar such as `Money.Zero()` is out of scope because only the `Create` name is governed.
 - **Entities are sealed.** Any concrete module-domain type inheriting one of the three bases must be
@@ -85,14 +89,17 @@ of `Result.Combine` are framework members and a convention every repo follows, n
   the one fact of `CascadeSoftDeleteConventionTestsBase`
   (`.../Bases/Domain/CascadeSoftDeleteConventionTestsBase.cs`), which all four repos subclass (for example
   `MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Domain/CascadeSoftDeleteConventionTests.cs`).
-  Two of those runs assert less than the sentence suggests. MMCA.Common runs the rule over
+  Three of those runs assert less than the sentence suggests. MMCA.Common runs the rule over
   `CommonArchitectureMap`, and the framework declares no child-bearing aggregate, so its run is a ratchet
   rather than an assertion
   (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Domain/CascadeSoftDeleteConventionTests.cs`).
   The exemption lists are not empty: ADC exempts `Speaker`, the example aggregate below, because its junction
   rows deliberately outlive the soft-deleted root
   (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Domain/CascadeSoftDeleteConventionTests.cs`), and
-  Store exempts `Category`, whose `Delete()` refuses while children are assigned
+  Store exempts two: `Category`, whose `Delete()` refuses while children are assigned, and the Sales
+  `InventoryItem`, whose `StockMovement` children are a permanent stock history that outlives the
+  soft-deleted item (`StockMovement.Delete()` always returns a failure,
+  `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Inventory/StockMovement.cs`)
   (`MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Domain/CascadeSoftDeleteConventionTests.cs`).
 - **Invariants are static classes composed with `Result.Combine`.** `Result.Combine(params
   ReadOnlySpan<Result>)` (`MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/Result.cs`)
@@ -247,6 +254,25 @@ class whose three checks each return a `Result.Combine`. The file gained a `usin
 length constants now come from.
 
 1. The code references in this ADR were re-checked against the source.
+
+## Revision (2027-01-01)
+Re-verified against current source. The construction, encapsulation, placement and child-access contract is
+unchanged. The Store list of cascade exemptions has a second entry, and the factory rule has a reviewed
+exemption list this record did not mention.
+
+1. Store exempts `InventoryItem` as well as `Category` from `AggregatesCascadeSoftDeleteToChildren`
+   (`AllowedCascadeExemptTypes` in
+   `MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Domain/CascadeSoftDeleteConventionTests.cs`).
+   Its `StockMovement` rows are a permanent history, and `StockMovement.Delete()` always returns a failure
+   (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Inventory/StockMovement.cs`). ADC still exempts
+   only `Speaker`; MMCA.Common and MMCA.Helpdesk exempt nothing. The child-access bullet now says so.
+2. `EntityConventionTestsBase` and `AggregateConventionTestsBase` expose `AggregatesWithoutCreatePath`,
+   passed to `AggregateRootsHaveResultFactory`
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Domain/ArchitectureRules.Entities.cs`).
+   It excuses a missing `Create` only, and a stale entry fails. It is empty by default, and the only
+   overrides are the fixtures that test the rule
+   (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Domain/EntityModel/AggregateFactoryExemptionTests.cs`).
+   The construction bullet now says so.
 
 ## Related
 [ADR-013](013-result-pattern.md) (the `Result<T>` factories this contract requires),

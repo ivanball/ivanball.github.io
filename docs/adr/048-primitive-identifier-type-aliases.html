@@ -314,7 +314,12 @@
           sit beside a reserved manual range for organizer-created ones, and anchors were re-pointed. See the
           Revision (2026-12-06) at the end.
           Revised 2026-12-08: anchors refreshed after the <code>AuthenticationServiceBase&lt;TUser&gt;</code> constraint moved
-          without its text changing. See the Revision (2026-12-08) at the end.</p>
+          without its text changing. See the Revision (2026-12-08) at the end.
+          Revised 2027-01-01: the census is 52 aliases across 11 files, 50 of them <code>int</code>, and its full breakdown
+          now lives in ADR-085 only; the Trade-offs entry on revisiting the decision now says that the framework
+          ships the converters and the JSON and OpenAPI handling a wrapper needs, so the cost is the change
+          surface; and the ADC <code>LinkedSpeakerId</code> citation names the partial file that declares it. See the
+          Revision (2027-01-01) at the end.</p>
           <h2 id="context">Context</h2>
           <p>Every entity needs an identity type. The framework&#39;s base entity is generic over that type:
           <code>BaseEntity&lt;TIdentifierType&gt;</code> constrains it to <code>notnull</code> and exposes a single <code>required init Id</code>
@@ -381,12 +386,15 @@
           pulled into every project with a <code>&lt;Compile Include ... Link=... /&gt;</code> block, so the alias is visible
           everywhere without a project reference: Common
           (<code>MMCA.Common/Directory.Build.props</code>), ADC
-          (<code>MMCA.ADC/Directory.Build.props</code>), Store (<code>MMCA.Store/Directory.Build.props</code>). Adding a
+          (<code>MMCA.ADC/Directory.Build.props</code>), Store (<code>MMCA.Store/Directory.Build.props</code>) and Helpdesk
+          (<code>MMCA.Helpdesk/Directory.Build.props</code>, which leaves out its AppHost and its template pack, neither of
+          which uses an alias). Adding a
           solution-wide alias is a new <code>GlobalUsings.*.cs</code> plus a matching <code>&lt;Compile Include&gt;</code> line, nothing more.</li>
           <li><strong>The alias flows unchanged through every layer.</strong> Tracing the ADC <code>User</code> aggregate: the domain
           entity is <code>User : AuditableAggregateRootEntity&lt;UserIdentifierType&gt;</code>
           (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs</code>); the cross-context
-          reference to a speaker is typed <code>SpeakerIdentifierType? LinkedSpeakerId</code> (same file); the EF
+          reference to a speaker is typed <code>SpeakerIdentifierType? LinkedSpeakerId</code>
+          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.SpeakerLink.cs</code>); the EF
           configuration is <code>EntityTypeConfigurationSQLServer&lt;User, UserIdentifierType&gt;</code>
           (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Infrastructure/Persistence/EntityConfiguration/UserConfiguration.cs</code>);
           the repository handle is <code>GetRepository&lt;User, UserIdentifierType&gt;()</code>
@@ -416,7 +424,8 @@
           <li><strong>No persistence or transport friction.</strong> <code>int</code> and <code>Guid</code> are natively understood by EF Core, the
           SQL provider, <code>System.Text.Json</code>, and the OpenAPI schema generator, so an identifier needs no value
           converter, no <code>JsonConverter</code>, and no schema customization anywhere in the trace above. A wrapper
-          struct would demand one (or several) at every one of those boundaries.</li>
+          struct demands one (or several) at every one of those boundaries, which is what the opt-in machinery of
+          <a href="115-strongly-typed-identifiers-opt-in.html">ADR-115</a> supplies.</li>
           <li><strong>The generic base infrastructure already carries the type parameter.</strong> Because <code>BaseEntity&lt;TId&gt;</code>,
           <code>IBaseEntity&lt;TId&gt;</code>, the repository handle, <code>IBaseDTO&lt;TId&gt;</code>, the per-entity <code>IEntityDTOMapper&lt;...,TId&gt;</code>
           (ADR-001), and the generic entity query surface (ADR-034) are all parameterized by the identifier
@@ -440,10 +449,20 @@
           fitness functions (ADR-015), nothing gates that a new entity uses an alias rather than a bare <code>int</code>,
           or that the alias is declared in the right <code>.Shared</code> project. It rests on author discipline and
           review.</li>
-          <li><strong>Revisiting the trade would be a broad change.</strong> Adopting wrapper structs later would touch every
-          generic call site plus add converters and JSON/OpenAPI handling, which is precisely the friction
-          being avoided. Each module&#39;s <code>.Shared</code> project is where the wrappers would live if that cost were
-          ever judged worth paying.</li>
+          <li><strong>Revisiting the trade would be a broad change.</strong> The cost is the change surface, which
+          <a href="085-identifier-type-aliases-revisited.html">ADR-085</a> measures, not the plumbing. The framework already
+          ships the EF value converter
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Conversions/StronglyTypedIdValueConverter.cs</code>),
+          the type converter and the JSON converter factory
+          (<code>StronglyTypedIdTypeConverter</code> and <code>StronglyTypedIdJsonConverterFactory</code> in
+          <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Identifiers/</code>), and the OpenAPI transformers
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/OpenApi/StronglyTypedIdSchemaTransformer.cs</code>), so an
+          adopter writes none of them. The host calls <code>AddStronglyTypedIds</code> and the design-time context factory
+          calls <code>AddStronglyTypedIdAssembly</code>; <code>AddAPI</code> already registers the JSON factory and
+          <code>AddCommonOpenApi</code> the OpenAPI transformers. The struct needs its own <code>[JsonConverter]</code> attribute only
+          where a serializer has no such factory registered: Helpdesk&#39;s <code>TicketCommentId</code> carries one for the
+          UI&#39;s typed <code>HttpClient</code> and the cache. Each module&#39;s <code>.Shared</code> project is where the
+          wrappers would live if that cost were ever judged worth paying.</li>
           </ul>
           <h2 id="related">Related</h2>
           <p>ADR-001 (the per-entity DTO mappers are parameterized by this identifier type, <code>IEntityDTOMapper&lt;TEntity, TEntityDTO, TIdentifierType&gt;</code>), ADR-034 (the generic entity controllers and query contract ride on the same identifier type parameter), ADR-006 (aliases are declared per module in the module&#39;s own <code>.Shared</code> project, matching database-per-service ownership), ADR-015 (the contrast: this convention is not fitness-enforced, unlike the invariants that gate the build), <a href="085-identifier-type-aliases-revisited.html">ADR-085</a> (the 2026-08-18 revisit of the wrapper-struct deferral recorded in the Trade-offs below: same decision, now with a price and named triggers), <a href="115-strongly-typed-identifiers-opt-in.html">ADR-115</a> (the opt-in wrapper-struct capability, whose one adopter takes no alias), ADR-068 (the deliberate opposite case, where domain values do get wrapper types).</p>
@@ -681,6 +700,37 @@
           <ol>
           <li>The code references in this ADR were re-checked against the source.</li>
           </ol>
+          <h2 id="revision-2027-01-01">Revision (2027-01-01)</h2>
+          <p>Re-verified against current source. The decision is unchanged: <code>TicketCommentId</code> in Helpdesk is still the only
+          wrapper-struct identifier in the four <code>Source</code> trees, and <code>SessionAssetIdentifierType</code> and
+          <code>SpeakerIdentifierType</code> are still the only two <code>Guid</code>-backed aliases. What changed is the alias census, one
+          Trade-offs entry that overstated what an adopter has to write, and one citation.</p>
+          <ol>
+          <li>The census is <strong>52 aliases across 11 files</strong>, <strong>50 of the 52 resolving to <code>int</code></strong>: Common 3, ADC 35,
+          Store 12 and Helpdesk 2. Against the 50 of the Revision (2026-11-23), Store Sales gained
+          <code>StockMovementIdentifierType</code>
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Shared/MMCA.Store.Sales.GlobalUsings.IdentifierType.cs</code>),
+          and Helpdesk gained an eleventh alias file, its Identity module&#39;s, declaring <code>UserIdentifierType</code>
+          (<code>MMCA.Helpdesk/Source/Modules/Identity/MMCA.Helpdesk.Identity.Shared/MMCA.Helpdesk.Identity.GlobalUsings.IdentifierType.cs</code>).
+          That supersedes the census in the Revision (2026-11-23), including its statement that Helpdesk declares
+          aliases in Tickets only. <a href="085-identifier-type-aliases-revisited.html">ADR-085</a> owns the per-module
+          breakdown from here on. The Decision&#39;s list of <code>Directory.Build.props</code> files that link aliases now
+          includes Helpdesk&#39;s, which skips the AppHost and the template pack.</li>
+          <li>The Trade-offs entry on revisiting the trade no longer says an adopter would have to add converters and
+          JSON/OpenAPI handling, or that every generic call site would change. The framework ships the first
+          part: <code>AddStronglyTypedIds</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs</code>) registers the EF mapping
+          and the type converters, and the API layer already adds the JSON factory
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs</code>) and, in
+          <code>AddCommonOpenApi</code>, the OpenAPI transformers
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.cs</code>). A
+          <code>[JsonConverter]</code> attribute on the struct is needed only for a serializer without that factory. The
+          entry points at ADR-085 for the measured change surface, and the Rationale entry on persistence and
+          transport friction names ADR-115 as what supplies the converters.</li>
+          <li>ADC&#39;s <code>User</code> is a partial class, and <code>LinkedSpeakerId</code> is declared in
+          <code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.SpeakerLink.cs</code>, not in <code>User.cs</code>
+          as the Revision (2026-09-11) records. Its type is unchanged.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -708,6 +758,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2027-01-01">Revision (2027-01-01)</a></li>
             </ul>
           </nav>
         </aside>

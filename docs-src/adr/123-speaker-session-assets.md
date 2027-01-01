@@ -4,7 +4,7 @@
 Accepted (2026-09-12). Extends [ADR-045](045-managed-file-storage-and-avatars.md) from images to
 documents: the framework gains a document content sniffer, a blob-name sanitizer and stored response
 headers, and ADC gains a `SessionAsset` aggregate that uses them. ADR-045's avatar-only scope
-statement ("no other managed uploads exist") is superseded by this record. Revised 2026-10-01 (the upload-options overload is abstract and the template then enabled on-upload malware scanning by default, reversed 2026-10-28; see Revision below). Revised 2026-10-06: all three delete paths schedule blob removal inside the delete's transaction, so there is no post-commit tail. Revised 2026-10-07: anchors refreshed after the v1.233.0 release. Revised 2026-10-21: the file upload action now runs a claim-level pre-check that refuses a caller with neither a speaker_id claim nor the manage capability before the handler (the per-session decision stays in the handler), and anchors were refreshed. Revised 2026-10-26: the Azure storage implementation now lives in the MMCA.Common.Azure adapter and the S3 and GCS adapters implement the same abstract options overload, and anchors were refreshed. Revised 2026-10-28: the template now writes Defender for Storage, on-upload malware scanning included, off by default as a 2026-10-26 cost decision, the parameter switches the whole plan, and scanning also needs a subscription-level plan only the subscription owner can enable, so Part 5 and the scanning trade-off were rewritten and anchors refreshed. Revised 2026-11-23: the gateway's path-scoped body-size raise is now a dedicated YARP route with a per-route MaxRequestBodySize rather than Program.cs code, the duplicated-literal trade-off counts the gateway and UI.Web copies, and anchors were refreshed. Revised 2026-12-06: Part 5 no longer claims an account-scoped data-plane grant in the template covers the session-assets container (the template declares none; bootstrap-identities.ps1 grants Storage Blob Data Contributor per identity and per container), the UI.Web literal's test is named correctly as SameOriginApiProxySettingsTests, and anchors were refreshed. Revised 2026-12-08: anchors refreshed after the template's storage, data-plane comment and Defender settings blocks and the identifier alias moved. Revised 2026-12-18: anchors refreshed after the Conference host, the Bicep template, the identity bootstrap script and two delete command files shifted lines.
+statement ("no other managed uploads exist") is superseded by this record. Revised 2026-10-01 (the upload-options overload is abstract and the template then enabled on-upload malware scanning by default, reversed 2026-10-28; see Revision below). Revised 2026-10-06: all three delete paths schedule blob removal inside the delete's transaction, so there is no post-commit tail. Revised 2026-10-07: anchors refreshed after the v1.233.0 release. Revised 2026-10-21: the file upload action now runs a claim-level pre-check that refuses a caller with neither a speaker_id claim nor the manage capability before the handler (the per-session decision stays in the handler), and anchors were refreshed. Revised 2026-10-26: the Azure storage implementation now lives in the MMCA.Common.Azure adapter and the S3 and GCS adapters implement the same abstract options overload, and anchors were refreshed. Revised 2026-10-28: the template now writes Defender for Storage, on-upload malware scanning included, off by default as a 2026-10-26 cost decision, the parameter switches the whole plan, and scanning also needs a subscription-level plan only the subscription owner can enable, so Part 5 and the scanning trade-off were rewritten and anchors refreshed. Revised 2026-11-23: the gateway's path-scoped body-size raise is now a dedicated YARP route with a per-route MaxRequestBodySize rather than Program.cs code, the duplicated-literal trade-off counts the gateway and UI.Web copies, and anchors were refreshed. Revised 2026-12-06: Part 5 no longer claims an account-scoped data-plane grant in the template covers the session-assets container (the template declares none; bootstrap-identities.ps1 grants Storage Blob Data Contributor per identity and per container), the UI.Web literal's test is named correctly as SameOriginApiProxySettingsTests, and anchors were refreshed. Revised 2026-12-08: anchors refreshed after the template's storage, data-plane comment and Defender settings blocks and the identifier alias moved. Revised 2026-12-18: anchors refreshed after the Conference host, the Bicep template, the identity bootstrap script and two delete command files shifted lines. Revised 2027-01-01: the materials list runs under its own output-cache policy, which neither answers a speaker or a privileged reader from the shared entry nor stores into it, upload cleanup also covers a storage call that reports failure, the two statements that every other Conference write or controller is purely attribute-gated are narrowed, and Part 5 drops a note about a template comment that has been corrected.
 
 ## Context
 A speaker finishes a talk and forty people want the deck. Until now ADC's only answer was
@@ -30,9 +30,10 @@ response headers that decide whether the browser renders it or saves it, and und
 
 On the ADC side the modelling question was where the material hangs. `Session` is the most
 re-imported entity in the system and already owns three child collections (`SessionSpeakers`,
-`SessionQuestionAnswers`, `SessionCategoryItems`). The authorization question was newer: every
-other Conference write is either anonymous-read or capability-gated, and neither shape can express
-"the speaker of this session, and only that session".
+`SessionQuestionAnswers`, `SessionCategoryItems`). The authorization question was newer: most
+other Conference writes are capability-gated, the exceptions being the attendee feedback answers
+(owned by whoever wrote them) and a speaker's edit of their own profile (BR-214), and none of those
+shapes can express "the speaker of this session, and only that session".
 
 ## Decision
 **Session materials are a separate Conference aggregate, written by the session's own speakers or by
@@ -80,15 +81,25 @@ deliberate: a co-speaker can fix a colleague's typo, and a speaker removed from 
 immediately without any row being rewritten.
 
 **3. The anonymous read applies the public-session rule and answers empty, not 404.** The list
-action is `[AllowAnonymous]` and output-cached under the sessions policy
-(`SessionAssetsController.cs`), because it is part of the public session page. A caller who
+action is `[AllowAnonymous]` (`SessionAssetsController.cs`), because it is part of the public session
+page, and output-cached under its own policy, `ConferenceCacheTags.SessionAssetsPolicy`
+(`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Caching/ConferenceCacheTags.cs`,
+registered in `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs`). The entry still
+carries the sessions tag, which is the tag every successful asset write evicts. A caller who
 cannot see the session gets an **empty list**
 (`.../SessionAssets/UseCases/GetBySession/GetSessionAssetsHandler.cs`), so a guessed session id
 cannot confirm that an unannounced talk has materials. Visibility reuses the same BR-49 status
 allow-list every other public read uses, plus BR-108's published-event rule
 (`SessionAssetAccessService.cs`). A speaker or a privileged reader sees more than the public
-projection, so their response is kept out of the shared cache entry by turning cache storage off for
-that request (`SessionAssetsController.cs`).
+projection, so they are never answered from the shared cache entry and never stored into it:
+`SessionAssetsOutputCachePolicy` turns off both lookup and storage for any caller with a `speaker_id`
+claim
+(`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Caching/SessionAssetsOutputCachePolicy.cs`),
+and the shared policy it wraps does the same for the bypass roles and for holders of
+`conference:session-assets:manage`
+(`MMCA.Common/Source/Presentation/MMCA.Common.API/Caching/PublicEndpointOutputCachePolicy.cs`). The
+action also turns storage off itself for those callers, as a second guard
+(`SessionAssetsController.cs`).
 
 **4. Document safety is a framework gate, not an ADC one.** Three additions to MMCA.Common, all
 under `MMCA.Common.Application/Interfaces/Infrastructure/Storage/`:
@@ -133,9 +144,7 @@ service registers the same `AddAzureBlobFileStorage`
 injected). The template declares no data-plane role assignment for it, or for any container: the deploy
 identity lacks `roleAssignments/write` (ADR-061), so `MMCA.ADC/scripts/security/bootstrap-identities.ps1`
 grants Storage Blob Data Contributor per identity and per container, the Conference identity on
-`session-assets` alone (template comment in `main.bicep`). The older app-setting comment above the
-container-name injection (`main.bicep`) still mentions an account-scoped grant covering both containers; no
-such resource remains in the template. The blob name is
+`session-assets` alone (template comment in `main.bicep`). The blob name is
 `{eventId}/{sessionId}/{assetId}/{sanitized-file-name}` (`UploadSessionAssetHandler.cs`), which is what makes
 a public container acceptable: the GUID segment is unguessable, so holding one asset URL reveals nothing about
 any other. Attendees download from blob storage directly, as they already do for avatars, with no API proxy
@@ -166,7 +175,8 @@ the assets in the same save, and schedules their blobs), an event delete
 before the save, cascading through `EventCascadeDeletionDomainService.CascadeDelete` which now takes the
 event's assets as a fifth collection,
 `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Events/EventCascadeDeletionDomainService.cs`),
-and an upload whose row could not be created or failed to commit after the bytes had already landed
+and an upload that did not end in a committed row: storage reported a failure (it can keep the bytes and
+still do so), the aggregate refused the row, or the upload, the sort-order read or the save threw
 (`UploadSessionAssetHandler.cs`). The three delete paths schedule **inside** the delete's transaction, before
 its save, so the internal-command row commits with the soft-delete or not at all: the processor only sees it
 once the delete has committed, so a rolled-back delete never removes a file its row still points at, and a
@@ -278,8 +288,17 @@ an attendee "materials posted" notification on a bookmarked session.
   constant, the gateway literal, the gateway test's restated constant and the UI.Web literal (whose
   test fails otherwise). The gateway's reasoning comment also restates the number
   (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json`).
-- **Two authorization shapes now live in one module.** Every other Conference controller is readable
-  from its attributes; this one is not, because half its rule is data. The handlers are the authority
+- **Two authorization shapes now live in one module: rules an attribute states, and rules that depend
+  on data.** Most Conference write actions are readable from their attributes; these are not, because
+  half their rule is data. They are not the only
+  exception: the speaker self-edit compares the `speaker_id` claim with the route id in the action
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Speakers/SpeakersController.cs`,
+  `UpdateAsync`), and the feedback answer updates and deletes check row ownership in their handlers
+  (for example `UpdateSessionQuestionAnswerHandler.cs`). Session materials are the only Conference
+  writes whose right comes from the session's speaker rows; in the Engagement module, live-poll
+  management and audience-question moderation use the same basis
+  (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/LivePolls/Services/LivePollAuthorization.cs`,
+  `CanManage`). The handlers are the authority
   for the per-session decision and the controller stamps the claim; the one thing it decides itself
   is a claim-level pre-check on the file upload, which refuses a caller holding neither a
   `speaker_id` claim nor the manage capability before the 50 MB buffer, the sniff and the handler run
@@ -442,6 +461,33 @@ per-identity, per-container data-plane grants in the operator script, the templa
 default (off) with the 50 GB cap, and the durable blob-removal command are unchanged.
 
 1. The code references in this ADR were re-checked against the source.
+
+## Revision (2027-01-01)
+Re-verified against current source. The decision, parts 1, 2 and 4, the limits, the public-read container, the
+per-identity, per-container data-plane grants and the template's Defender for Storage default (off) with the
+50 GB cap are unchanged. The list's cache policy (Part 3) and the upload cleanup (Part 6) changed, two
+comparisons with the rest of the module were too broad, and one source-comment note in Part 5 no longer
+applies. The recorded production read (2026-10-01) is not re-checked here.
+
+1. Part 3 no longer says the list is cached under the sessions policy. It has its own,
+   `ConferenceCacheTags.SessionAssetsPolicy`, registered in
+   `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs` as `SessionAssetsOutputCachePolicy`.
+   A caller with a `speaker_id` claim, a bypass role or `conference:session-assets:manage` skips both
+   cache lookup and cache storage; the earlier text named storage only. The controller's own storage-off
+   line stays as a second guard, and the entry still carries the sessions tag that asset writes evict.
+2. Part 6 widens the upload path. `UploadSessionAssetHandler.HandleAsync` also schedules the blob's removal
+   when the storage call itself reports a failure or throws, because the bytes may have been kept. The
+   count of four paths is unchanged.
+3. The Context and the "Two authorization shapes" trade-off no longer say that every other Conference
+   write is capability-gated or that every other controller is readable from its attributes. The speaker
+   self-edit (`SpeakersController.UpdateAsync`) and the attendee feedback answers
+   (`UpdateSessionQuestionAnswerHandler.cs`) also decide on data, so the trade-off now names its two
+   shapes as attribute-stated rules and data-dependent rules. Within Conference, session materials are
+   the only writes whose right comes from the session's speaker rows; Engagement's live polls and
+   question moderation use the same basis (`LivePollAuthorization.cs`).
+4. Part 5 drops the sentence about an app-setting comment that described an account-scoped grant. The
+   comment in `MMCA.ADC/infra/main.bicep` now says the template declares no grant and points at
+   `bootstrap-identities.ps1`, which closes the source comment drift the 2026-12-06 list records.
 
 ## Related
 [ADR-045](045-managed-file-storage-and-avatars.md) (the storage abstraction, the image path this

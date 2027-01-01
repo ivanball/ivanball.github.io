@@ -45,7 +45,10 @@ static prerender, where no list page loads rows, the "nothing enforces the root 
 narrowed to "no shared check", and citations were re-anchored to current source. Revised 2026-12-24
 (MMCA.Common v1.353.0): recorded `EditableDetailPageBase`, which ADC's nine admin detail pages now derive from
 and which reads on both passes, and that a list page's own `Dispose(bool)` runs when the renderer drops the
-page; see Revision (2026-12-24).
+page; see Revision (2026-12-24). Revised 2027-01-01: recorded the framework's `PrerenderReadBudget`, the 5-second limit on a page read during the server
+prerender, which replaces ADC's `PrerenderLookupBudget` and which Store's three catalog pages also use; set the
+list-page inheritor count to twenty-one (Store's `OrdersToPack` joins); and named the gallery page that declares
+its own render mode; see Revision (2027-01-01).
 
 ## Context
 Both web applications are Blazor Web Apps: a static server-rendered (SSR) prerender pass produces the
@@ -79,8 +82,10 @@ opts out of interactive routing and renders as static SSR.
   is the single framework-owned router shared by both apps
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Routes.razor`). **No page or component in either app
   declares its own `@rendermode`**: across the repos this ADR governs (MMCA.ADC, MMCA.Store,
-  MMCA.Helpdesk, plus the MMCA.Common gallery) the only `@rendermode` attributes are those four plus the
-  two in each `InteractiveServer`-only host, and no `[RenderModeInteractive*]` attribute exists anywhere.
+  MMCA.Helpdesk, plus the MMCA.Common gallery) the only `@rendermode` attributes are those four, the
+  two in each `InteractiveServer`-only host's `App.razor`, and one on a gallery test page, which declares the
+  same `InteractiveServer` its host already applies
+  (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Gallery/Pages/LayersGallery.razor`). No `[RenderModeInteractive*]` attribute exists anywhere.
   The workspace also carries local sample solutions that are `InteractiveServer`-only heads of the same
   shape; they are outside this ADR's scope and are not counted here.
 - **The shared `/Error` page is the one static page.** It declares `[ExcludeFromInteractiveRouting]`
@@ -146,10 +151,10 @@ opts out of interactive routing and renders as static SSR.
   grid load records the rows the callback persists (`DataGridListPageBase.PagedLoad.cs`, `DataGridListPageBase.cs`), so the prerendered HTML carries the loading state, nothing is
   persisted, and the first interactive load makes the only row fetch. The persist-then-restore round trip
   is exercised by bUnit tests that call the loader directly
-  (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Pages/Common/DataGridListPageBasePrerenderStateTests.cs`).
+  (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Pages/Common/Prerender/DataGridListPageBasePrerenderStateTests.cs`).
   The payload is a `PersistedGridState` record of items plus total
-  (`DataGridListPageBase.cs`). **Twenty types
-  inherit this base** (thirteen in ADC, seven in Store), nineteen of them routable list pages plus ADC's
+  (`DataGridListPageBase.cs`). As of 2027-01-01, **twenty-one
+  concrete types inherit this base**, directly or through ADC's abstract `EventFilteredListPageBase` (thirteen in ADC, eight in Store), twenty of them routable list pages plus ADC's
   non-routable Engagement `AttendeeSearchPanel`
   (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Pages/CheckIns/AttendeeSearchPanel.razor.cs`),
   so the policy is written once and adopted by inheritance. The framework's own non-routable
@@ -168,19 +173,46 @@ opts out of interactive routing and renders as static SSR.
   `<Routes @rendermode="...">` declares none of its own, and the callback would otherwise fail render-mode
   inference during the static prerender pass; the reasoning is recorded inline
   (`DataGridListPageBase.cs`).
-- **Prerender time bounds exist at two levels, and list pages reach only the lookup one.**
-  The base's `CreateFetchCts` links to the request token and, when `RendererInfo.IsInteractive` is false,
-  cancels after `PrerenderFetchTimeoutMs` (5000 ms) (`DataGridListPageBase.cs`, `DataGridListPageBase.Fetch.cs`). On timeout the load returns an empty grid
+- **A page read during the server prerender has a time limit where the page opts in.** The framework's
+  `PrerenderReadBudget`
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/PrerenderReadBudget.cs`) is that limit.
+  `RunAsync` runs one read and, when the caller passes `bounded` (`!RendererInfo.IsInteractive`), stops
+  waiting after `Budget` (5 seconds) and returns a timeout failure instead of holding the response. A
+  read the interactive render makes has no such limit; whether it reads again depends on the page, and
+  Store's three pages do so only when the prerender persisted nothing they can take. Without the limit,
+  the prerender waits for the API
+  client's own timeout and the shared read retry, so an unreachable API can hold a first visit for a
+  minute or more. Three kinds of page use it:
+  - **ADC list pages, for their lookups:** the events lookup of every page on `EventFilteredListPageBase`
+    (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Common/EventFilteredListPageBase.cs`), the events read of the public session catalog
+    (`.../Pages/Public/Sessions/PublicSessionEventCatalog.cs`), and the speaker and room lookups of
+    `SessionList` (`.../Pages/Sessions/SessionList.razor.cs`). The public session catalog's speaker lookup
+    is deliberately outside it (`PublicSessionEventCatalog.cs`).
+  - **ADC's speaker QR page, for the name beside the code:** the account name stands in when the read
+    times out (`.../Pages/Speakers/SpeakerQr.razor.cs`).
+  - **Store's shop pages, for their content:** `CatalogBrowse` (categories, products and best sellers),
+    `CatalogProductDetail` (the product) and `StoreHome` (categories, the sale check and best sellers)
+    (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.UI/Pages/Catalog/CatalogBrowse.Prerender.razor.cs`, `CatalogBrowse.Filters.razor.cs`, `CatalogProductDetail.razor.cs`, `.../Pages/Home/StoreHome.razor.cs`).
+    When the product list or the product times out, the page keeps its loading state rather than
+    claiming there is nothing to show. A category lookup that times out on `CatalogBrowse` does the same,
+    and the product read is then skipped and left to the interactive pass
+    (`CatalogBrowse.razor.cs`, `OnParametersSetAsync`). `StoreHome` leaves out the part that timed out and persists its
+    state only when every read succeeded, so the interactive pass loads it again.
+
+  The list-page base has a separate bound of its own: `CreateFetchCts` links to the request token and, when
+  `RendererInfo.IsInteractive` is false, cancels after `PrerenderFetchTimeoutMs` (5000 ms) (`DataGridListPageBase.cs`, `DataGridListPageBase.Fetch.cs`). On timeout the load returns an empty grid
   (`DataGridListPageBase.PagedLoad.cs`, `DataGridListPageBase.Fetch.cs`). That bound is a
   safeguard no list page exercises today, because none loads rows during the static prerender (previous
-  bullets). What list pages do run there is lookups: ADC applies a 5-second bound to the prerender events
-  lookup of its event-filtered list pages and its public session catalog
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Common/PrerenderLookupBudget.cs`, `.../Pages/Common/EventFilteredListPageBase.cs`, `.../Pages/Public/Sessions/PublicSessionEventCatalog.cs`), and `SessionList` runs its speaker and
-  room lookups under the same bound (`.../Pages/Sessions/SessionList.razor.cs`). The public session
-  catalog's speaker lookup is deliberately outside it (`PublicSessionEventCatalog.cs`), and the
-  detail-page prerender fetches below carry no prerender timeout.
+  bullets). A page that reads at prerender and uses neither bound has no prerender time limit. Among the
+  detail pages those are ADC's three public ones and the admin pages on `EditableDetailPageBase`, both
+  described below, and six admin pages that derive from `DetailPageBase` directly and load from
+  `OnParametersSetAsync` with no `IsInteractive` guard: Store's `CategoryDetail`, `ProductDetail`,
+  `CustomerDetail`, `UserDetail` and `InventoryItemDetail`
+  (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.UI/Pages/Categories/CategoryDetail.razor.cs`, `.../Pages/Products/ProductDetail.razor.cs`, `MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.UI/Pages/Customers/CustomerDetail.razor.cs`, `.../Pages/Users/UserDetail/UserDetail.razor.cs`, `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Pages/Inventory/InventoryItemDetail.razor.cs`)
+  and ADC's `UserDetail`
+  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.UI/Pages/Users/UserDetail/UserDetail.razor.cs`).
 - **The dashboards and several detail pages skip the prerender fetch entirely.** (The admin detail pages on
-  `EditableDetailPageBase` do not: see the page-token bullet below.) A
+  `EditableDetailPageBase` do not, see the page-token bullet below, and neither do the six named above.) A
   `RendererInfo.IsInteractive` check in `OnParametersSetAsync` / `OnInitializedAsync` (an early return,
   or in `SpeakerDashboard` a ternary that returns a completed task) appears across both apps, with four
   different stated reasons. Most of them avoid the doubled reads under `InteractiveAuto`
@@ -295,7 +327,7 @@ opts out of interactive routing and renders as static SSR.
   entire reason ADR-022's SSR cookie scheme exists, and it is what makes public browse pages render
   without waiting on a runtime boot. Disabling it would have removed the duplicate fetch by removing the
   feature; persisting the prerender result keeps both.
-- **Encoding the policy in a base class beats documenting it.** Twenty types get the
+- **Encoding the policy in a base class beats documenting it.** Every inheriting page gets the
   persist/restore path, the explicit render-mode registration, the bounded fetch and the prerender loading
   state by inheriting one type, even though the static prerender gives the persisted rows and the fetch
   bound nothing to act on today; the alternative was the same 30 lines repeated per page, which is what
@@ -338,15 +370,19 @@ opts out of interactive routing and renders as static SSR.
   `StoreHome`), declare `[PersistentState]` (the three
   ADC public detail pages) or take the `RendererInfo.IsInteractive` guard. A new
   page that does none of the three silently fetches twice on every load. No test or analyzer flags that.
-- **In practice only ADC's `PrerenderLookupBudget` lookups are time-bounded at prerender.** The base's
+- **The prerender time limit is opt-in per read.** Only a read wrapped in `PrerenderReadBudget.RunAsync`
+  is bounded in practice, and no test or analyzer flags one that is not. The base's
   `PrerenderFetchTimeoutMs` covers a paged load that no list page makes during the static prerender
   (`DataGridListPageBase.cs`, `DataGridListPageBase.Fetch.cs`). ADC's
   public session catalog starts its speaker lookup with `CancellationToken.None` and awaits it once the
   events have loaded (`PublicSessionEventCatalog.cs`), so a slow speaker read can hold that
-  list page's prerender. The detail
-  pages that fetch during prerender pass either the page's `PageToken` (`CancellablePageBase.cs`, `PublicSessionDetail.razor.cs`, `PublicSpeakerDetail.razor.cs`) or, on the event page, a
-  per-load token (`PublicEventDetail.razor.cs`), with no `CancelAfter` on either, so a cold or unreachable backend can hold
-  their prerender, which is the hazard `ADCHome` skips its fetch to avoid.
+  list page's prerender. ADC's public detail pages pass their prerender fetch either the page's `PageToken` (`CancellablePageBase.cs`, `PublicSessionDetail.razor.cs`, `PublicSpeakerDetail.razor.cs`) or, on the event page, a
+  per-load token (`PublicEventDetail.razor.cs`), and the `EditableDetailPageBase` admin pages are unbounded
+  too, as are Store's five admin detail pages and ADC's `UserDetail` on `DetailPageBase`, so a cold or unreachable backend can hold their prerender, which is the hazard `ADCHome` skips its
+  fetch to avoid.
+- **A prerender that times out gives up its content.** When the limit runs out, the first HTML carries a
+  loading state or a missing section instead of the data, and the interactive pass pays for a second read.
+  That is the price of answering a first visit in seconds while the API is down.
 - **Persisted prerender state inflates the HTML, up to a budget.** A page that persists what it loaded
   serializes it into the response so the interactive pass can reuse it, trading response size for one
   fewer API round-trip. The base's callback and Store's three pages do so only within the prerender state
@@ -558,6 +594,33 @@ from prerender to the interactive runtime.
    list page that owns a disposable overrides `Dispose(bool)` and calls the base last, as ADC's
    `PublicSpeakerList` does
    (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Public/Speakers/PublicSpeakerList.razor.cs`).
+
+## Revision (2027-01-01)
+Re-verified against current source. The `InteractiveAuto` default, kept prerendering, the static `/Error`
+exception, the E2E pin and its precedence, the list-page base's persist/restore and the
+`[PersistentState]` pages are unchanged; the prerender time limit, the inheritor count and the list of
+`@rendermode` attributes moved.
+
+1. **The prerender time limit is a framework type.** `PrerenderReadBudget`
+   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/PrerenderReadBudget.cs`) limits a page
+   read to 5 seconds while the server prerenders, and a read the interactive render makes has no
+   such limit. It replaces ADC's own `PrerenderLookupBudget`, which no longer exists. ADC uses it for the
+   lookups of its event-filtered list pages, for the events read of its public session catalog (not its
+   speaker lookup) and for the name on `SpeakerQr`; Store uses it on `CatalogBrowse`,
+   `CatalogProductDetail` and `StoreHome`, which read again when interactive only if the prerender
+   persisted nothing they can take. The statements that only ADC lookups are bounded and that no
+   detail-page fetch is bounded are corrected in place: the detail pages that read at prerender with no
+   limit are ADC's three public ones, those on `EditableDetailPageBase`, Store's five admin detail pages
+   on `DetailPageBase` and ADC's `UserDetail`. A new trade-off records what a timed-out prerender costs.
+2. **Twenty-one concrete types inherit `DataGridListPageBase`.** Store's packing list, `OrdersToPack`
+   (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Pages/Packing/OrdersToPack.razor.cs`), is the
+   eighth in Store and the twentieth routable one. The Rationale no longer repeats the count.
+3. **One gallery page declares its own render mode.** `LayersGallery`
+   (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Gallery/Pages/LayersGallery.razor`) carries
+   `@rendermode InteractiveServer`, the mode its host already applies. No page in ADC, Store or Helpdesk
+   declares one.
+4. The persist/restore tests are cited at their current folder, `Pages/Common/Prerender/`
+   (`DataGridListPageBasePrerenderStateTests.cs`).
 
 ## Related
 ADR-022 (reads the HttpOnly session cookie during the SSR prerender pass this decision keeps enabled),
