@@ -79,7 +79,8 @@ handled in the process that raised it, as it already had in a background deliver
 Revised 2027-01-01: direct `ICacheService` entries are no longer described as safe without a tenant prefix (the
 account-level ones are keyed by email or user id and carry no tenant), and the Decision names the output-cache
 policy as a second tenant-aware cache layer, the background sweeps that run per tenant, and the all-tenants
-members of `ITenantContext`; see Revision (2027-01-01).
+members of `ITenantContext`; see Revision (2027-01-01). Since MMCA.Common v1.365.0 the framework's own
+account-level entries carry the tenant (point 6 there).
 
 ## Context
 MMCA.Common already partitions data along two axes and neither of them is a tenant. ADR-006 partitions by
@@ -402,19 +403,18 @@ stays shared), so the runnable seed exercises both halves of this record.
 - **A direct cache or counter consumer gets no tenant prefix automatically.** The key it passes to
   `ICacheService` or `ICounterStore` is whatever it builds, and no rule requires a tenant in it. Some examples
   follow; the list is not complete. The OAuth exchange entries are keyed by a one-time code, which no two tenants
-  share. Account-level entries are not separated that way. Login protection keeps its failure counts and lockout
-  markers in `ICounterStore`
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/ICounterStore.cs`) and its lockout flag and
-  expiry in `ICacheService`, under keys with no tenant
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.Lockout.cs`).
-  `AccountScope` keys by a hash of the email address alone, so where one address may hold an account in each
-  tenant, as in Helpdesk, those accounts always share that count and lockout. `NetworkScope` adds a hash of the
-  client network when the address is usable, so they share that one only for failures from the same
-  network, or from no usable address. The deleted-user marker
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SoftDeletedUserCache.cs`, `KeyFor`) and the
-  idempotency record of a signed-in caller
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyFilter.cs`, `BuildCacheKey`) use the
-  user id, which is distinct across tenants only while they share one Identity database. The
+  share. The framework's own account-level entries add the tenant themselves, through the public
+  `TenantCacheKey.Scope`: the password reset, email confirmation and sign-in link tokens and their request
+  counts, the failed sign-in counts and lockouts
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.Lockout.cs`), the last
+  accepted second-factor step
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TwoFactor/TwoFactorAuthenticator.cs`) and the
+  idempotency record
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyFilter.CacheKey.cs`, `BuildCacheKey`).
+  The deleted-or-locked marker names the tenant only when the tenant has its own accounts database
+  ([ADR-047](047-soft-deleted-user-session-revocation.md)). The registration count per client address stays one
+  count for the host. An app's own key that names an account by email address or user id has to go through
+  `TenantCacheKey.Scope` too, and nothing enforces it. The
   decorators also prefix only when a tenant is resolved
   (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/TenantCacheKey.cs`) and
   never consult `IsAllTenants`, so an all-tenants scope and an unresolved scope share the unprefixed
@@ -884,3 +884,16 @@ statement about the cache was wrong, and four descriptions were incomplete.
 5. **Helpdesk's tenant-owned entities include its accounts.** `User` in the Identity module implements
    `ITenantEntity` beside `Ticket` and `TicketComment`, and the per-tenant override covers the `Default` source
    only (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/appsettings.json`).
+6. **Account-level entries carry the tenant (MMCA.Common v1.365.0).** Point 1 describes the keys up to v1.364.0,
+   where one address in two tenants shared its tokens, counts and lockouts. The services that own those keys now
+   take the scope's `ITenantContext` and build them with `TenantCacheKey.Scope`, which is public for an app's own
+   keys (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/TenantCacheKey.cs`). An emailed link
+   therefore works only at an address that resolves to the tenant that sent it. With no tenant resolved the keys
+   are the same as before. The Trade-offs bullet now says so.
+7. **A tenant with its own accounts database is recognized.** User ids start again in each such database.
+   `IAccountDatabaseTenant`
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Auth/IAccountDatabaseTenant.cs`)
+   answers the tenant when it overrides the data source of every account entity the host maps, and null
+   otherwise (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/AccountDatabaseTenant.cs`).
+   `TenantStampingTokenService` then adds `acct_tenant` (`AuthClaimTypes.AccountTenant`) to the token, and it
+   stamps view-as and machine-client tokens as well as those of the sign-in path.

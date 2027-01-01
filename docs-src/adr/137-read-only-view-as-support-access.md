@@ -13,8 +13,8 @@ as a member every `ITokenService` must implement. Revised 2026-12-22: point 3 no
 no audit-event API (`IAuditTrailWriter` exists; a grant does not use it). Revised 2026-12-23 (MMCA.Common
 v1.352.0): old grants are also deleted by the scheduled change-history cleanup, because a sweep that rides on
 the next grant never runs when nobody starts one. Revised 2027-01-01: the standard-claims trade-off names the
-tenant claim, which a view-as token does not carry, so a host that resolves its tenant from the claim alone
-refuses view-as requests by default.
+tenant claim, which a view-as token did not carry up to MMCA.Common v1.364.0, so a host that resolved its
+tenant from the claim alone refused view-as requests by default; since v1.365.0 the token carries it.
 
 ## Context
 A support or operations user who is asked "why does my screen look like this" cannot see what one
@@ -189,15 +189,10 @@ their sign-in history; off by default.**
   but it means a page that writes on GET does not render for a staff viewer.
 - **Standard claims only.** The token is minted from `ViewAsSubject` (`sub`, email, role, display name, and the role's permissions; `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/ViewAs/ViewAsSubject.cs`); claims an app
   adds through its own sign-in path are not reproduced, so a page that depends on one can render
-  differently for the viewer. The tenant claim is missing too: with tenancy enabled
-  ([ADR-073](073-multi-tenancy-model.md)) and a tenant resolved on the request, the framework's
-  sign-in path stamps it
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/TenantStampingTokenService.cs`),
-  and a view-as mint does not go through that path. Tenant resolution runs before the view-as guard, so
-  on a host that resolves the tenant from the claim alone (the default order) every view-as request
-  outside the excluded path prefixes is refused with 400 while `Tenancy:RequireTenant` is true (the
-  default), and reads no tenant-owned rows when it is false. A host that also resolves the tenant from
-  a trusted header is not affected when the request carries that header.
+  differently for the viewer. The tenant claim is the exception: with tenancy enabled
+  ([ADR-073](073-multi-tenancy-model.md)) and a tenant resolved on the request, a view-as token carries it
+  as a sign-in token does, because the framework gives `ViewAsService` the same stamping token service
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/TenantStampingTokenService.cs`).
 - **A hand-written `ITokenService` must honor the 15-minute lifetime itself.**
   `GenerateShortLivedAccessToken` has no default body, so every implementation supplies it, and its
   contract requires the requested lifetime
@@ -231,7 +226,7 @@ their sign-in history; off by default.**
   the old constructors are removed from the public API, which lists only the new signatures
   (`MMCA.Common/Source/Core/MMCA.Common.Application/PublicAPI.Shipped.txt`), so an assembly
   compiled against them must be rebuilt.
-- **App-specific claims and the tenant claim are not reproduced** in the view-as token (see Trade-offs).
+- **App-specific claims are not reproduced** in the view-as token (see Trade-offs).
 - **MAUI is excluded.** The overlay lives in the web proxy; MAUI heads do not offer view-as
   (`MMCA.Common/UPGRADING.md`).
 
@@ -513,8 +508,7 @@ revisions about source comments no longer describe the source.
    (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Pipeline/MiddlewarePipelineBuilder.cs`), so
    with tenancy enabled and its default settings `TenantResolutionMiddleware`
    (`MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/TenantResolutionMiddleware.cs`) answers
-   400 before the guard runs. The standard-claims trade-off and the matching consequence now say so. A
-   host without tenancy is unaffected.
+   400 before the guard runs. A host without tenancy is unaffected. **Superseded by point 4.**
 2. **The remark on `ViewAsGrant` is corrected.** Point 1 of the 2026-12-22 revision calls it stale. Since
    v1.350.0 it says that a grant does not use the audit-event API, `IAuditTrailWriter`
    (`MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/ViewAsGrant.cs`), which matches point 3.
@@ -525,12 +519,16 @@ revisions about source comments no longer describe the source.
    (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/ViewAs/ViewAsSubject.cs`) still say that every
    host refuses a locked account's token, without that limit, and are stale source text. The behavior is
    unchanged: the refusal, not the marker, keeps a locked account out.
+4. **The token carries the tenant claim since MMCA.Common v1.365.0.** The registration builds `ViewAsService`
+   over `TenantStampingTokenService` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs`),
+   so a view-as request resolves its tenant from the claim alone. The standard-claims trade-off and the matching
+   consequence are corrected.
 
 ## Related
 [ADR-014](014-cqrs-decorator-pipeline.md) (the decorator pipeline the view-as decorator now heads),
 [ADR-020](020-permission-based-authorization.md) (the `users:view-as` permission),
 [ADR-047](047-soft-deleted-user-session-revocation.md) (the fail-open middleware this guard deliberately does not copy),
-[ADR-073](073-multi-tenancy-model.md) (the tenant claim a view-as token does not carry),
+[ADR-073](073-multi-tenancy-model.md) (the tenant claim a view-as token carries),
 [ADR-075](075-audit-trail.md) (the field audit trail the grant row complements),
 [ADR-079](079-shared-http-middleware-pipeline.md) (the named middleware steps `ViewAsGuard` joins),
 [ADR-097](097-multi-device-refresh-sessions.md) (the sign-in history the grants appear in),

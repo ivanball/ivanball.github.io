@@ -273,8 +273,8 @@
           no audit-event API (<code>IAuditTrailWriter</code> exists; a grant does not use it). Revised 2026-12-23 (MMCA.Common
           v1.352.0): old grants are also deleted by the scheduled change-history cleanup, because a sweep that rides on
           the next grant never runs when nobody starts one. Revised 2027-01-01: the standard-claims trade-off names the
-          tenant claim, which a view-as token does not carry, so a host that resolves its tenant from the claim alone
-          refuses view-as requests by default.</p>
+          tenant claim, which a view-as token did not carry up to MMCA.Common v1.364.0, so a host that resolved its
+          tenant from the claim alone refused view-as requests by default; since v1.365.0 the token carries it.</p>
           <h2 id="context">Context</h2>
           <p>A support or operations user who is asked &quot;why does my screen look like this&quot; cannot see what one
           user sees without that user&#39;s password, and MMCA had no staff access path at all. Writing one raises
@@ -454,15 +454,10 @@
           but it means a page that writes on GET does not render for a staff viewer.</li>
           <li><strong>Standard claims only.</strong> The token is minted from <code>ViewAsSubject</code> (<code>sub</code>, email, role, display name, and the role&#39;s permissions; <code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/ViewAs/ViewAsSubject.cs</code>); claims an app
           adds through its own sign-in path are not reproduced, so a page that depends on one can render
-          differently for the viewer. The tenant claim is missing too: with tenancy enabled
-          (<a href="073-multi-tenancy-model.html">ADR-073</a>) and a tenant resolved on the request, the framework&#39;s
-          sign-in path stamps it
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/TenantStampingTokenService.cs</code>),
-          and a view-as mint does not go through that path. Tenant resolution runs before the view-as guard, so
-          on a host that resolves the tenant from the claim alone (the default order) every view-as request
-          outside the excluded path prefixes is refused with 400 while <code>Tenancy:RequireTenant</code> is true (the
-          default), and reads no tenant-owned rows when it is false. A host that also resolves the tenant from
-          a trusted header is not affected when the request carries that header.</li>
+          differently for the viewer. The tenant claim is the exception: with tenancy enabled
+          (<a href="073-multi-tenancy-model.html">ADR-073</a>) and a tenant resolved on the request, a view-as token carries it
+          as a sign-in token does, because the framework gives <code>ViewAsService</code> the same stamping token service
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/TenantStampingTokenService.cs</code>).</li>
           <li><strong>A hand-written <code>ITokenService</code> must honor the 15-minute lifetime itself.</strong>
           <code>GenerateShortLivedAccessToken</code> has no default body, so every implementation supplies it, and its
           contract requires the requested lifetime
@@ -498,7 +493,7 @@
           the old constructors are removed from the public API, which lists only the new signatures
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/PublicAPI.Shipped.txt</code>), so an assembly
           compiled against them must be rebuilt.</li>
-          <li><strong>App-specific claims and the tenant claim are not reproduced</strong> in the view-as token (see Trade-offs).</li>
+          <li><strong>App-specific claims are not reproduced</strong> in the view-as token (see Trade-offs).</li>
           <li><strong>MAUI is excluded.</strong> The overlay lives in the web proxy; MAUI heads do not offer view-as
           (<code>MMCA.Common/UPGRADING.md</code>).</li>
           </ul>
@@ -766,8 +761,7 @@
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Pipeline/MiddlewarePipelineBuilder.cs</code>), so
           with tenancy enabled and its default settings <code>TenantResolutionMiddleware</code>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/TenantResolutionMiddleware.cs</code>) answers
-          400 before the guard runs. The standard-claims trade-off and the matching consequence now say so. A
-          host without tenancy is unaffected.</li>
+          400 before the guard runs. A host without tenancy is unaffected. <strong>Superseded by point 4.</strong></li>
           <li><strong>The remark on <code>ViewAsGrant</code> is corrected.</strong> Point 1 of the 2026-12-22 revision calls it stale. Since
           v1.350.0 it says that a grant does not use the audit-event API, <code>IAuditTrailWriter</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/ViewAsGrant.cs</code>), which matches point 3.</li>
@@ -778,12 +772,16 @@
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/ViewAs/ViewAsSubject.cs</code>) still say that every
           host refuses a locked account&#39;s token, without that limit, and are stale source text. The behavior is
           unchanged: the refusal, not the marker, keeps a locked account out.</li>
+          <li><strong>The token carries the tenant claim since MMCA.Common v1.365.0.</strong> The registration builds <code>ViewAsService</code>
+          over <code>TenantStampingTokenService</code> (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs</code>),
+          so a view-as request resolves its tenant from the claim alone. The standard-claims trade-off and the matching
+          consequence are corrected.</li>
           </ol>
           <h2 id="related">Related</h2>
           <p><a href="014-cqrs-decorator-pipeline.html">ADR-014</a> (the decorator pipeline the view-as decorator now heads),
           <a href="020-permission-based-authorization.html">ADR-020</a> (the <code>users:view-as</code> permission),
           <a href="047-soft-deleted-user-session-revocation.html">ADR-047</a> (the fail-open middleware this guard deliberately does not copy),
-          <a href="073-multi-tenancy-model.html">ADR-073</a> (the tenant claim a view-as token does not carry),
+          <a href="073-multi-tenancy-model.html">ADR-073</a> (the tenant claim a view-as token carries),
           <a href="075-audit-trail.html">ADR-075</a> (the field audit trail the grant row complements),
           <a href="079-shared-http-middleware-pipeline.html">ADR-079</a> (the named middleware steps <code>ViewAsGuard</code> joins),
           <a href="097-multi-device-refresh-sessions.html">ADR-097</a> (the sign-in history the grants appear in),
